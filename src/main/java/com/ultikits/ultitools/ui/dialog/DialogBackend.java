@@ -15,10 +15,16 @@ import com.ultikits.ultitools.ui.Notice;
 import com.ultikits.ultitools.ui.SliderInput;
 import com.ultikits.ultitools.ui.UiBackend;
 import com.ultikits.ultitools.ui.UiIntent;
+import com.ultikits.ultitools.ui.UiPage;
 import com.ultikits.ultitools.ui.UiSession;
 import com.ultikits.ultitools.ui.runtime.PlayerInventoryPreparation;
-import java.util.Map;
-import java.util.Objects;
+import com.ultikits.ultitools.ui.dialog.layout.*;
+import com.ultikits.ultitools.ui.dialog.panel.*;
+import com.ultikits.ultitools.ui.layout.*;
+import io.papermc.paper.connection.PlayerGameConnection;
+import io.papermc.paper.event.player.PlayerCustomClickEvent;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
@@ -40,6 +46,9 @@ public final class DialogBackend implements UiBackend {
     private final DialogAnswers answers;
     private final Logger logger;
     private final Function<? super UiSession<?>, String> ownerNames;
+    private record Active(UiSession<?> session, DialogTicket ticket, LayoutHits hits) {}
+    private final Map<UUID, Active> layouts = new ConcurrentHashMap<>();
+    private final Set<String> reported = ConcurrentHashMap.newKeySet();
     private final Map<UiSession<?>, DialogTicket> tickets = new ConcurrentHashMap<>();
 
     /** Creates an isolated backend; registration and message catalogues belong to runtime wiring. */
@@ -124,10 +133,18 @@ public final class DialogBackend implements UiBackend {
     @ApiStatus.Experimental
     public <A> void page(UiSession<?> session, UiIntent<A> content, AtomicReference<Runnable> exit,
                          Consumer<? super A> answer, BackendCallbacks<?> callbacks, DialogMapper.Retry retry) {
+        page(session, content, exit, answer, callbacks, retry, UiPage.Labels.DEFAULT);
+    }
+
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental
+    public <A> void page(UiSession<?> session, UiIntent<A> content, AtomicReference<Runnable> exit,
+                         Consumer<? super A> answer, BackendCallbacks<?> callbacks, DialogMapper.Retry retry,
+                         UiPage.Labels labels) {
         Player viewer = session.viewer();
         LongSupplier clock = viewer.getServer() instanceof DialogPresenter.TestServer test ? test::dialogNanos : nanoTime;
         boolean waiting = content instanceof Notice && content == session.intent(); // NOPMD - the session owns one distinct waiting notice
-        DialogModel model = mapper.page(content, viewer, waiting, retry);
+        DialogModel model = mapper.page(content, viewer, waiting, retry, labels);
         String owner = ownerNames.apply(session);
         DialogTicket ticket = new DialogTicket(viewer.getUniqueId(), owner, logger, exit, (role, response) -> {
             if (waiting) { return; }
@@ -140,18 +157,104 @@ public final class DialogBackend implements UiBackend {
                 callbacks.closed(CloseReason.PLAYER);
             }
         }, callbacks::interrupted, !waiting && session.wasShown() ? clock : null);
-        if (!session.isOpen()) { return; }
+        install(session, ticket, callbacks, null, () -> present(viewer, model, ticket, content));
+    }
+
+    private void install(UiSession<?> session, DialogTicket ticket, BackendCallbacks<?> callbacks,
+                         LayoutHits hits, Runnable sendDialog) {
+        if (!session.isOpen()) { ticket.invalidate(); return; }
         try {
-            present(viewer, model, ticket, content);
+            sendDialog.run();
         } catch (Throwable failure) {
             ticket.invalidate();
             throw failure;
         }
         if (!session.isOpen()) { ticket.invalidate(); return; }
         DialogTicket previous = tickets.put(session, ticket);
-        if (previous != null) { previous.invalidate(); }
+        if (previous != null) retire(session, previous);
+        if (hits != null) layouts.put(session.viewer().getUniqueId(), new Active(session, ticket, hits));
         ticket.shown();
         callbacks.shown();
+    }
+
+    private boolean retire(UiSession<?> session, DialogTicket ticket) {
+        layouts.computeIfPresent(session.viewer().getUniqueId(), (id, active) -> active.ticket == ticket ? null : active);
+        return ticket.invalidate();
+    }
+
+    /** @since 7.15.0 */
+    @ApiStatus.Internal
+    public record Prepared<A>(Layout<A> layout, BuildScope scope, Drawing<A> drawing, LayoutHits hits,
+                              DialogModel model, PanelLayout.Page page) {}
+
+    /** Preflight before any send. An absent drawing asks the session to choose its ordinary intent.
+     * @since 7.15.0 */
+    public <A> Prepared<A> prepare(UiSession<?> session, Layout<A> layout, UiPage.Labels labels) {
+        Player viewer = session.viewer();
+        boolean capture = presenter instanceof DialogPresenter.Capture;
+        TextMeasure measure = LayoutFonts.INSTANCE;
+        var resolve = (Function<Text,String>) text ->
+                PlainTextComponentSerializer.plainText().serialize(messages.render(text, viewer));
+        var scope = new BuildScope(layout.theme(), Layout.CONTENT_WIDTH, viewer.locale(), measure, resolve);
+        if (presenter instanceof PanelDelivery delivery) delivery.markUsed();
+        if (capture || presenter instanceof PanelDelivery delivery && delivery.ready(viewer)) {
+            String owner = ownerNames.apply(session);
+            try {
+                var drawing = Drawing.layout(layout, scope.locale(), measure, resolve);
+                var prior = layouts.get(viewer.getUniqueId());
+                int rows = layout.appearance() == Layout.Appearance.FULL ? 18 : Math.max(1,(drawing.height()+8)/9);
+                var hits = LayoutHits.of(drawing, rows, prior != null && prior.session == session ? prior.hits : null);
+                var model = mapper.page(Notice.builder(layout.title()).build(), viewer, true, null, labels);
+                if (capture) return new Prepared<>(layout, scope, drawing, hits, model, null);
+                try {
+                    var renderer = new LayoutRenderer(LayoutFonts.INSTANCE, LayoutSprites.INSTANCE);
+                    var page = renderer.compile(layout, drawing, hits, scope, model.buttons().getFirst().label(),
+                            message -> report(owner, "large", message));
+                    return new Prepared<>(layout, scope, drawing, hits, model, page);
+                } catch (RuntimeException | LinkageError failure) {
+                    String reason = failure instanceof LayoutRenderer.Failure ? failure.getMessage() : failure.getClass().getName();
+                    report(owner, failure.getClass().getName(), "Using plain layout. " + reason);
+                }
+            } catch (LayoutFonts.Unmeasurable unsupported) {
+                report(owner, "text", "Using plain layout for unmeasurable text.");
+            }
+        }
+        return new Prepared<>(layout, scope, null, null, null, null);
+    }
+
+    private void report(String owner, String kind, String message) {
+        if (reported.add(owner + "/" + kind)) logger.warning("Layout for " + owner + ". " + message);
+    }
+
+    /** @since 7.15.0 */
+    public <A> void layout(UiSession<?> session, Prepared<A> frame, AtomicReference<Runnable> exit,
+                           Consumer<? super A> answer, BackendCallbacks<?> callbacks) {
+        Player viewer = session.viewer();
+        LongSupplier clock = viewer.getServer() instanceof DialogPresenter.TestServer test ? test::dialogNanos : nanoTime;
+        var ticket = new DialogTicket(viewer.getUniqueId(), ownerNames.apply(session), logger, exit,
+                (role, response) -> answer.accept(frame.drawing.actions().get(((ButtonRole.Pick) role).index())),
+                callbacks::interrupted, session.wasShown() ? clock : null);
+        ticket.layout(frame.hits);
+        install(session, ticket, callbacks, frame.hits, () -> {
+            if (presenter instanceof DialogPresenter.Capture capture)
+                capture.presentLayout(viewer, frame.model, ticket, frame.layout, frame.drawing, frame.scope);
+            else new PaperDialogPresenter().showPanel(viewer, frame.page, ticket);
+        });
+    }
+
+    /** @since 7.15.0 */
+    public void click(PlayerCustomClickEvent event) {
+        if (!LayoutHits.KEY.equals(event.getIdentifier())
+                || !(event.getCommonConnection() instanceof PlayerGameConnection connection)) return;
+        Player player = connection.getPlayer();
+        var active = layouts.get(player.getUniqueId());
+        if (active == null || active.session.viewer() != player || player.getConnection() != connection
+                || !active.session.isOpen() || tickets.get(active.session) != active.ticket || !active.ticket.showing()) return;
+        var response = event.getDialogResponseView();
+        String token = response == null ? null : response.getText("u");
+        if (token == null || token.length() > 30) return;
+        Integer id = active.hits.actions().get(token);
+        if (id != null) active.ticket.accept(new ButtonRole.Pick(id), null, player);
     }
 
     /** Sends the final message in the viewer's locale.
@@ -187,7 +290,7 @@ public final class DialogBackend implements UiBackend {
     @Override
     public void close(UiSession<?> session) {
         DialogTicket ticket = tickets.remove(session);
-        if (ticket != null && ticket.invalidate() && session.viewer().isOnline()) {
+        if (ticket != null && retire(session, ticket) && session.viewer().isOnline()) {
             presenter.dismiss(session.viewer());
         }
     }
