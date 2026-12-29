@@ -176,8 +176,10 @@ public final class Controls {
             }
             int arrows = widest(scope, left, right);
             if (plain || !p.rearranges()) requireWidth(scope, arrows + (plain ? 0 : 6), "pages");
-            var prev = step(scope, plain, p, p, PagePart.PREVIOUS, title, left, action != null && current > 1, current - 1, action);
-            var next = step(scope, plain, p, p, PagePart.NEXT, title, right, action != null && current < last, current + 1, action);
+            var prev = step(scope, plain, p, p, PagePart.PREVIOUS, left,
+                    stepState(title, action != null, current > 1, current - 1), action);
+            var next = step(scope, plain, p, p, PagePart.NEXT, right,
+                    stepState(title, action != null, current < last, current + 1), action);
             int ink = action == null ? scope.theme().muted() : scope.theme().text();
             var st = ControlState.builder(title).enabled(action != null).value(current).build();
             Node<A> center = plain ? label(counter, ink) : caption(p, PagePart.COUNTER, st, counter, ink);
@@ -221,8 +223,10 @@ public final class Controls {
                         "stepper");
             }
             PartComponent<A, ?, ControlState> targets = quantity == null ? p : quantity;
-            var dec = step(scope, plain, p, targets, StepperPart.DECREASE, title, left, enabled && value > min, value - 1, action);
-            var inc = step(scope, plain, p, targets, StepperPart.INCREASE, title, right, enabled && value < max, value + 1, action);
+            var dec = step(scope, plain, p, targets, StepperPart.DECREASE, left,
+                    stepState(title, enabled, value > min, value - 1), action);
+            var inc = step(scope, plain, p, targets, StepperPart.INCREASE, right,
+                    stepState(title, enabled, value < max, value + 1), action);
             int ink = enabled ? scope.theme().text() : scope.theme().muted();
             var st = ControlState.builder(title).enabled(enabled).value(value).build();
             Node<A> numberNode = plain ? label(center, ink) : caption(p, StepperPart.VALUE, st, center, ink);
@@ -238,7 +242,8 @@ public final class Controls {
         int ink = scope.theme().text();
         if (plain) return label(state.name(), ink);
         return quantity == null ? caption(stepper, StepperPart.LABEL, state, state.name(), ink)
-                : caption(quantity, QuantityPart.LABEL, state, state.name(), ink);
+                : DataLabels.compactPart(quantity, QuantityPart.LABEL, state, state.clickable(),
+                        Style.builder().textColor(ink).build(), Node.<A>text(state.name()).overflow(Node.Overflow.ELLIPSIS));
     }
 
     /** One numbered segment per integer, including both endpoints. Values clamp to the range.
@@ -446,11 +451,17 @@ public final class Controls {
         return current ? "(*) " : "( ) ";
     }
 
+    private static ControlState stepState(Text title, boolean enabled, boolean inRange, int destination) {
+        return ControlState.builder(title).enabled(enabled).clickable(inRange).value(destination).build();
+    }
+
     private static <A, P extends Enum<P> & Part<ControlState>> Node<A> step(BuildScope scope, boolean plain,
-            PartComponent<A, P, ControlState> p, PartComponent<A, ?, ControlState> targets, P key, Text title, Text symbol,
-            boolean active, int destination, IntFunction<A> action) {
+            PartComponent<A, P, ControlState> p, PartComponent<A, ?, ControlState> targets, P key, Text symbol,
+            ControlState st, IntFunction<A> action) {
         boolean stretch = key instanceof PagePart;
-        var st = ControlState.builder(title).enabled(action != null).clickable(active).value(destination).build();
+        boolean active = st.clickable();
+        Text title = st.name();
+        int destination = st.value();
         var style = surface(scope.theme(), false, false).textColor(cellInk(scope.theme(), active, false)).build();
         Node<A> text = Node.<A>text(symbol).overflow(Node.Overflow.ELLIPSIS);
         Node<A> button = plain ? cell(scope, true, active, false, symbol, stretch)

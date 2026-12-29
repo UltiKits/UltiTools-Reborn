@@ -136,9 +136,9 @@ public final class BarChart<A> extends DataComponent<A, BarChartPart, BarChart.B
         var rows = new ArrayList<Node<A>>();
         for (Bar bar : bars) {
             var state = ItemState.builder(bar).row(rows.size()).build();
-            var label = parts.part(BarChartPart.LABEL, state, true, Style.builder().build(),
+            var label = DataLabels.compactPart(parts, BarChartPart.LABEL, state, true, Style.builder().build(),
                     Node.text(DataLabels.name(scope, bar.label)));
-            var value = parts.part(BarChartPart.VALUE, state, true, Style.builder().build(),
+            var value = DataLabels.compactPart(parts, BarChartPart.VALUE, state, true, Style.builder().build(),
                     Node.text(Text.plain(Long.toString(bar.value))));
             rows.add(Node.column(0, label, value));
         }

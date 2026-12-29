@@ -157,9 +157,16 @@ public final class Chart<A> extends DataComponent<A, ChartPart, Chart.Entry, Cha
         }
         var state = state(index);
         var frame = parts.resolve(scope, ChartPart.LEGEND, state, Style.builder().fontSize(FontSize.SMALL).build());
-        Node<A> child = parts.part(ChartPart.LABEL, state, true, PartComponent.inherit(Style.builder().bold(false), frame).build(),
-                Node.<A>text(visible).overflow(Node.Overflow.ELLIPSIS));
-        if (legend) child = Node.row(0, marker(parts, state, marker), DataLabels.share(scope, frame.width(), child));
+        var defaults = PartComponent.inherit(Style.builder().bold(false), frame).build();
+        Node<A> text = Node.<A>text(visible).overflow(Node.Overflow.ELLIPSIS);
+        Node<A> child;
+        if (legend) {
+            var label = parts.part(ChartPart.LABEL, state, true, defaults, text);
+            child = Node.row(0, marker(parts, state, marker), DataLabels.share(scope, frame.width(), label));
+        } else {
+            frame = DataLabels.compactStyle(scope, frame);
+            child = DataLabels.compactPart(parts, ChartPart.LABEL, state, true, defaults, text);
+        }
         child = parts.resolvedPart(ChartPart.LEGEND, state, true, frame, child);
         // When even the figures overflow, the engine supplies the original styled line on hover.
         if (visible != full || (legend && !clipped)) return hover(full, child);

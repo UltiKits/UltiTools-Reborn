@@ -572,6 +572,27 @@ class ControlsTest {
                 DrawCommand.Line.class).getFirst()));
     }
 
+    @Test void compactPartsFitOversizedWidthsInsideTheirLocalSlots() {
+        var steps = StepBar.of(java.util.Collections.nCopies(4, Text.plain("A")), 0)
+                .style(StepBarPart.STEP,(b,s) -> b.width(60).padding(1))
+                .style(StepBarPart.LABEL,(b,s) -> b.width(60).textColor(123));
+        var bars = BarChart.of(List.of(BarChart.Bar.of(Text.plain("A"), 1000)))
+                .style(BarChartPart.LABEL,(b,s) -> b.width(60).margin(1).textColor(123))
+                .style(BarChartPart.VALUE,(b,s) -> b.width(60));
+        var lines = Chart.line(List.of(Chart.Entry.of(Text.plain("A"),1,1)))
+                .style(ChartPart.LEGEND,(b,s) -> b.width(60).padding(1))
+                .style(ChartPart.LABEL,(b,s) -> b.width(60).textColor(123));
+        var quantity = Controls.quantityBar(NAME, 2, 1, 64, i -> i).key("seat")
+                .style(QuantityPart.LABEL,(b,s) -> b.width(500).textColor(123));
+        assertAll(() -> assertCompactColor(steps), () -> assertCompactColor(bars),
+                () -> assertCompactColor(lines), () -> {
+                    var result = draw(quantity);
+                    assertEquals(123, commands(result,DrawCommand.Line.class).getFirst().runs().getFirst().color());
+                    assertEquals(List.of("seat.DECREASE","seat.INCREASE"),
+                            commands(result,DrawCommand.Hit.class).stream().map(DrawCommand.Hit::key).toList());
+                });
+    }
+
     @Test void narrowStepListKeepsLabelStyle() {
         var steps = StepBar.of(java.util.Collections.nCopies(4, Text.plain("A")), 0)
                 .style(StepBarPart.LABEL,(b,s) -> b.textColor(123));

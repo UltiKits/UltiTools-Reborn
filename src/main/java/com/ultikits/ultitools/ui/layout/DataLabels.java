@@ -16,6 +16,26 @@ final class DataLabels {
 
     private DataLabels() {}
 
+    // Resolve nested labels after the outer frame has taken its margins and padding.
+    static <A, P extends Enum<P> & Part<S>, S> Node<A> compactPart(
+            PartComponent<A, P, S> parts, P key, S state, boolean enabled, Style defaults, Node<A> content) {
+        return (UiComponent<A>) local -> {
+            Style style = compactStyle(local, parts.resolve(local, key, state, defaults));
+            return parts.resolvedPart(key, state, enabled, style, content);
+        };
+    }
+
+    static Style compactStyle(BuildScope scope, Style style) {
+        long available = (long) scope.width() - style.marginLeft() - style.marginRight();
+        if (available <= (long) style.paddingLeft() + style.paddingRight()) {
+            return style.toBuilder().marginLeft(0).marginRight(0).paddingLeft(0).paddingRight(0)
+                    .minWidth(0).width(0).build();
+        }
+        if (style.width() <= available && style.minWidth() <= available) return style;
+        return style.toBuilder().minWidth(Math.min(style.minWidth(), (int) available))
+                .width(Math.min(style.width(), (int) available)).build();
+    }
+
     // Only an assigned container can give its internal row the remaining space.
     static <A> Node<A> share(BuildScope scope, Node<A> child) {
         return share(scope, 0, child);
