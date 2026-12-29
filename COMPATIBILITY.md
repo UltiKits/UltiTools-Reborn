@@ -1146,9 +1146,11 @@ header or rules, allow 56 pixels plus 43 per text field and 30 per slider, choic
 Three text fields (185 pixels) or four toggles (176 pixels) scroll in a 174-pixel viewport.
 Each extra button below Submit adds another 30 pixels. Plain forms omit these buttons.
 
-Use `submitFace` and `leaveFace` for 108 by 20 panel slots and `render` for 278 by 20
-choice and toggle faces. Keep nested actions out of these slots. Panel captions support
-color and bold. Choose text widths of 106, 194 (default) or 282 pixels and slider widths of
+Full mode keeps native form fields and buttons. Custom control colors, field widths
+and face nodes apply only in panel mode. The visible `submitFace` slot is 108 by 15
+pixels. A taller face fails layout. The `leaveFace` slot is 108 by 20 pixels with
+square corners. Use `render` for 278 by 20 choice and toggle faces. Keep nested
+actions out of these slots. Panel captions support color and bold. Choose text widths of 106, 194 (default) or 282 pixels and slider widths of
 110 (default), 178 or 266. The two wider tracks show the label and value inside the slider.
 Fine steps can exceed the number of mouse positions available.
 
