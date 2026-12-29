@@ -333,7 +333,7 @@ class PanelTest {
         assertEquals(286, page.width());
         measure(page.body(), page.width(), true);
         var action = page.actions().getFirst();
-        assertSame(hint, action.tooltip());
+        assertEquals(hint.shadowColor(ShadowColor.none()), action.tooltip());
         assertEquals("中〒中中  é", visible(action.label()));
         assertTrue(action.label().children().contains(text("  ")));
         measure(action.label(), action.width(), false);

@@ -1,9 +1,12 @@
 package com.ultikits.ultitools.ui.dialog.panel;
 
+import com.ultikits.ultitools.ui.dialog.ButtonRole;
 import com.ultikits.ultitools.ui.dialog.DialogModel;
+import com.ultikits.ultitools.ui.layout.BuildScope;
 import com.ultikits.ultitools.ui.dialog.DialogTicket;
 import com.ultikits.ultitools.ui.dialog.PaperDialogPresenter;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.ShadowColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.format.TextColor;
 import org.bukkit.entity.Player;
@@ -19,7 +22,11 @@ public final class PanelPresenter {
 
     /** Returns null on success or the reason to use the plain presenter before sending anything. */
     public @Nullable String tryShow(Player player, DialogModel model, DialogTicket ticket) {
-        var result = layout.layout(model);
+        return tryShow(player,model,ticket,null);
+    }
+
+    @Nullable String tryShow(Player player, DialogModel model, DialogTicket ticket, @Nullable BuildScope viewer) {
+        var result = layout.layout(model,viewer);
         if (result.reason() != null) return result.reason();
         if (result.nativeTitle() != null) paper.showNative(player, nativeText(model), ticket, result.nativeTitle());
         else paper.showPanel(player, result.page(), ticket);
@@ -39,7 +46,7 @@ public final class PanelPresenter {
         }
     }
 
-    private static void checkLabel(Component label) {
+    static void checkLabel(Component label) {
         for (var glyph : PanelText.read(label, PanelText.defaults()).glyphs()) {
             var style = glyph.style();
             if (style.hasDecoration(TextDecoration.STRIKETHROUGH) || style.hasDecoration(TextDecoration.UNDERLINED)
@@ -47,7 +54,26 @@ public final class PanelPresenter {
         }
     }
 
+    static boolean isForm(DialogModel model) {
+        return !model.inputs().isEmpty() || model.buttons().stream().anyMatch(b -> b.role() instanceof ButtonRole.Submit);
+    }
+
+    private static DialogModel.Button nativeButton(DialogModel.Button button) {
+        var label = PaperDialogPresenter.label(button.label(),button.detail()).shadowColor(ShadowColor.none());
+        var hint = button.tooltip() == null ? null : button.tooltip().shadowColor(ShadowColor.none());
+        return new DialogModel.Button(label,hint,button.role(),button.tone(),button.icon(),null);
+    }
+
     private static DialogModel nativeText(DialogModel model) {
+        if (!isForm(model)) {
+            var body = PaperDialogPresenter.body(model).stream()
+                    .map(line -> model.theme() == null ? line : line.colorIfAbsent(TextColor.color(model.theme().text())))
+                    .map(line -> line.shadowColor(ShadowColor.none())).toList();
+            return new DialogModel(model.title(),body,model.inputs(),
+                    model.buttons().stream().map(PanelPresenter::nativeButton).toList(),
+                    model.exit() == null ? null : nativeButton(model.exit()),model.kind(),model.escapeCloses(),
+                    model.icon(),null,null,model.columns(),model.theme());
+        }
         if (model.theme() == null) return model;
         var ink = TextColor.color(model.theme().text());
         var body = model.body().stream().map(line -> line.colorIfAbsent(ink)).toList();

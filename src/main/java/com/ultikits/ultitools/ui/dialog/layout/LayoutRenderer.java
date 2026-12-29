@@ -35,6 +35,7 @@ public final class LayoutRenderer {
     private int shift;
     private final boolean animations;
     private boolean control;
+    private long windowBytes;
 
     private final Set<Component> clipped = new LinkedHashSet<>();
 
@@ -72,11 +73,33 @@ public final class LayoutRenderer {
     }
 
     private <A> Component control(Node<A> node, BuildScope scope, List<A> actions, int width, int height, boolean outside) {
+        return control(node,scope,actions,width,height,outside,null);
+    }
+
+    /** The native title anchors the plate independently of the scroll position. */
+    public Component windowPlate(com.ultikits.ultitools.ui.layout.Style style, Theme theme) {
+        var row = new LayoutRow(sprites,0,false);
+        new PlatePaint(this,style,theme,18,-4,22,5,row).paint();
+        return row.finish();
+    }
+
+    /** A native window can encode a whole flat row with a few pre-baked glyphs. */
+    public Component window(Node<Void> node, BuildScope scope, int width,
+                            java.util.function.Function<List<DrawCommand>,Component> compact) {
+        var value = control(node,scope,null,width,20,false,compact);
+        if (compact == null && (windowBytes += bytes(value)) > 262144)
+            throw new Failure("size","Window controls exceed 256 KiB");
+        return value;
+    }
+
+    private <A> Component control(Node<A> node, BuildScope scope, List<A> actions, int width, int height,
+                                  boolean outside, java.util.function.Function<List<DrawCommand>,Component> compact) {
         var style = com.ultikits.ultitools.ui.layout.Style.builder().width(width).height(height);
         if (outside) style.fill(scope.theme().surface()).border(scope.theme().border());
         var slot = Node.<A>stack(288,height,List.of(Node.at((288-width)/2,0,
                 Node.box(style.build(),node))));
         var drawing = Drawing.record(slot,scope,height);
+        if (compact != null) return compact.apply(drawing.commands());
         if (actions != null) {
             if (drawing.actions().size() != 1) throw new Failure("control", "Expected one action per form button");
             actions.add(drawing.actions().getFirst());

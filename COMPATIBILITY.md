@@ -1167,7 +1167,7 @@ As of 7.15.0, module authors and plugins using `UltiToolsAPI.connect(this)` can 
 the first applicable rule wins.
 
 1. The theme set on this view wins. A `FormPage` starts with its form's declaration.
-2. The four dialogs inherit the most recent component page's palette in the same
+2. The four dialogs inherit the most recent component page's theme in the same
    `UiPage` session. A waiting notice or another dialog does not replace that source.
 3. Use the server's valid `dialog-panel.colors` entries. Each standalone dialog key
    overrides its own dark default. Component pages apply the supplied colors to
@@ -1202,6 +1202,17 @@ A configured `danger-button` never sets
 card backgrounds. An explicit or inherited theme supplies `surface` to both button
 backgrounds. If component text contrast falls below 3:1, the warning identifies
 the foreground and the panel or button background. The configured colors still apply.
+
+Packed `Choice`, `Confirm` and `Notice` dialogs use the page theme's `LayoutPart.TITLE`,
+`LayoutPart.PLATE`, `ButtonPart.BODY` and `ButtonPart.LABEL`. A separate exit action also
+uses `LayoutPart.LEAVE`. The plate's fill and border continue down the scrolling sheet.
+The title band supports the plate's corner radii, shadow and border width. Packed
+titles, body text, button labels and tooltips suppress the client's default text shadow.
+The default title is centered. Each native button keeps its tone stripe and right-aligned detail
+unless its content is replaced. Button state carries the original name, tone and
+zero-based position (−1 for the exit). Replacing the visual never changes the answer.
+If a part fails, cannot be measured or exceeds the slot, the dialog falls back before
+display. Without the pack the original dialog bypasses these callbacks entirely.
 
 On a themed panel with native controls, uncolored body lines, summary, status,
 text labels and toggle labels take the theme text color. Sliders and single-choice

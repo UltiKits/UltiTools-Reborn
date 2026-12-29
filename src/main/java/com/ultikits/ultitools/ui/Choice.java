@@ -101,7 +101,8 @@ public final class Choice<T> implements UiIntent<T> {
 
         private Builder(Text title) { this.title = title; }
 
-        /** Overrides the previous component page and server colors for this dialog.
+        /** Overrides the inherited theme and server colors for this dialog.
+         * Packed dialogs apply title, plate, button and exit parts before display.
          * Requires the panel pack. Example: {@code builder.theme(Theme.LIGHT)}.
          * @since 7.15.0 */
         @ApiStatus.Experimental

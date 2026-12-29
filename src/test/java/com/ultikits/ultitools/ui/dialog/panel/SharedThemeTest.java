@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.util.*;
 import java.util.logging.Logger;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.ShadowColor;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
@@ -181,7 +182,9 @@ class SharedThemeTest {
                     .containsExactly(color,color,color,original.color());
             assertThat(rendered.inputs()).extracting(field -> field.label().color())
                     .containsExactly(color,color,null,null);
-            assertThat(sent.getValue().body()).containsExactly(line.color(color));
+            assertThat(sent.getValue().body()).containsExactly(line.color(color).shadowColor(ShadowColor.none()));
+            assertThat(sent.getValue().buttons()).allSatisfy(button ->
+                    assertThat(button.label().shadowColor()).isEqualTo(ShadowColor.none()));
         }
     }
 }
