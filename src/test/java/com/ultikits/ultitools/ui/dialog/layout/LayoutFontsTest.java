@@ -65,5 +65,8 @@ class LayoutFontsTest {
         }
         var time = fonts.runs("3:45\u202fPM", FontSize.BODY, true, 0);
         assertEquals("\u202f", time.get(1).text());
+        assertEquals(20, time.get(1).advance4());
+        int plain = fonts.runs("3:45\u202fPM", FontSize.BODY, false, 0).stream().mapToInt(LayoutFonts.Run::advance4).sum();
+        assertEquals(plain + 1, time.stream().mapToInt(LayoutFonts.Run::advance4).sum());
     }
 }

@@ -5,6 +5,7 @@ import com.ultikits.ultitools.ui.dialog.panel.PanelPack;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.awt.image.BufferedImage;
 import javax.imageio.ImageIO;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import net.kyori.adventure.key.Key;
@@ -12,9 +13,20 @@ import org.jetbrains.annotations.ApiStatus;
 
 @ApiStatus.Internal
 public final class LayoutSprites {
-    static final String ROOT = "assets/ultitools/", BASE = "l" + PanelPack.VERSION + "/";
+    static final String ROOT = "assets/ultitools/";
+    static final String BASE = "l" + PanelPack.VERSION + "/";
     private static final String PREFIX = "ultitools.l" + PanelPack.VERSION + ".";
     public static final LayoutSprites INSTANCE = new LayoutSprites(LayoutAssets::register);
+
+    private final Map<String,Item> items = new TreeMap<>();
+    private final Map<String,ObjectTile> objects = new TreeMap<>();
+    private final Map<String,byte[]> contributions = new TreeMap<>();
+    private final Map<String, Cell> cells = new TreeMap<>();
+    private final Map<String, Sheet> sheets = new TreeMap<>();
+    private final Map<String, List<String>> runs = new TreeMap<>();
+    private final Map<String, String> glyphs = new HashMap<>();
+    private final Map<String, String> keys = new HashMap<>();
+    private final Map<String, byte[]> images = new TreeMap<>();
 
     @ApiStatus.Internal
     public sealed interface Paint permits Tile, ObjectTile { int advance4(); }
@@ -27,16 +39,19 @@ public final class LayoutSprites {
     @ApiStatus.Internal
     private record Sheet(String file, int height, int ascent, int count, int cols, List<String> ids) {}
     @ApiStatus.Internal private record Item(int index, int width) {}
-    private final Map<String,Item> items = new TreeMap<>();
-    private final Map<String,ObjectTile> objects = new TreeMap<>();
-    private final Map<String,byte[]> contributions = new TreeMap<>();
-    private final Map<String, Cell> cells = new TreeMap<>();
-    private final Map<String, Sheet> sheets = new TreeMap<>();
-    private final Map<String, List<String>> runs = new TreeMap<>();
-    private final Map<String, String> glyphs = new HashMap<>(), keys = new HashMap<>();
-    private final Map<String, byte[]> images = new TreeMap<>();
 
     LayoutSprites(java.util.function.Consumer<LayoutSprites> register) {
+        registerDefaults();
+        register.accept(this);
+        if (cells.size() > 0x17ff) throw new IllegalArgumentException("Sprite range exhausted");
+        cells.keySet().forEach(id -> glyphs.put(id, Character.toString(0xe000 + glyphs.size())));
+        runs.forEach(this::addRun);
+        if (!Collections.disjoint(objects.keySet(),cells.keySet()) || !Collections.disjoint(items.keySet(),cells.keySet())
+                || !Collections.disjoint(objects.keySet(),items.keySet())) throw new IllegalArgumentException("Duplicate sprite");
+        cells.keySet().forEach(id -> keys.put(id, PREFIX + Integer.toString(keys.size(),36)));
+    }
+
+    private void registerDefaults() {
         for (int h = 1; h <= 128; h *= 2) {
             for (int w = 1; w <= 128; w *= 2) {
                 String size = w + "x" + h;
@@ -58,21 +73,16 @@ public final class LayoutSprites {
             String[] parts = line.split(" ");
             items.put("item16/"+parts[0],new Item(items.size(),Integer.parseInt(parts[1])));
         }
-        register.accept(this);
-        if (cells.size() > 0x17ff) throw new IllegalArgumentException("Sprite range exhausted");
-        cells.keySet().forEach(id -> glyphs.put(id, Character.toString(0xe000 + glyphs.size())));
-        runs.forEach((id, parts) -> {
-            Cell first = cells.get(parts.getFirst());
-            for (String part : parts) {
-                Cell c = cells.get(part);
-                if (c == null || c.count != 9 || c.w != first.w || c.h != first.h || c.advance == 0)
-                    throw new IllegalArgumentException(id);
-            }
-            add(id, new Cell(first.w, first.h, 0, first.start, 9));
-        });
-        if (!Collections.disjoint(objects.keySet(),cells.keySet()) || !Collections.disjoint(items.keySet(),cells.keySet())
-                || !Collections.disjoint(objects.keySet(),items.keySet())) throw new IllegalArgumentException("Duplicate sprite");
-        cells.keySet().forEach(id -> keys.put(id, PREFIX + Integer.toString(keys.size(),36)));
+    }
+
+    private void addRun(String id, List<String> parts) {
+        Cell first = cells.get(parts.getFirst());
+        for (String part : parts) {
+            Cell c = cells.get(part);
+            if (c == null || c.count != 9 || c.w != first.w || c.h != first.h || c.advance == 0)
+                throw new IllegalArgumentException(id);
+        }
+        add(id, new Cell(first.w, first.h, 0, first.start, 9));
     }
 
     private void add(String id, Cell cell) {
@@ -115,8 +125,7 @@ public final class LayoutSprites {
 
     /** Relative PNG under dialog-assets, empty identifiers skip cells. */
     void registerAtlas(String path, int cellPx, int size, List<String> ids) {
-        if (!keys.isEmpty() || !path.matches("[a-z0-9_-]+/[a-z0-9_/-]+[.]png") || size < 1 || size > 255 || cellPx < 1 || cellPx > 256)
-            throw new IllegalArgumentException(path);
+        validateAtlas(path, cellPx, size);
         byte[] png = asset(path);
         try {
             var image = ImageIO.read(new MemoryCacheImageInputStream(new ByteArrayInputStream(png)));
@@ -127,13 +136,23 @@ public final class LayoutSprites {
             int start = Math.max(0,7-size);
             for (int i=0; i<ids.size(); i++) {
                 if (ids.get(i).isEmpty()) continue;
-                int right = 0;
-                for (int y=0; y<cellPx; y++) for (int x=cellPx-1; x>=right; x--)
-                    if (image.getRGB(i%cols*cellPx+x,i/cols*cellPx+y) >>> 24 != 0) right = x+1;
+                int right = rightEdge(image, i%cols*cellPx, i/cols*cellPx, cellPx);
                 add(ids.get(i), new Cell(size,size,Math.round(right*((float)size/cellPx))+1,start,9));
             }
             sheets.put("@"+path,new Sheet(path,size,7-start,9,cols,List.copyOf(ids)));
         } catch (IOException e) { throw new UncheckedIOException(e); }
+    }
+
+    private void validateAtlas(String path, int cellPx, int size) {
+        if (!keys.isEmpty() || !path.matches("[a-z0-9_-]+/[a-z0-9_/-]+[.]png") || size < 1 || size > 255 || cellPx < 1 || cellPx > 256)
+            throw new IllegalArgumentException(path);
+    }
+
+    private static int rightEdge(BufferedImage image, int left, int top, int cellPx) {
+        int right = 0;
+        for (int y=0; y<cellPx; y++) for (int x=cellPx-1; x>=right; x--)
+            if (image.getRGB(left+x,top+y) >>> 24 != 0) right = x+1;
+        return right;
     }
 
     private static boolean raised(String id) {
@@ -166,10 +185,11 @@ public final class LayoutSprites {
     /** Signed quarter pixels. Apply each translation in order without bold. */
     public List<Tile> move4(int distance4) {
         var result = new ArrayList<Tile>();
-        while (distance4 != 0) {
-            int d = distance4/4 == 0 ? distance4 : 4*Math.clamp(distance4/4,-326,326);
+        int remaining = distance4;
+        while (remaining != 0) {
+            int d = remaining/4 == 0 ? remaining : 4*Math.clamp(remaining/4,-326,326);
             result.add(new Tile(Key.key("ultitools",BASE+"m"),PREFIX+"m."+d,d,0,0));
-            distance4 -= d;
+            remaining -= d;
         }
         return result;
     }
@@ -207,26 +227,28 @@ public final class LayoutSprites {
             }
             lang.put(keys.get(id),line.toString());
         });
-        for (int n : new int[]{-4,0,1,2,3,4,5,6,7,8}) {
-            var providers = new ArrayList<Object>();
-            if (!backs.isEmpty()) providers.add(new TreeMap<>(Map.of("type","space","advances",backs)));
-            for (var entry : sheets.entrySet()) {
-                Sheet s = entry.getValue();
-                if (n < 0 ? !raised(entry.getKey()) : n >= s.count) continue;
-                if (s.ascent-n > s.height) throw new IllegalArgumentException(s.file);
-                var rows = new ArrayList<String>();
-                var row = new StringBuilder();
-                for (String id : s.ids) {
-                    row.append(id.isEmpty() ? "\0" : glyphs.get(id));
-                    if (row.length() == s.cols) { rows.add(row.toString()); row.setLength(0); }
-                }
-                providers.add(new TreeMap<>(Map.of("type","bitmap","file","ultitools:"+BASE+s.file,
-                        "height",s.height,"ascent",s.ascent-n,"chars",rows)));
-            }
-            font(files,"g"+n,providers);
-        }
+        for (int n : new int[]{-4,0,1,2,3,4,5,6,7,8}) writeFont(files, backs, n);
         contributions.forEach((path,bytes) -> {
             if (files.putIfAbsent(path,bytes.clone()) != null) throw new IllegalArgumentException(path);
         });
+    }
+
+    private void writeFont(Map<String,byte[]> files, Map<String,Integer> backs, int n) {
+        var providers = new ArrayList<Object>();
+        if (!backs.isEmpty()) providers.add(new TreeMap<>(Map.of("type","space","advances",backs)));
+        for (var entry : sheets.entrySet()) {
+            Sheet s = entry.getValue();
+            if (n < 0 ? !raised(entry.getKey()) : n >= s.count) continue;
+            if (s.ascent-n > s.height) throw new IllegalArgumentException(s.file);
+            var rows = new ArrayList<String>();
+            var row = new StringBuilder();
+            for (String id : s.ids) {
+                row.append(id.isEmpty() ? "\0" : glyphs.get(id));
+                if (row.length() == s.cols) { rows.add(row.toString()); row.setLength(0); }
+            }
+            providers.add(new TreeMap<>(Map.of("type","bitmap","file","ultitools:"+BASE+s.file,
+                    "height",s.height,"ascent",s.ascent-n,"chars",rows)));
+        }
+        font(files,"g"+n,providers);
     }
 }
