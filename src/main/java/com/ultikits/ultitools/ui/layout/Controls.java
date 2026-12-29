@@ -8,23 +8,26 @@ import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.IntFunction;
 import org.jetbrains.annotations.ApiStatus;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Stateless controls for module and connected plugin pages. Pass the current value on each
  * build. Action factories must be pure: layout can call them repeatedly before any click.
+ * Pass a null action factory to disable the entire control. For two controls side by side,
+ * wrap each in {@code Node.fill} so each receives its share of the row width.
  * Disabled controls and already selected choices have no action. Labels use one line with
  * ellipsis, keeping the full name on each target. Allow room for all numeric positions.
  * <pre>{@code
  * var names = List.of(Text.plain("Home"), Text.plain("Shop"));
  * var count = Text.plain("Tickets");
  * Node<String> body = Node.column(2,
- *     Controls.tabs(names, 0, true, i -> "tab" + i),
- *     Controls.pages(1, 5, true, i -> "page" + i),
- *     Controls.stepper(count, 2, 1, 5, true, n -> "count" + n),
- *     Controls.quantityBar(count, 2, 1, 5, true, n -> "count" + n),
- *     Controls.toggle(Text.plain("Music"), true, true, b -> "music" + b),
- *     Controls.checkbox(Text.plain("Gift"), false, true, b -> "gift" + b),
- *     Controls.radio(names, 1, true, i -> "destination" + i));
+ *     Controls.tabs(names, 0, i -> "tab" + i),
+ *     Controls.pages(1, 5, i -> "page" + i),
+ *     Controls.stepper(count, 2, 1, 5, n -> "count" + n),
+ *     Controls.quantityBar(count, 2, 1, 5, n -> "count" + n),
+ *     Controls.toggle(Text.plain("Music"), true, b -> "music" + b),
+ *     Controls.checkbox(Text.plain("Gift"), false, b -> "gift" + b),
+ *     Controls.radio(names, 1, i -> "destination" + i));
  * }</pre>
  * @since 7.15.0
  */
@@ -33,40 +36,47 @@ public final class Controls {
     private Controls() {}
 
     /** Horizontal tabs with a zero-based selected index.
+     * @throws IllegalArgumentException if the index does not identify a tab
      * @since 7.15.0 */
     @ApiStatus.Experimental
-    public static <A> UiComponent<A> tabs(List<Text> names, int selected, boolean enabled, IntFunction<A> action) {
-        return choices(List.copyOf(names), selected, enabled, action, false);
+    public static <A> UiComponent<A> tabs(List<Text> names, int selected, @Nullable IntFunction<A> action) {
+        return choices(List.copyOf(names), selected, action, false);
     }
 
-    /** Vertical single-choice list with a zero-based selected index.
+    /** Vertical single-choice list with a zero-based selected index or -1 for no selection.
+     * @throws IllegalArgumentException if the index is neither -1 nor a valid choice
      * @since 7.15.0 */
     @ApiStatus.Experimental
-    public static <A> UiComponent<A> radio(List<Text> names, int selected, boolean enabled, IntFunction<A> action) {
-        return choices(List.copyOf(names), selected, enabled, action, true);
+    public static <A> UiComponent<A> radio(List<Text> names, int selected, @Nullable IntFunction<A> action) {
+        return choices(List.copyOf(names), selected, action, true);
     }
 
-    /** Previous and next page, numbered from one through total.
+    /** Previous and next page, numbered from one. Totals below one count as one page.
+     * The current page is clamped to the nearest available page.
      * @since 7.15.0 */
     @ApiStatus.Experimental
-    public static <A> UiComponent<A> pages(int page, int total, boolean enabled, IntFunction<A> action) {
-        return adjust(message("page"), page, 1, total, enabled, action, true);
+    public static <A> UiComponent<A> pages(int page, int total, @Nullable IntFunction<A> action) {
+        int last = Math.max(1, total);
+        return adjust(message("page"), Math.clamp(page, 1, last), 1, last, action, true);
     }
 
     /** Decrease or increase by one within inclusive bounds.
+     * @throws IllegalArgumentException if value is outside [min, max] or min exceeds max
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public static <A> UiComponent<A> stepper(Text name, int value, int min, int max,
-                                             boolean enabled, IntFunction<A> action) {
-        return adjust(name, value, min, max, enabled, action, false);
+                                             @Nullable IntFunction<A> action) {
+        return adjust(name, value, min, max, action, false);
     }
 
     /** One numbered segment per integer, including both endpoints. Use a stepper for large ranges.
+     * @throws IllegalArgumentException if value is outside [min, max] or min exceeds max
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public static <A> UiComponent<A> quantityBar(Text name, int value, int min, int max,
-                                                 boolean enabled, IntFunction<A> action) {
-        check(value, min, max);
+                                                 @Nullable IntFunction<A> action) {
+        check("quantityBar", value, min, max);
+        boolean enabled = action != null;
         return (View<A>) (scope, plain) -> {
             long count = (long) max - min + 1;
             int digits = Math.max(width(scope, min), width(scope, max));
@@ -82,7 +92,9 @@ public final class Controls {
                 if (!plain) {
                     int color = enabled && n <= value ? scope.theme().accent() : scope.theme().border();
                     int segment = (scope.width() + 2) / (int) count - 2;
-                    cell = Node.column(1, cell, block(segment, selected ? 4 : 2, color));
+                    Node<A> mark = block(segment, selected ? 4 : 2, color);
+                    cell = Node.column(1, cell, new Node.Stack<>(segment, 4,
+                            List.of(new Node.At<>(0, selected ? 0 : 1, mark))));
                 }
                 cells.add(Node.fill(link(target, enabled && !selected ? action.apply(n) : null,
                         enabled && !selected, cell)));
@@ -94,15 +106,15 @@ public final class Controls {
     /** Two-position switch. The action receives the opposite value.
      * @since 7.15.0 */
     @ApiStatus.Experimental
-    public static <A> UiComponent<A> toggle(Text name, boolean on, boolean enabled, Function<Boolean, A> action) {
-        return binary(name, on, enabled, action, true);
+    public static <A> UiComponent<A> toggle(Text name, boolean on, @Nullable Function<Boolean, A> action) {
+        return binary(name, on, action, true);
     }
 
     /** Independent check mark. The action receives the opposite value.
      * @since 7.15.0 */
     @ApiStatus.Experimental
-    public static <A> UiComponent<A> checkbox(Text name, boolean checked, boolean enabled, Function<Boolean, A> action) {
-        return binary(name, checked, enabled, action, false);
+    public static <A> UiComponent<A> checkbox(Text name, boolean checked, @Nullable Function<Boolean, A> action) {
+        return binary(name, checked, action, false);
     }
 
     private interface View<A> extends UiComponent<A> {
@@ -115,9 +127,9 @@ public final class Controls {
         default Node<A> buildPlain(BuildScope scope) { return render(scope, true); }
     }
 
-    private static <A> View<A> choices(List<Text> names, int selected, boolean enabled,
-                                        IntFunction<A> action, boolean radio) {
-        check(selected, 0, names.size() - 1);
+    private static <A> View<A> choices(List<Text> names, int selected, @Nullable IntFunction<A> action, boolean radio) {
+        boolean enabled = action != null;
+        check(radio ? "radio" : "tabs", selected, radio && !names.isEmpty() ? -1 : 0, names.size() - 1);
         return (scope, plain) -> {
             requireWidth(scope, radio ? 32 : names.size() * 22L - 2, radio ? "radio" : "tabs");
             List<Node<A>> items = new ArrayList<>();
@@ -141,10 +153,11 @@ public final class Controls {
     }
 
     private static <A> View<A> adjust(Text name, int value, int min, int max,
-                                      boolean enabled, IntFunction<A> action, boolean pages) {
-        check(value, min, max);
+                                      @Nullable IntFunction<A> action, boolean pages) {
+        boolean enabled = action != null;
+        check("stepper", value, min, max);
         return (scope, plain) -> {
-            String title = resolve(scope, name);
+            String title = pages ? translated(scope, name, "Page") : resolve(scope, name);
             String number = pages ? value + "/" + max : Integer.toString(value);
             Text left = Text.plain(pages ? "<" : "-");
             Text right = Text.plain(pages ? ">" : "+");
@@ -168,13 +181,13 @@ public final class Controls {
     }
 
     private static String binaryState(BuildScope scope, boolean toggle, boolean value, boolean plain) {
-        if (toggle) { return resolve(scope, message(value ? "switch_on" : "switch_off")); }
+        if (toggle) { return translated(scope, message(value ? "switch_on" : "switch_off"), value ? "On" : "Off"); }
         if (plain) { return status(scope, value); }
         return value ? "[x]" : "[ ]";
     }
 
-    private static <A> View<A> binary(Text name, boolean value, boolean enabled,
-                                      Function<Boolean, A> action, boolean toggle) {
+    private static <A> View<A> binary(Text name, boolean value, @Nullable Function<Boolean, A> action, boolean toggle) {
+        boolean enabled = action != null;
         return (scope, plain) -> {
             requireWidth(scope, 36, toggle ? "toggle" : "checkbox");
             Theme theme = scope.theme();
@@ -219,7 +232,12 @@ public final class Controls {
     }
 
     private static String status(BuildScope scope, boolean selected) {
-        return resolve(scope, message(selected ? "selected" : "unselected"));
+        return translated(scope, message(selected ? "selected" : "unselected"), selected ? "Selected" : "Unselected");
+    }
+
+    private static String translated(BuildScope scope, Text text, String fallback) {
+        String result = scope.resolve().apply(text);
+        return result.isBlank() ? fallback : result;
     }
 
     private static Text message(String key) {
@@ -240,7 +258,9 @@ public final class Controls {
         if (scope.width() < needed) { throw new IllegalArgumentException(control + " needs width " + needed); }
     }
 
-    private static void check(int value, int min, int max) {
-        if (value < min || value > max) { throw new IllegalArgumentException("Control value outside range"); }
+    private static void check(String control, int value, int min, int max) {
+        if (value < min || value > max) {
+            throw new IllegalArgumentException(control + " value " + value + " outside [" + min + ", " + max + "]");
+        }
     }
 }

@@ -18,11 +18,11 @@ class ControlsTest {
 
     @Test
     void boundariesNeverOfferInvalidActions() {
-        assertEquals(List.of("page2"), draw(Controls.pages(1, 2, true, n -> "page" + n)).actions());
-        assertEquals(List.of(1), draw(Controls.pages(2, 2, true, n -> n)).actions());
-        assertEquals(List.of(0), draw(Controls.stepper(NAME, -1, -1, 1, true, n -> n)).actions());
-        assertEquals(List.of(0), draw(Controls.stepper(NAME, 1, -1, 1, true, n -> n)).actions());
-        assertTrue(draw(Controls.pages(1, 1, true, n -> fail())).actions().isEmpty());
+        assertEquals(List.of("page2"), draw(Controls.pages(1, 2, n -> "page" + n)).actions());
+        assertEquals(List.of(1), draw(Controls.pages(2, 2, n -> n)).actions());
+        assertEquals(List.of(0), draw(Controls.stepper(NAME, -1, -1, 1, n -> n)).actions());
+        assertEquals(List.of(0), draw(Controls.stepper(NAME, 1, -1, 1, n -> n)).actions());
+        assertTrue(draw(Controls.pages(1, 1, n -> fail())).actions().isEmpty());
     }
 
     @Test
@@ -31,7 +31,7 @@ class ControlsTest {
             assertDoesNotThrow(() -> c.build(SCOPE));
             assertDoesNotThrow(() -> c.buildPlain(SCOPE));
         }
-        var tabs = Controls.tabs(ITEMS, 0, true, i -> "tab" + i);
+        var tabs = Controls.tabs(ITEMS, 0, i -> "tab" + i);
         var row = assertInstanceOf(Node.Flow.class, tabs.build(SCOPE));
         var second = assertInstanceOf(Node.Fill.class, row.children().get(1));
         var target = assertInstanceOf(Node.Target.class, second.child());
@@ -42,25 +42,25 @@ class ControlsTest {
 
     private static List<UiComponent<String>> controls(boolean enabled) {
         Text longName = Text.plain("数量 Count".repeat(40));
-        return List.of(Controls.tabs(ITEMS, 0, enabled, n -> "tab" + n),
-                Controls.radio(ITEMS, 0, enabled, n -> "radio" + n),
-                Controls.pages(2, 3, enabled, n -> "page" + n),
-                Controls.stepper(longName, 2, 1, 3, enabled, n -> "step" + n),
-                Controls.quantityBar(longName, 2, 1, 3, enabled, n -> "bar" + n),
-                Controls.toggle(longName, true, enabled, b -> "toggle" + b),
-                Controls.checkbox(longName, false, enabled, b -> "check" + b));
+        return List.of(Controls.tabs(ITEMS, 0, enabled ? n -> "tab" + n : null),
+                Controls.radio(ITEMS, 0, enabled ? n -> "radio" + n : null),
+                Controls.pages(2, 3, enabled ? n -> "page" + n : null),
+                Controls.stepper(longName, 2, 1, 3, enabled ? n -> "step" + n : null),
+                Controls.quantityBar(longName, 2, 1, 3, enabled ? n -> "bar" + n : null),
+                Controls.toggle(longName, true, enabled ? b -> "toggle" + b : null),
+                Controls.checkbox(longName, false, enabled ? b -> "check" + b : null));
     }
 
     @Test
     void plainBooleanAndRadioStateIsExplicit() {
-        var toggle = Controls.toggle(NAME, true, true, b -> b);
+        var toggle = Controls.toggle(NAME, true, b -> b);
         var target = assertInstanceOf(Node.Target.class, toggle.buildPlain(SCOPE));
         assertEquals(false, target.action());
         assertEquals(Text.plain("switch_on 数量 Count"), target.name());
-        var checked = Controls.checkbox(NAME, true, false, b -> fail());
+        var checked = Controls.checkbox(NAME, true, null);
         assertEquals(Text.plain("selected 数量 Count"),
                 assertInstanceOf(Node.Label.class, checked.buildPlain(SCOPE)).text());
-        var radio = Controls.radio(ITEMS, 0, true, i -> i);
+        var radio = Controls.radio(ITEMS, 0, i -> i);
         var list = assertInstanceOf(Node.Flow.class, radio.buildPlain(SCOPE));
         assertEquals(Text.plain("selected Home"),
                 assertInstanceOf(Node.Label.class, list.children().getFirst()).text());
@@ -68,10 +68,11 @@ class ControlsTest {
 
     @Test
     void invalidRangesAndImpossibleWidthsFailBeforeBuildingTargets() {
-        assertThrows(IllegalArgumentException.class, () -> Controls.pages(0, 3, true, n -> n));
-        assertThrows(IllegalArgumentException.class, () -> Controls.radio(ITEMS, 2, true, n -> n));
+        var error = assertThrows(IllegalArgumentException.class, () -> Controls.tabs(ITEMS, -1, n -> n));
+        assertEquals("tabs value -1 outside [0, 1]", error.getMessage());
+        assertThrows(IllegalArgumentException.class, () -> Controls.radio(ITEMS, 2, n -> n));
         assertThrows(IllegalArgumentException.class, () -> Controls.quantityBar(NAME, 0,
-                Integer.MIN_VALUE, Integer.MAX_VALUE, true, n -> fail()).build(SCOPE));
+                Integer.MIN_VALUE, Integer.MAX_VALUE, n -> fail()).build(SCOPE));
         var narrow = new BuildScope(Theme.DARK, 4, Locale.CHINA, SCOPE.measure(), SCOPE.resolve());
         for (var c : controls(true)) {
             assertThrows(IllegalArgumentException.class, () -> Drawing.record(c, narrow, Layout.CONTENT_HEIGHT));
@@ -105,13 +106,13 @@ class ControlsTest {
             for (var name : List.of(title, title.repeat(120))) {
                 Text text = Text.plain(name);
                 var names = List.of(Text.plain(zh ? "首页" : "Home"), text);
-                List<UiComponent<Integer>> all = List.of(Controls.tabs(names, 0, true, n -> n),
-                        Controls.pages(1, 2, true, n -> n),
-                        Controls.stepper(text, 1, 1, 5, true, n -> n),
-                        Controls.quantityBar(text, 1, 1, 5, true, n -> n),
-                        Controls.toggle(text, true, true, b -> 6),
-                        Controls.checkbox(text, false, true, b -> 7),
-                        Controls.radio(names, 0, true, n -> 8));
+                List<UiComponent<Integer>> all = List.of(Controls.tabs(names, 0, n -> n),
+                        Controls.pages(1, 2, n -> n),
+                        Controls.stepper(text, 1, 1, 5, n -> n),
+                        Controls.quantityBar(text, 1, 1, 5, n -> n),
+                        Controls.toggle(text, true, b -> 6),
+                        Controls.checkbox(text, false, b -> 7),
+                        Controls.radio(names, 0, n -> 8));
                 var packed = draw(Node.column(2, all), scope);
                 var plain = draw(Node.column(2, all.stream().map(c -> c.buildPlain(scope)).toList()), scope);
                 assertEquals(List.of(1, 2, 2, 2, 3, 4, 5, 6, 7, 8), packed.actions());
@@ -126,6 +127,35 @@ class ControlsTest {
                 }
             }
         }
+    }
+
+    @Test
+    void shrinkingListsAndUnselectedRadioOfferOnlyValidActions() {
+        assertEquals(List.of(1), draw(Controls.pages(9, 2, n -> n)).actions());
+        assertEquals(List.of(2), draw(Controls.pages(0, 3, n -> n)).actions());
+        assertTrue(draw(Controls.pages(9, 0, n -> fail())).actions().isEmpty());
+        assertEquals(List.of(0, 1), draw(Controls.radio(ITEMS, -1, n -> n)).actions());
+    }
+
+    @Test
+    void quantityNumbersShareOneBaseline() {
+        var rows = draw(Controls.quantityBar(NAME, 2, 1, 3, n -> n)).commands().stream()
+                .filter(DrawCommand.Line.class::isInstance).map(DrawCommand.Line.class::cast)
+                .filter(line -> line.text().matches("[123]")).map(DrawCommand.Line::y).toList();
+        assertEquals(3, rows.size());
+        assertEquals(1, rows.stream().distinct().count());
+    }
+
+    @Test
+    void blankFrameworkTranslationsKeepStateReadable() {
+        var blank = new BuildScope(Theme.LIGHT, SCOPE.width(), Locale.ENGLISH, SCOPE.measure(),
+                t -> t instanceof Text.Translated ? " " : SCOPE.resolve().apply(t));
+        for (var c : controls(true)) {
+            draw(c, blank);
+            draw(c.buildPlain(blank), blank);
+        }
+        var off = Controls.toggle(NAME, false, b -> b).buildPlain(blank);
+        assertEquals(Text.plain("Off 数量 Count"), assertInstanceOf(Node.Target.class, off).name());
     }
 
     private static String translated(String path, boolean zh) {
@@ -154,7 +184,8 @@ class ControlsTest {
                         scope.measure().width(l.text(), l.size(), l.bold()), l.size().pixels());
                 case DrawCommand.Hit h -> {
                     assertFalse(scope.resolve().apply(h.name()).isBlank());
-                    assertEquals(hits++, h.actionId());
+                    if (h.actionId() == null) { assertNotNull(h.hint()); }
+                    else { assertEquals(hits++, h.actionId()); }
                     yield h.rect();
                 }
                 default -> throw new AssertionError(command);

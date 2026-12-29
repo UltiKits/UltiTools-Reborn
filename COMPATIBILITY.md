@@ -936,9 +936,20 @@ code changes. Keep handling write refusals and I/O errors. A plugin's own file o
 As of 7.15.0, module authors and connected external plugins can opt into experimental
 `ui.layout.Controls` for tabs, pagination, steppers, discrete quantity bars, switches,
 checkboxes and radio choices. Pass the current value from page state and map available
-values to actions. Page numbers start at one, choice indices at zero. Disabled options
-and steps outside the bounds have no action. Existing dialogs need no changes and
-server operators have no new setup.
+values to actions. A null action factory disables the whole control. Selected choices
+and steps outside the bounds have no action. Page numbers clamp to the available
+range starting at one, with at least one page. Choice indices start at zero. Radio
+also accepts -1 for no selection. Invalid indices and out-of-range quantities throw
+`IllegalArgumentException`.
+
+As of 7.15.0, module authors and external plugin developers can compose a dialog page
+with the experimental `Layout` and record its commands and typed actions with `Drawing`.
+Earlier versions had no pixel layout API. The content area is 288 by 162 pixels. A panel
+title and any author footer count toward the height. A full-page title is separate.
+Recording an oversized component reports its path and the required and available space.
+Keep a default branch in switches over `UiIntent` to handle new subtypes such as `Layout`.
+Existing inventory interfaces and dialogs need no migration. Server owners need no
+configuration change to record layouts.
 
 As of 7.15.0, upgrading from 7.14.1 can add a resource pack prompt when players join
 the world. Once a non-form framework dialog has opened, the server remembers that use in
