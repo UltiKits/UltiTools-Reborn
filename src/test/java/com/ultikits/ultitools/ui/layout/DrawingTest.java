@@ -316,7 +316,7 @@ class DrawingTest {
         fails(() -> Style.builder().fill(0x01000000).build(), "fill", "0xRRGGBB");
         fails(() -> new Node.Sprite<>("plate/1", 1, 1, argb), "tint", "0xRRGGBB");
         fails(() -> new Node.Label<>(NAME, FontSize.BODY, argb, true, Node.Overflow.WRAP), "color", "0xRRGGBB");
-        fails(() -> new Theme(0, 0, 0, 0, 0, 0, 0, 0, 0, argb), "info", "0xRRGGBB");
+        fails(() -> Theme.builder().info(argb).build(), "info", "0xRRGGBB");
         assertEquals(Node.button(NAME, "open"), Node.button(NAME, "open"));
         fails(() -> Drawing.record(Node.button(NAME, "open"), scope(4), 8), "Target/Button/Box");
     }

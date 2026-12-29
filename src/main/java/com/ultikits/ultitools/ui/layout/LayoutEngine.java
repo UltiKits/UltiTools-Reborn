@@ -199,16 +199,26 @@ final class LayoutEngine<A> {
 
     private Tile box(Node.Box<A> box, int w, int h, String path) {
         Style s = box.style();
-        int outerW = s.width() == 0 ? w : fit(path, "width", s.width(), w);
-        int outerH = s.height() == 0 ? h : fit(path, "height", s.height(), h);
-        int pad = fit(path, "padding", 2L * s.padding(), Math.min(outerW, outerH));
-        Tile child = measure(box.child(), outerW - pad, outerH - pad, path, s.height() != 0);
-        int bw = s.width() == 0 ? child.w + pad : outerW;
-        int bh = s.height() == 0 ? child.h + pad : outerH;
-        return new Tile(bw, bh, (x, y) -> {
-            commands.add(new DrawCommand.Box(new Rect(x, y, bw, bh), s.fill(), s.border(), s.radius(), s.shadow()));
-            child.paint.at(x + s.padding(), y + s.padding());
+        int mx = fit(path, "marginLeft + marginRight", (long) s.marginLeft() + s.marginRight(), w);
+        int my = fit(path, "marginTop + marginBottom", (long) s.marginTop() + s.marginBottom(), h);
+        int outerW = limit(path, "width", s.width(), s.minWidth(), s.maxWidth(), w - mx);
+        int outerH = limit(path, "height", s.height(), s.minHeight(), s.maxHeight(), h - my);
+        int px = fit(path, "paddingLeft + paddingRight", (long) s.paddingLeft() + s.paddingRight(), outerW);
+        int py = fit(path, "paddingTop + paddingBottom", (long) s.paddingTop() + s.paddingBottom(), outerH);
+        Tile child = measure(box.child(), outerW - px, outerH - py, path, s.height() != 0);
+        int bw = s.width() == 0 ? Math.max(s.minWidth(), child.w + px) : outerW;
+        int bh = s.height() == 0 ? Math.max(s.minHeight(), child.h + py) : outerH;
+        return new Tile(bw + mx, bh + my, (x, y) -> {
+            var rect = new Rect(x + s.marginLeft(), y + s.marginTop(), bw, bh);
+            commands.add(new DrawCommand.Box(rect, s));
+            child.paint.at(rect.x() + s.paddingLeft(), rect.y() + s.paddingTop());
         });
+    }
+
+    private static int limit(String path, String axis, int fixed, int min, int max, int available) {
+        fit(path, axis.equals("width") ? "minWidth" : "minHeight", min, available);
+        if (fixed != 0) return fit(path, axis, fixed, available);
+        return max == 0 ? available : Math.min(available, max);
     }
 
     private static int offset(Node.Alignment align, int slack) {

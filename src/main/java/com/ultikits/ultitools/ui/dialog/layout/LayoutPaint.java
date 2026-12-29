@@ -46,9 +46,12 @@ final class LayoutPaint {
     void box(Box box) {
         var r = box.rect();
         if (r.width()==0 || r.height()==0) return;
-        if (box.shadow()) round(box,1,0x324059,false);
-        if (box.fill()!=null) round(box,0,box.fill(),false);
-        if (box.border()!=null && !box.border().equals(box.fill())) round(box,0,box.border(),true);
+        if (box.shadow()) round(box, box.shadowColor(), true, false);
+        if (box.fill()!=null) round(box, box.fill(), false, false);
+        if (box.border()!=null && box.borderWidth()>0
+                && (box.gradientEnd()!=null || !box.border().equals(box.fill()))) {
+            round(box, box.border(), false, true);
+        }
     }
 
     void flush() {
@@ -63,43 +66,99 @@ final class LayoutPaint {
         return radius-(int)Math.round(Math.sqrt(radius*radius-d*d));
     }
 
-    // Coalesce scan lines with identical spans. A radius-three button needs only three fill bands.
-    private void round(Box box, int delta, int tint, boolean outline) {
-        var rect = box.rect();
-        int x = rect.x()+delta;
-        int y = rect.y()+shift+delta;
-        int w = rect.width();
-        int h = rect.height();
-        int radius = Math.min(box.radius(),Math.min(w,h)/2);
-        // Bridge steps wider than one pixel on the first and last scan lines of a band.
-        if (outline) for (int edge=1; edge<radius; edge++) {
-            int inset = pad(radius,edge);
-            int gap = pad(radius,edge-1)-inset-1;
-            if (gap<=0) continue;
-            for (int top : new int[]{y+edge,y+h-1-edge}) {
-                band(x+inset+1,top,gap,1,tint);
-                band(x+w-inset-gap-1,top,gap,1,tint);
+    // Both paint and occlusion use the same pixel mask. Transpose for a left-to-right gradient.
+    private record Corners(int topLeft, int topRight, int bottomRight, int bottomLeft) {
+        static Corners of(Box b, boolean transpose) {
+            int max = Math.min(b.rect().width(), b.rect().height()) / 2;
+            int tr = Math.min(max, b.topRightRadius()), bl = Math.min(max, b.bottomLeftRadius());
+            return new Corners(Math.min(max, b.topLeftRadius()), transpose ? bl : tr,
+                    Math.min(max, b.bottomRightRadius()), transpose ? tr : bl);
+        }
+
+        int left(int y, int h) { return pad(topLeft,y) + pad(bottomLeft,h-1-y); }
+        int right(int y, int h) { return pad(topRight,y) + pad(bottomRight,h-1-y); }
+    }
+
+    static boolean covers(Box b, Rect r) {
+        var box = b.rect();
+        int top = r.y()-box.y(), bottom = top+r.height()-1;
+        int h = box.height();
+        if (top<0 || bottom>=h || bottom<top) return false;
+        var c = Corners.of(b,false);
+        return r.x()-box.x() >= Math.max(c.left(top,h), c.left(bottom,h))
+                && box.x()+box.width()-r.x()-r.width() >= Math.max(c.right(top,h), c.right(bottom,h));
+    }
+
+    private static int blend(int from, int to, int index, int last) {
+        int color = 0;
+        for (int shift=0; shift<=16; shift+=8) {
+            int a = (from >> shift) & 255, b = (to >> shift) & 255;
+            color |= ((a*(last-index) + b*index + last/2) / last) << shift;
+        }
+        return color;
+    }
+
+    // The two ends of a scan line, with an optional unpainted interval between them.
+    private record Span(int start, int end, int gapStart, int gapEnd, int tint) {}
+
+    private static Span span(Corners c, int w, int h, int i, int stroke, int tint, Integer gradientEnd) {
+        int left = c.left(i,h), right = w-c.right(i,h);
+        if (stroke>0 && i>=stroke && i<h-stroke && stroke<w) {
+            // Bridge vertical steps in the outline, including those wider than the stroke.
+            int a = Math.max(left+stroke, Math.max(c.left(i-stroke,h), c.left(i+stroke,h)));
+            int b = Math.min(right-stroke, w-Math.max(c.right(i-stroke,h), c.right(i+stroke,h)));
+            if (a<b) {
+                if (gradientEnd==null) return new Span(left,right,a,b,tint);
+                // A gradient only needs the hole inside the border. Keep interpolation relative
+                // to the original box so changing the stroke never shifts the colors.
+                return new Span(a,b,b,b,blend(tint,gradientEnd,i,h-1));
             }
         }
-        for (int i=0; i<h;) {
-            int inset = pad(radius,Math.min(i,h-1-i));
-            boolean sides = outline && i>0 && i<h-1;
-            int end = i+1;
-            while (end<h && (!outline || sides && end<h-1) && pad(radius,Math.min(end,h-1-end))==inset) end++;
-            if (sides) {
-                band(x+inset,y+i,1,end-i,tint);
-                band(x+w-1-inset,y+i,1,end-i,tint);
-            } else band(x+inset,y+i,w-2*inset,end-i,tint,delta==0);
-            i=end;
+        if (gradientEnd!=null) {
+            if (stroke>0) return new Span(0,0,0,0,0);
+            if (h>1) tint = blend(tint,gradientEnd,i,h-1);
+        }
+        return new Span(left,right,right,right,tint);
+    }
+
+    private void round(Box box, int tint, boolean shadow, boolean outline) {
+        var rect = box.rect();
+        Integer endColor = shadow || outline ? null : box.gradientEnd();
+        boolean transpose = endColor!=null && box.horizontalGradient();
+        var corners = Corners.of(box,transpose);
+        int w = transpose ? rect.height() : rect.width();
+        int h = transpose ? rect.width() : rect.height();
+        int x = rect.x() + (shadow ? box.shadowOffsetX() : 0);
+        int y = rect.y() + shift + (shadow ? box.shadowOffsetY() : 0);
+        int stroke = outline || endColor!=null && box.border()!=null ? box.borderWidth() : 0;
+        // Coalesce scan lines with identical spans. A radius-three button needs just three fill bands.
+        int start = 0;
+        Span line = span(corners,w,h,0,stroke,tint,endColor);
+        for (int i=1; i<=h; i++) {
+            Span next = i==h ? null : span(corners,w,h,i,stroke,tint,endColor);
+            if (line.equals(next)) continue;
+            if (transpose) {
+                band(x+start,y+line.start,i-start,line.end-line.start,line.tint,true);
+            } else {
+                band(x+line.start,y+start,line.gapStart-line.start,i-start,line.tint,!shadow);
+                if (line.gapEnd<line.end) band(x+line.gapEnd,y+start,line.end-line.gapEnd,i-start,line.tint,true);
+            }
+            line = next;
+            start = i;
         }
     }
 
-    // Opaque equal-color tiles can overlap at the right and bottom edges.
-    private void band(int x,int y,int width,int height,int tint) {
-        band(x,y,width,height,tint,true);
-    }
-
+    // Only shadows can extend outside the page. Preserve the one-pixel right and bottom overhang.
     private void band(int x,int y,int width,int height,int tint,boolean covers) {
+        if (!covers) {
+            int right = Math.min(x+width,CONTENT_WIDTH+1);
+            int bottom = Math.min(y+height,Math.min(CONTENT_HEIGHT,rows.length*9)+1);
+            x = Math.max(0,x);
+            y = Math.max(0,y);
+            width = right-x;
+            height = bottom-y;
+        }
+        if (width<=0 || height<=0) return;
         // Only shadows extend into the margin. Keep that strip independent of row zero.
         if (height>1 && y+height>CONTENT_HEIGHT) {
             band(x,y,width,height-1,tint,covers);

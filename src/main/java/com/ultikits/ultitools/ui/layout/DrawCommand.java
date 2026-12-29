@@ -16,8 +16,20 @@ public sealed interface DrawCommand {
     /** @since 7.15.0 */
     @ApiStatus.Experimental
     @ApiStatus.Internal
-    record Box(Rect rect, @Nullable Integer fill, @Nullable Integer border, int radius, boolean shadow)
-            implements DrawCommand {}
+    record Box(Rect rect, @Nullable Integer fill, @Nullable Integer gradientEnd, boolean horizontalGradient,
+               @Nullable Integer border, int borderWidth, int topLeftRadius, int topRightRadius,
+               int bottomRightRadius, int bottomLeftRadius, boolean shadow, int shadowColor,
+               int shadowOffsetX, int shadowOffsetY) implements DrawCommand {
+        public Box(Rect rect, Style s) {
+            this(rect, s.fill(), s.gradientEnd(), s.horizontalGradient(), s.border(), s.borderWidth(),
+                    s.topLeftRadius(), s.topRightRadius(), s.bottomRightRadius(), s.bottomLeftRadius(),
+                    s.shadow(), s.shadowColor(), s.shadowOffsetX(), s.shadowOffsetY());
+        }
+
+        public Box(Rect rect, @Nullable Integer fill, @Nullable Integer border, int radius, boolean shadow) {
+            this(rect, Style.builder().fill(fill).border(border).radius(radius).shadow(shadow).build());
+        }
+    }
     /** Adjacent characters with the same color and weight.
      * @since 7.15.0 */
     @ApiStatus.Experimental
