@@ -63,7 +63,7 @@ public final class PaperDialogPresenter implements DialogPresenter {
     private void showNative(Player viewer, DialogModel model, DialogTicket ticket, Component title, boolean packed) {
         DialogBase base = base(title, model.escapeCloses(), ticket)
                 .body(body(model).stream().map(line -> packed ? DialogBody.plainMessage(line, 300) : DialogBody.plainMessage(line)).toList())
-                .inputs(model.inputs().stream().map(field -> input(field, packed)).toList())
+                .inputs(model.inputs().stream().map(field -> input(field, packed, packed && model.kind()==DialogModel.Kind.MULTI_ACTION)).toList())
                 .build();
         if (packed && model.kind() == DialogModel.Kind.MULTI_ACTION) {
             var type = DialogType.multiAction(List.of(formButton(model.buttons().getFirst(), ticket)))
@@ -174,7 +174,7 @@ public final class PaperDialogPresenter implements DialogPresenter {
         return builder.build();
     }
 
-    private static DialogInput input(DialogModel.Input input, boolean packed) {
+    private static DialogInput input(DialogModel.Input input, boolean packed, boolean panel) {
         return switch (input) {
             case DialogModel.Text text -> text(text, packed);
             case DialogModel.Toggle toggle -> DialogInput.bool(toggle.key(), toggle.label()).initial(toggle.initial()).build();
@@ -182,13 +182,15 @@ public final class PaperDialogPresenter implements DialogPresenter {
                 var builder = DialogInput.singleOption(single.key(), single.label(), single.options().stream()
                     .map(option -> SingleOptionDialogInput.OptionEntry.create(option.id(),
                             label(option.display(), option.detail()), option.initial())).toList());
+                if (panel) builder.labelVisible(false);
                 if (packed) builder.width(FormPageInputs.WIDTH);
                 yield builder.build();
             }
             case DialogModel.Range range -> {
                 var builder = DialogInput.numberRange(range.key(), range.label(), range.start(), range.end())
                     .step(range.step()).initial(range.initial());
-                if (packed) builder.width(FormPageInputs.WIDTH);
+                if (panel) builder.width(128).labelFormat("%2$s%1$s");
+                else if (packed) builder.width(FormPageInputs.WIDTH);
                 yield builder.build();
             }
             default -> throw new IllegalArgumentException("Unsupported dialog input");

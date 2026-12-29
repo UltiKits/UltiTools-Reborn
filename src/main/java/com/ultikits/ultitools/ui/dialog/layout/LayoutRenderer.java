@@ -95,6 +95,10 @@ public final class LayoutRenderer {
             band(rows[0],-154,-153,dy,16,layout.theme().border());
             band(rows[0],153,154,dy,16,layout.theme().border());
             band(rows[0],-153,153,dy,16,layout.theme().background());
+            for (var command : drawing.commands()) {
+                if (command instanceof NativeControl c && c.input() instanceof com.ultikits.ultitools.ui.SliderInput)
+                    band(rows[0],78,134,c.rect().y()+6,16,0x243651);
+            }
         }
         var paint = new LayoutPaint(rows,sprites,shift);
         var errors = new StringJoiner(", ");

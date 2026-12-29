@@ -225,6 +225,7 @@ public final class LayoutSprites {
     public void write(Map<String,byte[]> files, Map<String,String> lang) {
         for (int i=0; i<items.size(); i++) lang.put(itemKey(i),Character.toString(0xe000+i));
         writeUnder(files,lang);
+        ControlSkin.write(files,lang);
         images.forEach((path,png) -> files.put(ROOT+"textures/"+BASE+path,png.clone()));
         glyphs.forEach((id,g) -> lang.put(keys.get(id),g));
         var advances = new TreeMap<String,Number>();

@@ -278,7 +278,7 @@ public final class DialogBackend implements UiBackend {
                 (role, response) -> {
                     if (role instanceof ButtonRole.Pick pick) answer.accept(frame.drawing.actions().get(pick.index()));
                     else if (submit != null && frame.layout.root() instanceof FormPage<?> root) {
-                        var result = answers.read(root.form(), role, response, ownerNames.apply(session));
+                        var result = answers.read(root.form(), role, response, ownerNames.apply(session), frame.layout.appearance()==Layout.Appearance.PANEL);
                         if (result.isCompleted()) submit.accept((FormResponse) result.value());
                         else callbacks.closed(CloseReason.PLAYER);
                     }

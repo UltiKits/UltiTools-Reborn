@@ -1,6 +1,8 @@
 package com.ultikits.ultitools.ui.dialog;
 
 import com.ultikits.ultitools.ui.Layout;
+import com.ultikits.ultitools.ui.dialog.layout.ControlSkin;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import com.ultikits.ultitools.ui.dialog.layout.LayoutFonts;
 import com.ultikits.ultitools.ui.dialog.panel.PanelLayout;
 import com.ultikits.ultitools.ui.layout.FontSize;
@@ -24,6 +26,11 @@ final class FormPageInputs {
         var hints = new ArrayList<Component>();
         var inputs = new ArrayList<DialogModel.Input>();
         for (var field : plain.inputs()) {
+            if (page.exit()!=null) {
+                var previous = inputs.isEmpty() ? null : plain.inputs().get(inputs.size()-1);
+                inputs.add(panel(field,previous,theme,hints));
+                continue;
+            }
             int available = switch (field) {
                 case DialogModel.Text _ -> WIDTH;
                 case DialogModel.Toggle _ -> WIDTH - 17 - 4;
@@ -44,7 +51,9 @@ final class FormPageInputs {
         if (!hints.isEmpty()) submit = new DialogModel.Button(submit.label(),
                 Component.join(net.kyori.adventure.text.JoinConfiguration.newlines(), hints), submit.role());
         if (page.exit() != null) {
-            submit = new DialogModel.Button(page.actions().getFirst().label(), submit.tooltip(), submit.role());
+            var skin = new ControlSkin(theme);
+            cover(skin,plain.inputs().getLast(),false);
+            submit = new DialogModel.Button(skin.finish().append(page.actions().getFirst().label()), submit.tooltip(), submit.role());
             leave = new DialogModel.Button(page.exit().label(), null, leave.role());
             checkSize(inputs, page, submit, leave);
             return new DialogModel(page.title(), List.of(page.body()), inputs, List.of(submit), leave,
@@ -53,6 +62,54 @@ final class FormPageInputs {
         checkSize(inputs, page, submit, leave);
         return new DialogModel(page.title(), List.of(page.body()), inputs, List.of(submit, leave), null,
                 DialogModel.Kind.CONFIRMATION, true);
+    }
+
+    private static void cover(ControlSkin skin, DialogModel.Input prior, boolean text) {
+        if (prior instanceof DialogModel.Text) skin.previousText(text);
+        if (prior instanceof DialogModel.Range) skin.previousSlider(text);
+    }
+
+    private static int width4(Component label) {
+        return advance(PlainTextComponentSerializer.plainText().serialize(label));
+    }
+
+    private static DialogModel.Input panel(DialogModel.Input field, DialogModel.Input prior, Theme theme, List<Component> hints) {
+        var label = caption(field.label(),field instanceof DialogModel.Range ? 44 : field instanceof DialogModel.Text ? WIDTH : 152,
+                TextColor.color(theme.text()),hints);
+        if (field instanceof DialogModel.Text text) {
+            var skin = new ControlSkin(theme);
+            cover(skin,prior,true);
+            return new DialogModel.Text(text.key(),skin.finish().append(label),text.initial(),text.maxLength(),text.maxLines());
+        }
+        if (field instanceof DialogModel.Range range) {
+            // Vanilla centers value + label. A negative advance centers the value at +106.
+            var skin = new ControlSkin(theme);
+            skin.text(-242,label,width4(label));
+            return new DialogModel.Range(range.key(),skin.finish().append(ControlSkin.move(-212)),
+                    range.start(),range.end(),range.step(),range.initial());
+        }
+        var options = field instanceof DialogModel.Toggle toggle
+                ? List.of(new DialogModel.Option("false",Component.empty(),!toggle.initial()),
+                          new DialogModel.Option("true",Component.empty(),toggle.initial()))
+                : ((DialogModel.Single)field).options();
+        var result = new ArrayList<DialogModel.Option>();
+        for (var option : options) {
+            var skin = new ControlSkin(theme);
+            cover(skin,prior,false);
+            // The A fixture sets info equal to accent to request the opaque comparison.
+            skin.face(theme.info()!=theme.accent());
+            skin.text(-130,label,width4(label));
+            if (field instanceof DialogModel.Toggle) skin.toggle(option.id().equals("true"));
+            else {
+                var color = TextColor.color(theme.accent());
+                var value = caption(PaperDialogPresenter.label(option.display(),option.detail()),76,color,hints);
+                skin.text(78-Math.round(width4(value)/8f),value,width4(value));
+                skin.text(26,caption(Component.text("<"),12,color,hints),advance("<"));
+                skin.text(124,caption(Component.text(">"),12,color,hints),advance(">"));
+            }
+            result.add(new DialogModel.Option(option.id(),skin.finish(),option.initial()));
+        }
+        return new DialogModel.Single(field.key(),label,result);
     }
 
     // Include native content that is absent from the canvas renderer's message budget.

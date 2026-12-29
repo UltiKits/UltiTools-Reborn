@@ -27,14 +27,14 @@ import org.jetbrains.annotations.Nullable;
  * An explicit fallback applies only on first display. If a validation retry cannot be drawn,
  * the original form reopens with the submitted values and error.
  * With no header or rules, both appearances fit three labeled text fields (33 pixels each),
- * or five toggles. Both appearances fit four sliders or choices.
+ * or four toggles (five in full mode). Both appearances fit four sliders or choices.
  * Native labels retain colors but use regular weight because they cannot overprint bold text.
  * Hover Submit for the full text of shortened labels. In panel mode Submit follows the
  * fields inside the panel and Leave stays in the footer. Full mode keeps both in the footer.
  * A panel adds 30 pixels after the fields. At 174 pixels of scroll space, a form without a
- * header or validation scrolls when 56 + 43 per text field + 30 per slider or choice + 27 per
- * toggle exceeds 174. Examples include three text fields, four sliders or choices, five toggles,
- * or a toggle with one text field and two sliders or two text fields and one slider.
+ * header or validation scrolls when 56 + 43 per text field + 30 per slider, choice or
+ * toggle exceeds 174. Examples include three text fields, four sliders or choices, four toggles,
+ * or a toggle with one text field and two sliders.
  * At 204 pixels all supported panels fit.
  * <pre>{@code
  * var note = TextInput.builder("note", Text.plain("Note")).build();
@@ -163,9 +163,9 @@ public final class FormPage<A> implements UiComponent<A> {
         }
     }
 
-    private static int height(FormInput<?> input) {
+    private int height(FormInput<?> input) {
         if (input instanceof TextInput) return LINE + 4 + HEIGHT;
-        return input instanceof ToggleInput ? CHECKBOX : HEIGHT;
+        return top==0 && input instanceof ToggleInput ? CHECKBOX : HEIGHT;
     }
 
     // A whole number of body lines, followed by the native gap. Reserve a line for validation.
@@ -192,7 +192,8 @@ public final class FormPage<A> implements UiComponent<A> {
         }
         for (var input : form.inputs()) {
             int height = height(input);
-            layers.add(new Node.At<>(5, y, new Node.NativeControl<>(input, width - 10, height)));
+            int w = top!=0 && input instanceof SliderInput ? 128 : width-10;
+            layers.add(new Node.At<>((width-w)/2, y, new Node.NativeControl<>(input, w, height)));
             y += height + GAP;
         }
         return new Node.Stack<>(width, y - GAP, layers);

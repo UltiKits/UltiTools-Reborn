@@ -152,9 +152,13 @@ class FormPageTest {
         var page = FormPage.of(fields.build(), r -> r).appearance(Layout.Appearance.FULL)
                 .header(Node.text(title), 18).build();
         assertEquals(153, draw(page).height());
-        var panel = draw(FormPage.of(fields.build(), r -> r).build());
-        assertEquals(List.of(28, 55, 82, 109, 136), controls(panel).stream().map(c -> c.rect().y()).toList());
-        var exact = draw(FormPage.of(fields.build(), r -> r).header(Node.text(title), 13).build());
+        assertThrows(IllegalArgumentException.class, () -> FormPage.of(fields.build(), r -> r).build());
+        var four = Form.builder(title);
+        for (int i=0; i<4; i++) four.input(ToggleInput.of("b"+i,title,false));
+        var panel = draw(FormPage.of(four.build(), r -> r).build());
+        assertTrue(controls(panel).stream().allMatch(c -> c.rect().width()==278 && c.rect().height()==20));
+        assertEquals(List.of(28, 58, 88, 118), controls(panel).stream().map(c -> c.rect().y()).toList());
+        var exact = draw(FormPage.of(fields.build(), r -> r).appearance(Layout.Appearance.FULL).header(Node.text(title), 27).build());
         assertEquals(Layout.CONTENT_HEIGHT, exact.height());
         var six = fields.input(ToggleInput.of("six", title, false)).build();
         assertTrue(assertThrows(IllegalArgumentException.class, () -> FormPage.of(six, r -> r).appearance(Layout.Appearance.FULL).build())

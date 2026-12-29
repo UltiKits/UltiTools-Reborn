@@ -75,7 +75,9 @@ class FormPageSessionTest implements DialogPresenter.Capture {
     private void submit(String value) {
         var response = mock(DialogResponseView.class);
         when(response.getText("i0")).thenReturn(value);
-        when(response.getBoolean("i1")).thenReturn(true);
+        if (frames.getLast().inputs().getLast() instanceof DialogModel.Single)
+            when(response.getText("i1")).thenReturn("true");
+        else when(response.getBoolean("i1")).thenReturn(true);
         now += 400_000_000L;
         for (int i=0; i<2; i++) ticket.accept(frames.getLast().buttons().getFirst().role(),response,viewer);
         fixture.advanceTicks(3);
@@ -94,7 +96,10 @@ class FormPageSessionTest implements DialogPresenter.Capture {
         var retry = frames.getLast();
         assertThat(retry.kind()).isEqualTo(first.kind());
         assertThat(((DialogModel.Text) retry.inputs().getFirst()).initial()).isEqualTo("x");
-        assertThat(((DialogModel.Toggle) retry.inputs().getLast()).initial()).isTrue();
+        if (packed) {
+            var toggle = (DialogModel.Single) retry.inputs().getLast();
+            assertThat(toggle.options().stream().filter(DialogModel.Option::initial).map(DialogModel.Option::id)).containsExactly("true");
+        } else assertThat(((DialogModel.Toggle) retry.inputs().getLast()).initial()).isTrue();
         assertThat(PlainTextComponentSerializer.plainText()
                 .serialize(retry.inputs().getLast().label())).isEqualTo("Note");
         submit("ok");
@@ -187,7 +192,7 @@ class FormPageSessionTest implements DialogPresenter.Capture {
         submit("x");
         var answer = mock(DialogResponseView.class);
         when(answer.getText("i0")).thenReturn("valid");
-        when(answer.getBoolean("i1")).thenReturn(false);
+        when(answer.getText("i1")).thenReturn("false");
         now += 299_000_000L;
         ticket.accept(role,answer,viewer);
         now += 1_000_000L;
