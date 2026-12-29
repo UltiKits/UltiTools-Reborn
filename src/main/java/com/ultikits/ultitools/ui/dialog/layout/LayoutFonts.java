@@ -2,7 +2,8 @@ package com.ultikits.ultitools.ui.dialog.layout;
 
 import com.ultikits.ultitools.ui.layout.FontSize;
 import com.ultikits.ultitools.ui.layout.TextMeasure;
-import java.util.List;
+import static com.ultikits.ultitools.ui.dialog.layout.LayoutSprites.*;
+import java.util.*;
 import net.kyori.adventure.key.Key;
 import org.jetbrains.annotations.ApiStatus;
 
@@ -19,12 +20,75 @@ public final class LayoutFonts implements TextMeasure {
         private static final long serialVersionUID = 1L;
     }
 
+    private final byte[] widths = asset("widths.bin");
+
     @Override public int width(String line, FontSize size, boolean bold) {
-        throw new UnsupportedOperationException();
+        return Math.ceilDiv(runs(line,size,bold,0).stream().mapToInt(Run::advance4).sum(),4);
     }
 
     /** dy is the signed distance from the nearest line center (-4..4). */
     public List<Run> runs(String line, FontSize size, boolean bold, int dy) {
-        throw new UnsupportedOperationException();
+        if (dy < -4 || dy > 4) throw new IllegalArgumentException("dy");
+        var result = new ArrayList<Run>();
+        var text = new StringBuilder();
+        int current = -1, advance = 0;
+        for (int i=0; i<line.length();) {
+            int cp = line.codePointAt(i);
+            i += Character.charCount(cp);
+            if (Character.isISOControl(cp) || cp == 0xa7) continue;
+            int type = Character.getType(cp), dir = Character.getDirectionality(cp);
+            if (dir == Character.DIRECTIONALITY_RIGHT_TO_LEFT || dir == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC
+                    || type == Character.NON_SPACING_MARK || type == Character.ENCLOSING_MARK
+                    || type == Character.COMBINING_SPACING_MARK || cp == 0x200d || cp == 0x200c) throw new Unmeasurable();
+            if (type == Character.FORMAT || type == Character.LINE_SEPARATOR || type == Character.PARAGRAPH_SEPARATOR) continue;
+            int plane = size.pixels()-3;
+            int width = cp < 65536 ? widths[plane*65536+cp] : 0;
+            if (width == 0 && cp < 65536) {
+                plane = 8;
+                width = widths[plane*65536+cp];
+            }
+            int extra = 4;
+            if (width == 0) {
+                plane = 0;
+                if (type == Character.PRIVATE_USE || cp >= 0x40000 || widths[cp] == 0) cp = 0x25a1;
+                if (widths[cp] < 0) extra = 2; // Unihex bold offset
+                width = 4*Math.abs(widths[cp]);
+            }
+            if (plane != current && !text.isEmpty()) {
+                result.add(run(text, current, advance, dy));
+                text.setLength(0);
+                advance = 0;
+            }
+            current = plane;
+            text.appendCodePoint(cp);
+            advance += width + (bold ? extra : 0);
+        }
+        if (!text.isEmpty()) result.add(run(text,current,advance,dy));
+        return result;
+    }
+
+    private static Run run(StringBuilder text, int plane, int advance, int dy) {
+        int shift = switch (plane) { case 0 -> 0; case 8 -> dy/2*2; default -> dy; };
+        return new Run(text.toString(),Key.key("ultitools",BASE+"t"+plane+"_"+shift),advance,dy-shift);
+    }
+
+    public static Set<String> write(Map<String,byte[]> files) {
+        for (String name : List.of("OFL.txt","UNICODE.txt")) files.put(ROOT+name,asset(name));
+        var compressed = new TreeSet<String>();
+        for (String name : List.of("main.ttf","extra.ttf")) {
+            String path = ROOT+"font/"+BASE+name;
+            files.put(path,asset(name+".deflate"));
+            compressed.add(path);
+        }
+        for (int plane=4; plane<=8; plane++) {
+            int size = plane == 8 ? 8 : plane+3;
+            for (int d=-4; d<=4; d += plane == 8 ? 2 : 1) {
+                font(files,"t"+plane+"_"+d,List.of(new TreeMap<>(Map.of("type","ttf","size",size,"oversample",4,
+                        "shift",List.of(0,d-3+size*0.38),"file","ultitools:"+BASE+(plane == 8 ? "extra.ttf" : "main.ttf")))));
+            }
+        }
+        font(files,"t0_0",List.of("space","default","unifont").stream()
+                .map(id -> new TreeMap<>(Map.of("type","reference","id","minecraft:include/"+id))).toList());
+        return compressed;
     }
 }

@@ -18,6 +18,7 @@ final class LayoutEngine<A> {
     private final List<A> actions = new ArrayList<>();
     private boolean nativeControl;
     private boolean overlay;
+    private boolean panel;
     private Runnable popup;
     private int used;
     private int depth;
@@ -36,11 +37,12 @@ final class LayoutEngine<A> {
 
     Drawing<A> page(Layout<A> page) {
         int top = 0;
-        if (page.appearance() == Layout.Appearance.PANEL) {
+        panel = page.appearance() == Layout.Appearance.PANEL;
+        if (panel) {
             var title = new Node.Label<A>(page.title(), FontSize.TITLE, null, true, Node.Overflow.ELLIPSIS);
             Tile heading = measure(title, width, height, "title");
             heading.paint.at(0, 0);
-            top = heading.h + GAP;
+            top = fit("title", "height", Math.max(9, heading.h + GAP), height);
         }
         Tile footer = page.footer() == null ? null : measure(page.footer(), width, height - top, "footer");
         int reserved = footer == null ? 0 : fit("footer", "height", footer.h + GAP, height - top);
@@ -51,7 +53,7 @@ final class LayoutEngine<A> {
     }
 
     Drawing<A> record(Node<A> node) {
-        Tile tile = measure(node, width, height, "root");
+        Tile tile = measure(node, width, height, "root", true);
         tile.paint.at(0, 0);
         return finish(tile.h);
     }
@@ -63,13 +65,17 @@ final class LayoutEngine<A> {
     }
 
     private Tile measure(Node<A> node, int w, int h, String parent) {
+        return measure(node, w, h, parent, false);
+    }
+
+    private Tile measure(Node<A> node, int w, int h, String parent, boolean fixedHeight) {
         if (node == null) { throw new IllegalArgumentException(parent + " returned null from build"); }
         String path = parent + "/" + name(node);
         if (++depth > 64) { throw new IllegalArgumentException(path + " exceeds nesting depth 64 (recursive component?)"); }
         Tile tile = switch (node) {
             case UiComponent<A> component -> {
                 var local = new BuildScope(scope.theme(), w, scope.locale(), scope.measure(), scope.resolve());
-                yield measure(component.build(local), w, h, path);
+                yield measure(component.build(local), w, h, path, fixedHeight);
             }
             case Node.Flow<A> flow -> flow.direction() == Node.Direction.GRID
                     ? grid(flow, w, h, path) : linear(flow, w, h, path);
@@ -77,15 +83,16 @@ final class LayoutEngine<A> {
             case Node.Space<A> space -> new Tile(space.width(), space.height(), (x, y) -> {});
             case Node.Align<A> align -> {
                 Tile child = measure(align.child(), w, h, path);
-                yield new Tile(w, h, child.offset(offset(align.horizontal(), w - child.w),
-                        offset(align.vertical(), h - child.h)));
+                int slot = fixedHeight ? h : child.h;
+                yield new Tile(w, slot, child.offset(offset(align.horizontal(), w - child.w),
+                        offset(align.vertical(), slot - child.h)));
             }
             case Node.Box<A> box -> box(box, w, h, path);
             case Node.Label<A> label -> label(label, w, h, path);
             case Node.Icon<A> icon -> new Tile(icon.size(), icon.size(),
                     (x, y) -> commands.add(new DrawCommand.Icon(icon.icon(), x, y, icon.size())));
             case Node.Target<A> target -> {
-                Tile child = measure(target.child(), w, h, path);
+                Tile child = measure(target.child(), w, h, path, fixedHeight);
                 yield new Tile(child.w, child.h, (x, y) -> {
                     hit(new Rect(x, y, child.w, child.h), target.action(), target.name(), target.hint(), target.key());
                     child.paint.at(x, y);
@@ -138,7 +145,7 @@ final class LayoutEngine<A> {
             int top = menu.h <= below ? y + anchor.h : y - menu.h;
             popup = () -> {
                 used = Math.max(used, top + menu.h);
-                hit(new Rect(0, 0, width, height), layer.dismissAction(), layer.dismissName(), null, null);
+                hit(new Rect(0, 0, width, panel ? used : height), layer.dismissAction(), layer.dismissName(), null, null);
                 hit(new Rect(left, top, menu.w, menu.h), null, layer.dismissName(), null, null);
                 menu.paint.at(left, top);
             };
@@ -153,7 +160,7 @@ final class LayoutEngine<A> {
             String child = path + "[" + layers.size() + "]";
             fit(child, "x", at.x(), sw);
             fit(child, "y", at.y(), sh);
-            layers.add(measure(at.child(), sw - at.x(), sh - at.y(), child).offset(at.x(), at.y()));
+            layers.add(measure(at.child(), sw - at.x(), sh - at.y(), child, true).offset(at.x(), at.y()));
         }
         return group(sw, sh, layers);
     }
@@ -163,7 +170,7 @@ final class LayoutEngine<A> {
         int outerW = s.width() == 0 ? w : fit(path, "width", s.width(), w);
         int outerH = s.height() == 0 ? h : fit(path, "height", s.height(), h);
         int pad = fit(path, "padding", 2L * s.padding(), Math.min(outerW, outerH));
-        Tile child = measure(box.child(), outerW - pad, outerH - pad, path);
+        Tile child = measure(box.child(), outerW - pad, outerH - pad, path, s.height() != 0);
         int bw = s.width() == 0 ? child.w + pad : outerW;
         int bh = s.height() == 0 ? child.h + pad : outerH;
         return new Tile(bw, bh, (x, y) -> {
@@ -215,7 +222,8 @@ final class LayoutEngine<A> {
             for (int i = 0; i < count; i++) {
                 if (nodes.get(i) instanceof Node.Fill<A> fill) {
                     int share = shares[i] + (extra-- > 0 ? 1 : 0);
-                    Tile child = measure(fill.child(), row ? share : w, row ? h : share, path + "[" + i + "]/Fill");
+                    Tile child = measure(fill.child(), row ? share : w, row ? h : share,
+                            path + "[" + i + "]/Fill", !row);
                     parts[i] = new Tile(row ? share : child.w, row ? child.h : share, child.paint);
                 }
             }
