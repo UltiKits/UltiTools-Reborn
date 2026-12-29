@@ -68,8 +68,23 @@ public record LayoutHits(Map<Hit,List<Rect>> regions, Map<String,Integer> action
         // If a spare row is unavailable, extend a short first strip only through empty cells.
         if (drawing.height()+9>CONTENT_HEIGHT) {
             regions.replaceAll((hit, parts) -> parts.stream().map(r -> extend(grid,r)).toList());
+            omitShortDismissStrip(hits, regions);
         }
         return regions;
+    }
+
+    // LayoutEngine emits the outside action immediately before the popup's actionless, hintless blocker.
+    // Drop the strip after occlusion so no underlying target can reclaim those pixels.
+    private static void omitShortDismissStrip(List<Hit> hits, Map<Hit,List<Rect>> regions) {
+        for (int i=1; i<hits.size(); i++) {
+            var blocker = hits.get(i);
+            if (blocker.actionId()!=null || blocker.hint()!=null) continue;
+            regions.computeIfPresent(hits.get(i-1), (_, parts) -> {
+                var kept = parts.stream()
+                        .filter(r -> r.y()!=0 || r.height()!=blocker.rect().y() || !tooShort(r)).toList();
+                return kept.isEmpty() ? null : kept;
+            });
+        }
     }
 
     private static boolean tooShort(Rect r) {

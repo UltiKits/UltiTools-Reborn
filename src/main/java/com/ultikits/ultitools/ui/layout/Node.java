@@ -304,7 +304,8 @@ public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.
     /**
      * Only the anchor takes space in the parent. The popup uses the canvas bounds and paints last,
      * below the anchor if possible, otherwise above it. Align left unless the right edge would overflow,
-     * then align right. An outside click dismisses it. Only one overlay and no native controls may
+     * then align right. An outside click dismisses it. On pages 154 to 162 pixels tall with fewer than eight pixels
+     * above the popup, the thin strip above it ignores clicks. Only one overlay and no native controls may
      * appear on a canvas with a popup. Layout fails if neither alignment or neither side fits.
      * @since 7.15.0
      */
