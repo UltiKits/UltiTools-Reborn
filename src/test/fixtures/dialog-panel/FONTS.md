@@ -37,7 +37,7 @@ find "$out" -type f | while IFS= read -r file; do
 done
 ```
 
-There are 70 generated files. The two fonts and 48 item font definitions are raw
+There are 71 generated files. The two fonts and 48 item font definitions are raw
 DEFLATE streams followed by little-endian CRC32 and uncompressed length. The pack
 writer moves those fields into ZIP headers. All other entries are stored verbatim.
 `LayoutPackTest` verifies the unpacked fonts, metrics, bitmap cell bounds and item
@@ -51,13 +51,25 @@ released digests when bumping the content version.
   magnitude, and zero means unavailable. Five more planes hold quarter-pixel
   advances from FreeType at 4x resolution for the main face at 7 through 10 pixels
   and the extra face at 8 pixels. Round once after adding all runs.
-- The main face has 3,794 code points across nine shifts. The extra face adds
+- The main face has 3,831 code points across nine shifts. It covers 46 common UI
+  symbols, including both U+2026 and U+22EF on the same ellipsis outline. The
+  generator adds original full-em outlines for U+2714, U+2715 and U+2716, which
+  the source font lacks. These additions share the subset's OFL license.
+  The extra face adds
   3,454 GB2312 ideographs and kana across five shifts. Other measured glyphs use
   vanilla at the nearest line. Unknown or private-use characters become U+25A1.
   Right-to-left and combining sequences signal that the renderer needs a fallback.
 - `items.txt` lists the 1,984 nonempty static 16 by 16 textures selected from
   `panel-sprites.properties` with their measured advances. Each font references at
   most 128 textures. Draw items last because resource overrides can change widths.
+- Each 26.3 bitmap provider allocates a code point map with 4,352 page references
+  plus two 256-entry arrays. Budget about 19 KiB per provider with four-byte
+  references, before pixel storage. The 1,984 item textures cost 1,984 providers
+  per vertical position. To change the positions, set `ITEM_SHIFTS` in `fonts.py`
+  to `(4,)`, `(2, 6)` or `(1, 4, 7)` and regenerate the assets in a clean directory.
+  The server reads `item-shifts.txt` for both lookup and pack assembly.
+  A future memory optimization could pair matching solid and click glyphs
+  at widths of two pixels or more in two-cell sheets, saving 508 providers.
 - Register contributions in `LayoutAssets.register`. Atlas IDs are in row-major
   order, with empty strings for skipped cells. Each bitmap cell must fit the
   client's 256 by 256 glyph texture. Each plate half covers 150 pixels and advances

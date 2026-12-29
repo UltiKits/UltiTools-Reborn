@@ -1,11 +1,18 @@
 package com.ultikits.ultitools.ui.dialog.layout;
 
 import java.util.*;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import javax.imageio.ImageIO;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.Isolated;
 import com.google.gson.JsonParser;
 import net.kyori.adventure.key.Key;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
+@Isolated("Temporarily changes the ImageIO cache directory")
 class LayoutSpritesTest {
     private final LayoutSprites sprites = LayoutSprites.INSTANCE;
 
@@ -99,5 +106,22 @@ class LayoutSpritesTest {
         }
         assertTrue(sprites.item16("water_still",4).isEmpty());
         assertTrue(sprites.item16("missing",4).isEmpty());
+    }
+
+    @Test void registersAtlasWithoutTemporaryDirectory(@TempDir Path root) throws IOException {
+        var previous = ImageIO.getCacheDirectory();
+        boolean useCache = ImageIO.getUseCache();
+        try {
+            Path cache = Files.createDirectory(root.resolve("cache"));
+            ImageIO.setUseCache(true);
+            ImageIO.setCacheDirectory(cache.toFile());
+            Files.delete(cache);
+            var catalog = new LayoutSprites(s -> s.registerAtlas("test/layers.png",2,8,List.of("left","","right")));
+            assertEquals(20, catalog.tile("left",0).advance4());
+            assertFalse(Files.exists(cache));
+        } finally {
+            ImageIO.setCacheDirectory(previous);
+            ImageIO.setUseCache(useCache);
+        }
     }
 }

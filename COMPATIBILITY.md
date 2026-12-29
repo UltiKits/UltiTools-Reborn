@@ -958,10 +958,12 @@ As of 7.15.0, the optional dialog pack includes the layout fonts, sprites and li
 notices in the same download. Version 7.14.1 had no dialog pack. Operators who tested an
 earlier preview with a custom mirror must serve the exact `ultitools-dialog-panel-2.zip`
 from the matching build. For merged packs, replace the complete `assets/ultitools` tree,
-including the notices. The GitHub and off modes need no configuration changes. Module
-authors and external plugin developers need no code changes. Other resource packs can
-alter the widths of item textures. Only items with eligible static textures have a
-16-pixel variant. Player heads use the native 8-pixel sprite.
+including the notices. If a texture is missing or corrupt, the client can lose every
+graphic in each font that references it. The GitHub and off modes need no configuration
+changes. Module authors and external plugin developers need no code changes. Other
+resource packs can change the widths of item textures and characters that fall back
+to vanilla fonts. Only items with eligible static textures have a 16-pixel variant.
+Player heads use the native 8-pixel sprite.
 
 As of 7.15.0, upgrading from 7.14.1 can add a resource pack prompt when players join
 the world. Once a non-form framework dialog has opened, the server remembers that use in
