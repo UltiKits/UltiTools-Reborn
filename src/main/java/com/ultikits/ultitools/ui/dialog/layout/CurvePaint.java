@@ -80,7 +80,7 @@ final class CurvePaint {
         int x0 = max(0,left), y0 = max(0,top);
         int x1 = min(left+w,288), y1 = min(top+h,label ? 20 : rows.length*9);
         if (x1<=x0 || y1<=y0) return;
-        var ink = new CurveInk(new Rect(x0,y0,x1-x0,y1-y0),label);
+        var ink = new CurveInk(paint,new Rect(x0,y0,x1-x0,y1-y0),label);
         var corners = LayoutPaint.Corners.of(b,false);
         boolean columns = gradient && b.horizontalGradient();
         // Keep the straight part of a horizontal gradient as a single vertical band.
@@ -91,12 +91,31 @@ final class CurvePaint {
             int end = h-padding(u<w/2 ? corners.bottomLeft() : corners.bottomRight(),min(u,w-1-u),inset);
             paint.band(x,top+start,1,end-start,LayoutPaint.blend(color,b.gradientEnd(),u,max(1,w-1)),true);
         }
+        // Solid interiors use the same movable tiles as square boxes. Coalesce
+        // identical horizontal spans before splitting into power-of-two tiles.
+        boolean bands = !label && !columns && hole==0;
+        int start = y0, from = 0, to = 0, shade = 0;
+        for (int y=y0; bands && y<=y1; y++) {
+            int v = y-top, c = min(v,h-1-v);
+            int a = v<h/2 ? corners.topLeft() : corners.bottomLeft();
+            int bRight = v<h/2 ? corners.topRight() : corners.bottomRight();
+            int l = c<inset ? x0 : max(x0,left+padding(a,c,inset));
+            int rEdge = c<inset ? x0 : min(x1,left+w-padding(bRight,c,inset));
+            int tint = gradient && y<y1 ? LayoutPaint.blend(color,b.gradientEnd(),v,max(1,h-1)) : color;
+            if (y==y1 || l!=from || rEdge!=to || shade!=tint) {
+                paint.band(from,start,to-from,y-start,shade,!shadow);
+                from = l;
+                to = rEdge;
+                shade = tint;
+                start = y;
+            }
+        }
         for (int y=y0; y<y1; y++) for (int x=x0; x<x1; x++) {
             int u = x-left, v = y-top;
             int a = min(u,w-1-u), c = min(v,h-1-v);
             int radius = v<h/2 ? (u<w/2 ? corners.topLeft() : corners.topRight())
                     : (u<w/2 ? corners.bottomLeft() : corners.bottomRight());
-            if (columns && c>=padding(radius,a,inset)) continue;
+            if (columns && c>=padding(radius,a,inset) || bands && a>=padding(radius,c,inset)) continue;
             int edge = min(a,c);
             if (edge<inset) continue;
             int code = hole==0 || edge<hole ? SOLID : CLEAR;
@@ -114,12 +133,12 @@ final class CurvePaint {
                     : LayoutPaint.blend(color,b.gradientEnd(),v,max(1,h-1));
             ink.put(x-x0,y-y0,tint,old,code);
         }
-        ink.emit(paint,rows);
+        ink.emit(rows);
     }
 
     int shape(Curve c, List<DrawCommand> later) {
         var r = c.rect();
-        var ink = new CurveInk(new Rect(r.x(),r.y()+shift,r.width(),r.height()),label);
+        var ink = new CurveInk(paint,new Rect(r.x(),r.y()+shift,r.width(),r.height()),label);
         int consumed = 0;
         if (!c.points().isEmpty()) path(c,ink);
         else {
@@ -131,7 +150,7 @@ final class CurvePaint {
             if (stroke>0) arc(c,ink,style.border(),0,opening ? stroke : 0,null);
             if (style.fill()!=null) arc(c,ink,style.fill(),stroke,0,consumed==0 ? null : colors);
         }
-        ink.emit(paint,rows);
+        ink.emit(rows);
         return consumed;
     }
 
@@ -176,7 +195,7 @@ final class CurvePaint {
         return a*cover(wedge(c,x,y)+inset,s);
     }
 
-    private static void arc(Curve c, CurveInk ink, int color, int inset, int cut, int[] colors) {
+    private void arc(Curve c, CurveInk ink, int color, int inset, int cut, int[] colors) {
         int w = c.rect().width();
         double outer = w/2.0-inset, inner = c.hole()==0 ? 0 : c.hole()/2.0+inset;
         for (int y=0; y<w; y++) for (int x=0; x<w; x++) {
@@ -216,6 +235,7 @@ final class CurvePaint {
                 }
             }
             if (d+inset > -REACH || code==CLEAR) {
+                paint.spend(30,0);
                 samples(ink,x,y,color,(dx,dy,s) -> alpha(c,u+dx,v+dy,inset,s)
                         -(cut==0 ? 0 : alpha(c,u+dx,v+dy,cut,s)));
                 code = CLEAR;
@@ -224,7 +244,7 @@ final class CurvePaint {
         }
     }
 
-    private static void slice(CurveInk ink, int x, int y, double u, double v, int[] colors,
+    private void slice(CurveInk ink, int x, int y, double u, double v, int[] colors,
                               double outer, double inner, boolean old, int code) {
         double r = hypot(u,v), a = bearing(u,v);
         int owner = colors[(int)a%360], boundary = -1;
@@ -255,6 +275,7 @@ final class CurvePaint {
         // combined coverage is exactly the radial mask, including at narrow slices.
         if (old) ink.put(x,y,owner,true,CLEAR);
         int slot = 0;
+        paint.spend(480,0);
         var counts = new TreeMap<Integer,Integer>();
         for (int s=1; s<=4; s++) for (int j=0; j<s; j++) for (int i=0; i<s; i++) {
             double px = u+(i+0.5)/s-0.5, py = v+(j+0.5)/s-0.5;
@@ -284,18 +305,38 @@ final class CurvePaint {
         }
     }
 
-    private static void path(Curve c, CurveInk ink) {
+    private void path(Curve c, CurveInk ink) {
         int color = c.style().fill();
         double radius = c.thickness()/2.0, offset = c.thickness()%2==0 ? 0.5 : 0;
-        var segments = new ArrayList<Segment>();
+        // A bucket contains only segments whose expanded projection reaches it.
+        int w = c.rect().width(), h = c.rect().height(), stride = (w+3)/4;
+        var bins = new ArrayList<List<Segment>>(Collections.nCopies(stride*((h+3)/4),null));
+        double pad = radius+REACH;
+        paint.spend(c.points().size(),0);
         for (int i=1; i<c.points().size(); i++) {
             var a = c.points().get(i-1);
             var b = c.points().get(i);
             if (i>=2 && b.equals(c.points().get(i-2))) continue; // Retraced arrow arm.
             double dx = b.x()-a.x(), dy = b.y()-a.y(), len = hypot(dx,dy);
-            segments.add(new Segment(a.x()+offset,a.y()+offset,dx/max(1,len),dy/max(1,len),len));
+            var segment = new Segment(a.x()+offset,a.y()+offset,dx/max(1,len),dy/max(1,len),len);
+            int first = max(0,(int)(min(a.y(),b.y())+offset-pad)/4);
+            int last = min((h-1)/4,(int)(max(a.y(),b.y())+offset+pad)/4);
+            for (int j=first; j<=last; j++) {
+                double start = dy==0 ? 0 : clamp((4*j-pad-segment.y)/dy,0,1);
+                double end = dy==0 ? 1 : clamp((4*j+3+pad-segment.y)/dy,0,1);
+                double x0 = segment.x+start*dx, x1 = segment.x+end*dx;
+                int left = max(0,(int)(min(x0,x1)-pad)/4);
+                int right = min(stride-1,(int)(max(x0,x1)+pad)/4);
+                paint.spend(16*(right-left+1),0);
+                for (int k=j*stride+left; k<=j*stride+right; k++) {
+                    if (bins.get(k)==null) bins.set(k,new ArrayList<>());
+                    bins.get(k).add(segment);
+                }
+            }
         }
         for (int y=0; y<c.rect().height(); y++) for (int x=0; x<c.rect().width(); x++) {
+            var segments = bins.get(y/4*stride+x/4);
+            if (segments==null) continue;
             Segment nearest = null;
             double min = radius+REACH;
             int count = 0;
@@ -314,6 +355,7 @@ final class CurvePaint {
                 if (radius==0.5) code = line(nx,ny,d,true);
                 else code = d<0 ? line(-nx,-ny,-d-radius,false) : line(nx,ny,d-radius,false);
             } else {
+                paint.spend(30*segments.size(),0);
                 int u=x, v=y;
                 samples(ink,x,y,color,(dx,dy,s) -> {
                     double distance = Double.MAX_VALUE;

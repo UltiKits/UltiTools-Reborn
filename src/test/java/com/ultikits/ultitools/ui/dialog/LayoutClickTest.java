@@ -8,6 +8,7 @@ import com.ultikits.ultitools.ui.dialog.layout.LayoutHits;
 import com.ultikits.ultitools.ui.dialog.panel.PanelDelivery;
 import com.ultikits.ultitools.ui.layout.Node;
 import com.ultikits.ultitools.ui.layout.Spinner;
+import com.ultikits.ultitools.ui.layout.Shape;
 import com.ultikits.ultitools.ui.layout.Skeleton;
 import com.ultikits.ultitools.ui.dialog.panel.PanelMotion;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
@@ -183,6 +184,39 @@ class LayoutClickTest {
         when(session.isOpen()).thenReturn(true);
         backend.click(event);
         assertThat(answers).isEmpty();
+    }
+
+    @Test void denseCurvesAndOverlappingMotionRetryAsPackedPixels() {
+        var messages = mock(Messages.class);
+        when(messages.render(any(Text.class),any(Audience.class))).thenReturn(Component.text("Read"));
+        var delivery = mock(PanelDelivery.class);
+        when(delivery.ready(viewer)).thenReturn(true);
+        when(delivery.motion()).thenReturn(mock(PanelMotion.class));
+        var packed = ClockedDialogs.create(messages,delivery,mock(Logger.class),"Test",() -> now);
+        var nodes = new ArrayList<Node<Integer>>();
+        for (int step : new int[]{4,1}) {
+            var line = Shape.polyline().width(288).height(60).color(9);
+            for (int x=0; x<288; x+=step) line.point(x,x/step%2==0 ? 5 : 50);
+            nodes.add(line.build());
+        }
+        nodes.add(new Node.Stack<>(64,40,List.of(
+                new Node.At<>(0,0,Shape.shimmer().width(64).height(40).build()),
+                new Node.At<>(3,3,Node.text(title)))));
+        nodes.add(new Node.Stack<>(64,40,List.of(
+                new Node.At<>(0,0,Shape.shimmer().width(64).height(40).build()),
+                new Node.At<>(0,0,Shape.circle().size(16).build()))));
+        for (var node : nodes) {
+            var layout = Layout.<Integer>builder(title).appearance(Layout.Appearance.FULL).root(node).build();
+            when(delivery.curves(viewer)).thenReturn(false);
+            var original = packed.prepare(session,layout,UiPage.Labels.DEFAULT);
+            assertThat(original.page()).isNotNull();
+            when(delivery.curves(viewer)).thenReturn(true);
+            for (int i=0; i<2; i++) {
+                var frame = packed.prepare(session,layout,UiPage.Labels.DEFAULT);
+                assertThat(frame.page()).isNotNull();
+                assertThat(frame.page().body()).isEqualTo(original.page().body());
+            }
+        }
     }
 
     @Test void motionSettingIsReadAtEveryOpenWithoutChangingTargets() {

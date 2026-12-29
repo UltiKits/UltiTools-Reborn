@@ -204,6 +204,12 @@ public final class DialogBackend implements UiBackend {
 
     /** @since 7.15.0 */
     public <A> Prepared<A> prepare(UiSession<?> session, Layout<A> layout, UiPage.Labels labels, DialogMapper.Retry retry) {
+        return prepare(session,layout,labels,retry,true);
+    }
+
+    private <A> Prepared<A> prepare(UiSession<?> session, Layout<A> layout, UiPage.Labels labels,
+                                     DialogMapper.Retry retry, boolean smooth) {
+        var original = layout;
         var root = layout.root() instanceof FormPage<A> form ? form : null;
         if (root != null && retry != null && retry.error() != null) {
             layout = new Layout<>(layout.title(), root.withError(retry.error()), layout.footer(), layout.theme(),
@@ -211,7 +217,7 @@ public final class DialogBackend implements UiBackend {
         }
         Player viewer = session.viewer();
         boolean capture = presenter instanceof DialogPresenter.Capture;
-        TextMeasure measure = presenter instanceof PanelDelivery panels && panels.curves(viewer)
+        TextMeasure measure = smooth && presenter instanceof PanelDelivery panels && panels.curves(viewer)
                 ? (TextMeasure.Curves) LayoutFonts.INSTANCE::width : LayoutFonts.INSTANCE;
         var locale = messages instanceof ModuleMessages catalog ? catalog.resolvedLocale(viewer) : viewer.locale();
         Function<Text,Component> resolve = messages instanceof ModuleMessages
@@ -249,6 +255,10 @@ public final class DialogBackend implements UiBackend {
                     return new Prepared<>(layout, scope, drawing, hits, model, page, List.copyOf(controls));
                 } catch (RuntimeException | LinkageError failure) {
                     if (failure instanceof LayoutRenderer.Failure known) {
+                        // Rebuild the drawing and its hit map together, before sending anything.
+                        if (measure instanceof TextMeasure.Curves &&
+                                ("curve".equals(known.kind()) || "size".equals(known.kind())))
+                            return prepare(session,original,labels,retry,false);
                         report(owner, known.kind(), "Using plain layout. " + known.getMessage());
                     } else {
                         String type = failure.getClass().getName();

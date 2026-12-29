@@ -20,6 +20,17 @@ final class LayoutPaint {
     private final List<Runnable> output = new ArrayList<>();
     private final List<Runnable> items = new ArrayList<>();
 
+    // Deterministic limits on the additional work before retrying the ordinary packed page.
+    private boolean scaledMotion;
+    private int work = 500_000;
+    private int bytes = 262144;
+
+    void spend(int operations, int encoded) {
+        work -= operations;
+        bytes -= encoded;
+        if (work<0 || bytes<0) throw new LayoutRenderer.Failure("curve","Curve budget exceeded");
+    }
+
     private record Ink(Rect bounds, int row) {}
 
     LayoutPaint(LayoutRow[] rows, LayoutSprites sprites, int shift) {
@@ -47,6 +58,36 @@ final class LayoutPaint {
             else output.add(draw);
             mark(bounds,row);
         });
+    }
+
+    void motion(Rect bounds, int row, Runnable draw) {
+        scaledMotion = true;
+        foreground(bounds,row,draw);
+        layers.add(() -> {
+            if (!nativeLabel && latest(bounds)<row)
+                throw new LayoutRenderer.Failure("curve","Scaled animation crosses foreground rows");
+        });
+    }
+
+    void curve(Runnable place, Runnable draw) {
+        layers.add(() -> {
+            place.run();
+            output.add(draw);
+        });
+    }
+
+    // Like place(), but keep long horizontal runs in the compact font. Resolve each
+    // cell separately so a label over one corner never moves an unrelated edge.
+    int curveRow(int x, int y) {
+        if (nativeLabel) return 0;
+        int row = y/9;
+        spend(1+ink.size(),0);
+        for (var earlier : ink) {
+            var b = earlier.bounds;
+            if (earlier.row>row && x>=b.x() && x<b.x()+b.width() && y>=b.y() && y<b.y()+b.height())
+                row = earlier.row;
+        }
+        return ceiling[y][x] = Math.min(row,ceiling[y][x]);
     }
 
     void box(Box box) {
@@ -221,7 +262,7 @@ final class LayoutPaint {
         return true;
     }
 
-    private void place(Rect r,int tint) {
+    void place(Rect r,int tint) {
         if (hidden(r)) return;
         int first = 0;
         for (var earlier : ink) if (intersects(earlier.bounds,r)) first = Math.max(first,earlier.row);
@@ -244,6 +285,10 @@ final class LayoutPaint {
                 return;
             }
         }
+        // Only one negative offset band exists. A tall animation anchored at
+        // its bottom can otherwise push a later shape into a missing font.
+        if (scaledMotion && dy < -9)
+            throw new LayoutRenderer.Failure("curve","Layer too far above animation anchor");
         mark(r,row);
         var tile = shifted ? sprites.under(w,h,dy) :
                 sprites.tile((dy+h<7 ? "paint/" : "solid/")+w+"x"+h,dy);

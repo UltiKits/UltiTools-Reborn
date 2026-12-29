@@ -18,7 +18,13 @@ final class CurveInk {
     private final Rect bounds;
     private final boolean label;
 
-    CurveInk(Rect bounds, boolean label) {
+    private final LayoutPaint paint;
+    private final List<Cell> cells = new ArrayList<>();
+    private record Cell(int x, int y, int color, boolean fallback, int code, int layer) {}
+
+    CurveInk(LayoutPaint paint, Rect bounds, boolean label) {
+        this.paint = paint;
+        paint.spend(bounds.width()*bounds.height(),0);
         this.bounds = bounds;
         this.label = label;
     }
@@ -32,10 +38,21 @@ final class CurveInk {
 
     void put(int x, int y, int color, boolean fallback, int code, int layer) {
         if (!fallback && code == CLEAR) return;
-        x += bounds.x();
-        y += bounds.y();
-        int row = label ? 0 : y/9;
-        int dy = label ? y-6 : y%9;
+        // Reserve one glyph and a move per analytic sample before allocating it.
+        paint.spend(1,code>=0 ? 6 : 0);
+        cells.add(new Cell(x+bounds.x(),y+bounds.y(),color,fallback,code,layer));
+    }
+
+    private void place(Cell cell) {
+        int x = cell.x, y = cell.y, code = cell.code;
+        int row = paint.curveRow(x,y);
+        int dy = label ? y-6 : y-9*row;
+        if (dy < -6 || dy > 13) {
+            if (cell.fallback) paint.place(new Rect(x,y,1,1),cell.color);
+            return;
+        }
+        boolean fallback = cell.fallback;
+        int color = cell.color, layer = cell.layer;
         var run = runs.computeIfAbsent(new Batch(row,color,layer), k -> new Run());
         int base = 0xe000 + (dy+6)*280;
         if (fallback || code == SOLID)
@@ -44,17 +61,12 @@ final class CurveInk {
             run.glyphs.add(new Glyph(((x-1)<<12)+(code&4095),3,(char)(base+24+(code>>12))));
     }
 
-    void emit(LayoutPaint paint, LayoutRow[] rows) {
-        // A full undercoat precedes the partial foreground at a shared color boundary.
-        runs.entrySet().stream().sorted(Comparator.comparingInt(e -> e.getKey().layer)).forEach(entry -> {
-            var key = entry.getKey();
-            int row = key.row;
-            int top = Math.max(bounds.y(),row*9);
-            int end = Math.min(bounds.y()+bounds.height(),row*9+9);
-            Rect strip = label ? bounds : new Rect(bounds.x(),top,bounds.width(),end-top);
-            var run = entry.getValue();
-            paint.foreground(strip,row,() -> run.write(rows[row],key.color));
-        });
+    void emit(LayoutRow[] rows) {
+        // Resolve from front to back, then write from back to front. Preserve the
+        // undercoat before the partial foreground at a shared color boundary.
+        paint.curve(() -> cells.forEach(this::place), () ->
+                runs.entrySet().stream().sorted(Comparator.comparingInt(e -> e.getKey().layer))
+                        .forEach(e -> e.getValue().write(rows[e.getKey().row],e.getKey().color)));
     }
 
     static Component offset(int dx) {
