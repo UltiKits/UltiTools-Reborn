@@ -1,5 +1,7 @@
 package com.ultikits.ultitools.ui;
 
+import com.ultikits.ultitools.text.MessageKey;
+import com.ultikits.ultitools.text.Text;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -21,14 +23,27 @@ import org.jetbrains.annotations.ApiStatus;
  * dialog closes and asks the player to check later. Closing never cancels background work. Opening
  * another session can submit it again. Deduplicate charges and similar operations by business ID.
  * The first page accepts answers immediately. For 300 ms after sending each subsequent page,
- * even after a waiting screen, the server ignores answers. Players can retry on the same page.
+ * even after a waiting screen, the server ignores answers except for unique, unchanged
+ * layout keys with the same visible bounds and page position after an immediate action.
+ * In that case a delayed click runs the current action. A layout accepts one click per frame.
+ * Buttons below the inputs of the same {@link Form} can queue clicks for later frames.
+ * An unfinished action discards queued repeats and resets the guard even for unchanged keys.
+ * Change the key when an operation changes. Players can retry on the same page.
  * Escape and Leave work immediately. An action that throws or completes with a
  * {@link com.ultikits.ultitools.exceptions.Refusal} interrupts the session and sends its text.
  * Any other action or view error closes the page, warns the player and logs the owner.
  *
  * <p>Death, another framework screen, disconnect and owner unload end the session. World changes,
- * respawns and inventory opens interrupt only after the first page appears. Paper cannot report another plugin directly calling {@code Player.showDialog}.
+ * respawns and inventory opens interrupt only after the first page appears. The framework does not track other plugins calling {@code Player.showDialog}.
  * A later result may cover that dialog and a timeout may dismiss it.
+ *
+ * <p>For example, a counter can keep the same target across updates:
+ * <pre>{@code
+ * var add = Text.plain("Add");
+ * UiPage.of(0).<Integer>view(n -> Layout.<Integer>builder(Text.plain("Count " + n))
+ *     .root(Node.target(add, 1, Node.text(add)).key("add")).build())
+ *     .on((n, step) -> UiPage.next(n + step)).show(ui, viewer);
+ * }</pre>
  *
  * @param <S> state
  * @param <A> answer shared by the views
@@ -36,15 +51,108 @@ import org.jetbrains.annotations.ApiStatus;
  */
 @ApiStatus.Experimental
 public final class UiPage<S, A> {
+    private final Labels labels;
     private final S initial;
     private final Function<S, UiIntent<? extends A>> view;
     private final BiFunction<S, A, CompletionStage<Optional<S>>> action;
 
+    /** Viewer-localized page text. A choice's own cancel label takes precedence.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public static final class Labels {
+        /** Framework translations for all page controls and messages.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental public static final Labels DEFAULT = new Labels(java.util.Map.of(
+                "cancel", Text.of(MessageKey.of("ultitools", "ui.cancel")),
+                "leave", Text.of(MessageKey.of("ultitools", "ui.leave")),
+                "processing", Text.of(MessageKey.of("ultitools", "ui.processing")),
+                "pending", Text.of(MessageKey.of("ultitools", "ui.pending")),
+                "error", Text.of(MessageKey.of("ultitools", "ui.error")),
+                "next", Text.of(MessageKey.of("ultitools", "ui.next")),
+                "previous", Text.of(MessageKey.of("ultitools", "ui.previous")),
+                "ok", Text.of(MessageKey.of("ultitools", "ui.ok"))));
+        private final java.util.Map<String, Text> texts;
+        private Labels(java.util.Map<String, Text> values) { texts = java.util.Map.copyOf(values); }
+        private Labels with(String key, Text value) {
+            var copy = new java.util.HashMap<>(texts);
+            copy.put(key, Objects.requireNonNull(value));
+            return new Labels(copy);
+        }
+        private Text label(String key) {
+            return texts.get(key);
+        }
+        /** Overrides the default cancel button on a choice or form.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental public Labels withCancel(Text text) { return with("cancel", text); }
+        /** Returns the default cancel button on a choice or form.
+         * @since 7.15.0 */
+        @ApiStatus.Internal @ApiStatus.Experimental public Text cancel() { return label("cancel"); }
+        /** Overrides the exit button on a notice, confirmation or waiting screen.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental public Labels withLeave(Text text) { return with("leave", text); }
+        /** Returns the exit button on a notice, confirmation or waiting screen.
+         * @since 7.15.0 */
+        @ApiStatus.Internal @ApiStatus.Experimental public Text leave() { return label("leave"); }
+        /** Overrides the waiting title shown after one second.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental public Labels withProcessing(Text text) { return with("processing", text); }
+        /** Returns the waiting title shown after one second.
+         * @since 7.15.0 */
+        @ApiStatus.Internal @ApiStatus.Experimental public Text processing() { return label("processing"); }
+        /** Overrides the chat message when an action times out.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental public Labels withPending(Text text) { return with("pending", text); }
+        /** Returns the chat message when an action times out.
+         * @since 7.15.0 */
+        @ApiStatus.Internal @ApiStatus.Experimental public Text pending() { return label("pending"); }
+        /** Overrides the chat message when a page fails.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental public Labels withError(Text text) { return with("error", text); }
+        /** Returns the chat message when a page fails.
+         * @since 7.15.0 */
+        @ApiStatus.Internal @ApiStatus.Experimental public Text error() { return label("error"); }
+        /** Overrides the forward button on a plain layout.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental public Labels withNext(Text text) { return with("next", text); }
+        /** Returns the forward button on a plain layout.
+         * @since 7.15.0 */
+        @ApiStatus.Internal @ApiStatus.Experimental public Text next() { return label("next"); }
+        /** Overrides the back button on a plain layout.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental public Labels withPrevious(Text text) { return with("previous", text); }
+        /** Returns the back button on a plain layout.
+         * @since 7.15.0 */
+        @ApiStatus.Internal @ApiStatus.Experimental public Text previous() { return label("previous"); }
+        /** Overrides the acknowledgement button on a single text-only layout.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental public Labels withOk(Text text) { return with("ok", text); }
+        /** Returns the acknowledgement button on a single text-only layout.
+         * @since 7.15.0 */
+        @ApiStatus.Internal @ApiStatus.Experimental public Text ok() { return label("ok"); }
+    }
+
     private UiPage(Actions<S, A> builder, BiFunction<S, A, CompletionStage<Optional<S>>> action) {
+        labels = Labels.DEFAULT;
         initial = builder.initial;
         view = builder.view;
         this.action = Objects.requireNonNull(action, "action");
     }
+
+    private UiPage(UiPage<S, A> source, Labels labels) {
+        initial = source.initial;
+        view = source.view;
+        action = source.action;
+        this.labels = Objects.requireNonNull(labels);
+    }
+
+    /** Returns a copy with different labels, e.g. {@code page.labels(UiPage.Labels.DEFAULT.withCancel(cancel))}.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public UiPage<S, A> labels(Labels value) { return new UiPage<>(this, value); }
+
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental
+    public Labels labels() { return labels; }
 
     /** Starts a page definition.
      * @since 7.15.0 */
@@ -68,7 +176,7 @@ public final class UiPage<S, A> {
         private final S initial;
         private Initial(S initial) { this.initial = initial; }
 
-        /** Returns a choice, confirmation, form or notice for each state. Other intents end as unsupported.
+        /** Returns a layout, choice, confirmation, form or notice for each state. Other intents end as unsupported.
          * @since 7.15.0 */
         @ApiStatus.Experimental
         public <A> Actions<S, A> view(Function<S, UiIntent<? extends A>> view) {

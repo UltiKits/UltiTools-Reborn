@@ -2,6 +2,7 @@ package com.ultikits.ultitools.ui;
 
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.layout.Theme;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -10,6 +11,7 @@ import org.jetbrains.annotations.Nullable;
 
 /** A message with one acknowledge button. Completes with {@link Ack#ACK} when acknowledged. */
 public final class Notice implements UiIntent<Ack> {
+    private final @Nullable Theme theme;
     private final @Nullable UiIcon icon;
     private final @Nullable Text summary;
     private final @Nullable Text status;
@@ -18,6 +20,7 @@ public final class Notice implements UiIntent<Ack> {
     private final Text button;
 
     private Notice(Builder builder) {
+        theme = builder.theme;
         icon = builder.icon;
         summary = builder.summary;
         status = builder.status;
@@ -31,6 +34,9 @@ public final class Notice implements UiIntent<Ack> {
         return new Builder(Objects.requireNonNull(title, "title"));
     }
 
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental
+    @Override public @Nullable Theme explicitTheme() { return theme; }
     /** @since 7.15.0 */
     @ApiStatus.Experimental
     @Override public @Nullable UiIcon icon() { return icon; }
@@ -51,19 +57,22 @@ public final class Notice implements UiIntent<Ack> {
     public boolean equals(@Nullable Object o) {
         return this == o || o instanceof Notice other && title.equals(other.title)
                 && body.equals(other.body) && button.equals(other.button)
+                && Objects.equals(theme, other.theme)
                 && Objects.equals(icon, other.icon)
                 && Objects.equals(summary, other.summary)
                 && Objects.equals(status, other.status);
     }
 
-    @Override public int hashCode() { return Objects.hash(title, body, button, icon, summary, status); }
+    @Override public int hashCode() { return Objects.hash(title, body, button, theme, icon, summary, status); }
     @Override public String toString() { return "Notice[title=" + title + ", body=" + body + ", button=" + button
+            + ", theme=" + theme
             + ", icon=" + icon
             + ", summary=" + summary
             + ", status=" + status + ']'; }
 
     /** A reusable, non-thread-safe builder; builds are independent snapshots. */
     public static final class Builder {
+        private @Nullable Theme theme;
         private @Nullable UiIcon icon;
         private @Nullable Text summary;
         private @Nullable Text status;
@@ -72,6 +81,13 @@ public final class Notice implements UiIntent<Ack> {
         private Text button = Text.of(MessageKey.of("ultitools", "ui.ok"));
 
         private Builder(Text title) { this.title = title; }
+
+        /** Overrides the inherited theme and server colors for this dialog.
+         * Packed dialogs apply title, plate, button and exit parts before display.
+         * Requires the panel pack. Example: {@code builder.theme(Theme.LIGHT)}.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental
+        public Builder theme(Theme value) { theme = Objects.requireNonNull(value, "theme"); return this; }
 
         /** Sets a decorative icon. Plain dialogs and form choice inputs omit it.
          * @since 7.15.0 */

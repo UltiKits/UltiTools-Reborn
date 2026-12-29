@@ -2,6 +2,7 @@ package com.ultikits.ultitools.ui.dialog;
 
 import com.ultikits.ultitools.ui.Tone;
 import com.ultikits.ultitools.ui.UiIcon;
+import com.ultikits.ultitools.ui.layout.Theme;
 import java.util.List;
 import net.kyori.adventure.text.Component;
 import org.jetbrains.annotations.ApiStatus;
@@ -20,10 +21,16 @@ import org.jetbrains.annotations.Nullable;
 @ApiStatus.Internal
 public record DialogModel(Component title, List<Component> body, List<Input> inputs,
                           List<Button> buttons, @Nullable Button exit, Kind kind, boolean escapeCloses,
-                          @Nullable UiIcon icon, @Nullable Component summary, @Nullable Component status, int columns) {
+                          @Nullable UiIcon icon, @Nullable Component summary, @Nullable Component status, int columns,
+                          @Nullable Theme theme) {
+    DialogModel inherit(@Nullable Theme fallback) {
+        if (theme != null || fallback == null) return this;
+        return new DialogModel(title, body, inputs, buttons, exit, kind, escapeCloses, icon, summary, status, columns, fallback);
+    }
+
     public DialogModel(Component title, List<Component> body, List<Input> inputs, List<Button> buttons,
                        @Nullable Button exit, Kind kind, boolean escapeCloses) {
-        this(title, body, inputs, buttons, exit, kind, escapeCloses, null, null, null, 1);
+        this(title, body, inputs, buttons, exit, kind, escapeCloses, null, null, null, 1, null);
     }
 
     /** Copies all collections before publication. */
@@ -72,9 +79,14 @@ public record DialogModel(Component title, List<Component> body, List<Input> inp
      * @param initial initial text
      * @param maxLength maximum UTF-16 length
      * @param maxLines maximum line count
+     * @param panelWidth width of the panel text box
      */
     @ApiStatus.Internal
-    public record Text(String key, Component label, String initial, int maxLength, int maxLines) implements Input {}
+    public record Text(String key, Component label, String initial, int maxLength, int maxLines, int panelWidth) implements Input {
+        public Text(String key, Component label, String initial, int maxLength, int maxLines) {
+            this(key,label,initial,maxLength,maxLines,278);
+        }
+    }
 
     /**
      * Boolean control.
@@ -117,8 +129,13 @@ public record DialogModel(Component title, List<Component> body, List<Input> inp
      * @param start inclusive minimum
      * @param end inclusive maximum
      * @param step positive increment
+     * @param panelWidth width of the panel slider
      * @param initial initial value
      */
     @ApiStatus.Internal
-    public record Range(String key, Component label, float start, float end, float step, float initial) implements Input {}
+    public record Range(String key, Component label, float start, float end, float step, float initial, int panelWidth) implements Input {
+        public Range(String key, Component label, float start, float end, float step, float initial) {
+            this(key,label,start,end,step,initial,128);
+        }
+    }
 }

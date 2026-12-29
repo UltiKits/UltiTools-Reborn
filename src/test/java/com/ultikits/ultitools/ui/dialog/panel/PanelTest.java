@@ -3,7 +3,7 @@ package com.ultikits.ultitools.ui.dialog.panel;
 import static org.junit.jupiter.api.Assertions.*;
 import java.util.*;
 import io.papermc.paper.registry.data.dialog.*;
-import io.papermc.paper.registry.data.dialog.action.DialogActionCallback;
+import com.ultikits.ultitools.ui.dialog.layout.LayoutHits;
 import io.papermc.paper.registry.data.dialog.type.MultiActionType;
 import static org.mockito.Mockito.*;
 import java.io.*;
@@ -36,10 +36,10 @@ class PanelTest {
     @Test void reproducible() throws Exception {
         var pack = PanelPack.generate();
         assertArrayEquals(pack.bytes(), PanelPack.generate().bytes());
-        assertTrue(pack.bytes().length < 1_000_000);
+        assertTrue(pack.bytes().length <= 2_100_000); // Includes all registered feature assets.
         // Released digests are append-only. Bump VERSION before adding a new one.
-        assertEquals(Map.of(1, "c070fc27494e37bbb5fc1a92311914810372ceb1").get(PanelPack.VERSION), pack.sha1());
-        java.nio.file.Files.write(java.nio.file.Path.of("target", PanelPack.FILE_NAME), pack.bytes());
+        assertEquals(Map.of(1, "c070fc27494e37bbb5fc1a92311914810372ceb1", 2, "292f4d9e3eba3c0955db8dca75dffe8b548f1647").get(PanelPack.VERSION), pack.sha1());
+        assertArrayEquals(pack.bytes(), java.nio.file.Files.readAllBytes(java.nio.file.Path.of("target", PanelPack.FILE_NAME)));
     }
 
     private void loadPack() throws Exception {
@@ -47,7 +47,9 @@ class PanelTest {
         try (var zip = new ZipInputStream(new ByteArrayInputStream(PanelPack.generate().bytes()))) {
             for (var entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
                 assertTrue(entry.getName().equals("pack.mcmeta") || entry.getName().startsWith("assets/ultitools/"));
-                assertEquals(ZipEntry.STORED, entry.getMethod());
+                assertEquals(entry.getName().endsWith(".ttf") || entry.getName().endsWith("/edges.json")
+                        || entry.getName().matches(".*/i[0-9]+_[147][.]json")
+                        ? ZipEntry.DEFLATED : ZipEntry.STORED, entry.getMethod());
                 entries.put(entry.getName(), zip.readAllBytes());
             }
         }
@@ -61,19 +63,22 @@ class PanelTest {
             } else {
                 var path = p.get("file").getAsString().replace("ultitools:", "assets/ultitools/textures/");
                 var image = javax.imageio.ImageIO.read(new ByteArrayInputStream(entries.get(path)));
-                assertEquals(p.get("height").getAsInt(), image.getHeight());
-                assertTrue(p.get("ascent").getAsInt() <= image.getHeight(), path);
-                if (image.getWidth() == 162 && image.getHeight() == 192) {
+                int height = p.get("height").getAsInt();
+                int scale = height / image.getHeight();
+                assertEquals(height, image.getHeight()*scale);
+                assertTrue(p.get("ascent").getAsInt() <= height, path);
+                if (image.getWidth()*scale == 162 && height == 192) {
                     assertEquals(228, image.getRGB(0,0) >>> 24);
                     assertEquals(20-192*bands++, p.get("ascent").getAsInt());
                 }
-                advances.put(p.getAsJsonArray("chars").get(0).getAsString().charAt(0), image.getWidth()+1.0);
+                advances.put(p.getAsJsonArray("chars").get(0).getAsString().charAt(0), image.getWidth()*scale+1.0);
             }
         }
         assertEquals(12, bands);
     }
 
     private String visible(Component value) {
+        WindowFonts.check(value);
         var result = new StringBuilder();
         for (var c : value.iterable(ComponentIteratorType.DEPTH_FIRST)) {
             if (c instanceof TextComponent t) {
@@ -172,7 +177,7 @@ class PanelTest {
         for (boolean body : List.of(true,false)) {
             var menu = new DialogModel(model.title(), body ? List.of(text("Body")) : List.of(), List.of(),
                     Collections.nCopies(6, model.buttons().getFirst()),null,DialogModel.Kind.MULTI_ACTION,
-                    false,null,text("Summary"),text("Status"),1);
+                    false,null,text("Summary"),text("Status"),1, null);
             var page = layout.layout(menu).page();
             assertEquals("Status\nSummary"+(body ? "\n\nBody" : ""), visible(page.body()));
             measure(page.body(),page.width(),true);
@@ -195,7 +200,7 @@ class PanelTest {
             var exit = new DialogModel.Button(text("Exit"), null, new ButtonRole.Cancel());
             String body = "Hello 世界 ".repeat(1+random.nextInt(50));
             var model = new DialogModel(text("Title"), List.of(text(body)), List.of(), buttons, exit,
-                    DialogModel.Kind.MULTI_ACTION, false, null, text("Summary"), text("Status"), cols);
+                    DialogModel.Kind.MULTI_ACTION, false, null, text("Summary"), text("Status"), cols, null);
             var result = layout.layout(model);
             var page = result.page();
             assertNotNull(page, result.reason());
@@ -235,13 +240,13 @@ class PanelTest {
         loadPack();
         var model = notice(text("A"), new ButtonRole.Ack());
         var head = UiIcon.head(new UUID(0,1));
-        var small = new DialogModel(model.title(),List.of(),List.of(),model.buttons(),null,model.kind(),false,head,null,null,1);
+        var small = new DialogModel(model.title(),List.of(),List.of(),model.buttons(),null,model.kind(),false,head,null,null,1, null);
         assertEquals(25-162, advance((TranslatableComponent)layout.layout(small).page().title().children().getFirst()));
         for (var large : List.of(
-                new DialogModel(text("A".repeat(36)),List.of(),List.of(),model.buttons(),null,model.kind(),false,head,null,null,1),
+                new DialogModel(text("A".repeat(36)),List.of(),List.of(),model.buttons(),null,model.kind(),false,head,null,null,1, null),
                 new DialogModel(model.title(),List.of(),List.of(),Collections.nCopies(61,model.buttons().getFirst()),
                         null,DialogModel.Kind.MULTI_ACTION,false),
-                new DialogModel(model.title(),List.of(),List.of(),model.buttons(),null,model.kind(),false,null,null,null,4)))
+                new DialogModel(model.title(),List.of(),List.of(),model.buttons(),null,model.kind(),false,null,null,null,4, null)))
             assertNotNull(layout.layout(large).reason());
     }
 
@@ -251,7 +256,7 @@ class PanelTest {
         var yes = new DialogModel.Button(text("Go"),null,new ButtonRole.Yes(),Tone.DANGER,null,null);
         var no = new DialogModel.Button(text("No"),null,new ButtonRole.No());
         var page = layout.layout(new DialogModel(text("Confirm"),List.of(),List.of(),List.of(yes,no),null,
-                DialogModel.Kind.CONFIRMATION,false,null,null,text("Danger"),1)).page();
+                DialogModel.Kind.CONFIRMATION,false,null,null,text("Danger"),1, null)).page();
         assertEquals("Danger",visible(page.body()));
         var colors = new HashSet<TextColor>();
         for (var part : List.of(page.body(),page.actions().getFirst().label()))
@@ -324,12 +329,12 @@ class PanelTest {
         when(item.material()).thenReturn(org.bukkit.Material.CHEST);
         var button = new DialogModel.Button(bold, hint, new ButtonRole.Ack(), Tone.DEFAULT, item, text("é"));
         var page = layout.layout(new DialogModel(bold, List.of(text("“确定”——‘继续’　Café"), bold),
-                List.of(), List.of(button), null, DialogModel.Kind.NOTICE, false, item, null, null, 1)).page();
+                List.of(), List.of(button), null, DialogModel.Kind.NOTICE, false, item, null, null, 1, null)).page();
         assertNotNull(page);
         assertEquals(286, page.width());
         measure(page.body(), page.width(), true);
         var action = page.actions().getFirst();
-        assertSame(hint, action.tooltip());
+        assertEquals(hint.shadowColor(ShadowColor.none()), action.tooltip());
         assertEquals("中〒中中  é", visible(action.label()));
         assertTrue(action.label().children().contains(text("  ")));
         measure(action.label(), action.width(), false);
@@ -343,14 +348,15 @@ class PanelTest {
                 DialogModel.Kind.CONFIRMATION,false);
         var provider = mock(DialogInstancesProvider.class);
         var builder = mock(io.papermc.paper.registry.data.dialog.input.TextDialogInput.Builder.class, RETURNS_SELF);
-        when(provider.textBuilder("i0", input.label())).thenReturn(builder);
+        when(provider.textBuilder(eq("i0"), any())).thenReturn(builder);
         verifySend(model,provider);
+        verify(provider).textBuilder("i0", input.label().shadowColor(ShadowColor.none()));
         verify(builder).initial("Boat");
         verify(builder).maxLength(24);
         verify(provider).confirmation(any(),any());
     }
 
-    @Test void paperCallbacksKeepOriginalTicketAndRoles() {
+    @Test void panelButtonsUseTheLayoutEvent() {
         var model = new DialogModel(text("Pick"), List.of(), List.of(), List.of(
                 new DialogModel.Button(text("Choice"),null,new ButtonRole.Pick(0))),
                 new DialogModel.Button(text("Exit"),null,new ButtonRole.Cancel()),
@@ -385,12 +391,8 @@ class PanelTest {
         verify(player).showDialog(dialog);
         verify(base).canCloseWithEscape(model.escapeCloses());
         verify(base).afterAction(DialogBase.DialogAfterAction.CLOSE);
-        var captor = org.mockito.ArgumentCaptor.forClass(DialogActionCallback.class);
-        verify(provider,times(model.buttons().size() + (model.exit() == null ? 0 : 1))).register(captor.capture(), any());
-        var response = mock(io.papermc.paper.dialog.DialogResponseView.class);
-        captor.getAllValues().forEach(c -> c.accept(response, player));
-        var calls = inOrder(ticket);
-        for (var action : model.buttons()) calls.verify(ticket).accept(action.role(),response,player);
-        if (model.exit() != null) calls.verify(ticket).accept(model.exit().role(),response,player);
+        verify(provider, never()).register(any(), any());
+        verify(provider, times(model.buttons().size() + (model.exit() == null ? 0 : 1)))
+                .customClick(eq(LayoutHits.KEY), any());
     }
 }

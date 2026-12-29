@@ -6,6 +6,9 @@ import com.ultikits.ultitools.testkit.UltiToolsTest;
 import com.ultikits.ultitools.testkit.time.TestTime;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.*;
+import com.ultikits.ultitools.ui.dialog.ButtonRole;
+import com.ultikits.ultitools.ui.dialog.DialogModel;
+import com.ultikits.ultitools.ui.layout.FormPage;
 import fixture.external.ExternalFixturePlugin;
 import fixture.inprocess.FixtureModule;
 import java.util.List;
@@ -19,6 +22,84 @@ import static org.assertj.core.api.Assertions.*;
 @UltiToolsTest(value = FixtureModule.class, externalPlugins = ExternalFixturePlugin.class)
 class TestDialogsTest {
     @Autowired private UiService ui;
+
+    @Test void prefilledMultilineConfirmationForBothOwners(ServerMock server, TestDialogs dialogs) {
+        var plugin = (ExternalFixturePlugin) server.getPluginManager().getPlugin("KitExternalFixture");
+        var external = UltiToolsAPI.getBeanRegistry(plugin).getBean(UiService.class);
+        var time = new TestTime(server);
+        var note = TextInput.builder("note", Text.plain("Note")).maxLines(3).initial("Hello").build();
+        var form = Form.builder(Text.plain("Edit")).input(note).build();
+        for (var service : List.of(ui, external)) {
+            var viewer = server.addPlayer();
+            var session = service.show(viewer, form);
+            time.advanceTicks(4);
+            assertConfirmation(dialogs.current(viewer).orElseThrow());
+            dialogs.submit(viewer, Map.of("note", "saved"));
+            time.advanceTicks(4);
+            assertThat(session.result().toCompletableFuture().getNow(null).value().get(note)).isEqualTo("saved");
+        }
+    }
+
+    private static void assertConfirmation(TestDialogs.Shown shown) {
+        var model = shown.model;
+        assertThat(model.escapeCloses()).isFalse();
+        assertThat(model.exit()).isNull();
+        assertThat(model.kind()).isEqualTo(DialogModel.Kind.CONFIRMATION);
+        assertThat(model.buttons()).extracting(DialogModel.Button::role)
+                .containsExactly(new ButtonRole.Submit(),
+                        new ButtonRole.Cancel());
+    }
+
+    @Test void drawnFormShowsLocalizedButtonsOnce(ServerMock server, TestDialogs dialogs) {
+        var viewer = server.addPlayer();
+        var form = Form.builder(Text.plain("Edit")).input(ToggleInput.of("gift", Text.plain("Gift"), true)).build();
+        var layout = FormPage.of(form, _ -> "saved")
+                .below("add", com.ultikits.ultitools.ui.layout.Controls.button(Text.plain("Add"), "add")).build();
+        ui.show(viewer, layout);
+        new TestTime(server).advanceTicks(4);
+        var shown = dialogs.current(viewer).orElseThrow();
+        assertThat(shown.buttons()).containsExactly("Submit", "Add", "Leave");
+        assertThat(shown.title()).isEqualTo("Edit");
+    }
+
+    @Test void formPageSubmitsAndRestoresFields(ServerMock server, TestDialogs dialogs) {
+        var time = new TestTime(server);
+        var viewer = server.addPlayer();
+        var rate = SliderInput.builder("rate", Text.plain("Rate"), 0, 1).step(0.1).initial(0.1).build();
+        var form = Form.builder(Text.plain("Rate")).input(rate).range(rate, 0.5, 1, Text.plain("Low")).build();
+        var page = FormPage.of(form, response -> response.get(rate)).build();
+        var result = new CompletableFuture<Double>();
+        UiPage.of(0).view(i -> page).on((i, value) -> {
+            result.complete(value);
+            return UiPage.end();
+        }).show(ui, viewer);
+        time.advanceTicks(4);
+        assertThat(dialogs.layout(viewer)).isPresent();
+        dialogs.submit(viewer, Map.of("rate", 0.2));
+        time.advanceTicks(4);
+        var retry = dialogs.current(viewer).orElseThrow();
+        assertThat(retry.title()).isEqualTo("Rate");
+        assertThat(retry.body()).contains("Low").doesNotContain("RateRate");
+        assertThat(retry.labels()).containsEntry("rate", "Rate");
+        assertThat(retry.values()).containsEntry("rate", 0.2);
+        assertThat(result).isNotDone();
+        time.advance(java.time.Duration.ofSeconds(1));
+        dialogs.submit(viewer, Map.of("rate", 0.8));
+        time.advanceTicks(4);
+        assertThat(result).isCompletedWithValue(0.8);
+    }
+
+    @Test void bodyKeepsAnIdenticallyNamedFirstLineWithOrWithoutTitle(ServerMock server, TestDialogs dialogs) {
+        var time = new TestTime(server);
+        for (boolean hide : List.of(true, false)) {
+            var viewer = server.addPlayer();
+            var title = Text.plain("Order");
+            var page = Layout.<String>builder(title).root(com.ultikits.ultitools.ui.layout.Node.text(title));
+            ui.show(viewer, (hide ? page.noTitle() : page).build());
+            time.advanceTicks(4);
+            assertThat(dialogs.current(viewer).orElseThrow().body()).containsExactly("Order");
+        }
+    }
 
     @Test void fractionalSliderUsesResponsePrecision(ServerMock server, TestDialogs dialogs) {
         var time = new TestTime(server);
@@ -57,6 +138,7 @@ class TestDialogsTest {
         dialogs.submit(viewer, data);
         time.advanceTicks(4);
         var retry = dialogs.current(viewer).orElseThrow();
+        assertThat(retry.title()).isEqualTo("Order");
         assertThat(retry.body()).containsExactly("Too many", "Preview", "Edit");
         assertThat(retry.values()).isEqualTo(data);
         assertThat(session.isOpen()).isTrue();

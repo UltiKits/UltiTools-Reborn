@@ -44,10 +44,12 @@ public final class ViewerLane {
         schedule();
     }
 
+    void executeFrame(Runnable task) { execute(new Frame(task)); }
+
     /** Queues a declarative frame behind the current action, if this session has a runtime lane. */
     public static boolean enqueueFrame(GridSession session, Runnable frame) {
         if (!(session instanceof RuntimeGridSession grid)) { return false; }
-        grid.dispatch(new Frame(frame));
+        grid.dispatchFrame(frame);
         return true;
     }
 

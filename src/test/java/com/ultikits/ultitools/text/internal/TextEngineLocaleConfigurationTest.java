@@ -13,6 +13,11 @@ import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import com.ultikits.ultitools.manager.ManagerKeys;
 import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.ui.Form;
+import com.ultikits.ultitools.ui.FormResponse;
+import com.ultikits.ultitools.ui.TextInput;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Text;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
@@ -38,6 +43,28 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class TextEngineLocaleConfigurationTest {
     @TempDir Path temporary;
+
+    @ParameterizedTest
+    @CsvSource({"en,Submit,: use at most 2 lines", "zh,提交,：最多 2 行"})
+    void multilineErrorUsesViewerLanguageAndStyledLabel(String language, String label, String suffix) {
+        var logger = logger(new ArrayList<>());
+        var resolver = new ConfiguredLocaleResolver(() -> "auto", () -> "en", logger);
+        try (var engine = frameworkEngine(resolver, logger)) {
+            var messages = engine.messagesFor(MessageKey.FRAMEWORK_NAMESPACE);
+            var viewer = mock(org.bukkit.entity.Player.class);
+            doReturn(Locale.forLanguageTag(language)).when(viewer).locale();
+            var colored = Component.text("ABC", NamedTextColor.RED);
+            for (var caption : List.of(Text.of(MessageKey.of("ultitools", "ui.submit")), Text.literal(colored))) {
+                var field = TextInput.builder("private_key", caption).maxLines(2).build();
+                var form = Form.builder(caption).input(field).build();
+                var draft = FormResponse.decode(form, java.util.Map.of(field, "a\nb\nc"), true);
+                var error = messages.render(form.firstError(draft), viewer);
+                var name = caption instanceof Text.Literal ? "ABC" : label;
+                assertThat(PlainTextComponentSerializer.plainText().serialize(error)).isEqualTo(name + suffix);
+                if (name.equals("ABC")) assertThat(error.compact()).isEqualTo(Component.empty().append(colored).append(Component.text(suffix)).compact());
+            }
+        }
+    }
 
     @Test
     void frameworkReferencesRefreshFromShippedFilesOnEveryStart() throws Exception {

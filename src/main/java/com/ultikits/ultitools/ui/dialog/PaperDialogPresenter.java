@@ -1,6 +1,16 @@
 package com.ultikits.ultitools.ui.dialog;
 
+import com.ultikits.ultitools.ui.layout.FormPage;
 import com.ultikits.ultitools.ui.dialog.panel.PanelLayout;
+import com.ultikits.ultitools.ui.dialog.panel.PanelMotion;
+import com.ultikits.ultitools.ui.dialog.panel.PanelPack;
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import io.papermc.paper.datacomponent.item.UseCooldown;
+import net.kyori.adventure.key.Key;
+import io.papermc.paper.datacomponent.item.DyedItemColor;
+import org.bukkit.Color;
+import org.bukkit.Material;
+import org.bukkit.inventory.ItemStack;
 import io.papermc.paper.dialog.Dialog;
 import io.papermc.paper.registry.data.dialog.ActionButton;
 import io.papermc.paper.registry.data.dialog.DialogBase;
@@ -15,15 +25,14 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.event.ClickCallback;
+import com.ultikits.ultitools.ui.dialog.layout.LayoutHits;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
 /**
  * The only adapter that constructs server-owned Paper dialog registry objects.
- * Button callbacks expire after 12 hours of real elapsed time, whereas session timeouts use scheduler ticks.
- * Under severe server lag the buttons can therefore expire before the session timeout is processed.
+ * Buttons carry opaque tokens and use the same event as text targets.
  */
 @ApiStatus.Internal
 public final class PaperDialogPresenter implements DialogPresenter {
@@ -44,10 +53,24 @@ public final class PaperDialogPresenter implements DialogPresenter {
     }
 
     public void showNative(Player viewer, DialogModel model, DialogTicket ticket, Component title) {
+        showNative(viewer, model, ticket, title, false);
+    }
+
+    void showFormPage(Player viewer, DialogModel model, DialogTicket ticket) {
+        showNative(viewer, model, ticket, model.title(), true);
+    }
+
+    private void showNative(Player viewer, DialogModel model, DialogTicket ticket, Component title, boolean packed) {
         DialogBase base = base(title, model.escapeCloses(), ticket)
-                .body(body(model).stream().map(DialogBody::plainMessage).toList())
-                .inputs(model.inputs().stream().map(PaperDialogPresenter::input).toList())
+                .body(body(model).stream().map(line -> packed ? DialogBody.plainMessage(line, 300) : DialogBody.plainMessage(line)).toList())
+                .inputs(model.inputs().stream().map(field -> input(field, packed)).toList())
                 .build();
+        if (packed) {
+            var type = DialogType.multiAction(model.buttons().stream().map(b -> formButton(b, ticket)).toList())
+                    .columns(1).exitAction(formButton(model.exit(), ticket)).build();
+            viewer.showDialog(Dialog.create(builder -> builder.empty().base(base).type(type)));
+            return;
+        }
         List<ActionButton> buttons = model.buttons().stream().map(button -> button(button, ticket, model.columns())).toList();
         DialogType type = switch (model.kind()) {
             case NOTICE -> DialogType.notice(buttons.getFirst());
@@ -60,18 +83,40 @@ public final class PaperDialogPresenter implements DialogPresenter {
 
     /** Present an already measured page. Selection and fallback belong to the caller. */
     public void showPanel(Player viewer, PanelLayout.Page page, DialogTicket ticket) {
-        var base = base(page.title(), page.escapeCloses(), ticket)
-                .body(page.body() == null ? List.of() : List.of(DialogBody.plainMessage(page.body(), page.width())))
-                .build();
+        showPanel(viewer, page, ticket, null, 0, Duration.ZERO, 0);
+    }
+
+    void showPanel(Player viewer, PanelLayout.Page page, DialogTicket ticket, @Nullable PanelMotion motion,
+                   int rows, Duration fade, int background) {
+        List<DialogBody> body = new ArrayList<>();
+        if (page.body() != null) body.add(DialogBody.plainMessage(page.body(), page.width()));
+        boolean veil = motion != null && rows > 0 && rows <= 18;
+        if (veil) {
+            var item = ItemStack.of(Material.PAPER);
+            item.setData(DataComponentTypes.ITEM_MODEL, Key.key("ultitools", "l" + PanelPack.VERSION + "/veil" + rows));
+            item.setData(DataComponentTypes.DYED_COLOR, DyedItemColor.dyedItemColor(Color.fromRGB(background)));
+            item.setData(DataComponentTypes.USE_COOLDOWN, UseCooldown.useCooldown(.4f).cooldownGroup(PanelMotion.GROUP));
+            body.add(DialogBody.item(item, null, false, false, 1, 1));
+        }
+        var base = base(page.title(), page.escapeCloses(), ticket).body(body).build();
         if (page.notice()) {
             var notice = DialogType.notice(panelButton(page.actions().getFirst(), ticket));
-            viewer.showDialog(Dialog.create(builder -> builder.empty().base(base).type(notice)));
+            var dialog = Dialog.create(builder -> builder.empty().base(base).type(notice));
+            if (motion == null) viewer.showDialog(dialog);
+            else ticket.releaseOnClose(motion.show(viewer, veil ? fade : Duration.ZERO, () -> viewer.showDialog(dialog)));
             return;
         }
         var type = DialogType.multiAction(page.actions().stream().map(a -> panelButton(a, ticket)).toList())
                 .columns(page.columns());
         if (page.exit() != null) type.exitAction(panelButton(page.exit(), ticket));
         viewer.showDialog(Dialog.create(builder -> builder.empty().base(base).type(type.build())));
+    }
+
+    private static ActionButton formButton(DialogModel.Button button, DialogTicket ticket) {
+        // With afterAction NONE an absent action keeps the same screen and its input widgets.
+        if (button.role() instanceof ButtonRole.Disabled)
+            return ActionButton.builder(button.label()).width(FormPageInputs.WIDTH).build();
+        return panelButton(new PanelLayout.Action(button.label(), button.tooltip(), button.role(), button.role() instanceof ButtonRole.Control ? FormPageInputs.WIDTH : 108), ticket);
     }
 
     private static ActionButton panelButton(PanelLayout.Action action, DialogTicket ticket) {
@@ -81,10 +126,20 @@ public final class PaperDialogPresenter implements DialogPresenter {
     }
 
     private static DialogAction click(ButtonRole role, DialogTicket ticket) {
-        // Paper counts even ignored clicks. The ticket claims only the first eligible answer.
-        int uses = ticket.guardsAnswers() && !(role instanceof ButtonRole.Cancel) ? ClickCallback.UNLIMITED_USES : 1;
-        return DialogAction.customClick((response, audience) -> ticket.accept(role, response, audience),
-                ClickCallback.Options.builder().uses(uses).lifetime(Duration.ofHours(12)).build());
+        return DialogAction.customClick(LayoutHits.KEY, ticket.payload(role));
+    }
+
+    private static DialogAction customClick(String token) {
+        return DialogAction.customClick(LayoutHits.KEY, LayoutHits.payload(token));
+    }
+
+    /** Build immutable parts off-thread. Only the returned task accesses the server registry. */
+    public static Runnable warmup(PanelLayout.Page page) {
+        var body = DialogBody.plainMessage(page.body(), page.width());
+        var base = DialogBase.builder(page.title()).body(List.of(body)).build();
+        var button = ActionButton.builder(page.actions().getFirst().label()).action(customClick("warmup")).build();
+        var type = DialogType.multiAction(List.of(button)).columns(1).build();
+        return () -> Dialog.create(builder -> builder.empty().base(base).type(type));
     }
 
     /** @since 7.15.0 */
@@ -132,24 +187,40 @@ public final class PaperDialogPresenter implements DialogPresenter {
         return builder.build();
     }
 
-    private static DialogInput input(DialogModel.Input input) {
+    private static DialogInput input(DialogModel.Input input, boolean packed) {
         return switch (input) {
-            case DialogModel.Text text -> text(text);
+            case DialogModel.Text text -> text(text, packed);
             case DialogModel.Toggle toggle -> DialogInput.bool(toggle.key(), toggle.label()).initial(toggle.initial()).build();
-            case DialogModel.Single single -> DialogInput.singleOption(single.key(), single.label(), single.options().stream()
+            case DialogModel.Single single -> {
+                var builder = DialogInput.singleOption(single.key(), single.label(), single.options().stream()
                     .map(option -> SingleOptionDialogInput.OptionEntry.create(option.id(),
-                            label(option.display(), option.detail()), option.initial())).toList()).build();
-            case DialogModel.Range range -> DialogInput.numberRange(range.key(), range.label(), range.start(), range.end())
-                    .step(range.step()).initial(range.initial()).build();
+                            label(option.display(), option.detail()), option.initial())).toList());
+                if (packed) builder.labelVisible(false);
+                if (packed) builder.width(FormPageInputs.WIDTH);
+                yield builder.build();
+            }
+            case DialogModel.Range range -> {
+                var builder = DialogInput.numberRange(range.key(), range.label(), range.start(), range.end())
+                    .step(range.step()).initial(range.initial());
+                if (packed) builder.width(range.panelWidth()).labelFormat("%2$s%1$s");
+                yield builder.build();
+            }
             default -> throw new IllegalArgumentException("Unsupported dialog input");
         };
     }
 
-    private static TextDialogInput text(DialogModel.Text text) {
+    static TextDialogInput text(DialogModel.Text text, boolean packed) {
         TextDialogInput.Builder builder = DialogInput.text(text.key(), text.label())
                 .initial(text.initial()).maxLength(text.maxLength());
+        if (packed) builder.width(text.panelWidth()).labelVisible(true);
         if (text.maxLines() > 1) {
-            builder.multiline(TextDialogInput.MultilineOptions.create(text.maxLines(), boxHeight(text)));
+            Integer height = packed ? Integer.valueOf(FormPage.boxHeight(text.maxLines())) : boxHeight(text);
+            if (!packed && text.panelWidth()!=278) builder.width(text.panelWidth());
+            // Each wrapped line consumes at least one character, except a trailing empty line.
+            int limit = Math.max(text.maxLines(), text.initial().length()+1);
+            if (height == null && limit > text.maxLines())
+                height = Math.min(LONG_TEXT_LINES,text.maxLines()) * LINE_HEIGHT + BOX_PADDING;
+            builder.multiline(TextDialogInput.MultilineOptions.create(limit, height));
         }
         return builder.build();
     }

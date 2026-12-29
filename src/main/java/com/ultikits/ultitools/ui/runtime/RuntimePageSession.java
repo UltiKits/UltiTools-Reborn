@@ -1,23 +1,27 @@
 package com.ultikits.ultitools.ui.runtime;
 
 import com.ultikits.ultitools.scheduling.TaskHandle;
-import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.layout.Theme;
 import com.ultikits.ultitools.text.internal.Refusals;
 import com.ultikits.ultitools.ui.Ack;
 import com.ultikits.ultitools.ui.Form;
+import com.ultikits.ultitools.ui.Layout;
+import com.ultikits.ultitools.ui.layout.FormPage;
 import com.ultikits.ultitools.ui.FormResponse;
 import com.ultikits.ultitools.ui.CloseCause;
 import com.ultikits.ultitools.ui.CloseReason;
 import com.ultikits.ultitools.ui.dialog.DialogMapper.Retry;
 import com.ultikits.ultitools.ui.dialog.DialogPresenter;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import com.ultikits.ultitools.ui.Notice;
 import com.ultikits.ultitools.ui.ShowOptions;
 import com.ultikits.ultitools.ui.UiIntent;
 import com.ultikits.ultitools.ui.UiPage;
 import com.ultikits.ultitools.ui.UiResult;
 import com.ultikits.ultitools.ui.dialog.DialogBackend;
+import com.ultikits.ultitools.ui.dialog.LayoutFallback;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -30,12 +34,11 @@ import org.jetbrains.annotations.ApiStatus;
 
 /** Each idle page and each pending action owns a new generation of viewer-lane work. */
 @ApiStatus.Internal
-final class RuntimePageSession<S, A, R> extends RuntimeSession<R> {
+final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements LayoutFallback.Navigation {
     private static final Duration IDLE = Duration.ofMinutes(10);
     private static final Duration WAIT = Duration.ofSeconds(1);
     private static final Duration LIMIT = Duration.ofSeconds(10);
-    private static final Notice PROCESSING = Notice.builder(
-            Text.of(MessageKey.of("ultitools", "ui.processing"))).build();
+    private final UiPage.Labels labels;
     private final UiPage<S, A> page;
     private final R completionValue;
     private Duration idle = IDLE;
@@ -44,21 +47,27 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> {
     private AtomicReference<BiConsumer<Optional<S>, Throwable>> receiver = new AtomicReference<>();
     private DialogBackend dialogs;
     private long generation;
+    // Resolve an implicit page again after reload. A dialog never becomes the source for another dialog.
+    private Supplier<Theme> pageTheme = () -> null;
+    private Form draftForm;
+    private FormResponse draft;
 
     private RuntimePageSession(RuntimeUiService service, Player viewer, UiIntent<R> intent,
                                RuntimeGridSession asker, UiPage<S, A> page, R completionValue) {
         super(service, viewer, intent, asker);
         this.page = page;
+        labels = page == null ? UiPage.Labels.DEFAULT : page.labels();
         this.completionValue = completionValue;
     }
 
     static <S, A> RuntimeSession<Ack> flow(RuntimeUiService service, Player viewer, UiPage<S, A> page) {
-        return new RuntimePageSession<>(service, viewer, PROCESSING, null, page, Ack.ACK);
+        return new RuntimePageSession<>(service, viewer, Notice.builder(page.labels().processing()).build(), null, page, Ack.ACK);
     }
 
     static <R> RuntimeSession<R> single(RuntimeUiService service, Player viewer, UiIntent<R> intent,
                                         RuntimeGridSession asker) {
-        return intent instanceof Form form && form.hasRules()
+        return intent instanceof Layout<?> || intent instanceof Form form && (form.hasRules() || form.inputs().stream()
+                .anyMatch(i -> i instanceof com.ultikits.ultitools.ui.TextInput t && t.maxLines()>1 && t.initial().length()>=t.maxLines()))
                 ? new RuntimePageSession<>(service, viewer, intent, asker, null, null)
                 : new RuntimeSession<>(service, viewer, intent, asker);
     }
@@ -89,15 +98,37 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> {
     }
 
     private void display(S state) {
-        frame(page.view(state), answer -> begin(state, answer), null);
+        var content = page.view(state);
+        Retry retained = null;
+        if (draftForm != null && content instanceof Layout<?> layout && layout.root() instanceof FormPage<?> root
+                && draftForm == root.form()) {
+            retained = new Retry(draft, null);
+        }
+        draftForm = null;
+        draft = null;
+        frame(content, answer -> begin(state, answer), retained);
     }
 
     private <V> void frame(UiIntent<V> content, Consumer<? super V> accepted, Retry retry) {
         if (!active()) { return; }
-        if (!dialogs.supports(content, viewer)) {
+        if (content instanceof Layout<V> pageLayout) {
+            var declared = pageLayout.explicitTheme();
+            pageTheme = declared == null ? dialogs::defaultTheme : () -> declared;
+        }
+        var prepared = content instanceof Layout<V> layout ? dialogs.prepare(this, layout, labels, retry) : null;
+        if (!active()) { return; }
+        var root = formRoot(content);
+        boolean unsupported = root != null && !dialogs.supports(root.form(), viewer);
+        if (showFallback(accepted, retry, prepared, unsupported)) return;
+        if (unsupported || (prepared == null && !dialogs.supports(content, viewer))) {
             requestClose(CloseReason.UNSUPPORTED);
             return;
         }
+        showFrame(content, accepted, retry, prepared, root);
+    }
+
+    private <V> void showFrame(UiIntent<V> content, Consumer<? super V> accepted, Retry retry,
+                               DialogBackend.Prepared<V> prepared, FormPage<V> root) {
         if (!wasShown()) {
             runtime.replacePrevious(this);
             if (!runtime.activate(this, dialogs)) { return; }
@@ -106,29 +137,63 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> {
         }
         advance();
         long current = generation;
-        dialogs.page(this, content, exit, answer -> dispatch(() -> runIfCurrent(current,
-                () -> validateAnswer(content, accepted, answer))), callbacks(), retry);
+        Consumer<V> answer = value -> dispatchFrame(() -> runIfCurrent(current,
+                () -> validateAnswer(content, accepted, value, retry)));
+        if (prepared == null) dialogs.page(this, content, exit, answer, callbacks(), retry, labels, pageTheme.get());
+        else if (root == null && prepared.drawing() == null) LayoutFallback.show(dialogs, this, prepared.layout(), exit, answer,
+                callbacks(), retry, prepared.scope(), labels);
+        else if (root != null) dialogs.layout(this, prepared, exit, answer, callbacks(),
+                values -> dispatch(() -> runIfCurrent(current, () -> validate(root.form(), values,
+                        next -> frame(content, accepted, next), () -> accepted.accept(root.submit(values))))),
+                (button,values) -> dispatchFrame(() -> runIfCurrent(current, () -> {
+                    draftForm = root.form();
+                    draft = values;
+                    String key = prepared.drawing() == null ? button.key().substring("below/".length()) : button.key();
+                    accepted.accept(root.draftAction(key,prepared.controls().get(button.index()),values));
+                })));
+        else dialogs.layout(this, prepared, exit, answer, callbacks());
         if (isOpen()) { later(idle, () -> requestClose(CloseReason.TIMED_OUT)); }
     }
 
-    private <V> void validateAnswer(UiIntent<V> content, Consumer<? super V> accepted, V answer) {
-        if (content instanceof Form form && answer instanceof FormResponse response) {
-            Text error;
-            try { error = form.firstError(response); }
-            catch (Throwable failure) {
-                UiRuntime.rethrowFatal(failure);
-                var diagnostic = new IllegalStateException(failure.getClass().getName());
-                diagnostic.setStackTrace(failure.getStackTrace());
-                fail(diagnostic);
-                return;
-            }
-            if (!active()) { return; }
-            if (error != null) {
-                frame(content, accepted, new Retry(response, error));
-                return;
-            }
+    private static <V> FormPage<V> formRoot(UiIntent<V> content) {
+        return content instanceof Layout<V> layout && layout.root() instanceof FormPage<V> form ? form : null;
+    }
+
+    private <V> boolean showFallback(Consumer<? super V> accepted, Retry retry,
+                                     DialogBackend.Prepared<V> prepared, boolean unsupported) {
+        // Retry values belong to the original fields, never to an alternative intent.
+        if ((retry == null || retry.error() == null) && prepared != null && (prepared.drawing() == null || unsupported)
+                && prepared.layout().fallback() != null) {
+            var alternative = prepared.layout().fallback();
+            frame(alternative, accepted, null);
+            return true;
         }
-        accepted.accept(answer);
+        return false;
+    }
+
+    private <V> void validateAnswer(UiIntent<V> content, Consumer<? super V> accepted, V answer, Retry previous) {
+        if (content instanceof Form form && answer instanceof FormResponse response) {
+            validate(form, response, next -> frame(content, accepted, previous == null ? next
+                    : new Retry(next.values(),next.error(),previous.source())), () -> accepted.accept(answer));
+        } else accepted.accept(answer);
+    }
+
+    private void validate(Form form, FormResponse response, Consumer<Retry> retry, Runnable valid) {
+        Text error;
+        try { error = form.firstError(response); }
+        catch (Throwable failure) {
+            UiRuntime.rethrowFatal(failure);
+            var diagnostic = new IllegalStateException(failure.getClass().getName());
+            diagnostic.setStackTrace(failure.getStackTrace());
+            fail(diagnostic);
+            return;
+        }
+        if (!active()) { return; }
+        if (error != null) {
+            retry.accept(new Retry(response, error));
+            return;
+        }
+        valid.run();
     }
 
     private long now() {
@@ -140,7 +205,7 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> {
         long started = now();
         long operation = generation;
         later(WAIT, () -> {
-            if (!expired(started)) { dialogs.page(this, PROCESSING, exit, ignored -> { }, callbacks(), null); }
+            if (!expired(started)) { dialogs.page(this, intent(), exit, ignored -> { }, callbacks(), null, labels, pageTheme.get()); }
         });
         later(LIMIT, this::timedOut);
         CompletionStage<Optional<S>> stage;
@@ -159,10 +224,16 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> {
         })));
         // An unfinished stage must not keep the viewer or the owner's class loader alive after close.
         var target = receiver;
+        // Only a completion delivered inline can carry rapid repeats across this transition.
+        // A CompletionStage need not expose a CompletableFuture.
+        long caller = Thread.currentThread().threadId();
+        var inline = new java.util.concurrent.atomic.AtomicBoolean();
         stage.whenComplete((value, failure) -> {
+            if (Thread.currentThread().threadId() == caller) inline.set(true);
             var receive = target.getAndSet(null);
             if (receive != null) { receive.accept(value, failure); }
         });
+        if (!inline.get()) dialogs.pending(this);
     }
 
     private boolean expired(long started) {
@@ -173,7 +244,7 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> {
 
     private void timedOut() {
         if (finish(CloseReason.TIMED_OUT)) {
-            dialogs.notifyViewer(viewer, Text.of(MessageKey.of("ultitools", "ui.pending")));
+            dialogs.notifyViewer(viewer, labels.pending());
         }
     }
 
@@ -185,7 +256,7 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> {
     private void fail(Throwable failure) {
         runtime.warn(service.owner(), "Page failed", failure);
         if (finish(page == null ? CloseReason.UNSUPPORTED : CloseReason.INTERRUPTED)) {
-            dialogs.notifyViewer(viewer, Text.of(MessageKey.of("ultitools", "ui.error")));
+            dialogs.notifyViewer(viewer, labels.error());
         }
         UiRuntime.rethrowFatal(failure);
     }
@@ -194,6 +265,11 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> {
         if (!choose(new UiResult.Closed<>(reason))) { return false; }
         closeAndComplete();
         return dialogs != null && runtime.isConnected(viewer);
+    }
+
+    @Override public void navigate(Runnable render) {
+        long expected = generation;
+        dispatch(() -> runIfCurrent(expected, render));
     }
 
     private void runIfCurrent(long expected, Runnable body) {

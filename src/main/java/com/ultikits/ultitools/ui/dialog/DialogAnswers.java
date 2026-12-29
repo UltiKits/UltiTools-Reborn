@@ -35,8 +35,17 @@ public final class DialogAnswers {
 
     /** Returns a validated answer or a player-closed result. */
     public UiResult<?> read(UiIntent<?> intent, ButtonRole role, @Nullable DialogResponseView response, String owner) {
+        return read(intent,role,response,owner,null);
+    }
+
+    UiResult<?> read(UiIntent<?> intent, ButtonRole role, @Nullable DialogResponseView response, String owner, @Nullable DialogModel page) {
+        return read(intent, role, response, owner, page, page != null);
+    }
+
+    UiResult<?> read(UiIntent<?> intent, ButtonRole role, @Nullable DialogResponseView response, String owner,
+                     @Nullable DialogModel model, boolean draft) {
         try {
-            return checked(intent, role, response);
+            return checked(intent, role, response, model, draft);
         } catch (IllegalArgumentException invalid) {
             return rejected(owner, invalid);
         }
@@ -47,7 +56,7 @@ public final class DialogAnswers {
         return new UiResult.Closed<>(CloseReason.PLAYER);
     }
 
-    private static UiResult<?> checked(UiIntent<?> intent, ButtonRole role, @Nullable DialogResponseView response) {
+    private static UiResult<?> checked(UiIntent<?> intent, ButtonRole role, @Nullable DialogResponseView response, @Nullable DialogModel page, boolean draft) {
         if (role instanceof ButtonRole.Cancel) {
             return new UiResult.Closed<>(CloseReason.PLAYER);
         }
@@ -66,7 +75,7 @@ public final class DialogAnswers {
             if (response == null) {
                 throw new IllegalArgumentException("Missing form response");
             }
-            return new UiResult.Completed<>(form(form, response));
+            return new UiResult.Completed<>(form(form, response, page, draft));
         }
         if (intent instanceof Choice<?> choice && role instanceof ButtonRole.Pick pick) {
             if (pick.index() < 0 || pick.index() >= choice.options().size()) {
@@ -77,16 +86,20 @@ public final class DialogAnswers {
         throw new IllegalArgumentException("Button does not belong to this intent");
     }
 
-    private static FormResponse form(Form form, DialogResponseView response) {
+    private static FormResponse form(Form form, DialogResponseView response, @Nullable DialogModel page, boolean draft) {
         Map<FormInput<?>, Object> values = new IdentityHashMap<>();
         for (int index = 0; index < form.inputs().size(); index++) {
             FormInput<?> input = form.inputs().get(index);
             String wireKey = DialogModel.inputKey(index);
             Object value = switch (input) {
-                case TextInput ignored -> response.getText(wireKey);
-                case ToggleInput ignored -> response.getBoolean(wireKey);
+                case TextInput _ -> response.getText(wireKey);
+                case ToggleInput _ -> page != null && page.inputs().get(index) instanceof DialogModel.Single ? switch (response.getText(wireKey)) {
+                    case "true" -> Boolean.TRUE;
+                    case "false" -> Boolean.FALSE;
+                    case null, default -> throw new IllegalArgumentException("Invalid toggle");
+                } : response.getBoolean(wireKey);
                 case ChoiceInput<?> choice -> option(choice, response.getText(wireKey));
-                case SliderInput ignored -> number(response, wireKey);
+                case SliderInput _ -> number(response, wireKey);
                 default -> throw new IllegalArgumentException("Unsupported form input");
             };
             if (value == null) {
@@ -94,7 +107,7 @@ public final class DialogAnswers {
             }
             values.put(input, value);
         }
-        return FormResponse.of(form, values);
+        return FormResponse.decode(form, values, draft);
     }
 
     private static Object option(ChoiceInput<?> input, @Nullable String id) {

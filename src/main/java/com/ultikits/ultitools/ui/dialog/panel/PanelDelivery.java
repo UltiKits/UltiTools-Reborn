@@ -1,11 +1,15 @@
 package com.ultikits.ultitools.ui.dialog.panel;
 
 import com.ultikits.ultitools.FrameworkConfigFile;
-import com.ultikits.ultitools.ui.dialog.ButtonRole;
+import com.ultikits.ultitools.text.internal.FrameworkKeys;
+import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.ui.dialog.DialogModel;
 import com.ultikits.ultitools.ui.dialog.DialogPresenter;
 import com.ultikits.ultitools.ui.dialog.DialogTicket;
 import com.ultikits.ultitools.ui.dialog.PaperDialogPresenter;
+import com.ultikits.ultitools.ui.layout.Theme;
+import com.ultikits.ultitools.ui.layout.BuildScope;
+import java.util.function.Supplier;
 import io.papermc.paper.event.player.PlayerClientLoadedWorldEvent;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -26,9 +30,12 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerResourcePackStatusEvent;
+import org.bukkit.event.server.ServerLoadEvent;
 import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
@@ -41,22 +48,46 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     private final Map<Player, State> connections = new IdentityHashMap<>();
     private final Set<UUID> failedDownloads = new HashSet<>();
     private final Set<String> warnings = new HashSet<>();
+    final ImageDelivery images = new ImageDelivery();
     private final Path marker;
     private final String version;
     private final Consumer<String> warn;
+    private Runnable announceFirstUse = () -> {};
     private final DialogPresenter plain;
     private final Function<PanelTheme, PanelPresenter> renderer;
     private final byte[] hash;
+    final ControlDelivery controls = new ControlDelivery();
+    private final PanelMotion motion = new PanelMotion();
+    private final Runnable warmup;
+    private Thread worker;
     private PanelSettings settings;
     private PanelPresenter panel;
     private boolean used;
+    private boolean started;
     private int downloadFailures;
     private int drawFailures;
+
+    public boolean curves(Player player) { return controls.ready(player); }
+
+    public Runnable controls(Player player, int band) { return controls.open(player, band, this::once); }
+
+    public ImageRegistry imageRegistry() { return images.registry; }
+    public ImageFrame imageFrame(Player player, Object owner) {
+        var entry = images.registry.entries.get(owner);
+        ImageFrame.Status status = ImageFrame.Status.UNAVAILABLE;
+        if (entry != null && images.disabled(entry)) status = ImageFrame.Status.DISABLED;
+        else if (images.available(player, owner) != null) status = ImageFrame.Status.AVAILABLE;
+        return new ImageFrame(entry, status, (name, message) -> {
+            if (warnings.add("image:" + name)) warn.accept(message);
+        });
+    }
 
     public static @Nullable PanelDelivery install(Plugin plugin) {
         try {
             var delivery = new PanelDelivery(plugin.getDataFolder().toPath(), plugin.getPluginMeta().getVersion(),
-                    plugin.getLogger()::warning, new PaperDialogPresenter(), PanelPresenter::new);
+                    plugin.getLogger()::warning, new PaperDialogPresenter(), PanelPresenter::new, PanelWarmup::run);
+            delivery.announceFirstUse = () -> plugin.getLogger().info(FrameworkMessages.plain(FrameworkKeys.UI_PANEL_FIRST_USE));
+            delivery.controls.plugin = plugin;
             delivery.reload(plugin.getConfig());
             plugin.getServer().getPluginManager().registerEvents(delivery, plugin);
             return delivery;
@@ -68,6 +99,12 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
 
     PanelDelivery(Path directory, String version, Consumer<String> warn, DialogPresenter plain,
                   Function<PanelTheme, PanelPresenter> renderer) throws IOException {
+        this(directory, version, warn, plain, renderer, PanelWarmup::compile);
+    }
+
+    PanelDelivery(Path directory, String version, Consumer<String> warn, DialogPresenter plain,
+                  Function<PanelTheme, PanelPresenter> renderer, Runnable warmup) throws IOException {
+        this.warmup = warmup;
         marker = directory.resolve("dialog-used");
         used = Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS);
         this.version = version;
@@ -80,6 +117,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     public void reload(ConfigurationSection config) {
         try {
             PanelSettings next = PanelSettings.read(config, version, warn);
+            controls.reload(config, version, warn);
             // Bukkit drops keys with no value, including unquoted hex colors parsed as comments.
             FrameworkConfigFile.written(marker.resolveSibling("config.yml").toFile(), "dialog-panel", "colors")
                     .keySet().forEach(name -> {
@@ -87,22 +125,41 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
                         if (!config.isSet(key)) warn.accept("Missing value for " + key + ". Use a quoted '#RRGGBB'.");
                     });
             PanelPresenter nextPanel = renderer.apply(next.theme());
-            if (settings == null || !settings.mode().equals(next.mode()) || !Objects.equals(settings.url(), next.url())) {
+            boolean changed = settings == null || !settings.mode().equals(next.mode()) || !Objects.equals(settings.url(), next.url());
+            images.reload(config, next, changed, warn);
+            if (started) images.checkKeys(warn);
+            if (changed) {
                 connections.replaceAll((player, state) -> State.STOPPED);
                 failedDownloads.clear();
                 downloadFailures = 0;
             }
+            motion.enabled(next.animations() && !next.mode().equals("off"));
             settings = next;
             panel = nextPanel;
+            warmIfNeeded();
         } catch (RuntimeException | LinkageError unavailable) {
+            images.clear();
             panel = null;
             connections.replaceAll((player, state) -> State.STOPPED);
             warn.accept(diagnostic("Dialog panel settings could not be applied. Using plain dialogs.", unavailable));
         }
     }
 
+    // Owners register during enable, after the initial configuration read.
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void serverLoaded(ServerLoadEvent event) {
+        checkStartupKeys();
+    }
+
+    private void checkStartupKeys() {
+        if (started) return;
+        started = true;
+        images.checkKeys(warn);
+    }
+
     @EventHandler(priority = EventPriority.LOWEST)
     public void join(PlayerJoinEvent event) {
+        checkStartupKeys();
         connections.putIfAbsent(event.getPlayer(), used && canOffer() ? State.CANDIDATE : State.STOPPED);
     }
 
@@ -113,6 +170,10 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     @EventHandler
     public void loaded(PlayerClientLoadedWorldEvent event) {
         Player player = event.getPlayer();
+        if (mergedReady(player)) {
+            controls.offer(player, this::once);
+            return;
+        }
         // Paper also fires this on timeout and will not fire it again for the late acknowledgment.
         if (!connections.replace(player, State.CANDIDATE, State.STOPPED) || !canOffer()) return;
         try {
@@ -132,9 +193,16 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
         }
     }
 
+    private boolean mergedReady(Player player) {
+        return settings != null && settings.mode().equals("merged") && player.isOnline() && ready(player);
+    }
+
     @EventHandler
     public void status(PlayerResourcePackStatusEvent event) {
-        if (!PanelPack.ID.equals(event.getID())) return;
+        if (!PanelPack.ID.equals(event.getID())) {
+            auxiliaryStatus(event);
+            return;
+        }
         Player player = event.getPlayer();
         State state = connections.get(player);
         if (state == null || state == State.STOPPED) return;
@@ -145,50 +213,140 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
         switch (event.getStatus()) {
             case ACCEPTED, DOWNLOADED -> { }
             case SUCCESSFULLY_LOADED -> {
-                if (connections.replace(player, State.WAITING, State.LOADED) && downloadFailures < LIMIT) {
-                    downloadFailures = 0;
+                if (connections.replace(player, State.WAITING, State.LOADED)) {
+                    if (downloadFailures < LIMIT) downloadFailures = 0;
+                        offerExtras(player);
                 }
             }
             case FAILED_DOWNLOAD -> {
+                images.quit(player);
                 connections.put(player, State.STOPPED);
                 if (!failedDownloads.add(player.getUniqueId()) || downloadFailures >= LIMIT) return;
                 downloadFailures++;
                 if (downloadFailures == LIMIT) {
                     warn.accept("Dialog panel downloads failed for three players. Offers paused until restart or a source change. "
-                            + "Change dialog-panel.mode or the custom URL, reload and reconnect.");
+                            + "Change dialog-panel.mode or dialog-panel.url, reload and reconnect.");
                 }
             }
-            default -> connections.put(player, State.STOPPED);
+            default -> {
+                images.quit(player);
+                connections.put(player, State.STOPPED);
+            }
         }
+    }
+
+    private void offerExtras(Player player) {
+        images.offer(player);
+        if (!images.pending(player)) controls.offer(player, this::once);
+        else if (controls.plugin != null) {
+            // Missing status events must not block the optional pack indefinitely.
+            player.getScheduler().runDelayed(controls.plugin, _ -> {
+                if (connections.get(player) == State.LOADED && player.isOnline())
+                    controls.offer(player, this::once);
+            }, null, 1200L);
+        }
+    }
+
+    private void auxiliaryStatus(PlayerResourcePackStatusEvent event) {
+        controls.status(event, images.registry);
+        if (images.status(event) && connections.get(event.getPlayer()) == State.LOADED)
+            controls.offer(event.getPlayer(), this::once);
     }
 
     @EventHandler
     public void quit(PlayerQuitEvent event) {
+        controls.quit(event.getPlayer());
+        motion.quit(event.getPlayer());
+        images.quit(event.getPlayer());
         connections.remove(event.getPlayer());
+    }
+
+    /** @since 7.15.0 */
+    public PanelMotion motion() { return motion; }
+
+    @EventHandler
+    public void changedWorld(PlayerChangedWorldEvent event) {
+        controls.stop(event.getPlayer());
+        motion.stop(event.getPlayer());
+    }
+
+    @EventHandler
+    public void respawn(PlayerRespawnEvent event) {
+        controls.stop(event.getPlayer());
+        motion.stop(event.getPlayer());
     }
 
     @Override
     public void show(Player viewer, DialogModel model, DialogTicket ticket) {
-        boolean form = !model.inputs().isEmpty() || model.buttons().stream().anyMatch(b -> b.role() instanceof ButtonRole.Submit);
-        if (!tryPanel(viewer, model, ticket)) plain.show(viewer, model, ticket);
-        if (!form && !used) {
+        show(viewer,model,ticket,null);
+    }
+
+    /** Resolve callback text only after this connection has accepted the panel pack. */
+    public void show(Player viewer, DialogModel model, DialogTicket ticket, @Nullable Supplier<BuildScope> scope) {
+        stopDecorations(viewer);
+        boolean form = PanelPresenter.isForm(model);
+        if (!tryPanel(viewer, model, ticket, form, scope)) plain.show(viewer, model, ticket);
+        if (!form) markUsed();
+    }
+
+    public void markUsed() {
+        if (!used) {
             used = true;
+            warmIfNeeded();
             try {
                 Files.createFile(marker);
             } catch (IOException | RuntimeException failure) {
                 once("Cannot save dialog-used. After restart, offers resume after the next non-form dialog.", failure);
+                return;
             }
+            if (canOffer()) announceFirstUse.run();
         }
     }
 
-    private boolean tryPanel(Player viewer, DialogModel model, DialogTicket ticket) {
-        if (panel == null || drawFailures >= LIMIT) return false;
-        if (!settings.mode().equals("merged") && connections.get(viewer) != State.LOADED) return false;
-        if (!PanelClient.supported(viewer)) return false;
+    private void warmIfNeeded() {
+        // Merged packs are explicitly enabled. Automatic offers require a previous dialog.
+        if (worker != null || panel == null) return;
+        if (!settings.mode().equals("merged") && !(used && canOffer())) return;
+        try {
+            worker = Thread.ofPlatform().daemon().name("UltiTools panel warmup").unstarted(() -> {
+                try {
+                    warmup.run();
+                } catch (RuntimeException | LinkageError failure) {
+                    warn.accept(diagnostic("Panel warmup failed. Layouts will compile on demand.", failure));
+                }
+            });
+            worker.start();
+        } catch (RuntimeException | LinkageError failure) {
+            once("Cannot start panel warmup. Layouts will compile on demand.", failure);
+        }
+    }
+
+    public void stopDecorations(Player viewer) {
+        motion.stop(viewer);
+        controls.stop(viewer);
+    }
+
+    public Theme formTheme() {
+        return settings.theme().formTheme();
+    }
+
+    public Theme componentTheme() {
+        return settings == null ? Theme.LIGHT : settings.theme().components();
+    }
+
+    public boolean ready(Player viewer) {
+        return panel != null && drawFailures < LIMIT && (settings.mode().equals("merged")
+                || connections.get(viewer) == State.LOADED) && PanelClient.supported(viewer);
+    }
+
+    private boolean tryPanel(Player viewer, DialogModel model, DialogTicket ticket, boolean form, @Nullable Supplier<BuildScope> scope) {
+        if (!ready(viewer)) return false;
         try {
             // A later replacement can be silent. Versioned decorations disappear on a missing pack.
-            if (panel.tryShow(viewer, model, ticket) != null) {
-                once("Unsupported panel layout. Showing the original plain dialog.");
+            var reason = scope == null ? panel.tryShow(viewer,model,ticket)
+                    : panel.tryShow(viewer,model,ticket,scope.get());
+            if (reason != null) {
+                if (!form) once("Unsupported panel layout. Showing the original plain dialog.");
                 return false;
             }
             drawFailures = 0;
@@ -218,12 +376,29 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
 
     @Override
     public void dismiss(Player viewer) {
+        stopDecorations(viewer);
         plain.dismiss(viewer);
     }
 
     @Override
     public void close() {
+        if (worker != null && worker.isAlive()) {
+            worker.interrupt();
+            boolean interrupted = false;
+            while (worker.isAlive()) {
+                try {
+                    worker.join();
+                } catch (InterruptedException stopped) {
+                    interrupted = true;
+                }
+            }
+            if (interrupted) Thread.currentThread().interrupt();
+        }
+        motion.enabled(false);
+        controls.clear();
         HandlerList.unregisterAll(this);
+        images.clear();
+        images.registry.clear();
         connections.clear();
         failedDownloads.clear();
         panel = null;

@@ -30,6 +30,8 @@ class UiOwnerNameTest {
                     Confirm.builder(Text.plain("Owner")).build());
             assertThat(runtime.ownerName(session)).isEqualTo("alpha");
             assertThat(runtime.ownerName(sameName)).isEqualTo("alpha");
+            assertThat(UiRuntime.ownerToken(session)).isSameAs(first);
+            assertThat(UiRuntime.ownerToken(sameName)).isSameAs(second);
             runtime.unload(first);
             assertThat(session.result().toCompletableFuture()).isDone();
             assertThat(runtime.ownerName(session)).isEqualTo("alpha");

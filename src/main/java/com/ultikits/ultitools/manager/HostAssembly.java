@@ -94,6 +94,8 @@ final class HostAssembly {
             host.recordRegistryCleanup(ledger);
             checkpoint.accept(Step.HOST_SERVICES);
             var source = host.codeSource();
+            var ui = host.manager().uiManager;
+            if (ui != null) ui.bindImages(host.ownerToken(), host.name(), source, context, framework);
             context.setBeanInstantiationExtensions(
                     BeanInstantiationExtensions.discover(source, host.sourceType().getClassLoader(), host.name()));
             var scope = host.createDataScope(source);

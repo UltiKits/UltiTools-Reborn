@@ -13,11 +13,12 @@ bash "$PWD/serve.sh" "$PACK"
 
 Keep the second command in a separate terminal. It runs JDK `jwebserver` on 127.0.0.1:18715. Save its PID, printed paths, SHA-1s and GET log. Check that panel.zip and retry.zip match the supplied digest, wrong.zip differs, and missing.zip is absent. The generated other.zip changes a stick's icon to a diamond. The local merged.zip adds that marker to the supplied pack. Neither test ZIP replaces the candidate on disk.
 
-With Paper stopped put the candidate and HarborExternal.jar in `plugins/` and HarborModule.jar in `plugins/UltiTools/plugins/`. Start Paper. Check `plugins` and `ul list` for HarborExternal and HarborModule. Replace the existing section of `plugins/UltiTools/config.yml` and run `ul reload` after every edit. On snapshots the initial github mode logs `No GitHub panel pack on snapshot builds.`
+With Paper stopped put the candidate and HarborExternal.jar in `plugins/` and HarborModule.jar in `plugins/UltiTools/plugins/`. Start Paper. Check `plugins` and `ul list` for HarborExternal and HarborModule. Replace the existing section of `plugins/UltiTools/config.yml` and run `ul reload` after every edit. On snapshots the initial auto mode with an empty URL logs `No GitHub panel pack on snapshot builds.`
 
 ```yaml
 dialog-panel:
-  mode: "custom"
+  mode: "auto"
+  controls: "off"
   url: "http://127.0.0.1:18715/panel.zip"
   colors: {}
 ```
@@ -32,7 +33,7 @@ Start a separate clean server with only the two JARs from `control/` under `plug
 
 ## ultitools.ui.panel-delivery
 
-1. On a fresh server confirm the marker is absent. Join, run `harborm form-en Alex`, replace the name with Oak and save. Expect `submitted Oak` and no marker. Rejoin and select Go. Expect plain English, no offer on either connection and an empty marker after Go.
+1. On a fresh server confirm the marker is absent. Join, run `harborm form-en Alex`, replace the name with Oak and save. Expect `submitted Oak` and no marker. Rejoin and select Go. Expect plain English, no offer on either connection and an empty marker after Go. Check the console for one INFO message in the server language when the choice opens. It explains that future joins get the offer and online players need to reconnect. Check that it does not repeat after restart.
 2. Restart Paper. Set the client language to Simplified Chinese (zh_cn). With an empty download cache join and leave the optional prompt open. In a second shell set `mirror` to the printed mirror PID. Run `kill -STOP "$mirror"`, accept, then move and select Stay before resuming. Keep the pause short. Capture movement and the plain window between ACCEPTED and DOWNLOADED.
 3. Always run `kill -CONT "$mirror"` even if the step fails. Check GET /panel.zip 200 and SUCCESSFULLY_LOADED. Run `harborx route-zh Alex`, capture 星湾港口 on a panel and click 出发. Check the last three choice results in order, module Go, module Stay, external Go. Return to en_us.
 
@@ -57,7 +58,7 @@ Keep the panel loaded. Set the client to zh_cn and use 20 ticks per second. Reco
 
 ## ultitools.ui.panel-form
 
-Run `harborx booking-en Alex` with the panel still loaded. Capture the decorated Ferry booking title and native controls. Type Oak, enable Round trip, cycle Deck to Upper, move Seats to the right endpoint (4) and click Book. Check one `submitted Oak true upper 4.0`. Reopen with the same command, capture the same decoration and controls, type Pine and click Cancel. Expect one `Closed[reason=PLAYER]` and no second submission. Return to the world.
+Run `harborx booking-en Alex` with the panel still loaded. Capture the dark Ferry booking panel with its drawn toggle, Deck arrows and Book below the fields. Type Oak, enable Round trip, cycle Deck to Upper, move Seats to the right endpoint (4) and click Book. Check one `submitted Oak true upper 4.0`. Reopen with the same command, capture the same decoration and controls, type Pine and click Cancel. Expect one `Closed[reason=PLAYER]` and no second submission. Return to the world.
 
 ## ultitools.ui.panel-delivery.neg-colors
 
@@ -119,7 +120,7 @@ Use /wrong.zip, reload and join sequentially with four distinct UUIDs and uncach
 
 ## ultitools.ui.panel-delivery.neg-merged
 
-Set mode to `"merged"` and reload. In one client copy the printed merged.zip to the client's resourcepacks directory and enable it before connecting. Give a stick and verify the diamond icon and a decorated Go. Disconnect and use a second clean profile with no local pack. Verify readable words, no panel art or raw keys and a working Stay. Reconnect the equipped profile. Set mode to `"off"` and reload while online. Select Go immediately and Stay after rejoining. Both are plain and retain the diamond icon. Check no panel offer or GET for either mode. Disable the local pack and restore the custom block.
+Set mode to `"merged"` and reload. In one client copy the printed merged.zip to the client's resourcepacks directory and enable it before connecting. Give a stick and verify the diamond icon and a decorated Go. Disconnect and use a second clean profile with no local pack. Verify readable words, no panel art or raw keys and a working Stay. Reconnect the equipped profile. Set mode to `"off"` and reload while online. Select Go immediately and Stay after rejoining. Both are plain and retain the diamond icon. Check no panel offer or GET for either mode. Disable the local pack and restore the mirror block.
 
 ## ultitools.ui.panel-delivery.neg-required
 

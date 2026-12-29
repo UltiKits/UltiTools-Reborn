@@ -2,6 +2,7 @@ package com.ultikits.ultitools.ui;
 
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.layout.Theme;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -13,6 +14,7 @@ import org.jetbrains.annotations.Nullable;
  * reports {@code false}; callers must treat anything other than {@code Completed(true)} as "not confirmed".
  */
 public final class Confirm implements UiIntent<Boolean> {
+    private final @Nullable Theme theme;
     private final @Nullable UiIcon icon;
     private final @Nullable Text summary;
     private final @Nullable Text status;
@@ -23,6 +25,7 @@ public final class Confirm implements UiIntent<Boolean> {
     private final Text no;
 
     private Confirm(Builder builder) {
+        theme = builder.theme;
         icon = builder.icon;
         summary = builder.summary;
         status = builder.status;
@@ -35,6 +38,9 @@ public final class Confirm implements UiIntent<Boolean> {
 
     /** Starts a question description. */
     public static Builder builder(Text title) { return new Builder(Objects.requireNonNull(title, "title")); }
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental
+    @Override public @Nullable Theme explicitTheme() { return theme; }
     /** @since 7.15.0 */
     @ApiStatus.Experimental
     @Override public @Nullable UiIcon icon() { return icon; }
@@ -60,14 +66,16 @@ public final class Confirm implements UiIntent<Boolean> {
     public boolean equals(@Nullable Object o) {
         return this == o || o instanceof Confirm other && title.equals(other.title)
                 && body.equals(other.body) && yes.equals(other.yes) && no.equals(other.no)
+                && Objects.equals(theme, other.theme)
                 && Objects.equals(icon, other.icon)
                 && Objects.equals(summary, other.summary)
                 && Objects.equals(status, other.status)
                 && yesTone == other.yesTone;
     }
 
-    @Override public int hashCode() { return Objects.hash(title, body, yes, no, icon, summary, status, yesTone); }
+    @Override public int hashCode() { return Objects.hash(title, body, yes, no, theme, icon, summary, status, yesTone); }
     @Override public String toString() { return "Confirm[title=" + title + ", body=" + body + ", yes=" + yes + ", no=" + no
+            + ", theme=" + theme
             + ", icon=" + icon
             + ", summary=" + summary
             + ", status=" + status
@@ -75,6 +83,7 @@ public final class Confirm implements UiIntent<Boolean> {
 
     /** A reusable, non-thread-safe builder. */
     public static final class Builder {
+        private @Nullable Theme theme;
         private @Nullable UiIcon icon;
         private @Nullable Text summary;
         private @Nullable Text status;
@@ -85,6 +94,13 @@ public final class Confirm implements UiIntent<Boolean> {
         private Text no = Text.of(MessageKey.of("ultitools", "ui.no"));
 
         private Builder(Text title) { this.title = title; }
+
+        /** Overrides the inherited theme and server colors for this dialog.
+         * Packed dialogs apply title, plate, button and exit parts before display.
+         * Requires the panel pack. Example: {@code builder.theme(Theme.LIGHT)}.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental
+        public Builder theme(Theme value) { theme = Objects.requireNonNull(value, "theme"); return this; }
 
         /** Sets a decorative icon. Plain dialogs and form choice inputs omit it.
          * @since 7.15.0 */

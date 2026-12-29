@@ -94,6 +94,49 @@ class DialogEscapePolicyTest {
     }
 
     @Test
+    void prefilledMultilineFormPreservesTheStandaloneConfirmation() {
+        runtime.register(backend);
+        var note = TextInput.builder("note", Text.plain("Note")).initial("Hello").maxLines(3).build();
+        var session = runtime.service("EscapePolicy").show(viewer, Form.builder(Text.plain("Edit")).input(note).build());
+        clock.advanceTicks(3);
+        var captured = ArgumentCaptor.forClass(DialogModel.class);
+        var ticket = ArgumentCaptor.forClass(DialogTicket.class);
+        verify(presenter).show(eq(viewer), captured.capture(), ticket.capture());
+        var model = captured.getValue();
+        assertThat(model.escapeCloses()).isFalse();
+        assertThat(model.kind()).isEqualTo(DialogModel.Kind.CONFIRMATION);
+        assertThat(model.exit()).isNull();
+        assertThat(model.buttons()).extracting(DialogModel.Button::role)
+                .containsExactly(new ButtonRole.Submit(), new ButtonRole.Cancel());
+        ticket.getValue().accept(model.buttons().getLast().role(), null, viewer);
+        clock.advanceTicks(3);
+        assertThat(session.result().toCompletableFuture())
+                .isCompletedWithValue(new com.ultikits.ultitools.ui.UiResult.Closed<>(CloseReason.PLAYER));
+    }
+
+    @Test
+    void lineLimitRetryKeepsTheDraftAndTheTwoButtons() {
+        runtime.register(backend);
+        var note = TextInput.builder("note", Text.plain("Note")).initial("Hello").maxLines(3).build();
+        runtime.service("EscapePolicy").show(viewer, Form.builder(Text.plain("Edit")).input(note).build());
+        clock.advanceTicks(3);
+        var ticket = ArgumentCaptor.forClass(DialogTicket.class);
+        verify(presenter).show(eq(viewer), any(), ticket.capture());
+        var response = mock(io.papermc.paper.dialog.DialogResponseView.class);
+        when(response.getText("i0")).thenReturn("a\nb\nc\nd");
+        ticket.getValue().accept(new ButtonRole.Submit(), response, viewer);
+        clock.advanceTicks(3);
+        var frames = ArgumentCaptor.forClass(DialogModel.class);
+        verify(presenter, org.mockito.Mockito.times(2)).show(eq(viewer), frames.capture(), any());
+        var retry = frames.getValue();
+        assertThat(retry.status()).isEqualTo(Component.text("ultitools:ui.max_lines"));
+        assertThat(((DialogModel.Text) retry.inputs().getFirst()).initial()).isEqualTo("a\nb\nc\nd");
+        assertThat(retry.buttons()).isEqualTo(frames.getAllValues().getFirst().buttons());
+        assertThat(retry.kind()).isEqualTo(DialogModel.Kind.CONFIRMATION);
+        assertThat(retry.escapeCloses()).isFalse();
+    }
+
+    @Test
     void choice_hasAnExplicitCancelExitAndReportsPlayerClosed() {
         UiSession<String> session = runtime.service("EscapePolicy").show(viewer,
                 Choice.<String>builder(Text.plain("t")).option("value", Text.plain("Pick")).build());

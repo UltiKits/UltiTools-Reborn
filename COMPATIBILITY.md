@@ -933,17 +933,252 @@ code changes. Keep handling write refusals and I/O errors. A plugin's own file o
 
 ### User interfaces and messages (7.15)
 
+As of 7.15.0, operators can set `dialog-panel.animations: false` to disable layout motion
+while keeping panels enabled. The default is true. Module authors and external plugin
+developers can place `Spinner` and `Skeleton` in a layout with localized text for plain
+dialogs. Existing dialogs require no changes. In packed layouts, the 8 px indicators
+snap to a text line (up to 4 px vertically) and continue from the current client frame
+when reopened. Use separate rows for multiple placeholders. Panels fade from the theme background on
+first open and when the layout title changes. Same-title updates in a session, forms
+and default 18-line pages appear immediately. Set an explicit positive fade on an ordinary 18-line page to add the 11-pixel veil slot. Low frame rates can skip the first opaque frame.
+
+As of 7.15.0, module authors and connected JavaPlugin authors can opt into dialog images.
+Put static PNGs in your JAR under `dialog-images/` or `dialog-images/background/` and call
+`DialogImages.generate()` once on the server thread at startup. Upload the logged ZIP unchanged
+and switch to `offer(httpsUrl, sha1)`. A missing or mismatched download leaves only local assets.
+One invalid PNG prevents generation of the entire pack. See the `DialogImages` Javadoc for names and limits.
+Earlier versions had no image registration. Existing plugins and server owners need no changes.
+
+As of 7.15.0, eligible players who load the framework pack can receive up to eight additional
+image packs (16,000,000 bytes total) in one optional request. This adds a client resource reload.
+Downloads are selected by case-sensitive owner name, ignoring the `module:` or `plugin:` prefix.
+The full key breaks ties. Merged sources use neither download slots nor download bytes.
+Clients connect directly to the download sites chosen by module and connected plugin authors.
+Server owners can block a source with `dialog-panel.images.disabled` or copy its generated
+`assets/uti_…` directory into their own pack and list it in `dialog-panel.images.merged`.
+Copy the exact logged key, including spaces and case, e.g. `"module:Star Bay"` or `"plugin:Harbor"`.
+Disabled wins. At the end of startup and on each settings reload, the server warns once per
+unmatched key. A typo leaves the intended source unchanged. Invalid lists disable all images
+and produce a warning on every reload.
+Global merged mode skips the main and image downloads. Set `dialog-panel.controls` to `"off"` to skip the optional shader download too. Copy `assets/ultitools` as well and list each merged owner.
+Reload settings and reconnect for new downloads. Both kinds of author can use
+`backgroundImage("bay")` with `dialog-images/background/bay.png`. Backgrounds render
+at triple scale, centered at the top. Keep essential text and controls in the layout.
+For inline images use `Node.image("badge", 24, 24, Text.plain("Badge"))` with the original
+PNG dimensions and a localized alternative for the plain dialog. An empty alternative skips
+a decorative image without consuming a plain dialog entry. Both image methods validate
+the file stem against `[a-z0-9_-]{1,48}` immediately. Use `Node.box` for a border or fill.
+Missing images leave the allocated space transparent. The server warns per image and reports
+requested and registered dimensions for mismatches. Players can retry on reconnect. Failures
+from three distinct players without an intervening success pause downloads for that source
+until restart or a source change. Repeated failures from one player count once.
+
+As of 7.15.0, the client can discard every pending pack when a download fails, including packs sent by
+other plugins at the same time. Active packs stay loaded. UltiTools retries discarded companions
+once when its own image batch reports a failure. If only another plugin's download fails,
+discarded images wait for reconnect. Stagger downloads or merge the assets to avoid overlap.
+
+As of 7.15.0, module authors and external plugin developers can return a `Layout`
+from a `UiPage` view or open it directly with `ui.show(player, layout)`. Direct display
+closes on the first action and returns it through the session result. A direct `FormPage`
+validates the inputs and returns its mapped action. Without the pack both entry points
+use the plain view. A custom `fallback` must be a `Choice`, `Confirm`, `Notice` or `Form`.
+A nested layout or chest grid fails at construction. Earlier versions only offered ordinary dialog pages.
+With the pack loaded, a panel covers the native focus outline and retains Escape
+and a separate Leave button. Each page accepts one answer. For rapid repeats
+on a layout target or a form button below the inputs, keep its unique key and visible
+position unchanged and finish the action immediately. A click sent from an earlier
+page then runs the current page's action. For form buttons, reuse the same `Form`
+instance for that record. A new record needs a new form.
+If two clicks arrive in the same tick before a redraw, a layout accepts only the first.
+The next target is still unknown. Form buttons can queue up to 64 clicks against the
+same form and button identity, processing one per tick. Older drafts cannot overwrite
+edits from newer pages. A pending action discards queued clicks, ignores further
+answers and restores the 300 ms guard on the next page even for unchanged keys.
+Change the key when the operation changes.
+On pages 154 to 162 pixels tall, a gap of one to seven pixels above a popup
+ignores clicks. Other visible areas outside the popup still dismiss it.
+In a custom stack, start an overlapping foreground graphic on the same row as
+the graphic underneath or on a lower row. The client draws higher rows first.
+The build scope uses the message language, including a server language override.
+Labels wrap or truncate after at most 1,024 character clusters per line, even for
+invisible text. Truncated labels keep the full text on hover.
+With merged panels or an active automatic offer after first use, UltiTools warms up
+cards, controls, icons and a native dialog once without showing it to a player.
+Server owners need no new setting. Above 160 KiB of component JSON the server warns
+once per owner. Above 256 KiB or if the drawing cannot be rendered safely, the
+session uses the plain page. An oversized component is still a layout error.
+
+As of 7.15.0, data views use top-level part enums in `ui.layout`, just like controls.
+For example, use `TablePart.CELL` for table cells and `ChartPart.MARKER` for chart markers.
+Both module authors and connected plugins can import these types directly.
+Set table stripes on `TablePart.ROW` and menu backgrounds on `PopupMenuPart.OPTION`.
+Explicit cell and card fills take precedence. Tables, trees, card lists and popup menus
+accept entries with more specific action types, including rows chained with `.key(...)`.
+Custom component builders that call `arrange` must declare `.arrangeable()` to enable
+`.layout(...)`. Use `target(title, action, child)` for a single action.
+Use `target(title, action, child, suffix, repeatLabel)` for a key suffix or repeated actions.
+Pass a repeat label for an automatic key prefix, or null to use only an explicitly set key.
+Data views are immutable. Use factories such as `Table.of` and `TreeList.Entry.of`.
+The methods `style`, `render`, `items`, `layout` and `plain` keep the concrete view type.
+A styled card can be passed directly to a list or menu. To arrange cells or weekday
+headings use `items(TablePart.CELL, ...)` or `items(DatePickerPart.WEEKDAY, ...)`.
+Labels inherit the frame's text color, size and weight unless overridden. A standalone
+card rejects direct edits to undeclared parts. A nullable setter declares a part
+even when its value is absent. List styles skip missing content. A renderer can
+supply either card side. Line chart labels and legends apply in compact layouts.
+For new actions in `render`, `layout` or `items`, supply `plain(scope -> ...)` or a
+page fallback. Otherwise the framework warns once per callback class and part.
+
+Use `Controls.button(name, action, Tone.PRIMARY)` for a primary button.
+Buttons, cards and dropdown triggers take their content width in a row and fill
+their column. For example, `Node.row(4, yes, no)` leaves space after the buttons.
+Use `Node.fill` to share the remaining space. Setting `ButtonPart.BODY` width to
+zero still requests content width even in a column. Use `key` and `hint` to name
+action targets and provide hover text. Pages, steppers and quantity bars assign
+stable keys using the control type and displayed name. Explicit keys replace that
+prefix. Pages and steppers append the direction. Quantity bars append the value
+for numbered segments and the direction for compact controls.
+Tabs and radio append the zero-based index to an explicit key, so change the key
+when reordering options. Use unique prefixes for controls with identical names.
+Buttons passed directly to `FormPage.below` default to a centered, square-cornered
+15-pixel face with a 20-pixel click area. Null date selection and browsing actions independently disable
+those operations. These changes affect only the experimental 7.15.0 API.
+
+As of 7.15.0, module authors and connected external plugins can opt into experimental
+`ui.layout.Controls` for tabs, pagination, steppers, discrete quantity bars, switches,
+checkboxes and radio choices. Pass the current value from page state and map available
+values to actions. A null action factory disables the whole control. Selected choices
+and steps outside the bounds have no action. Page numbers clamp to the available
+range starting at one, with at least one page. Choice indices start at zero. Invalid indices
+(including -1) leave all choices unselected. Quantities clamp to the given bounds.
+Only reversed bounds throw `IllegalArgumentException` for the range.
+
+As of 7.15.0, module authors and external plugin developers can opt into experimental
+`TreeList`, `Canvas` and `PixelArt` in dialog layouts. Existing views and operator
+settings are unchanged. Supply unique tree IDs, reserve 14 pixels per row and provide
+a plain text alternative for RGB images (up to 32 by 32 cells and 513 merged boxes).
+
+As of 7.15.0, module authors and connected external plugins can leave cells unpainted
+with `PixelArt.TRANSPARENT`. Use 24-bit RGB for visible cells. Convert a binary-alpha
+`getRGB()` result with `(argb >>> 24) == 0 ? PixelArt.TRANSPARENT : argb & 0xffffff`.
+Raw ARGB white (-1) is rejected. Transparent images keep their size and text alternative.
+They skip the solid base, so complex patterns can reach the 513-box limit sooner.
+Use larger areas of one color or a smaller grid. The content plate remains on by default.
+Set `Layout.Builder.contentFill(false)` to show the background image through gaps in
+FULL or PANEL mode. This also removes the panel border and fade. FULL keeps the screen
+color behind the image. A one-pixel line outside the content hides the native focus outline
+and stays visible even without focus. Set the theme's `background` close to the image
+color to make the line less noticeable.
+Both form appearances support background images and transparent gaps. Native controls,
+including the masks around their corners, remain opaque. A nonzero fade requires a plate.
+Forms reject a nonzero fade because the overlay item is drawn before native fields and cannot cover them.
+This version of FormPage has no footer. Use `header` for instructions and
+`below(key, button)` for actions after Submit.
+
+As of 7.15.0, module authors and connected external plugins can use experimental
+`Shape` builders for layout decorations and `BuildScope.prefix` for styled text.
+Use `color(rgb)` for polylines, checks and arrows, and `fill(rgb)` for areas and animated tiles.
+Prefer `Node.box` for rectangles with gradients, shadows or independent corner radii.
+Both rectangle APIs cap the radius at half the shorter side.
+No migration is required. Provide a text alternative in the enclosing component
+for clients without the panel pack.
+
+As of 7.15.0, module authors and connected external plugin developers can opt into
+`Chart.line`, `Chart.pie` and `Chart.ring` in a layout. Existing pages are unchanged.
+Operators need no migration. Without the optional panel pack or with too little
+width, charts list the values as text. Lines plot up to 30 points. Pies and rings
+plot up to 16 entries. Longer series list every value. Non-finite values become
+zero, as do negative slices. Line charts retain negative values.
+Circular charts round boundaries to whole
+degrees and sample hover areas in eight-unit bands. Hover over legend entries for exact values
+at boundaries or for slices too small to draw.
+
+As of 7.15.0, module authors and external plugin developers can compose a dialog page
+with the experimental `Layout` and `Node` types. Earlier versions had no pixel layout API.
+Use `Layout.<String>builder(title)` and immutable node factories such as `Node.<String>text(name).bold(true)`
+and `Node.target(name, action, child)`. Only grids take a column count.
+`Layout.contentWidth()` and `Layout.contentHeight()` return 288 and 162 pixels.
+Components receive their available width and height through `BuildScope`.
+The content area is 288 by 162 pixels. Both appearances put the left-aligned title
+on the first line and reserve 14 pixels, leaving 148 for the body and optional footer.
+Use `noTitle()` to reclaim those pixels. Style or replace `LayoutPart.TITLE` and
+`LayoutPart.LEAVE` on the builder or theme. The plate width is fixed by the framework.
+`LayoutPart.PLATE` accepts fill, border, borderWidth, radii of 0 to 7 pixels (to cover the focus outline) and shadow. Oversized
+components report their path and the required and available space. Colors use 0xRRGGBB.
+The default 7-pixel corners and 1-pixel border use the same tiles for a PLATE fill
+as for Theme.background. Custom geometry and shadows cost more. In a blank panel
+with a title, serialized body size rose from 2,000 to 106,827 bytes with shadow enabled.
+The 256 KiB limit includes buttons, tooltips and fields. The error lists their costs.
+Drawn labels retain color and bold and show truncated lines on hover. Pages and forms
+use native presentation for italic, underlined or struck-through text to preserve its meaning.
+This version does not expose arbitrary opacity or replacement of the whole plate.
+In custom components use `Style.builder().width(scope.defaultWidth())`. An unweighted
+row child gets zero for automatic sizing, even through a column or automatic box.
+A grid cell, horizontal fill or fixed-width box assigns a new width. Use
+`scope.width()` to check the available limit in either case.
+For a 2 to 1 split use `Node.row(0, Node.fill(Node.<String>text(name)).weight(2), Node.fill(Node.<String>text(detail)))`.
+Specify the page action type on a factory when chaining options, as above.
+Automatic boxes expand within their size limits. Set `crossAxis(Node.Alignment.STRETCH)`
+for equal heights in a row or equal widths in a column. Vertical alignment uses the tallest
+cell in each row, including grid rows. Box styles pass `textAlign` and `maxLines` to nested
+labels. Each line aligns separately. Excess lines become an ellipsis with a hover hint.
+Keep a default branch in switches over `UiIntent`, `Node` and layout enums as future
+versions may add cases. The same applies to the renderer's internal `DrawCommand`.
+The framework supplies the build scope, text metrics and drawing commands.
+Existing inventory interfaces and dialogs need no migration. Server owners need no
+configuration change to compose layouts.
+
+As of 7.15.0, the optional dialog pack includes the layout fonts, sprites and license
+notices in the same download. Version 7.14.1 had no dialog pack. Operators who tested an
+earlier preview with a mirror must serve the exact `ultitools-dialog-panel-2.zip`
+from the matching build. For merged packs, replace the complete `assets/ultitools` tree,
+including the notices. If a texture is missing or corrupt, the client can lose every
+graphic in each font that references it. Module authors and external plugin developers
+need no code changes. Other resource packs can change the widths of item textures and characters that fall back
+to vanilla fonts. Only items with eligible static textures have a 16-pixel variant.
+Player heads use the native 8-pixel sprite.
+
+As of 7.15.0, module authors and external plugin developers can add experimental
+`PopupMenu`, `SelectCard` and `Tooltip` components to layouts. The page supplies
+the open state and handles selection and dismissal. Without the pack an open menu
+lists its options inline with a close action. Existing pages and server settings
+need no changes.
+
+As of 7.15.0, module authors and external plugin developers can opt into experimental
+`Table`, `ProgressBar`, `StepBar` and `BarChart` layout components. Plain dialogs retain
+values, selection and row actions. Empty bar charts, step lists, tabs, radio groups,
+menus and non-finite progress (including 0/0) display a dash. Customize the
+`EMPTY` part for the panel and use `plain` for a text alternative. A finite
+zero still shows an empty track and 0%. Blank component names use a dash.
+Negative counts become zero. Progress, current steps, date cursors and numeric
+controls clamp to their bounds. Reversed bounds remain invalid. An invalid tab
+or radio index (including -1) leaves every choice unselected. Crowded tabs wrap,
+and quantity ranges too large for a row use decrement and increment actions.
+Wrap crowded `tabs` and tables with weighted columns in `Node.fill` inside a row.
+The compact quantity control keeps the explicit key prefix, hint and label edits,
+with `DECREASE` and `INCREASE` suffixes. It has no `CELL`, `NUMBER` or `TRACK` segments.
+Narrow step lists keep `STEP` and `LABEL` edits. Customized narrow bar charts stack
+`LABEL` and `VALUE` vertically. Neither text list draws tracks or bars.
+Existing pages and operator settings need no changes.
+
 As of 7.15.0, upgrading from 7.14.1 can add a resource pack prompt when players join
 the world. Once a non-form framework dialog has opened, the server remembers that use in
-`dialog-used` and offers the optional pack once per subsequent eligible connection. If Paper
-times out waiting for the client, the prompt can appear while the world is still loading.
-Existing configs default to `dialog-panel.mode: github` (GitHub release asset, skipped on snapshots).
+`dialog-used` and offers the optional pack once per subsequent eligible connection.
+If offers are enabled when the marker is created, the console logs one INFO message in the
+server language explaining that players already online need to reconnect for the prompt.
+If Paper times out waiting for the client, the prompt can appear while the world is still loading.
+Both `dialog-panel.mode` (panel) and `dialog-panel.controls` default to `auto`. Empty
+`url` and `controls-url` select the matching GitHub release assets, skipped on snapshots.
+Both modes also accept `merged` and `"off"`. Only controls accept `"on"`. YAML accepts
+`off` and `on` with or without quotes. Each unrecognized mode logs one warning on load
+and disables that pack.
 Players can decline. Until the pack loads, including after a download failure, dialogs stay
 plain. Three distinct download failures without a successful load pause offers until a restart
-or a change of mode or custom URL. Either action also lets players whose download failed
+or a change of mode or mirror URL. Either action also lets players whose download failed
 receive an offer on their next connection.
 
-Server operators can set `custom` and `dialog-panel.url` to serve the identical ZIP from a
+Server operators can set `dialog-panel.url` under `auto` to serve the identical ZIP from a
 public HTTP(S) URL, use `merged` after copying its complete `assets/ultitools` into their pack,
 or set `"off"` for plain dialogs. UltiTools skips offers when the server requires a pack.
 Paper stores only the latest resource pack status for each connection. A plugin that kicks players
@@ -954,9 +1189,69 @@ can remain. After `/ul reload`, colors and mode apply on the next display. A sou
 waits for a new connection to offer the pack. Reloading never removes installed packs.
 Quote hex colors in `dialog-panel.colors`, for example `panel: "#203040"`. Startup and each
 reload name invalid entries in the log and keep the default color for each affected entry.
-The six tone colors affect the left stripe only. Use `danger-button` and `danger-status`
-for the destructive button background and confirmation status. Three consecutive rendering
-errors disable panels until restart.
+Three consecutive rendering errors disable panels until restart.
+
+As of 7.15.0, module authors and plugins using `UltiToolsAPI.connect(this)` can call
+`.theme(Theme.LIGHT)` or pass a custom `Theme` on a `Choice`, `Confirm`, `Notice`, `Form`,
+`Layout` or `FormPage` builder. The plain view uses no panel colors. With the pack loaded,
+the first applicable rule wins.
+
+1. The theme set on this view wins. A `FormPage` starts with its form's declaration.
+2. The four dialogs inherit the most recent component page's theme in the same
+   `UiPage` session. A waiting notice or another dialog does not replace that source.
+3. Use the server's valid `dialog-panel.colors` entries. Each standalone dialog key
+   overrides its own dark default. Component pages apply the supplied colors to
+   `Theme.DARK`. A reload updates implicit colors on the next display.
+4. With no valid entries, standalone dialogs keep their original dark palette for
+   existing colored text. Component pages use `Theme.LIGHT`.
+
+`explicitTheme()` returns null for an unset theme. On the original layout, `theme()`
+returns the declaration or `Theme.LIGHT`. In a component use `scope.theme()` for the
+palette selected at display time. A color set directly on text still wins.
+
+| Theme color | Dialog key | Additional dialog key |
+|---|---|---|
+| `background` | `panel` | |
+| `surface` | `button` | |
+| `border` | `border` | `default` |
+| `text` | `text` | |
+| `muted` | `secondary` | `detail` |
+| `accent` | `primary` | |
+| `success` | `success` | |
+| `warning` | `warning` | `status` |
+| `danger` | `danger` | `danger-status` |
+| `info` | `info` | |
+
+An explicit or inherited theme feeds both keys in each row. When reading configuration
+for a component page, the additional key applies only if the main key is missing or
+invalid. A standalone dialog keeps both keys independent. Its six tone colors control
+the left stripes, while `danger-button` and `danger-status` control the destructive
+button background and confirmation status. Short form panels also use `primary` for
+toggles, option values and action buttons, and `danger-status` for validation errors.
+A configured `danger-button` never sets
+card backgrounds. An explicit or inherited theme supplies `surface` to both button
+backgrounds. If component text contrast falls below 3:1, the warning identifies
+the foreground and the panel or button background. The configured colors still apply.
+
+Packed `Choice`, `Confirm` and `Notice` dialogs use the page theme's `LayoutPart.TITLE`,
+`LayoutPart.PLATE`, `ButtonPart.BODY` and `ButtonPart.LABEL`. A separate exit action also
+uses `LayoutPart.LEAVE`. As on a component page, returning or wrapping `ctx.content()`
+preserves the styled part. A new node replaces the entire part, including its style.
+The exit style overrides the shared button style. A replacement exit still has the
+theme's surface and border underneath it. Wrap a new label in `Node.align` to center it.
+The plate's fill and border continue down the scrolling sheet.
+The title band supports the plate's corner radii, shadow and border width. Packed
+titles, body text, button labels and tooltips suppress the client's default text shadow.
+The default title is centered. Each native button keeps its tone stripe and right-aligned detail
+unless its content is replaced. Button state carries the original name, tone and
+zero-based position (−1 for the exit). Replacing the visual never changes the answer.
+If a part fails, cannot be measured or exceeds the slot, the dialog falls back before
+display. Without the pack the original dialog bypasses these callbacks entirely.
+
+On a themed panel with native controls, uncolored body lines, summary, status,
+text labels and toggle labels take the theme text color. Sliders and single-choice
+labels retain the client's default ink on dark buttons. Automatic choice pages
+for layouts that cannot be painted retain the layout's theme.
 
 Only recognized Java 26.3 clients qualify. A translating proxy can hide an older protocol
 behind 777, which can misalign the panel. Choose `"off"` on such networks. Module authors
@@ -964,9 +1259,17 @@ and external plugin developers keep using the same dialog API without code chang
 
 As of 7.15.0, the optional panel renderer assumes the default client font. A player font pack
 can shift controls or hide glyphs without notifying the server. Replacing the panel pack while
-a dialog is open can leave extra spacing until it reopens. Forms alone never enable offers. With the pack
-active, forms and dialogs with unmeasurable body or button text
-use native controls with a decorated title. Unmeasurable or oversized titles use plain dialogs.
+a dialog is open can leave extra spacing until it reopens. Forms alone never enable offers.
+
+With a compatible pack, a short `Form` uses the same controls as a `FormPage`.
+The icon, status, summary and body appear above the fields. An unthemed standalone
+form keeps the dark dialog palette, including any configured status color. Field keys,
+initial values, validation, cancel results and Escape behavior follow the original form.
+The original native controls open if the header or fields do not fit, a title, button,
+field label or option would be shortened, or text is unmeasurable, italic, underlined
+or struck through. The title keeps its decoration when possible. Normal fallback logs
+at `FINE`. A failing theme callback also restores native controls and logs a warning
+once per owner, part and exception type. Without the pack the original dialog opens.
 Server operators, module authors and external plugin developers need no code changes.
 
 As of 7.15.0, module authors and external plugin developers can use the experimental
@@ -975,7 +1278,8 @@ confirmations, forms and notices without closing the dialog between steps. Exist
 still close on an answer. Server operators need no configuration changes.
 The returned `UiSession<Ack>` exposes `close()`, `closeCause()` and `result()`. Its `intent()`
 is the waiting notice. The first page accepts answers immediately. For 300 ms after sending
-each subsequent page, including one that follows a waiting screen, the server ignores answers.
+each subsequent page, including one that follows a waiting screen, the server ignores answers
+except for unchanged keyed targets after an immediate action as described above.
 The page stays open and players can retry. Escape and Leave work immediately.
 
 Each page accepts one answer and has a fresh ten-minute idle timeout. Escape exits even while
@@ -989,15 +1293,93 @@ operation running. Deduplicate charges by business ID across retries and reopene
 Before the first page appears, world changes, respawns and inventory opens leave the queued
 request intact, as for single dialogs. Once shown, the framework discards late results
 after exit, death, world change, respawn, disconnect, inventory open,
-framework replacement, timeout or owner unload. As with single dialogs, it cannot observe another
+framework replacement, timeout or owner unload. As with single dialogs, the framework does not track another
 plugin calling `Player.showDialog` directly. A late result may cover that dialog and a timeout
 may dismiss it.
+
+As of 7.15.0, module authors and external plugin developers can opt into experimental
+`FormPage` for one column of text, toggles, sliders and single choices. The header and
+validation message share space with the inputs. The framework canvas fits three labeled single-line fields without introductory content or rules.
+Both appearances accept multiline text at widths 106, 194 and 282. A limit of 2–3 lines
+uses a 38-pixel box and a higher limit uses 56 pixels. Existing text gets extra wrapping space and
+excess explicit line breaks prompt correction. Scroll manually if the fourth or sixth
+visual line is partly clipped. Without the controls pack, the panel keeps light text on a dark field.
+The framework presets the panel width, the 108-pixel Submit and Leave widths and
+three widths each for text fields and sliders. Widened sliders still use white value text
+even with the controls pack. This version does not recolor it.
+On canvas overflow the framework warns once with the first overflowing field and available space. Without a
+compatible pack or when rendering exceeds the layout limits, the original form opens
+unless a fallback was supplied for first display or a button redraw. If a retry cannot be drawn, the original
+form retains the submitted values and validation error. Hover Leave for shortened labels.
+Only Submit validates the form. Each single-action panel button added with `below(key, node)`
+retains edits for redraw. Use `below(key, node, response -> action)` to read them directly
+in either presentation. The response and its values are non-null, including potentially empty text.
+The mapper must return a non-null action. Missing or malformed fields do not invoke it.
+Reuse the same `Form` instance across redraws and keep button keys and positions stable. Build a new form for each record, even with shared fields. Click the field
+again to type. Long text scrolls to the end and edits made after the click may be lost. Header navigation
+requires `allowDiscardOnNavigation()` because it loses unsaved edits. Without consent, the native
+fallback shows header actions and their hints as text and logs a warning once per owner. Both presentations include
+header text, status, summary and body. A `below` button with a null action keeps its disabled row
+on the panel and appears as text without the pack. Re-enabling it starts a fresh click sequence.
+Existing forms and server settings need no changes.
+
+Submit sits inside the plate below the fields. Leave stays in the footer and
+Escape leaves without submitting. Without a
+header or rules, allow 56 pixels plus 43 per text field and 30 per slider, choice or toggle.
+Three text fields (185 pixels) or four toggles (176 pixels) scroll in a 174-pixel viewport.
+A single-line text field, slider, toggle and choice need 189 pixels. Scroll 15 pixels to see
+the whole Submit button at a logical screen height of 240. Validation reopens the dialog
+at the top. The vanilla protocol carries no scroll position.
+Each extra button below Submit adds 22 pixels including the two-pixel gap.
+The plate ends after the last button. Each button has a 278 by 15 visible slot
+and a 278 by 20 native click area. These buttons also return edits in native forms.
+Submit, Leave and additional buttons inherit `ButtonPart` before slot sizing.
+Switches inherit `TogglePart`. More specific page and field overrides take precedence.
+
+Use `style(part, callback)` and `render(part, callback)` on the form builder or theme.
+Pass the field as the first argument on the builder to override a single field.
+INPUT and TRACK renderers decorate the caption while native editing and dragging remain active.
+TRACK accepts fill and width (110, 178 or 266). Only the 110-pixel track has a separate value
+box. Its background uses the theme text color if it provides at least 4.5:1 contrast
+against the white digits. Otherwise it uses dark blue (`#243651`).
+Style TOGGLE and CHOICE to keep their switch and arrows. Replace their content to draw a custom face.
+Use page-wide INPUT textColor and THUMB fill for shader colors.
+The visible `FormPart.SUBMIT` slot is 108 by 15
+pixels. A taller face fails layout. The `LayoutPart.LEAVE` slot is 108 by 20 pixels with
+square corners. Use `render` for 278 by 20 choice and toggle faces. Keep nested
+actions out of these slots. Panel captions support color and bold. Choose text widths of 106, 194 (default) or 282 pixels and slider widths of
+110 (default), 178 or 266. The two wider tracks show the label and value inside the slider.
+Fine steps can exceed the number of mouse positions available.
+
+The optional Java Edition 26.3 controls pack selects one of eight text colors and four
+slider handle colors per panel. It also smooths rounded boxes, shapes, toggles and charts at GUI
+scales 1 through 4. Both plugin types can use `Shape.spinner().size(24)` (8 to 162) and
+`Shape.shimmer().width(101).height(17)` (8 to 288 wide and 8 to 162 high).
+Without it, native fields retain their dark base, curves keep their original sprites or
+pixel outlines, and custom loading indicators reserve the requested space but use centered
+8 px tiles. If a later pack replaces both text shader stages, already encoded curves
+show pixel outlines. Replacing just one stage can break linking.
+`dialog-panel.controls` defaults to `auto`, which avoids offering the pack when another
+server pack is known. The server logs the first unknown pack once per process,
+including across configuration reloads. Check that pack and its overlays for text, position_tex_color and gui
+shaders in `assets/minecraft/shaders/core/` before using `"on"`. Local or unreported packs
+are invisible to the server. A later pack that replaces only `position_tex_color.vsh` may break
+shader linking because the fragment stage needs matching geometry and palette outputs.
+Snapshots skip the default release URL. After three distinct player download failures,
+offers pause until restart or a URL change. Use `controls-url` for an identical mirror
+of `ultitools-dialog-controls-1.zip`.
+To disable controls, set `controls: "off"`. For `controls: merged`, copy the entire `controls/`
+directory and its overlay entry from `pack.mcmeta` into your pack. This enables the controls
+on panels immediately without a separate controls offer. A temporary viewer-specific
+game-time offset may cause short animations to jump. Extreme network delay can change the selected colors.
 
 As of 7.15.0, module authors and external plugin developers can opt into server-side
 validation with `Form.Builder.required`, `range` and `check` (one field or the whole response).
 Previously authors had to validate and reopen the form themselves. A standalone form without
-rules still closes on submission. With rules, both `ui.show` and `UiPage` keep the dialog open
-and offer Cancel and Escape. The first failed rule replaces the status above the summary and
+rules still closes on a valid submission. Even with prefilled multiline fields, Escape keeps
+the standalone form open and preserves edits. Submit and Cancel remain available with
+or without the pack, including after a line-limit error. With rules, both `ui.show` and
+`UiPage` keep the dialog open and offer Cancel and Escape. The first failed rule replaces the status above the summary and
 body. All submitted fields stay filled in. Only a valid answer reaches the result or page action.
 Each retry restarts the idle timeout (ten minutes by default). As on a page change, the
 server ignores submissions for 300 ms after redisplay. Submit works again after that interval.
@@ -1006,6 +1388,21 @@ dialog, notifies the player and logs the owner. A standalone form ends with `UNS
 no close cause, just as when it cannot be displayed. An asking grid can resume. A form inside
 a `UiPage` ends the page session with `INTERRUPTED`.
 Server operators need no configuration changes.
+
+As of 7.15.0, module authors and external plugin developers can override any of eight
+texts starting from `UiPage.Labels.DEFAULT.withNext(text)`. Other labels retain their translations. A choice's own cancel label still wins.
+Without the pack or when layout, drawing or compilation fails before display, a session tries
+the explicit fallback first. A row that no longer fits can still be selected in the plain view.
+If that view also fails, the session closes. Direct drawing and test-kit measurements still
+report the error to the caller. For automatic conversion, components supply
+`buildPlain` (by default `build`). Text and named actions are grouped into pages of eight
+entries, excluding graphics and navigation. Turning a page keeps the original idle deadline.
+The test kit exposes drawn lines and targets through `TestDialogs.layout`.
+`Shown.body()` omits the drawn heading. Use `dialogs.layout(player).orElseThrow().lines()`
+to include it. `TestLayout.record` also checks native form fields and buttons and propagates
+rendering errors that would trigger a plain form in a session. Use
+`clickName` or `clickKey` on a unique visible target in either mode. Plain navigation uses its displayed name. Inspect `TestLayout.plainPages`
+separately. Server owners need no configuration change.
 
 As of 7.15.0, both kinds of developers can inject `TestDialogs` into an `@UltiToolsTest`
 method to inspect a player's dialog with `current`, select a value with `click`, `submit` a map
@@ -1024,6 +1421,19 @@ As of 7.15.0, `ChoiceOption` has six record components instead of three. The ori
 `of`, and accessors remain binary compatible. When recompiling, both kinds of developer must
 replace three-component record patterns with accessors or include `tone`, `icon` and `detail`
 after `tooltip`. These fields also participate in equality, hashing and string representation.
+
+As of 7.15.0, module authors and external plugin developers can add an experimental
+`DatePicker` to a layout. Supply today explicitly and keep the full browse date in page
+state, separate from the selected date. The plain view shows one week at a time, split
+at month boundaries. Players can jump by month and, for ranges longer than a year,
+by year. Jumps stop at the configured bounds. Calendar headings use the viewer locale
+and fall back to two-letter English weekdays when localized labels cannot fit distinctly.
+
+Only server operators can override date picker messages in
+`plugins/UltiTools/messages/<locale>.yml`. Under `ui.date_picker`, the keys are
+`today`, `selected`, `unavailable`, `previous_month`, `next_month`, `previous_year` and
+`next_year`. The builder has no per-picker message overrides. Existing dialogs are
+unchanged and no configuration is required.
 
 ### Module loading and components (7.15)
 
@@ -5431,7 +5841,10 @@ close, owner unload and timeout retain `CLOSED_BY_CODE`, `OWNER_UNLOADED` and `T
 Paper has no notification for other ways a Dialog can be displaced, such as another plugin showing its own
 Dialog, so those still rely on `TIMED_OUT`. Timeout dismisses the visible Dialog, including one shown by
 another plugin. Give long-lived Dialogs a suitable explicit `ShowOptions` timeout instead of relying on
-the ten-minute default. Button callbacks expire after 12 hours of wall-clock time; session timeouts count ticks.
+the ten-minute default. As of 7.15.0, native dialog buttons use the same custom click event
+as layout targets. Only targets eligible for rapid repeats keep their answer tokens across
+redraws. Leave and Escape remain available for the session. Closing it invalidates every token.
+The server retains no Paper callbacks for these buttons. Session timeouts count ticks.
 
 Before showing either backend, if the player's current menu is their own survival or creative backpack and
 its cursor or 2x2 crafting inputs are nonempty, the framework closes that menu through vanilla's cleanup:

@@ -1,13 +1,15 @@
 package com.ultikits.ultitools.ui.dialog;
 
 import com.ultikits.ultitools.ui.CloseCause;
+import com.ultikits.ultitools.ui.Form;
 import com.ultikits.ultitools.ui.UiBackend.BackendCallbacks;
 import com.ultikits.ultitools.ui.UiIntent;
 import com.ultikits.ultitools.ui.UiResult;
 import com.ultikits.ultitools.ui.UiSession;
+import com.ultikits.ultitools.ui.dialog.layout.LayoutHits;
 import io.papermc.paper.dialog.DialogResponseView;
 import java.time.Duration;
-import java.util.UUID;
+import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
@@ -15,16 +17,32 @@ import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import java.util.logging.Logger;
 import net.kyori.adventure.audience.Audience;
+import net.kyori.adventure.nbt.api.BinaryTagHolder;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
-/** Invalidatable lifetime boundary for server-retained button callbacks. */
+/** Owns the callbacks and opaque native button names for one visible frame. */
 @ApiStatus.Internal
 public final class DialogTicket {
     private static final long TRANSITION_NANOS = Duration.ofMillis(300).toNanos();
     private final @Nullable LongSupplier transitionClock;
     private long shownAt;
+    private final Map<String, ButtonRole> buttons = new HashMap<>();
+    private String exitToken;
+    private volatile LayoutHits hits;
+    private boolean layout;
+    private Runnable release;
+
+    private boolean formPage;
+    private Mailbox mailbox;
+    private boolean acceptingControls = true;
+    private final Set<String> stableControls = new HashSet<>();
+    private long sequence;
+    private Form form;
+    private record ControlPosition(int row, String key) {}
+    private final Map<ControlPosition,String> rowTokens = new HashMap<>();
+    private final Map<ButtonRole.Control,String> identities = new HashMap<>();
     private final UUID viewerId;
     private final String ownerName;
     private final Logger logger;
@@ -33,12 +51,77 @@ public final class DialogTicket {
     private final AtomicBoolean claimed = new AtomicBoolean();
     private final @Nullable AtomicReference<Runnable> exit;
 
+    // Queued clicks carry only an opaque identity in a shared, detachable mailbox.
+    // A redraw carries identities forward only for unchanged keys at the same position.
+    private static final class Mailbox {
+        DialogTicket active;
+        final Deque<String> clicks = new ArrayDeque<>();
+        DialogResponseView latest;
+        long newest;
+    }
+
+    void controls(DialogTicket old, Form current, List<DialogModel.Button> buttons) {
+        form = current;
+        boolean reuse = old != null && old.acceptingControls && old.mailbox != null && current == old.form;
+        mailbox = reuse ? old.mailbox : new Mailbox();
+        sequence = reuse ? old.sequence + 1 : 1;
+        // Disabled rows occupy space but have no action index or token.
+        for (int row = 0; row < buttons.size(); row++) {
+            if (buttons.get(row).role() instanceof ButtonRole.Control role) {
+                var position = new ControlPosition(row, role.key());
+                bindControl(position, role, reuse ? old.rowTokens.get(position) : null);
+            }
+        }
+    }
+
+    private void bindControl(ControlPosition position, ButtonRole.Control role, @Nullable String previous) {
+        String token;
+        if (previous == null) {
+            token = "b." + LayoutHits.nonce();
+        } else {
+            token = previous;
+            stableControls.add(token);
+        }
+        rowTokens.put(position, token);
+        identities.put(role, token);
+    }
+
+    private void drain() {
+        while (!claimed.get() && !mailbox.clicks.isEmpty()) {
+            var id = mailbox.clicks.removeFirst();
+            for (var entry : identities.entrySet()) if (entry.getValue().equals(id)) {
+                if (claimed.compareAndSet(false, true)) handler.get().answer().accept(entry.getKey(), mailbox.latest);
+                return;
+            }
+        }
+    }
+
+    void stopRepeats() {
+        acceptingControls = false;
+        if (mailbox != null) {
+            mailbox.clicks.clear();
+            mailbox.latest = null;
+        }
+    }
+
+    void transferTo(DialogTicket next) {
+        if (mailbox != null && mailbox == next.mailbox) mailbox.active = next;
+    }
+
+    void layout(LayoutHits targets) { layout(targets, false); }
+
+    void layout(LayoutHits targets, boolean formPage) {
+        this.formPage = formPage;
+        layout = true;
+        hits = targets;
+    }
+
     /**
      * Retains the typed callbacks only until the first answer or invalidation.
      * @param <R> the intent's answer type
      */
     <R> DialogTicket(UiSession<R> session, BackendCallbacks<R> callbacks, DialogAnswers answers, Logger logger,
-                     String ownerName) {
+                     String ownerName, @Nullable DialogModel packed) {
         exit = null;
         transitionClock = null;
         viewerId = session.viewer().getUniqueId();
@@ -46,7 +129,7 @@ public final class DialogTicket {
         this.ownerName = ownerName;
         UiIntent<R> intent = session.intent();
         handler = new AtomicReference<>(new Callbacks(
-                (role, response) -> report(intent, callbacks, answers, role, response, ownerName),
+                (role, response) -> report(intent, callbacks, answers, role, response, ownerName, packed),
                 callbacks::interrupted));
     }
 
@@ -65,15 +148,37 @@ public final class DialogTicket {
     public boolean showing() { return showing.get(); }
     boolean isPage() { return exit != null; }
 
-    boolean guardsAnswers() { return transitionClock != null; }
+    // Escape is a session action. A packet in flight during a redraw must still close it.
+    void inheritExit(@Nullable DialogTicket previous) {
+        if (previous != null && exit != null && exit == previous.exit) exitToken = previous.exitToken; // NOPMD - only the same session callback instance may reuse the token
+    }
+
+    String token(ButtonRole role) {
+        boolean leave = isPage() && role instanceof ButtonRole.Cancel;
+        String token = role instanceof ButtonRole.Control control ? identities.get(control) : null;
+        if (token == null) token = leave && exitToken != null ? exitToken : "b." + LayoutHits.nonce();
+        if (leave) exitToken = token;
+        buttons.put(token, role);
+        return token;
+    }
+
+    BinaryTagHolder payload(ButtonRole role) {
+        String token = token(role);
+        // The token identifies the operation. Only the draft needs the sending frame's sequence.
+        if (role instanceof ButtonRole.Control)
+            return BinaryTagHolder.binaryTagHolder("{u:\"" + token + "\",v:\"" + sequence + "\"}");
+        return LayoutHits.payload(token);
+    }
+
+    @Nullable ButtonRole button(String token) { return buttons.get(token); }
 
     /**
      * Forwards only the value type validated against this same intent.
      * @param <R> the intent's answer type
      */
     private static <R> void report(UiIntent<R> intent, BackendCallbacks<R> callbacks, DialogAnswers answers,
-                                   ButtonRole role, @Nullable DialogResponseView response, String ownerName) {
-        UiResult<?> result = answers.read(intent, role, response, ownerName);
+                                   ButtonRole role, @Nullable DialogResponseView response, String ownerName, @Nullable DialogModel packed) {
+        UiResult<?> result = answers.read(intent, role, response, ownerName, packed, false);
         if (result instanceof UiResult.Closed<?> closed) {
             callbacks.closed(closed.reason());
         } else {
@@ -86,6 +191,10 @@ public final class DialogTicket {
     void shown() {
         if (transitionClock != null) { shownAt = transitionClock.getAsLong(); }
         showing.set(true);
+        if (mailbox != null) {
+            mailbox.active = this;
+            drain();
+        }
     }
 
     /**
@@ -103,20 +212,71 @@ public final class DialogTicket {
             logger.warning("Ignored dialog action from a different audience for owner " + ownerName);
             return;
         }
+        if (role instanceof ButtonRole.Control control && mailbox != null) {
+            acceptControl(control, response);
+            return;
+        }
         // An Escape already in flight still belongs to this session after the next frame arrives.
         if (exit != null && role instanceof ButtonRole.Cancel) {
             Runnable leave = exit.getAndSet(null);
             if (leave != null) { leave.run(); }
         } else if (exit != null) {
-            if (current == null) { return; }
-            if (transitionClock != null && (!showing.get() || transitionClock.getAsLong() - shownAt < TRANSITION_NANOS)) {
-                return;
-            }
-            if (claimed.compareAndSet(false, true)) { current.answer().accept(role, response); }
+            acceptPage(current, role, response);
         } else if (handler.compareAndSet(current, null)) {
             showing.set(false);
             current.answer().accept(role, response);
         }
+    }
+
+    private void acceptControl(ButtonRole.Control control, @Nullable DialogResponseView response) {
+        var live = mailbox.active;
+        var id = identities.get(control);
+        if (live == null || !live.acceptingControls || !live.showing() || id == null || !live.identities.containsValue(id)
+                || mailbox.clicks.size() >= 64) return;
+        if (!live.stableControls.contains(id) && live.transitionClock != null
+                && live.transitionClock.getAsLong() - live.shownAt < TRANSITION_NANOS) return;
+        long source = draftSequence(response);
+        if (source < 1 || source > sequence) return;
+        if (source >= mailbox.newest) {
+            mailbox.newest = source;
+            mailbox.latest = response;
+        }
+        mailbox.clicks.addLast(id);
+        live.drain();
+    }
+
+    private long draftSequence(@Nullable DialogResponseView response) {
+        String value = response == null ? null : response.getText("v");
+        if (value == null) return sequence; // Direct presenters already hold the sending ticket.
+        if (value.length() > 19) return 0;
+        try {
+            return Long.parseLong(value);
+        } catch (NumberFormatException invalid) {
+            return 0;
+        }
+    }
+
+    private void acceptPage(@Nullable Callbacks current, ButtonRole role, @Nullable DialogResponseView response) {
+        if (current == null) { return; }
+        LayoutHits targets = hits;
+        boolean stable = false;
+        if (layout) {
+            if (!showing.get() || targets == null) return;
+            if (role instanceof ButtonRole.Pick pick && targets.tokens().containsKey(pick.index())) {
+                stable = targets.stable().contains(pick.index());
+            } else if (!formPage || !(role instanceof ButtonRole.Submit)) return;
+        }
+        if (!stable && transitioning()) {
+            return;
+        }
+        if (claimed.compareAndSet(false, true)) {
+            stopRepeats();
+            current.answer().accept(role, response);
+        }
+    }
+
+    private boolean transitioning() {
+        return transitionClock != null && (!showing.get() || transitionClock.getAsLong() - shownAt < TRANSITION_NANOS);
     }
 
     /** Ends a game-interrupted screen without sending a later clear-dialog packet to a different screen. */
@@ -129,8 +289,22 @@ public final class DialogTicket {
     private record Callbacks(BiConsumer<ButtonRole, @Nullable DialogResponseView> answer,
                              Consumer<CloseCause> interruption) { }
 
+    void releaseOnClose(Runnable callback) { release = callback; }
+
     /** Drops all references to the intent and callbacks, returning whether a screen still needs dismissal. */
     boolean invalidate() {
+        if (release != null) {
+            release.run();
+            release = null;
+        }
+        form = null;
+        if (mailbox != null && mailbox.active == this) {
+            mailbox.active = null;
+            mailbox.latest = null;
+            mailbox.clicks.clear();
+        }
+        buttons.clear();
+        hits = null;
         handler.set(null);
         return showing.getAndSet(false);
     }

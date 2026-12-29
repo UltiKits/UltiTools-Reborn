@@ -63,6 +63,9 @@ Evidence rules:
 
 ## Settled precedents
 
+- Overlapping indivisible graphics in a custom stack → the dialog client draws a higher row first even if the author added it last. Start the foreground graphic on the same row or lower → [Node.Stack](src/main/java/com/ultikits/ultitools/ui/layout/Node.java).
+
+- A missing or damaged texture in a manually merged dialog pack can disable a whole group of graphics → replace the full asset tree as described in [User interfaces and messages](COMPATIBILITY.md#user-interfaces-and-messages-715).
 - The socket accepts an error report before the heartbeat detects a broken connection, or a pre-6.3 credential has not migrated during startup → documented delivery and capture limits → [Panel runtime](COMPATIBILITY.md#panel-runtime).
 
 Each line: trigger → decision → source. Do not report these again unless the PR changes the
@@ -113,6 +116,7 @@ behaviour described. `COMPATIBILITY.md` links point to the section that document
 - Test state isolation under parallel test execution → not planned while each Surefire JVM runs its test classes sequentially (forked JVMs share no static state; they do share the working directory and `target/`) → [#1086](https://github.com/UltiKits/UltiTools-Reborn/issues/1086).
 - Class-shaped status text or a bare tagged label followed directly by manually printed stack frames → `assertNoErrors()` groups transcript text without exception metadata; documented header and allow-list limitations → [Real-server test kit](COMPATIBILITY.md#real-server-test-kit-experimental).
 - An economy request before provider registration uses the caller's one warning for the session → documented in [Commands and economy (7.14.1)](COMPATIBILITY.md#commands-and-economy-7141).
+- A failed client download can discard pending packs from other senders. The server cannot isolate simultaneous downloads → documented in [User interfaces and messages (7.15)](COMPATIBILITY.md#user-interfaces-and-messages-715).
 
 [C2]: COMPATIBILITY.md#two-stage-paper-startup-and-known-limitations-as-of-700
 [C3]: COMPATIBILITY.md#chest-backend-known-limitations-as-of-700

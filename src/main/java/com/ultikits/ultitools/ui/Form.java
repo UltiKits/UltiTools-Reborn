@@ -1,7 +1,9 @@
 package com.ultikits.ultitools.ui;
 
+import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.layout.Theme;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -19,6 +21,7 @@ import org.jetbrains.annotations.Nullable;
  * There is no masked (password) input: Paper 26.3's dialog text input has no such option.
  */
 public final class Form implements UiIntent<FormResponse> {
+    private final @Nullable Theme theme;
     private final @Nullable UiIcon icon;
     private final @Nullable Text summary;
     private final @Nullable Text status;
@@ -36,6 +39,11 @@ public final class Form implements UiIntent<FormResponse> {
     /** @since 7.15.0 */
     @ApiStatus.Internal @ApiStatus.Experimental
     public @Nullable Text firstError(FormResponse response) {
+        for (var input : inputs) {
+            if (input instanceof TextInput text && response.get(text).chars().filter(c -> c=='\n').count() >= text.maxLines())
+                return Text.of(MessageKey.of("ultitools", "ui.max_lines"),
+                        Arg.text("label", text.label()), Arg.number("n", text.maxLines()));
+        }
         for (Rule rule : rules) {
             if (!rule.valid.test(response)) { return rule.error; }
         }
@@ -43,6 +51,7 @@ public final class Form implements UiIntent<FormResponse> {
     }
 
     private Form(Builder builder) {
+        theme = builder.theme;
         icon = builder.icon;
         summary = builder.summary;
         status = builder.status;
@@ -55,6 +64,9 @@ public final class Form implements UiIntent<FormResponse> {
 
     /** See {@link Builder#build()} for what a form may not contain. */
     public static Builder builder(Text title) { return new Builder(Objects.requireNonNull(title, "title")); }
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental
+    @Override public @Nullable Theme explicitTheme() { return theme; }
     /** @since 7.15.0 */
     @ApiStatus.Experimental
     @Override public @Nullable UiIcon icon() { return icon; }
@@ -108,19 +120,22 @@ public final class Form implements UiIntent<FormResponse> {
     public boolean equals(@Nullable Object o) {
         return this == o || o instanceof Form other && title.equals(other.title)
                 && body.equals(other.body) && inputs.equals(other.inputs) && submit.equals(other.submit)
+                && Objects.equals(theme, other.theme)
                 && Objects.equals(icon, other.icon)
                 && Objects.equals(summary, other.summary)
                 && Objects.equals(status, other.status) && rules.equals(other.rules);
     }
 
-    @Override public int hashCode() { return Objects.hash(title, body, inputs, submit, icon, summary, status, rules); }
+    @Override public int hashCode() { return Objects.hash(title, body, inputs, submit, theme, icon, summary, status, rules); }
     @Override public String toString() { return "Form[title=" + title + ", body=" + body + ", inputs=" + inputs + ", submit=" + submit
+            + ", theme=" + theme
             + ", icon=" + icon
             + ", summary=" + summary
             + ", status=" + status + ']'; }
 
     /** A reusable, non-thread-safe builder. */
     public static final class Builder {
+        private @Nullable Theme theme;
         private @Nullable UiIcon icon;
         private @Nullable Text summary;
         private @Nullable Text status;
@@ -176,6 +191,12 @@ public final class Form implements UiIntent<FormResponse> {
         }
 
         private Builder(Text title) { this.title = title; }
+
+        /** Overrides the previous component page and server colors for this dialog.
+         * Requires the panel pack. Example: {@code builder.theme(Theme.LIGHT)}.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental
+        public Builder theme(Theme value) { theme = Objects.requireNonNull(value, "theme"); return this; }
 
         /** Sets a decorative icon. Plain dialogs and form choice inputs omit it.
          * @since 7.15.0 */

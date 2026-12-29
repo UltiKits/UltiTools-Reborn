@@ -1,8 +1,17 @@
 package com.ultikits.ultitools.ui.dialog.panel;
 
+import com.ultikits.ultitools.text.FixedLocaleResolver;
+import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Messages;
+import com.ultikits.ultitools.text.internal.CatalogueLoader;
+import com.ultikits.ultitools.text.internal.FrameworkKeys;
+import com.ultikits.ultitools.text.internal.FrameworkMessages;
+import com.ultikits.ultitools.text.internal.TextEngine;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Choice;
+import com.ultikits.ultitools.ui.Layout;
+import com.ultikits.ultitools.ui.UiPage;
+import com.ultikits.ultitools.ui.layout.Node;
 import com.ultikits.ultitools.ui.UiBackend;
 import com.ultikits.ultitools.ui.UiSession;
 import com.ultikits.ultitools.ui.dialog.ButtonRole;
@@ -11,12 +20,17 @@ import com.ultikits.ultitools.ui.dialog.DialogModel;
 import com.ultikits.ultitools.ui.dialog.DialogPresenter;
 import com.ultikits.ultitools.ui.dialog.DialogTicket;
 import io.papermc.paper.event.player.PlayerClientLoadedWorldEvent;
+import io.papermc.paper.plugin.configuration.PluginMeta;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Logger;
@@ -36,6 +50,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -63,6 +78,185 @@ class PanelDeliveryTest {
     void setup() throws Exception {
         when(server.getPluginManager()).thenReturn(plugins);
         start();
+    }
+
+    @Test
+    void motionStopsAcrossWorldChangesRespawnDismissAndReload() {
+        var p = player();
+        var world = mock(org.bukkit.event.player.PlayerChangedWorldEvent.class);
+        var respawn = mock(org.bukkit.event.player.PlayerRespawnEvent.class);
+        when(world.getPlayer()).thenReturn(p);
+        when(respawn.getPlayer()).thenReturn(p);
+        var motion = delivery.motion();
+        Runnable show = () -> motion.show(p, java.time.Duration.ofMillis(300), () -> {});
+        show.run();
+        delivery.changedWorld(world);
+        show.run();
+        delivery.respawn(respawn);
+        show.run();
+        delivery.dismiss(p);
+        show.run();
+        config.set("dialog-panel.animations", false);
+        delivery.reload(config);
+        assertThat(motion.enabled()).isFalse();
+        verify(p, times(4)).setCooldown(net.kyori.adventure.key.Key.key("ultitools", "ui/layout/veil"), 0);
+    }
+
+    @Test
+    void warmsOnceOffThreadBeforeFirstPage() throws Exception {
+        var done = new CompletableFuture<Thread>();
+        var runs = new AtomicLong();
+        var compiled = new AtomicReference<PanelLayout.Page>();
+        try (var panels = new PanelDelivery(dir, "7.15.0", warnings::add, plain, theme -> panel, () -> {
+            runs.incrementAndGet();
+            compiled.set(PanelWarmup.compile());
+            done.complete(Thread.currentThread());
+        })) {
+            config.set("dialog-panel.mode", "merged");
+            panels.reload(config);
+            panels.reload(config);
+            assertThat(done.get(5, TimeUnit.SECONDS)).isNotSameAs(Thread.currentThread());
+            var json = net.kyori.adventure.text.serializer.gson.GsonComponentSerializer.gson().serialize(compiled.get().body());
+            assertThat(json).contains("player", "ultitools:layout");
+            assertPage(panels);
+        }
+        assertThat(runs.get()).isOne();
+        assertThat(done.join().isAlive()).isFalse();
+        assertThat(warnings).isEmpty();
+    }
+
+    @Test
+    void noWarmupForUnusedOrDisabledPanels() throws Exception {
+        Runnable task = mock(Runnable.class);
+        try (var panels = new PanelDelivery(dir, "7.15.0", warnings::add, plain, theme -> panel, task)) {
+            panels.reload(config);
+            config.set("dialog-panel.mode", "off");
+            panels.reload(config);
+            panels.markUsed();
+            panels.reload(config);
+        }
+        verifyNoInteractions(task);
+    }
+
+    @Test
+    void firstUseWithAnOfferStartsWarmupAndCloseJoinsIt() throws Exception {
+        var worker = new CompletableFuture<Thread>();
+        try (var panels = new PanelDelivery(dir, "7.15.0", warnings::add, plain, theme -> panel, () -> {
+            worker.complete(Thread.currentThread());
+            try {
+                new java.util.concurrent.CountDownLatch(1).await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+            }
+        })) {
+            panels.reload(config);
+            panels.markUsed();
+            worker.get(5, TimeUnit.SECONDS);
+            config.set("dialog-panel.mode", "merged");
+            panels.reload(config);
+            assertPage(panels);
+            assertThat(worker.join().isAlive()).isTrue();
+        }
+        assertThat(worker.join().isAlive()).isFalse();
+    }
+
+    @Test
+    void failedWarmupWarnsOnceAndDoesNotDisablePages() throws Exception {
+        var logged = new CompletableFuture<String>();
+        try (var panels = new PanelDelivery(dir, "7.15.0", message -> {
+            warnings.add(message);
+            logged.complete(message);
+        }, plain, theme -> panel, () -> { throw new IllegalStateException("private"); })) {
+            config.set("dialog-panel.mode", "merged");
+            panels.reload(config);
+            assertThat(logged.get(5, TimeUnit.SECONDS)).contains("warm").doesNotContain("private");
+            panels.reload(config);
+            assertPage(panels);
+        }
+        assertThat(warnings).hasSize(1);
+    }
+
+    private void assertPage(PanelDelivery panels) {
+        var viewer = player();
+        when(viewer.locale()).thenReturn(Locale.US);
+        var session = mock(UiSession.class);
+        when(session.viewer()).thenReturn(viewer);
+        var messages = mock(Messages.class);
+        when(messages.render(any(Text.class), eq(viewer))).thenReturn(Component.text("Read"));
+        var backend = ClockedDialogs.create(messages, panels, mock(Logger.class), "Test", System::nanoTime);
+        var title = Text.plain("Page");
+        var layout = Layout.builder(title).root(Node.text(title)).build();
+        assertThat(backend.prepare(session, layout, UiPage.Labels.DEFAULT).page()).isNotNull();
+    }
+
+    private PanelDelivery installed(Logger logger, String version) {
+        Plugin plugin = mock(Plugin.class);
+        PluginMeta meta = mock(PluginMeta.class);
+        when(meta.getVersion()).thenReturn(version);
+        when(plugin.getPluginMeta()).thenReturn(meta);
+        when(plugin.getDataFolder()).thenReturn(dir.toFile());
+        when(plugin.getLogger()).thenReturn(logger);
+        when(plugin.getServer()).thenReturn(server);
+        when(plugin.getConfig()).thenReturn(config);
+        return PanelDelivery.install(plugin);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "zh"})
+    void firstUseExplainsNextJoinOnceInServerLanguageWithoutInterruptingPlayers(String language) throws Exception {
+        Logger logger = mock(Logger.class);
+        Locale locale = Locale.forLanguageTag(language);
+        var resolver = new FixedLocaleResolver(locale, Optional.empty());
+        try (var engine = new TextEngine(resolver, Logger.getAnonymousLogger())) {
+            var catalogue = new CatalogueLoader().load(MessageKey.FRAMEWORK_NAMESPACE, Locale.ENGLISH,
+                    FrameworkKeys.class.getProtectionDomain().getCodeSource().getLocation()).catalogue();
+            engine.publish(catalogue, new Object());
+            try (var scope = FrameworkMessages.overrideForTests(engine.messagesFor(MessageKey.FRAMEWORK_NAMESPACE), locale)) {
+                try (var panels = installed(logger, "7.15.0")) {
+                    assertThat(panels).isNotNull();
+                    var player = player();
+                    panels.join(new PlayerJoinEvent(player, Component.empty()));
+                    verify(logger, never()).info(anyString());
+                    panels.markUsed();
+                    verify(logger).info(anyString());
+                    panels.markUsed();
+                    panels.loaded(new PlayerClientLoadedWorldEvent(player, false));
+                    noOffer(player);
+                    assertThat(dir.resolve("dialog-used")).isRegularFile();
+                }
+                try (var restarted = installed(logger, "7.15.0")) {
+                    restarted.markUsed();
+                }
+                verify(logger).info(anyString());
+                verify(logger).info(language.equals("en")
+                        ? "Players will now be offered the optional dialog resource pack when they join. Players already online need to reconnect."
+                        : "从现在起，玩家进服时可选择下载对话框资源包。已在线的玩家需要重新进服才能收到提示。");
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"merged", "off", "auto"})
+    void firstUseIsSilentWhenNoOfferIsAvailable(String mode) {
+        Logger logger = mock(Logger.class);
+        config.set("dialog-panel.mode", mode);
+        try (var panels = installed(logger, mode.equals("auto") ? "7.15.0-SNAPSHOT" : "7.15.0")) {
+            panels.markUsed();
+            assertThat(dir.resolve("dialog-used")).isRegularFile();
+            verify(logger, never()).info(anyString());
+        }
+    }
+
+    @Test
+    void failedMarkerWriteDoesNotAnnounceOffers() throws Exception {
+        Files.createDirectory(dir.resolve("dialog-used"));
+        Logger logger = mock(Logger.class);
+        try (var panels = installed(logger, "7.15.0")) {
+            assertThat(panels).isNotNull();
+            panels.markUsed();
+            verify(logger).warning(contains("Cannot save dialog-used"));
+            verify(logger, never()).info(anyString());
+        }
     }
 
     private void start() throws Exception {
@@ -165,7 +359,7 @@ class PanelDeliveryTest {
 
     @Test
     void settingsWarningsRepeatOncePerLoad() throws Exception {
-        config.set("dialog-panel.mode", "custom");
+        config.set("dialog-panel.mode", "auto");
         config.set("dialog-panel.url", "ftp://one");
         config.set("dialog-panel.colors.primary", "red");
         start();
@@ -229,7 +423,7 @@ class PanelDeliveryTest {
         join(next);
         load(next);
         verify(next).addResourcePack(eq(PanelPack.ID),
-                eq("https://github.com/UltiKits/UltiTools-Reborn/releases/download/v7.15.0/ultitools-dialog-panel-1.zip"),
+                eq("https://github.com/UltiKits/UltiTools-Reborn/releases/download/v7.15.0/ultitools-dialog-panel-2.zip"),
                 eq(HexFormat.of().parseHex(PanelPack.generate().sha1())), isNull(), eq(false));
         verify(next, never()).removeResourcePacks();
         verify(next, never()).removeResourcePack(any());
@@ -263,6 +457,10 @@ class PanelDeliveryTest {
         delivery.show(viewer, form, ticket);
         verify(panel).tryShow(viewer, form, ticket);
         verifyNoInteractions(plain);
+        when(panel.tryShow(viewer, form, ticket)).thenReturn("title does not fit");
+        delivery.show(viewer, form, ticket);
+        verify(plain).show(viewer, form, ticket);
+        assertThat(warnings).isEmpty();
         assertThat(dir.resolve("dialog-used")).doesNotExist();
     }
 
@@ -349,7 +547,7 @@ class PanelDeliveryTest {
         enter(blocked);
         noOffer(blocked);
         assertThat(warnings).filteredOn(s -> s.contains("three players")).hasSize(1);
-        config.set("dialog-panel.mode", "custom");
+        config.set("dialog-panel.mode", "auto");
         config.set("dialog-panel.url", "https://example.com/a.zip");
         delivery.reload(config);
         var fresh = player();
@@ -364,7 +562,7 @@ class PanelDeliveryTest {
 
     @Test
     void changingOnlyTheMirrorResumesOffersAndInvalidatesEarlierResponses() {
-        config.set("dialog-panel.mode", "custom");
+        config.set("dialog-panel.mode", "auto");
         config.set("dialog-panel.url", "https://example.org/one");
         delivery.reload(config);
         use();
@@ -461,7 +659,7 @@ class PanelDeliveryTest {
         verify(panel).tryShow(p, notice, ticket);
         delivery.dismiss(p);
         verify(plain).dismiss(p);
-        config.set("dialog-panel.mode", "github");
+        config.set("dialog-panel.mode", "auto");
         delivery.reload(config);
         load(p);
         delivery.show(p, notice, ticket);

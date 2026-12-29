@@ -1,5 +1,11 @@
 package com.ultikits.ultitools.ui;
 
+import com.ultikits.ultitools.ui.layout.Controls;
+import com.ultikits.ultitools.ui.dialog.LayoutFallback;
+import com.ultikits.ultitools.ui.layout.BuildScope;
+import com.ultikits.ultitools.ui.layout.Node;
+import com.ultikits.ultitools.ui.layout.FormPage;
+import com.ultikits.ultitools.ui.layout.Theme;
 import com.ultikits.ultitools.exceptions.Refusal;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.scheduling.TaskContext;
@@ -30,6 +36,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Logger;
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.ShadowColor;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -104,6 +111,24 @@ class UiPageTest implements DialogPresenter {
         }).show(ui, player);
         tick();
         return result.result().toCompletableFuture();
+    }
+
+    @Test void customizedWaitingScreenRetainsEscape() {
+        var page = UiPage.of(1).view(i -> Choice.<Integer>builder(Text.plain("Start"))
+                .option(7, Text.plain("Go")).build()).onAsync((i, answer) -> pending);
+        var session = page.labels(UiPage.Labels.DEFAULT.withCancel(Text.plain("Back")).withLeave(Text.plain("Quit"))
+                .withProcessing(Text.plain("Busy")).withPending(Text.plain("Later")).withError(Text.plain("Failed"))).show(ui, player);
+        assertThat(page.labels()).isEqualTo(UiPage.Labels.DEFAULT);
+        tick();
+        assertThat(models.getLast().exit().label()).isEqualTo(Component.text("Back"));
+        click(new ButtonRole.Pick(0));
+        fixture.advanceTicks(24);
+        assertThat(models.getLast().title()).isEqualTo(Component.text("Busy"));
+        var button = models.getLast().buttons().getFirst();
+        assertThat(button.label()).isEqualTo(Component.text("Quit"));
+        click(button.role());
+        tick();
+        assertThat(session.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Closed<>(CloseReason.PLAYER));
     }
 
     @Test void callerCanCloseAPendingAction() {
@@ -301,8 +326,17 @@ class UiPageTest implements DialogPresenter {
             assertThat(PaperDialogPresenter.body(retry)).startsWith(Component.text("Short"));
             var paper = papers.constructed().getFirst();
             verify(paper, times(2)).showNative(eq(player), any(), any(), any());
-            verify(paper).showNative(eq(player), same(retry), same(tickets.getLast()),
-                    argThat(title -> decorated != title.equals(retry.title())));
+            if (decorated) {
+                var field = new DialogModel.Text("i0", Component.text("Name").shadowColor(ShadowColor.none()),
+                        "Al", 32, 1, 278);
+                var expected = new DialogModel(retry.title(), retry.body(), List.of(field), retry.buttons(),
+                        retry.exit(), retry.kind(), retry.escapeCloses(), retry.icon(), retry.summary(),
+                        Component.text("Short").shadowColor(ShadowColor.none()), retry.columns(), retry.theme());
+                verify(paper).showNative(eq(player), eq(expected), same(tickets.getLast()),
+                        argThat(title -> !title.equals(retry.title())));
+            } else {
+                verify(paper).showNative(eq(player), same(retry), same(tickets.getLast()), eq(retry.title()));
+            }
         }
     }
 
@@ -642,5 +676,87 @@ class UiPageTest implements DialogPresenter {
         tick();
         assertThat(actions).isOne();
         assertThat(notice.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Completed<>(Ack.ACK));
+    }
+
+    @Test void themeSurvivesWaitingAndAnExplicitDialogUntilAnotherLayout() {
+        var title = Text.plain("Visit");
+        var page = Layout.<Boolean>builder(title).root(Controls.button(title, true)).theme(Theme.DARK).build();
+        UiPage.of(0).<Boolean>view(n -> switch (n) {
+            case 0 -> page;
+            case 1 -> Confirm.builder(title).theme(Theme.LIGHT).build();
+            default -> Confirm.builder(title).build();
+        }).onAsync((n, answer) -> n == 0 ? pending : CompletableFuture.completedFuture(UiPage.next(n + 1)))
+                .show(ui, player);
+        tick();
+        assertThat(models.getFirst().theme()).isSameAs(Theme.DARK);
+        click(new ButtonRole.Pick(0));
+        fixture.advanceTicks(24);
+        assertThat(models.getLast().theme()).isSameAs(Theme.DARK);
+        pending.complete(UiPage.next(1));
+        tick();
+        assertThat(models.getLast().theme()).isSameAs(Theme.LIGHT);
+        now += Duration.ofSeconds(1).toNanos();
+        click(new ButtonRole.Yes());
+        tick();
+        assertThat(models.getLast().theme()).isSameAs(Theme.DARK);
+    }
+
+    @Test void directLayoutCompletesWithOnePlainAction() {
+        var layout = Layout.<Integer>builder(Text.plain("Visit")).root(Controls.button(Text.plain("Go"), 7)).build();
+        var session = ui.show(player, layout);
+        tick();
+        assertThat(session.wasShown()).isTrue();
+        click(new ButtonRole.Pick(0));
+        tick();
+        assertThat(session.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Completed<>(7));
+        assertThat(session.isOpen()).isFalse();
+    }
+
+    @Test void directFormPageValidatesAndMapsThePlainSubmit() {
+        var name = TextInput.builder("name", Text.plain("Name")).build();
+        var form = Form.builder(Text.plain("Visit")).input(name).required(name, Text.plain("Required")).build();
+        var layout = FormPage.of(form, r -> "Hello " + r.get(name)).build();
+        var session = ui.show(player, layout);
+        tick();
+        assertThat(session.wasShown()).isTrue();
+        submit("");
+        assertThat(session.isOpen()).isTrue();
+        assertThat(models.getLast().status()).isEqualTo(Component.text("Required"));
+        now += Duration.ofSeconds(1).toNanos();
+        submit("Sam");
+        assertThat(session.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Completed<>("Hello Sam"));
+    }
+
+    @Test void plainLayoutUsesButtonAndExit() {
+        var layout = Layout.<Integer>builder(Text.plain("Title"))
+                .root(Controls.button(Text.plain("Go"), 7)).build();
+        var session = UiPage.of(1).view(n -> layout).on((n, value) -> {
+            actions = value;
+            return UiPage.end();
+        }).show(ui, player);
+        tick();
+        assertThat(models).hasSize(1);
+        assertThat(models.getFirst().exit().role()).isInstanceOf(ButtonRole.Cancel.class);
+        click(models.getFirst().buttons().getFirst().role());
+        tick();
+        assertThat(actions).isEqualTo(7);
+        assertThat(session.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Completed<>(Ack.ACK));
+    }
+
+    @Test void failedPlainNavigationUsesPageFailureHandling() {
+        var title = Text.plain("Title");
+        var session = UiPage.of(1).view(i -> Confirm.builder(title).build()).onAsync((i, yes) -> pending).show(ui, player);
+        tick();
+        var layout = Layout.<String>builder(title).root(Node.column(0, java.util.Collections.nCopies(9, Node.text(title)))).build();
+        var scope = BuildScope.of(Theme.LIGHT, 288, java.util.Locale.US, (runs, size) -> runs.stream().mapToInt(run -> run.text().length()).sum(), text -> ((Text.Literal) text).component());
+        LayoutFallback.show(backend, session, layout, new AtomicReference<>(() -> {}), ignored -> {},
+                mock(UiBackend.BackendCallbacks.class), null, scope, UiPage.Labels.DEFAULT);
+        renderer = mock(DialogPresenter.class);
+        doThrow(new IllegalStateException("render")).when(renderer).show(any(), any(), any());
+        now = 500_000_000;
+        click(new ButtonRole.Pick(0));
+        tick();
+        assertThat(session.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Closed<>(CloseReason.INTERRUPTED));
+        verify(messages).send(player, Text.of(MessageKey.of("ultitools", "ui.error")));
     }
 }
