@@ -260,12 +260,12 @@ class LayoutClickTest {
             verify(base).body(argThat(body -> body.size() == 2 && body.contains(veil)));
             verify(stack).setData(DataComponentTypes.DYED_COLOR,dye);
             var order = inOrder(viewer);
-            order.verify(viewer).setCooldown(PanelMotion.GROUP,6);
+            order.verify(viewer).setCooldown(PanelMotion.GROUP,24);
             order.verify(viewer).showDialog(dialog);
             sendFrame(theme,"Orders",17);
-            verify(viewer,times(1)).setCooldown(PanelMotion.GROUP,6);
+            verify(viewer,times(1)).setCooldown(PanelMotion.GROUP,24);
             sendFrame(theme,"Details",17);
-            verify(viewer,times(2)).setCooldown(PanelMotion.GROUP,6);
+            verify(viewer,times(2)).setCooldown(PanelMotion.GROUP,24);
             backend.close(session);
             verify(viewer,times(2)).setCooldown(PanelMotion.GROUP,0);
             clearInvocations(viewer,base,provider);

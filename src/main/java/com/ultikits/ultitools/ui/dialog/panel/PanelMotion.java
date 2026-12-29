@@ -44,7 +44,8 @@ public final class PanelMotion {
             if (owners.remove(viewer, owner)) viewer.setCooldown(GROUP, 0);
         };
         try {
-            viewer.setCooldown(GROUP, Math.ceilDiv((int) fade.toNanos(), 50_000_000));
+            // The model fades during the first quarter. A server catch-up burst can otherwise end it early.
+            viewer.setCooldown(GROUP, 4 * Math.ceilDiv((int) fade.toNanos(), 50_000_000));
             send.run();
             return release;
         } catch (RuntimeException | Error failure) {

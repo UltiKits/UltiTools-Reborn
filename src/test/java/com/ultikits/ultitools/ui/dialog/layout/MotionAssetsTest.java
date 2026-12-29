@@ -84,13 +84,25 @@ class MotionAssetsTest {
             assertEquals(9, entries.size());
             for (int i = 0; i <= 8; i++) {
                 var entry = entries.get(i).getAsJsonObject();
-                assertEquals(Math.max(0, (i - .5) / 8), entry.get("threshold").getAsDouble());
+                assertEquals(i == 0 ? 0 : .75 + (i - .5) / 32, entry.get("threshold").getAsDouble());
+                assertTrue(entry.getAsJsonObject("model").get("model").getAsString().endsWith("/fade" + i));
                 var tints = entry.getAsJsonObject("model").getAsJsonArray("tints");
                 assertNotNull(tints);
                 assertEquals("minecraft:dye", tints.get(0).getAsJsonObject().get("type").getAsString());
                 var transform = entry.getAsJsonObject("model").getAsJsonArray("transformation");
                 assertEquals(List.of(18d,0d,0d,-143/16d,0d,9*n/16d,0d,30/16d,0d,0d,1d,0d,0d,0d,0d,1d),
                         transform.asList().stream().map(value -> value.getAsDouble()).toList());
+            }
+            for (int ticks = 1; ticks <= 8; ticks++) {
+                int total = ticks * 4;
+                for (int elapsed = 0; elapsed <= total; elapsed++) {
+                    float ratio = (float) (total - elapsed) / total;
+                    int frame = -1;
+                    for (var entry : entries) {
+                        if (entry.getAsJsonObject().get("threshold").getAsFloat() <= ratio) frame++;
+                    }
+                    assertEquals(Math.max(0, Math.round(8f * (ticks - elapsed) / ticks)), frame);
+                }
             }
         }
         assertFalse(files.containsKey(root + "18.json"));

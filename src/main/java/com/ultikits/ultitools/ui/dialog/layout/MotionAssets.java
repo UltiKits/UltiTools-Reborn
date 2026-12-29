@@ -44,7 +44,7 @@ final class MotionAssets {
                     {"threshold":%s,"model":{"type":"minecraft:model","model":"ultitools:item/%sfade%s",
                     "tints":[{"type":"minecraft:dye","default":16777215}],
                     "transformation":[18,0,0,-8.9375,0,%s,0,1.875,0,0,1,0,0,0,0,1]}}
-                    """.formatted(Math.max(0, (i - .5) / 8), BASE, i, rows * 9 / 16.0));
+                    """.formatted(i == 0 ? 0 : .75 + (i - .5) / 32, BASE, i, rows * 9 / 16.0));
         }
         return """
                 {"oversized_in_gui":true,"model":{"type":"minecraft:range_dispatch",

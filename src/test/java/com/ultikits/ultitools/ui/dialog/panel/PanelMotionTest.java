@@ -25,12 +25,23 @@ class PanelMotionTest {
         motion.show(viewer, page.fadeIn(Duration.ZERO).build().fadeIn(), send);
         motion.show(viewer, page.fadeIn(Duration.ofMillis(400)).build().fadeIn(), send).run();
         verify(send, times(3)).run();
-        verify(viewer).setCooldown(GROUP, 6);
-        verify(viewer).setCooldown(GROUP, 8);
+        verify(viewer).setCooldown(GROUP, 24);
+        verify(viewer).setCooldown(GROUP, 32);
         verify(viewer, times(2)).setCooldown(GROUP, 0);
         verifyNoMoreInteractions(viewer);
         assertThatIllegalArgumentException().isThrownBy(() -> page.fadeIn(Duration.ofNanos(-1)).build());
         assertThatIllegalArgumentException().isThrownBy(() -> page.fadeIn(Duration.ofMillis(401)).build());
+    }
+
+    @Test
+    void defaultFadeSurvivesEightServerCatchUpTicks() {
+        var ticks = org.mockito.ArgumentCaptor.forClass(Integer.class);
+        motion.show(viewer, FADE, send);
+        verify(viewer).setCooldown(eq(GROUP), ticks.capture());
+        // Paper sends a zero duration as soon as endTime <= tickCount.
+        int endTime = ticks.getValue();
+        for (int tick = 1; tick <= 8; tick++) assertThat(endTime).isGreaterThan(tick);
+        verifyNoMoreInteractions(viewer);
     }
 
     @Test
@@ -39,10 +50,10 @@ class PanelMotionTest {
         Runnable current = motion.show(viewer, Duration.ofMillis(51), send);
         old.run();
         var order = inOrder(viewer, send);
-        order.verify(viewer).setCooldown(GROUP, 6);
+        order.verify(viewer).setCooldown(GROUP, 24);
         order.verify(send).run();
         order.verify(viewer).setCooldown(GROUP, 0);
-        order.verify(viewer).setCooldown(GROUP, 2);
+        order.verify(viewer).setCooldown(GROUP, 8);
         order.verify(send).run();
         order.verifyNoMoreInteractions();
         current.run();
@@ -59,8 +70,8 @@ class PanelMotionTest {
         motion.quit(viewer);
         late.run();
         motion.clear();
-        verify(viewer).setCooldown(GROUP, 6);
-        verify(other).setCooldown(GROUP, 8);
+        verify(viewer).setCooldown(GROUP, 24);
+        verify(other).setCooldown(GROUP, 32);
         verify(other).setCooldown(GROUP, 0);
         verifyNoMoreInteractions(viewer, other);
     }
@@ -73,7 +84,7 @@ class PanelMotionTest {
         motion.show(viewer, FADE, send).run();
         assertThat(motion.enabled()).isFalse();
         verify(send, times(3)).run();
-        verify(viewer).setCooldown(GROUP, 1);
+        verify(viewer).setCooldown(GROUP, 4);
         verify(viewer).setCooldown(GROUP, 0);
         verifyNoMoreInteractions(viewer);
     }
