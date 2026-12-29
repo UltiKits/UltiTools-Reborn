@@ -119,8 +119,8 @@ public record PanelPack(byte[] bytes, String sha1) {
         }
     }
 
-    public static byte[] white(int width, int height, int rows) throws IOException {
-        return Tiles.png(width, height, rows, 255);
+    public static byte[] white(int width, int height, int rows, int alpha) throws IOException {
+        return Tiles.png(width, height, rows, alpha);
     }
 
     static int buttonWidth(int cols) { return (286 - 2*(cols-1))/cols; }
@@ -135,7 +135,8 @@ public record PanelPack(byte[] bytes, String sha1) {
             int height = Math.max(rows, ascent);
             String file = "font/" + width + "_" + height + "_" + alpha + ".png";
             String path = ROOT + "textures/" + file;
-            if (!files.containsKey(path)) files.put(path, png(width, height, rows, alpha));
+            int scale = width == 162 && rows == 192 ? 6 : 1; // Uniform fill with the same display aspect ratio.
+            if (!files.containsKey(path)) files.put(path, png(width/scale, height/scale, rows/scale, alpha));
             String glyph = Character.toString(0xe400 + providers.size());
             providers.add(new TreeMap<>(Map.of("type", "bitmap", "file", "ultitools:" + file,
                     "height", height, "ascent", ascent, "chars", List.of(glyph))));
