@@ -1,5 +1,8 @@
 package com.ultikits.ultitools.ui.dialog.panel;
 
+import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.Layout;
+import com.ultikits.ultitools.ui.layout.Node;
 import java.time.Duration;
 import net.kyori.adventure.key.Key;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -14,6 +17,21 @@ class PanelMotionTest {
     private final PanelMotion motion = new PanelMotion();
     private final Player viewer = mock(Player.class);
     private final Runnable send = mock(Runnable.class);
+
+    @Test
+    void layoutDurationsControlCooldownWithoutChangingDelivery() {
+        var page = Layout.builder(Text.plain("Status")).root(Node.text(Text.plain("Orders")));
+        motion.show(viewer, page.build().fadeIn(), send);
+        motion.show(viewer, page.fadeIn(Duration.ZERO).build().fadeIn(), send);
+        motion.show(viewer, page.fadeIn(Duration.ofMillis(400)).build().fadeIn(), send).run();
+        verify(send, times(3)).run();
+        verify(viewer).setCooldown(GROUP, 6);
+        verify(viewer).setCooldown(GROUP, 8);
+        verify(viewer, times(2)).setCooldown(GROUP, 0);
+        verifyNoMoreInteractions(viewer);
+        assertThatIllegalArgumentException().isThrownBy(() -> page.fadeIn(Duration.ofNanos(-1)).build());
+        assertThatIllegalArgumentException().isThrownBy(() -> page.fadeIn(Duration.ofMillis(401)).build());
+    }
 
     @Test
     void replaceBeforeSendingAndIgnoreLateOrRepeatedClose() {
