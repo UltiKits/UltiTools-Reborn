@@ -64,7 +64,7 @@ class ExternalDataViewsTest {
             var dir = Files.createDirectory(root.resolve(pkg));
             String header = "package " + pkg + ";\nimport " + API + ".*;\n";
             if (!pkg.equals("reference")) {
-                for (String name : List.of("Controls", "DataLabels", "PopupMenu", "SelectCard", "Table", "DatePicker",
+                for (String name : List.of("Controls", "TargetKeys", "DataLabels", "PopupMenu", "SelectCard", "Table", "DatePicker",
                         "TreeList", "StepBar", "ProgressBar", "BarChart", "Tooltip", "PixelArt", "Chart", "Skeleton", "Spinner",
                         "BarChartPart", "ChartPart", "DatePickerPart", "PopupMenuPart", "ProgressBarPart", "SelectCardPart",
                         "SkeletonPart", "SpinnerPart", "StepBarPart", "TablePart", "TooltipPart", "TreeListPart")) {

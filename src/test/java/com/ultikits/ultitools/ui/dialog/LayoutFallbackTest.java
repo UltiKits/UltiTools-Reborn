@@ -62,7 +62,7 @@ class LayoutFallbackTest {
 
     @Test void nativeControlNeedsAnExplicitAlternative() {
         var input = ToggleInput.of("test", title, true);
-        var builder = Layout.<FormResponse>builder(title).root(Node.nativeControl(input, 20, 20));
+        var builder = Layout.<FormResponse>builder(title).root(TestNodes.nativeControl(input, 20, 20));
         assertThrows(IllegalArgumentException.class, () -> LayoutFallback.pages(builder.build(), scope));
         var form = Form.builder(title).input(input).build();
         assertSame(form, LayoutFallback.pages(builder.fallback(form).build(), scope).getFirst());

@@ -262,7 +262,7 @@ class DrawingTest {
 
     @Test void overlayRejectsInsufficientRoomDuplicatesAndNativeControls() {
         var overlay = Node.overlay(target("anchor", 2, 2), target("item", 7, 5), NAME, "dismiss");
-        var control = Node.<String>nativeControl(ToggleInput.of("on", NAME, true), 2, 2);
+        var control = new Node.NativeControl<String>(ToggleInput.of("on", NAME, true), 2, 2);
         var middle = Node.stack(10, 10, List.of(Node.at(4, 4, overlay)));
         fails(() -> Drawing.record(middle, scope(10), 10), "popup", "width", "7", "6");
         fails(() -> Drawing.record(middle, scope(12), 10), "popup", "height", "5", "4");
@@ -275,8 +275,8 @@ class DrawingTest {
         var input = ToggleInput.of("on", NAME, true);
         var head = UiIcon.head(new UUID(0, 1));
         var hint = Text.plain("More");
-        var row = Node.<String>row(1, Node.icon(head, 8), Node.sprite("tick", 4, 4, 123),
-                Node.image("cloud", 4, 4, Text.plain("cloud")), Node.nativeControl(input, 10, 8),
+        var row = Node.<String>row(1, Node.icon(head, 8), new Node.Sprite<>("tick", 4, 4, 123),
+                Node.image("cloud", 4, 4, Text.plain("cloud")), new Node.NativeControl<>(input, 10, 8),
                 Node.target(NAME, "open", Node.text(NAME)).hint(hint).key("entry"));
         var style = Style.builder().padding(2).fill(12).border(34).radius(2).shadow(true).build();
         var result = Drawing.record(Node.box(style, row), scope(50), 12);
@@ -366,7 +366,7 @@ class DrawingTest {
         int argb = 0xFF112233;
         fails(() -> Style.builder().border(argb).build(), "border", "0xRRGGBB");
         fails(() -> Style.builder().fill(0x01000000).build(), "fill", "0xRRGGBB");
-        fails(() -> Node.sprite("plate/1", 1, 1, argb), "tint", "0xRRGGBB");
+        fails(() -> new Node.Sprite<>("plate/1", 1, 1, argb), "tint", "0xRRGGBB");
         fails(() -> Node.<String>text(NAME).size(FontSize.BODY).color(argb).bold(true), "color", "0xRRGGBB");
         fails(() -> Theme.builder().info(argb).build(), "info", "0xRRGGBB");
         assertEquals(NAME, ((Node.Target<String>) Controls.button(NAME, "open").build(scope(100))).name());

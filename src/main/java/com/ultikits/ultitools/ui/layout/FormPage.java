@@ -382,7 +382,7 @@ public final class FormPage<A> implements UiComponent<A> {
             int height = height(input);
             int w = width-10;
             if (input instanceof SliderInput || input instanceof TextInput) w = width(i);
-            layers.add(Node.at((width-w)/2, y, Node.nativeControl(input, w, height)));
+            layers.add(Node.at((width-w)/2, y, new Node.NativeControl<>(input, w, height)));
             y += height + GAP;
         }
         return Node.stack(width, y - GAP, layers);
@@ -397,7 +397,7 @@ public final class FormPage<A> implements UiComponent<A> {
         if (error != null) nodes.add(Node.text(error));
         if (headerHeight > 0) nodes.add(header);
         for (var line : form.body()) nodes.add(Node.text(line));
-        for (var input : form.inputs()) nodes.add(Node.nativeControl(input, scope.width(), height(input)));
+        for (var input : form.inputs()) nodes.add(new Node.NativeControl<>(input, scope.width(), height(input)));
         return Node.column(GAP, nodes);
     }
 

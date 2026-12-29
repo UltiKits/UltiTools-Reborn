@@ -143,7 +143,7 @@ public final class Table<A> extends DataComponent<A, TablePart, Text, Table<A>> 
         }
 
         private Row(Text name, List<Text> cells, @Nullable A action, boolean selected, String key, Text hint) {
-            this.key = Node.checkedKey(key);
+            this.key = TargetKeys.checkedKey(key);
             this.hint = hint;
             Objects.requireNonNull(name);
             this.cells = List.copyOf(cells);

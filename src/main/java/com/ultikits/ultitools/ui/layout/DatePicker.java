@@ -67,7 +67,7 @@ public final class DatePicker<A> extends DataComponent<A, DatePickerPart, LocalD
         private Set<LocalDate> disabled = Set.of();
 
         /** @since 7.15.0 */
-        @ApiStatus.Experimental public Builder<A> key(String value) { key = Node.checkedKey(value); return this; }
+        @ApiStatus.Experimental public Builder<A> key(String value) { key = TargetKeys.checkedKey(value); return this; }
         /** @since 7.15.0 */
         @ApiStatus.Experimental public Builder<A> hint(Text value) { hint = value; return this; }
 

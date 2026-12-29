@@ -87,7 +87,7 @@ class LayoutRendererTest {
     }
 
     @Test void missingStillNamesTheRequiredAsset() {
-        var page = Layout.builder(TITLE).root(Node.sprite("motion/missing",8,8,0xffffff)).build();
+        var page = Layout.builder(TITLE).root(TestNodes.sprite("motion/missing",8,8,0xffffff)).build();
         var drawing = Drawing.layout(page,scope.locale(),fonts,scope.resolve());
         var off = new LayoutRenderer(fonts, LayoutSprites.INSTANCE, false);
         assertThatThrownBy(() -> off.compile(page,drawing,LayoutHits.of(drawing,2,null),scope,

@@ -6,6 +6,7 @@ import com.ultikits.ultitools.text.internal.TextEngine;
 import com.ultikits.ultitools.ui.*;
 import com.ultikits.ultitools.ui.dialog.layout.LayoutHits;
 import com.ultikits.ultitools.ui.dialog.panel.PanelDelivery;
+import com.ultikits.ultitools.ui.layout.TestNodes;
 import com.ultikits.ultitools.ui.layout.Node;
 import com.ultikits.ultitools.ui.layout.FormPage;
 import com.ultikits.ultitools.ui.layout.FormPart;
@@ -357,7 +358,7 @@ class LayoutClickTest {
     @Test void eachCauseIsReportedOnceWithoutLeakingArbitraryText() {
         var logger = packedLogger();
         for (int i=0; i<2; i++) for (String id : List.of("plate/1","missing\nname")) {
-            var page = Layout.<Integer>builder(title).root(Node.sprite(id,150,17,0)).build();
+            var page = Layout.<Integer>builder(title).root(TestNodes.sprite(id,150,17,0)).build();
             assertThat(backend.prepare(session,page,UiPage.Labels.DEFAULT).drawing()).isNull();
         }
         verify(logger).warning(contains("plate/1"));

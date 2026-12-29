@@ -60,7 +60,7 @@ public final class SelectCard<A> extends DataComponent<A, SelectCardPart, Text, 
         this.selected = selected;
         this.detail = detail;
         this.hint = hint;
-        this.key = Node.checkedKey(key);
+        this.key = TargetKeys.checkedKey(key);
         this.leading = leading;
         this.trailing = trailing;
     }

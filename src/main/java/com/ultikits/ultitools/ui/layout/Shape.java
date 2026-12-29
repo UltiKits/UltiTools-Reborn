@@ -255,7 +255,7 @@ public final class Shape<A> implements UiComponent<A> {
             range("height", height, width, width);
             range("innerDiameter", hole, 0, width-1);
             if (style.fill() != null && (style.border() == null || style.borderWidth() == 0)) {
-                if (width == 4 && kind == Kind.CIRCLE) return Node.sprite("chart/dot", 4, 4, color);
+                if (width == 4 && kind == Kind.CIRCLE) return new Node.Sprite<>("chart/dot", 4, 4, color);
                 if (width == 64 && (kind != Kind.RING || hole == 38)) return arc();
             }
             var raster = new ShapeRaster(width, height);
@@ -285,14 +285,14 @@ public final class Shape<A> implements UiComponent<A> {
         private <A> Node<A> scaledMotion(boolean spin) {
             var tiles = new ArrayList<Node<A>>();
             for (int x=0; !spin && x<width; x+=8)
-                tiles.add(Node.sprite("motion/scaled/bar"+(height-1)/36,Math.min(8,width-x),height,color));
-            return spin ? Node.sprite("motion/scaled/spinner",width,height,color) : Node.row(0,tiles);
+                tiles.add(new Node.Sprite<>("motion/scaled/bar"+(height-1)/36,Math.min(8,width-x),height,color));
+            return spin ? new Node.Sprite<>("motion/scaled/spinner",width,height,color) : Node.row(0,tiles);
         }
 
         private <A> Node<A> fallbackMotion(boolean spin, int cells) {
             var fallback = new ArrayList<Node<A>>();
             for (int i=0; i<cells; i++)
-                fallback.add(Node.sprite(spin ? "motion/spinner" : "motion/bar"+i%8,8,8,color));
+                fallback.add(new Node.Sprite<>(spin ? "motion/spinner" : "motion/bar"+i%8,8,8,color));
             return spin ? fallback.getFirst() : Node.row(0,fallback);
         }
 
@@ -311,7 +311,7 @@ public final class Shape<A> implements UiComponent<A> {
                 int degree = (start + i) % 360;
                 int n = degree % 8 == 0 && sweep - i >= 8 ? 8 : 1;
                 String id = prefix + degree + (n == 1 ? "" : "/" + n);
-                layers.add(Node.at(0, 0, Node.sprite(id, 64, 64, color)));
+                layers.add(Node.at(0, 0, new Node.Sprite<>(id, 64, 64, color)));
                 i += n;
             }
             return Node.stack(64, 64, layers);
@@ -397,7 +397,7 @@ public final class Shape<A> implements UiComponent<A> {
                 int top = y - 1 + (vertical ? sign * offset + Math.min(0, sign*n) : Math.floorDiv(low, 2));
                 String id = "chart/line/" + (vertical ? 1 : 0) + "/" + n + "/" + (low & 1) + "/" + (next-last) + "/" + sign;
                 if (left < 0 || top < 0 || left+n+3 > width || top+n+3 > height) return false;
-                layers.add(Node.at(left, top, Node.sprite(id, n+3, n+3, color)));
+                layers.add(Node.at(left, top, new Node.Sprite<>(id, n+3, n+3, color)));
                 offset += n;
                 last = next;
             }

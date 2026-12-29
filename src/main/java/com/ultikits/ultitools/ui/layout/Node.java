@@ -436,7 +436,7 @@ public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.
             this.name = name;
             this.action = action;
             this.hint = hint;
-            this.key = checkedKey(key);
+            this.key = TargetKeys.checkedKey(key);
             this.child = child;
         }
 
@@ -466,14 +466,6 @@ public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.
             return new Target<>(name, action, hint, value, child);
         }
     }
-    /** Returns a nonblank target key, or null to clear the key.
-     * @since 7.15.0 */
-    @ApiStatus.Experimental
-    static @Nullable String checkedKey(@Nullable String value) {
-        if (value != null && value.isBlank()) throw new IllegalArgumentException("Expected a nonblank target key");
-        return value;
-    }
-
     /** Adds a click to any node. Example: {@code Node.target(name, action, card).key("open").hint(info)}.
      * @since 7.15.0 */
     @ApiStatus.Experimental
@@ -565,7 +557,7 @@ public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.
         private final int height;
         private final int tint;
 
-        private Sprite(String id, int width, int height, int tint) {
+        Sprite(String id, int width, int height, int tint) {
             Objects.requireNonNull(id, "id");
             LayoutChecks.rgb(tint, "tint");
             LayoutChecks.dimensions(width, height);
@@ -575,20 +567,10 @@ public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.
             this.tint = tint;
         }
 
-        /** @since 7.15.0 */
-        @ApiStatus.Experimental public String id() { return id; }
-        /** @since 7.15.0 */
-        @ApiStatus.Experimental public int width() { return width; }
-        /** @since 7.15.0 */
-        @ApiStatus.Experimental public int height() { return height; }
-        /** @since 7.15.0 */
-        @ApiStatus.Experimental public int tint() { return tint; }
-    }
-    /** @since 7.15.0 */
-    @ApiStatus.Internal
-    @ApiStatus.Experimental
-    static <A> Sprite<A> sprite(String id, int width, int height, int tint) {
-        return new Sprite<>(id, width, height, tint);
+        String id() { return id; }
+        int width() { return width; }
+        int height() { return height; }
+        int tint() { return tint; }
     }
     /** Image with a fixed rectangle that must fit the parent. The reference is the file stem
      * in {@code dialog-images}, e.g. {@code badge} for {@code badge.png}. IDs match {@code [a-z0-9_-]{1,48}}.
@@ -641,7 +623,7 @@ public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.
         private final int width;
         private final int height;
 
-        private NativeControl(FormInput<?> input, int width, int height) {
+        NativeControl(FormInput<?> input, int width, int height) {
             Objects.requireNonNull(input, "input");
             LayoutChecks.dimensions(width, height);
             this.input = input;
@@ -649,18 +631,9 @@ public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.
             this.height = height;
         }
 
-        /** @since 7.15.0 */
-        @ApiStatus.Experimental public FormInput<?> input() { return input; }
-        /** @since 7.15.0 */
-        @ApiStatus.Experimental public int width() { return width; }
-        /** @since 7.15.0 */
-        @ApiStatus.Experimental public int height() { return height; }
-    }
-    /** @since 7.15.0 */
-    @ApiStatus.Internal
-    @ApiStatus.Experimental
-    static <A> NativeControl<A> nativeControl(FormInput<?> input, int width, int height) {
-        return new NativeControl<>(input, width, height);
+        FormInput<?> input() { return input; }
+        int width() { return width; }
+        int height() { return height; }
     }
     /**
      * Only the anchor takes space in the parent. The popup uses the canvas bounds and paints last,

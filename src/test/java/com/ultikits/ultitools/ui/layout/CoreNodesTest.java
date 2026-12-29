@@ -20,6 +20,14 @@ class CoreNodesTest {
                 .map(DrawCommand.Box::rect).toList();
     }
 
+    @Test void frameworkOnlyHelpersStayOutOfNodeFactories() {
+        var methods = java.util.Arrays.stream(Node.class.getMethods()).map(java.lang.reflect.Method::getName).toList();
+        assertTrue(methods.contains("target"));
+        assertFalse(methods.contains("checkedKey"));
+        assertFalse(methods.contains("sprite"));
+        assertFalse(methods.contains("nativeControl"));
+    }
+
     @Test void factoriesOwnConstruction() {
         for (var type : List.of(Layout.class, BuildScope.class, Node.Label.class, Node.Flow.class, Node.Grid.class,
                 Node.Space.class, Node.Align.class, Node.Fill.class, Node.Flexible.class, Node.Target.class,

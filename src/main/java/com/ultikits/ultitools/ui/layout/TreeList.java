@@ -73,7 +73,7 @@ public final class TreeList<A> extends DataComponent<A, TreeListPart, TreeList.E
         }
 
         private Entry(String id, Text label, @Nullable A action, List<Entry<A>> children, String key, Text hint) {
-            this.key = Node.checkedKey(key);
+            this.key = TargetKeys.checkedKey(key);
             this.hint = hint;
             if (id.isBlank()) { throw new IllegalArgumentException("Blank tree ID"); }
             Objects.requireNonNull(label, "label");
