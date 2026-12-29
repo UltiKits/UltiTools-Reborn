@@ -48,7 +48,7 @@ public record PopupMenu<A>(Trigger trigger, Text name, boolean open, @Nullable A
         Theme theme = scope.theme();
         int color = openAction == null ? theme.muted() : open ? theme.accent() : theme.text();
         boolean more = trigger == Trigger.MORE;
-        Text marker = Text.plain(more ? "\u22ef" : open ? "\u25b2" : "\u25bc");
+        Text marker = triggerMarker();
         int markerWidth = scope.width(marker, FontSize.BODY, false);
         int width = more ? markerWidth + 8 : scope.width();
         if (scope.width() < markerWidth + (more ? 8 : 16)) {
@@ -77,6 +77,13 @@ public record PopupMenu<A>(Trigger trigger, Text name, boolean open, @Nullable A
     public Node<A> buildPlain(BuildScope scope) {
         return open ? Node.column(2, SelectCard.list(options), Node.button(dismissName, dismissAction))
                 : closed(Node.text(name));
+    }
+
+    private Text triggerMarker() {
+        if (trigger == Trigger.MORE) {
+            return Text.plain("\u22ef");
+        }
+        return Text.plain(open ? "\u25b2" : "\u25bc");
     }
 
     private Node<A> closed(Node<A> content) {

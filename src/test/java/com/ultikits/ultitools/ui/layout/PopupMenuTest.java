@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.Locale;
 import net.kyori.adventure.text.TextComponent;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -49,7 +51,15 @@ class PopupMenuTest {
     }
 
     private static Drawing<String> draw(Node<String> node) {
-        var drawing = Drawing.record(node, SCOPE, 162);
+        return draw(node, SCOPE.width());
+    }
+
+    private static Drawing<String> draw(Node<String> node, int width) {
+        var scope = new BuildScope(SCOPE.theme(), width, SCOPE.locale(), SCOPE.measure(), SCOPE.resolve());
+        var drawing = Drawing.record(node, scope, 162);
+        assertFalse(drawing.commands().isEmpty());
+        Rect canvas = new Rect(0, 0, width, 162);
+        Rect textBounds = canvas;
         for (var command : drawing.commands()) {
             Rect rect = switch (command) {
                 case DrawCommand.Box b -> b.rect();
@@ -58,8 +68,13 @@ class PopupMenuTest {
                         SCOPE.measure().width(l.text(), l.size(), l.bold()), l.size().pixels());
                 default -> throw new AssertionError(command);
             };
-            assertTrue(rect.x() >= 0 && rect.y() >= 0 && rect.x() + rect.width() <= SCOPE.width()
-                    && rect.y() + rect.height() <= 162, command::toString);
+            assertInside(rect, canvas);
+            // Text in these components follows its card, trigger or passive hover target.
+            if (command instanceof DrawCommand.Line) {
+                assertInside(rect, textBounds);
+            } else {
+                textBounds = rect;
+            }
         }
         return drawing;
     }
@@ -113,12 +128,63 @@ class PopupMenuTest {
         }
     }
 
-    @Test
-    void popupFlipsAtBottomRight() {
+    @ParameterizedTest
+    @CsvSource({"0,0", "115,0", "0,146", "115,146"})
+    void popupStaysAttachedAtEachCorner(int x, int y) {
         var menu = menu(PopupMenu.Trigger.MORE, true, "open");
-        var drawing = draw(new Node.Stack<>(128, 162, List.of(new Node.At<>(115, 140, menu))));
-        var first = hits(drawing).stream().filter(h -> "first".equals(h.key())).findFirst().orElseThrow();
-        assertTrue(first.rect().y() + first.rect().height() <= 140);
-        assertEquals(126, first.rect().x() + first.rect().width());
+        var drawing = draw(new Node.Stack<>(128, 162, List.of(new Node.At<>(x, y, menu))));
+        var boxes = drawing.commands().stream().filter(DrawCommand.Box.class::isInstance)
+                .map(DrawCommand.Box.class::cast).map(DrawCommand.Box::rect).toList();
+        assertEquals(new Rect(x, y, 13, 16), boxes.getFirst());
+        Rect popup = boxes.get(1);
+        assertEquals(x == 0 ? 0 : 128 - popup.width(), popup.x());
+        assertEquals(y == 0 ? 16 : y - popup.height(), popup.y());
+        assertEquals(popup, hits(drawing).get(1).rect());
+        assertNull(hits(drawing).get(1).actionId());
+        var cards = boxes.subList(2, boxes.size());
+        assertEquals(ITEMS.size(), cards.size());
+        for (var card : cards) {
+            assertInside(card, popup);
+        }
+        var targets = hits(drawing);
+        assertEquals(List.of(cards.get(0), cards.get(1)),
+                targets.subList(2, targets.size()).stream().map(DrawCommand.Hit::rect).toList());
+    }
+
+    private static void assertInside(Rect child, Rect parent) {
+        assertTrue(child.x() >= parent.x() && child.y() >= parent.y()
+                && child.x() + child.width() <= parent.x() + parent.width()
+                && child.y() + child.height() <= parent.y() + parent.height(),
+                () -> child + " outside " + parent);
+    }
+
+    private static List<String> lines(Drawing<String> drawing) {
+        return drawing.commands().stream().filter(DrawCommand.Line.class::isInstance)
+                .map(DrawCommand.Line.class::cast).map(DrawCommand.Line::text).toList();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"中文,中文", "Day,Day", "超长文字超长文字超长文字,超长文…", "Extraordinary,Ext…"})
+    void narrowLabelsKeepFullNamesAndHints(String value, String expected) {
+        Text name = Text.plain(value);
+        var card = new SelectCard<>(name, "pick", true, name, name, "card");
+        var cards = draw(SelectCard.list(List.of(card)), 28);
+        assertEquals(List.of(expected, expected), lines(cards));
+        assertEquals(name, hits(cards).getFirst().name());
+        var tip = draw(new Tooltip<>(name, name, Node.text(name)), 20);
+        assertEquals(value, String.join("", lines(tip)));
+        assertEquals(name, hits(tip).getFirst().hint());
+        for (var trigger : PopupMenu.Trigger.values()) {
+            var menu = new PopupMenu<>(trigger, name, false, "open", CLOSE, "close", List.of(card), name, "key");
+            var closed = draw(menu, 36);
+            assertEquals(name, hits(closed).getFirst().name());
+            assertEquals(name, hits(closed).getFirst().hint());
+            assertEquals(trigger == PopupMenu.Trigger.MORE ? List.of("⋯") : List.of(expected, "▼"), lines(closed));
+            var opened = draw(new PopupMenu<>(trigger, name, true, "open", CLOSE, "close",
+                    List.of(card), name, "key"), 32);
+            var labels = lines(opened);
+            assertEquals(List.of(expected, expected), labels.subList(labels.size() - 2, labels.size()));
+            assertEquals(name, hits(opened).getLast().name());
+        }
     }
 }
