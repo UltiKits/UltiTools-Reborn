@@ -45,6 +45,8 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
     private AtomicReference<BiConsumer<Optional<S>, Throwable>> receiver = new AtomicReference<>();
     private DialogBackend dialogs;
     private long generation;
+    private Form draftForm;
+    private FormResponse draft;
 
     private RuntimePageSession(RuntimeUiService service, Player viewer, UiIntent<R> intent,
                                RuntimeGridSession asker, UiPage<S, A> page, R completionValue) {
@@ -91,7 +93,15 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
     }
 
     private void display(S state) {
-        frame(page.view(state), answer -> begin(state, answer), null);
+        var content = page.view(state);
+        Retry retained = null;
+        if (draftForm != null && content instanceof Layout<?> layout && layout.root() instanceof FormPage<?> root
+                && draftForm == root.form()) {
+            retained = new Retry(draft, null);
+        }
+        draftForm = null;
+        draft = null;
+        frame(content, answer -> begin(state, answer), retained);
     }
 
     private <V> void frame(UiIntent<V> content, Consumer<? super V> accepted, Retry retry) {
@@ -131,7 +141,8 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
                 callbacks(), retry, prepared.scope(), labels);
         else if (root != null) dialogs.layout(this, prepared, exit, answer, callbacks(),
                 values -> dispatch(() -> runIfCurrent(current, () -> validate(root.form(), values,
-                        next -> frame(content, accepted, next), () -> accepted.accept(root.submit(values))))));
+                        next -> frame(content, accepted, next), () -> accepted.accept(root.submit(values))))),
+                values -> { draftForm = root.form(); draft = values; });
         else dialogs.layout(this, prepared, exit, answer, callbacks());
         if (isOpen()) { later(idle, () -> requestClose(CloseReason.TIMED_OUT)); }
     }

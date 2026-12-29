@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.ui.dialog;
 
 import com.ultikits.ultitools.ui.CloseCause;
+import com.ultikits.ultitools.ui.Form;
 import com.ultikits.ultitools.ui.UiBackend.BackendCallbacks;
 import com.ultikits.ultitools.ui.UiIntent;
 import com.ultikits.ultitools.ui.UiResult;
@@ -8,7 +9,7 @@ import com.ultikits.ultitools.ui.UiSession;
 import com.ultikits.ultitools.ui.dialog.layout.LayoutHits;
 import io.papermc.paper.dialog.DialogResponseView;
 import java.time.Duration;
-import java.util.UUID;
+import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
@@ -31,6 +32,48 @@ public final class DialogTicket {
     private Runnable release;
 
     private boolean formPage;
+
+    // Old Paper callbacks retain only an opaque identity and a shared, detachable mailbox.
+    // A redraw carries identities forward only for unchanged keys at the same position.
+    private static final class Mailbox {
+        DialogTicket active;
+        final Deque<Object> clicks = new ArrayDeque<>();
+        DialogResponseView latest;
+        long newest;
+    }
+    private Mailbox mailbox;
+    private boolean acceptingControls = true;
+    private final Set<Object> stableControls = new HashSet<>();
+    private long sequence;
+    private Form form;
+    private final Map<ButtonRole.Control,Object> identities = new HashMap<>();
+
+    void controls(DialogTicket old, Form current, List<DialogModel.Button> buttons) {
+        form = current;
+        boolean reuse = old != null && old.acceptingControls && old.mailbox != null && current == old.form;
+        mailbox = reuse ? old.mailbox : new Mailbox();
+        sequence = reuse ? old.sequence + 1 : 1;
+        for (var button : buttons) if (button.role() instanceof ButtonRole.Control role) {
+            Object previous = reuse ? old.identities.get(role) : null;
+            if (previous != null) stableControls.add(previous);
+            identities.put(role, previous == null ? new Object() : previous);
+        }
+    }
+
+    private void drain() {
+        while (!claimed.get() && !mailbox.clicks.isEmpty()) {
+            var id = mailbox.clicks.removeFirst();
+            for (var entry : identities.entrySet()) if (entry.getValue() == id) {
+                if (claimed.compareAndSet(false, true)) handler.get().answer().accept(entry.getKey(), mailbox.latest);
+                return;
+            }
+        }
+    }
+
+    void transferTo(DialogTicket next) {
+        if (mailbox != null && mailbox == next.mailbox) mailbox.active = next;
+    }
+
 
     void layout(LayoutHits targets) { layout(targets, false); }
 
@@ -100,6 +143,10 @@ public final class DialogTicket {
     void shown() {
         if (transitionClock != null) { shownAt = transitionClock.getAsLong(); }
         showing.set(true);
+        if (mailbox != null) {
+            mailbox.active = this;
+            drain();
+        }
     }
 
     /**
@@ -115,6 +162,21 @@ public final class DialogTicket {
         }
         if (!(audience instanceof Player player) || !viewerId.equals(player.getUniqueId())) {
             logger.warning("Ignored dialog action from a different audience for owner " + ownerName);
+            return;
+        }
+        if (role instanceof ButtonRole.Control control && mailbox != null) {
+            var live = mailbox.active;
+            var id = identities.get(control);
+            if (live == null || !live.acceptingControls || !live.showing() || id == null || !live.identities.containsValue(id)
+                    || mailbox.clicks.size() >= 64) return;
+            if (!live.stableControls.contains(id) && live.transitionClock != null
+                    && live.transitionClock.getAsLong() - live.shownAt < TRANSITION_NANOS) return;
+            if (sequence >= mailbox.newest) {
+                mailbox.newest = sequence;
+                mailbox.latest = response;
+            }
+            mailbox.clicks.addLast(id);
+            live.drain();
             return;
         }
         // An Escape already in flight still belongs to this session after the next frame arrives.
@@ -134,7 +196,10 @@ public final class DialogTicket {
             if (!stable && transitionClock != null && (!showing.get() || transitionClock.getAsLong() - shownAt < TRANSITION_NANOS)) {
                 return;
             }
-            if (claimed.compareAndSet(false, true)) { current.answer().accept(role, response); }
+            if (claimed.compareAndSet(false, true)) {
+                acceptingControls = false;
+                current.answer().accept(role, response);
+            }
         } else if (handler.compareAndSet(current, null)) {
             showing.set(false);
             current.answer().accept(role, response);
@@ -158,6 +223,12 @@ public final class DialogTicket {
         if (release != null) {
             release.run();
             release = null;
+        }
+        form = null;
+        if (mailbox != null && mailbox.active == this) {
+            mailbox.active = null;
+            mailbox.latest = null;
+            mailbox.clicks.clear();
         }
         hits = null;
         handler.set(null);

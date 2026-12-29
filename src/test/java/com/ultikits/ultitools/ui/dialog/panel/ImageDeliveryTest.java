@@ -69,6 +69,7 @@ class ImageDeliveryTest {
     Player join(UUID id) {
         var viewer = mock(Player.class);
         when(viewer.getServer()).thenReturn(server);
+        when(viewer.getScheduler()).thenReturn(mock(io.papermc.paper.threadedregions.scheduler.EntityScheduler.class));
         when(viewer.isOnline()).thenReturn(true);
         when(viewer.getProtocolVersion()).thenReturn(777);
         when(viewer.getUniqueId()).thenReturn(id);
@@ -399,5 +400,29 @@ class ImageDeliveryTest {
         assertThat(frame.background("bay")).isNull();
         assertThat(panels.imageFrame(p, first).background("bay").width()).isEqualTo(20);
         assertThat(warnings).anyMatch(w -> w.contains(a.key) && w.contains("128"));
+    }
+    @Test void controlsWaitForImagesAndPauseAfterThreeFailedDownloads() throws Exception {
+        panels.controls.plugin = mock(org.bukkit.plugin.Plugin.class);
+        for (int i = 0; i < 4; i++) {
+            var player = loaded();
+            report(player, a.id, SUCCESSFULLY_LOADED);
+            verify(player, never()).addResourcePack(eq(ControlDelivery.ID), anyString(), any(), isNull(), eq(false));
+            report(player, b.id, SUCCESSFULLY_LOADED);
+            verify(player, times(i < 3 ? 1 : 0)).addResourcePack(eq(ControlDelivery.ID), anyString(), any(), isNull(), eq(false));
+            report(player, ControlDelivery.ID, FAILED_DOWNLOAD);
+            assertThat(images.available(player, first)).isSameAs(a);
+        }
+    }
+    @Test void missingImageStatusEventuallyOffersControlsAndRecoversDiscardedImages() {
+        panels.controls.plugin = mock(org.bukkit.plugin.Plugin.class);
+        var player = loaded();
+        ArgumentCaptor<java.util.function.Consumer<io.papermc.paper.threadedregions.scheduler.ScheduledTask>> task = ArgumentCaptor.captor();
+        verify(player.getScheduler()).runDelayed(eq(panels.controls.plugin), task.capture(), isNull(), eq(1200L));
+        task.getValue().accept(null);
+        verify(player).addResourcePack(eq(ControlDelivery.ID), anyString(), any(), isNull(), eq(false));
+        report(player, a.id, DISCARDED);
+        report(player, ControlDelivery.ID, FAILED_DOWNLOAD);
+        report(player, b.id, DISCARDED);
+        assertThat(batch(player, 2)).containsExactly(a.id, b.id);
     }
 }

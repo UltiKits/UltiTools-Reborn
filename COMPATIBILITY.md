@@ -960,7 +960,7 @@ Copy the exact logged key, including spaces and case, e.g. `"module:Star Bay"` o
 Disabled wins. At the end of startup and on each settings reload, the server warns once per
 unmatched key. A typo leaves the intended source unchanged. Invalid lists disable all images
 and produce a warning on every reload.
-Global merged mode sends nothing. Copy `assets/ultitools` as well and list each merged owner.
+Global merged mode skips the main and image downloads. Set `dialog-panel.controls` to `"off"` to skip the optional shader download too. Copy `assets/ultitools` as well and list each merged owner.
 Reload settings and reconnect for new downloads. Both kinds of author can use
 `backgroundImage("bay")` with `dialog-images/background/bay.png`. Backgrounds render
 at triple scale, centered at the top. Keep essential text and controls in the layout.
@@ -1115,18 +1115,33 @@ validation message share space with the inputs. A page holds up to three labeled
 fields. Construction reports the first field that exceeds the height limit. Without a
 compatible pack or when rendering exceeds the layout limits, the original form opens
 unless a fallback was supplied for the initial display. If a retry cannot be drawn, the original
-form retains the submitted values and validation error. Hover Submit for the full text of shortened labels. Only submission sends field values. Header navigation
+form retains the submitted values and validation error. Hover Leave in panel mode or Submit in full mode for shortened labels.
+Only Submit validates the form. Each single-action panel button added with `below(key, node)`
+returns current edits. Reuse the same `Form` instance across redraws and keep button keys and positions stable. Build a new form for each record, even with shared fields. Click the field
+again to type. Long text scrolls to the end and edits made after the click may be lost. Header navigation
 requires `allowDiscardOnNavigation()` because it loses unsaved edits. Use the original
 `Form` for instructions needed without the pack. Existing forms and server settings need no changes.
 
 In panel mode Submit sits inside the panel below the fields. Leave stays in the footer and
-Escape leaves without submitting. Full mode keeps both buttons in the footer. The panel
-uses up to 200 logical pixels including the 30 pixels for Submit and its gap, fitting a
-204-pixel viewport. With 174 pixels available, scroll to reach the bottom when the total
-exceeds 174. Without a header or validation, count 56 pixels plus 43 per text field,
-30 per slider or choice and 27 per toggle. Examples that scroll include three text fields
-(185), four sliders or four choices (176), five toggles (191), a text field with two sliders
-and a toggle (186), and two text fields with a slider and a toggle (199).
+Escape leaves without submitting. Full mode keeps both buttons in the footer. Without a
+header or rules, allow 56 pixels plus 43 per text field and 30 per slider, choice or toggle.
+Three text fields (185 pixels) or four toggles (176 pixels) scroll in a 174-pixel viewport.
+Each extra button below Submit adds another 30 pixels. Plain forms omit these buttons.
+
+Use `submitFace` and `leaveFace` for 108 by 20 panel slots and `render` for 278 by 20
+choice and toggle faces. Keep nested actions out of these slots. Panel captions support
+color and bold. Choose text widths of 106, 194 (default) or 282 pixels and slider widths of
+110 (default), 178 or 266. The two wider tracks show the label and value inside the slider.
+Fine steps can exceed the number of mouse positions available.
+
+The optional Java Edition 26.3 controls pack selects one of eight text colors and four
+slider handle colors per panel. Without it, native fields retain their dark base.
+`dialog-panel.controls` defaults to `auto`, which avoids offering the pack when another
+server pack is known. Check that pack and its overlays for text, position_tex_color and gui
+shaders in `assets/minecraft/shaders/core/` before using `"on"`. Local or unreported packs
+are invisible to the server. A later pack that replaces only `position_tex_color.vsh` may break shader linking because the fragment stage needs matching geometry and palette outputs. Snapshots skip the default release URL. After three distinct player download failures, offers pause until restart or a URL change. Use `controls-url` for an identical mirror or an empty string to
+disable the offer. A temporary viewer-specific game-time offset may cause short animations
+to jump. Extreme network delay can change the selected colors.
 
 As of 7.15.0, module authors and external plugin developers can opt into server-side
 validation with `Form.Builder.required`, `range` and `check` (one field or the whole response).
