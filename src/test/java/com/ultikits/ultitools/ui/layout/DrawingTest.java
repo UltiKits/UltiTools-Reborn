@@ -146,9 +146,11 @@ class DrawingTest {
 
     @Test void reportsBadComponentAndPathWithoutStackOverflow() {
         record Badge(int w) implements UiComponent<String> {
+            @Override
             public Node<String> build(BuildScope scope) { return new Node.Space<>(w, 1); }
         }
         record Loop(boolean next) implements UiComponent<String> {
+            @Override
             public Node<String> build(BuildScope scope) { return new Loop(!next); }
         }
         var nested = Node.column(0, Node.row(1, new Badge(289)));

@@ -76,7 +76,7 @@ public final class DialogBackend implements UiBackend {
             case Form form -> form.inputs().stream().filter(SliderInput.class::isInstance)
                     .map(SliderInput.class::cast).allMatch(DialogBackend::representable);
             case Grid ignored -> false;
-            case Layout<?> ignored -> false;
+            case Layout<?> _ -> false;
             default -> false;
         };
     }

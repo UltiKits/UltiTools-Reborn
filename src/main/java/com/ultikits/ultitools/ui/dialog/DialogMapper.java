@@ -49,7 +49,7 @@ public final class DialogMapper {
             case Form form -> form(form, viewer, escapeCloses, null);
             case Choice<?> choice -> choice(choice, viewer, escapeCloses);
             case Grid ignored -> throw new IllegalArgumentException("Dialogs do not support grids");
-            case Layout<?> ignored -> throw new UnsupportedOperationException("Layout rendering is not implemented yet");
+            case Layout<?> _ -> throw new UnsupportedOperationException("Layout rendering is not implemented yet");
             default -> throw new IllegalArgumentException("Unsupported dialog intent");
         };
     }

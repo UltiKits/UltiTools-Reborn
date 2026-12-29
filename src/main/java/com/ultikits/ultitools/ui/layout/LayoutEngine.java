@@ -92,7 +92,7 @@ final class LayoutEngine<A> {
             }
             case Node.Flow<A> flow -> flow.direction() == Node.Direction.GRID
                     ? grid(flow, w, h, path) : linear(flow, w, h, path);
-            case Node.Fill<A> ignored -> throw new IllegalArgumentException(path + " requires a bounded row or column");
+            case Node.Fill<A> _ -> throw new IllegalArgumentException(path + " requires a bounded row or column");
             case Node.Space<A> space -> new Tile(space.width(), space.height(), (x, y) -> {});
             case Node.Align<A> align -> {
                 Tile child = measure(align.child(), w, h, path);
