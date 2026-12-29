@@ -5,14 +5,17 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import net.kyori.adventure.text.TextComponent;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.TextColor;
+import net.kyori.adventure.text.format.TextDecoration;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class TreeCanvasTest {
     private static final BuildScope SCOPE = new BuildScope(Theme.LIGHT, 80, Locale.ENGLISH,
-            (s, size, bold) -> s.length() * 6, t -> ((TextComponent) ((Text.Literal) t).component()).content());
+            (runs, size) -> runs.stream().mapToInt(run -> run.text().length() * 6).sum(),
+            t -> ((Text.Literal) t).component());
     private static final Text NAME = Text.plain("文件");
     private static final TreeList.Entry<String> LEAF = new TreeList.Entry<>("child", NAME, "pick", List.of());
     private static final TreeList.Entry<String> ROOT = new TreeList.Entry<>("root", NAME, "toggle", List.of(LEAF));
@@ -33,7 +36,7 @@ class TreeCanvasTest {
         var target = (Node.Target<String>) plain.children().getFirst();
         assertEquals("child", target.key());
         assertEquals("pick", target.action());
-        assertTrue(SCOPE.resolve().apply(target.name()).contains("文件"));
+        assertTrue(SCOPE.plain(target.name()).contains("文件"));
     }
 
     @Test void pagesStartAtOneAndClampAtBothEnds() {
@@ -108,6 +111,7 @@ class TreeCanvasTest {
         assertThrows(IllegalArgumentException.class, () -> new PixelArt<>(new int[1][33], 1, NAME));
         assertThrows(IllegalArgumentException.class, () -> new PixelArt<>(new int[][]{{1}, {}}, 1, NAME));
         assertThrows(IllegalArgumentException.class, () -> new PixelArt<>(new int[][]{{-1}}, 1, NAME));
+        assertThrows(IllegalArgumentException.class, () -> new PixelArt<>(new int[][]{{0x01000000}}, 1, NAME));
     }
 
     @Test void mergesOnlyConsecutiveRunsAndRetainsRgb() {
@@ -127,26 +131,46 @@ class TreeCanvasTest {
         assertEquals(6, stack.layers().getLast().y());
     }
 
+    @Test void bothViewsRetainColorsAndBoldAcrossLineBreaks() {
+        var label = Text.literal(Component.text("Red\n", TextColor.color(0xff0000)).decorate(TextDecoration.BOLD)
+                .append(Component.text("蓝", TextColor.color(0x0000ff)).decoration(TextDecoration.BOLD, false)));
+        var entry = new TreeList.Entry<>("id", label, "pick", List.of());
+        var tree = new TreeList<>(List.of(entry), Set.of(), "id", 1, 1);
+        for (var node : List.of(tree.build(SCOPE), tree.buildPlain(SCOPE))) {
+            var drawing = Drawing.record(node, SCOPE, 14);
+            inside(drawing, 80, 14);
+            var line = assertInstanceOf(DrawCommand.Line.class, drawing.commands().getLast());
+            var runs = line.runs();
+            assertEquals(3, runs.size());
+            assertEquals(new DrawCommand.Run("Red ", 0xff0000, true), runs.get(1));
+            assertEquals(new DrawCommand.Run("蓝", 0x0000ff, false), runs.getLast());
+        }
+    }
+
     @Test void recordsTreeWithFullHitNamesAndDisabledRows() {
         var disabled = new TreeList.Entry<String>("other", Text.plain("disabled".repeat(100)), null, List.of());
         var tree = new TreeList<>(List.of(ROOT, disabled), Set.of("root"), "child", 1, 3);
         var drawing = Drawing.record(tree, SCOPE, 42);
         inside(drawing, 80, 42);
         assertEquals(List.of("toggle", "pick"), drawing.actions());
+        var hover = drawing.commands().stream().filter(DrawCommand.Hit.class::isInstance)
+                .map(DrawCommand.Hit.class::cast).filter(hit -> hit.actionId() == null).toList();
+        assertEquals(1, hover.size());
+        assertEquals("disabled".repeat(100), SCOPE.plain(hover.getFirst().hint()));
         var hits = drawing.commands().stream().filter(DrawCommand.Hit.class::isInstance)
                 .map(DrawCommand.Hit.class::cast).filter(hit -> hit.actionId() != null).toList();
         assertEquals(List.of("root", "child"), hits.stream().map(DrawCommand.Hit::key).toList());
         assertEquals(new Rect(0, 14, 80, 14), hits.getLast().rect());
-        assertTrue(SCOPE.resolve().apply(hits.getLast().name()).contains("文件"));
+        assertTrue(SCOPE.plain(hits.getLast().name()).contains("文件"));
         var lines = drawing.commands().stream().filter(DrawCommand.Line.class::isInstance)
                 .map(DrawCommand.Line.class::cast).toList();
         assertEquals(3, lines.size());
         assertEquals(6, lines.get(1).x());
         assertEquals(17, lines.get(1).y());
-        assertTrue(lines.get(1).bold());
-        assertEquals(Theme.LIGHT.accent(), lines.get(1).color());
-        assertEquals(Theme.LIGHT.muted(), lines.getLast().color());
-        assertTrue(lines.getLast().text().startsWith("disabled"));
+        assertTrue(lines.get(1).runs().getFirst().bold());
+        assertEquals(Theme.LIGHT.accent(), lines.get(1).runs().getFirst().color());
+        assertEquals(Theme.LIGHT.muted(), lines.getLast().runs().getFirst().color());
+        assertTrue(lines.getLast().runs().getFirst().text().startsWith("disabled"));
         assertThrows(IllegalArgumentException.class, () -> Drawing.record(tree, SCOPE, 41));
     }
 
@@ -186,12 +210,13 @@ class TreeCanvasTest {
             var drawing = Drawing.record(tree, narrow, 14);
             inside(drawing, 24, 14);
             var hit = assertInstanceOf(DrawCommand.Hit.class, drawing.commands().getFirst());
-            assertEquals(label, narrow.resolve().apply(hit.name()));
+            assertEquals(label, narrow.plain(hit.name()));
+            if (label.length() > 4) { assertEquals(label, narrow.plain(hit.hint())); }
             var line = assertInstanceOf(DrawCommand.Line.class, drawing.commands().getLast());
-            assertEquals(label.length() <= 4 ? label : label.substring(0, 3) + "…", line.text());
+            assertEquals(label.length() <= 4 ? label : label.substring(0, 3) + "…", line.runs().getFirst().text());
             var plain = (Node.Flow<String>) tree.buildPlain(narrow);
             var target = (Node.Target<String>) plain.children().getFirst();
-            assertEquals("[0] " + label, narrow.resolve().apply(target.name()));
+            assertEquals("[0] " + label, narrow.plain(target.name()));
         }
         var tooNarrow = new BuildScope(Theme.LIGHT, 23, Locale.ENGLISH, SCOPE.measure(), SCOPE.resolve());
         var tree = new TreeList<>(List.of(ROOT), Set.of(), null, 1, 1);
@@ -209,7 +234,7 @@ class TreeCanvasTest {
                 var line = assertInstanceOf(DrawCommand.Line.class, command);
                 assertEquals(2, line.x());
                 assertTrue(line.y() >= 4);
-                content.append(line.text());
+                content.append(line.runs().getFirst().text());
             }
             assertEquals(label, content.toString());
             var tooNarrow = new BuildScope(Theme.LIGHT, 25, Locale.ENGLISH, SCOPE.measure(), SCOPE.resolve());
@@ -235,7 +260,7 @@ class TreeCanvasTest {
         for (var cmd : drawing.commands()) {
             Rect rect = switch (cmd) {
                 case DrawCommand.Line line -> new Rect(line.x(), line.y(),
-                        SCOPE.measure().width(line.text(), line.size(), line.bold()), line.size().pixels());
+                        SCOPE.measure().width(line.runs(), line.size()), line.size().pixels());
                 case DrawCommand.Box box -> box.rect();
                 case DrawCommand.Hit hit -> hit.rect();
                 default -> throw new AssertionError(cmd);

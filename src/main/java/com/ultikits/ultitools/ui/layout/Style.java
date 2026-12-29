@@ -3,7 +3,7 @@ package com.ultikits.ultitools.ui.layout;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
-/** Outer dimensions include padding. Zero means automatic sizing. Absent fill and border are transparent.
+/** Outer dimensions include padding. Zero means automatic sizing. Fill and border accept 0xRRGGBB or null for transparent.
  * @since 7.15.0 */
 @ApiStatus.Experimental
 public record Style(int width, int height, int padding, @Nullable Integer fill,
@@ -14,6 +14,8 @@ public record Style(int width, int height, int padding, @Nullable Integer fill,
         LayoutChecks.dimensions(width, height);
         LayoutChecks.size(padding, "padding");
         LayoutChecks.size(radius, "radius");
+        LayoutChecks.rgb(fill, "fill");
+        LayoutChecks.rgb(border, "border");
     }
 
     /** @since 7.15.0 */
@@ -23,8 +25,12 @@ public record Style(int width, int height, int padding, @Nullable Integer fill,
     /** @since 7.15.0 */
     @ApiStatus.Experimental
     public static final class Builder {
-        private int width, height, padding, radius;
-        private Integer fill, border;
+        private int width;
+        private int height;
+        private int padding;
+        private int radius;
+        private @Nullable Integer fill;
+        private @Nullable Integer border;
         private boolean shadow;
 
         private Builder() {}

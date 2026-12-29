@@ -7,6 +7,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import net.kyori.adventure.text.Component;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
@@ -99,10 +100,13 @@ public final class TreeList<A> implements UiComponent<A> {
             var entry = row.entry();
             boolean chosen = entry.id().equals(selected);
             String marker = entry.children().isEmpty() ? "" : expanded.contains(entry.id()) ? "- " : "+ ";
-            String label = scope.resolve().apply(entry.label()).replaceAll("\\R", " ");
-            if (label.isBlank()) { throw new IllegalArgumentException("Empty TreeList label: " + entry.id()); }
-            String prefix = plain ? "[" + row.depth() + "] " : "";
-            Text name = Text.plain(prefix + (chosen ? "* " : "") + marker + label);
+            Text label = scope.singleLine(entry.label());
+            if (scope.plain(label).isBlank()) {
+                throw new IllegalArgumentException("Empty TreeList label: " + entry.id());
+            }
+            String prefix = (plain ? "[" + row.depth() + "] " : "") + (chosen ? "* " : "") + marker;
+            Text name = prefix.isEmpty() ? label
+                    : Text.literal(Component.text(prefix).append(scope.resolve().apply(label)));
             Node<A> child = plain ? Node.text(name) : styled(scope, row, chosen, name);
             nodes.add(entry.action() == null ? child : new Node.Target<>(name, entry.action(), null, entry.id(), child));
         }
