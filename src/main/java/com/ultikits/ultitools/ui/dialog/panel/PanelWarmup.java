@@ -19,9 +19,9 @@ final class PanelWarmup {
 
     static PanelLayout.Page compile() {
         var title = Text.plain("Page");
-        var target = new Node.Target<>(title, 1, null, "go", Node.<Integer>text(title));
+        var target = Node.target(title, 1, Node.<Integer>text(title)).key("go");
         var layout = Layout.<Integer>builder(title).root(target).build();
-        var scope = new BuildScope(layout.theme(), Layout.CONTENT_WIDTH, Locale.ROOT,
+        var scope = BuildScope.of(layout.theme(), Layout.contentWidth(), Locale.ROOT,
                 LayoutFonts.INSTANCE, _ -> Component.text("Page"));
         var drawing = Drawing.layout(layout, scope.locale(), scope.measure(), scope.resolve());
         var hits = LayoutHits.of(drawing, 2, null);

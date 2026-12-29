@@ -4,22 +4,65 @@ import com.ultikits.ultitools.text.Text;
 import java.util.Locale;
 import java.util.function.Function;
 import net.kyori.adventure.text.Component;
+import lombok.EqualsAndHashCode;
+import lombok.ToString;
 import org.jetbrains.annotations.ApiStatus;
 
 /** Viewer-specific inputs. Component authors use {@code theme}, {@code locale},
- * {@code resolve}, {@code plain}, {@code singleLine}, {@code prefix} and both {@code width} methods.
+ * {@code height}, {@code resolve}, {@code plain}, {@code singleLine}, {@code prefix} and both {@code width} methods.
  * The renderer supplies the scope. To prefix a localized name while keeping its colors, use
  * {@code Text.literal(Component.text("> ").append(scope.resolve().apply(name)))}.
  * @since 7.15.0 */
 @ApiStatus.Experimental
-public record BuildScope(Theme theme, int width, Locale locale, @ApiStatus.Internal TextMeasure measure,
-                         Function<Text, Component> resolve) {
-    /** @since 7.15.0 */
-    @ApiStatus.Experimental
-    @ApiStatus.Internal
-    public BuildScope {
-        LayoutChecks.size(width, "width");
+@EqualsAndHashCode
+@ToString
+public final class BuildScope {
+    private final Theme theme;
+    private final int width;
+    private final int height;
+    private final Locale locale;
+    private final TextMeasure measure;
+    private final Function<Text, Component> resolve;
+
+    private BuildScope(Theme theme, int width, int height, Locale locale, TextMeasure measure,
+                       Function<Text, Component> resolve) {
+        LayoutChecks.dimensions(width, height);
+        this.theme = theme;
+        this.width = width;
+        this.height = height;
+        this.locale = locale;
+        this.measure = measure;
+        this.resolve = resolve;
     }
+
+    /** Initial scope for a page. The renderer narrows both limits for each child.
+     * @since 7.15.0 */
+    @ApiStatus.Internal @ApiStatus.Experimental
+    public static BuildScope of(Theme theme, int width, Locale locale, TextMeasure measure,
+                                Function<Text, Component> resolve) {
+        return new BuildScope(theme, width, com.ultikits.ultitools.ui.Layout.contentHeight(), locale, measure, resolve);
+    }
+
+    /** Returns a scope with the specified local limits.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public BuildScope withSize(int availableWidth, int availableHeight) {
+        return new BuildScope(theme, availableWidth, availableHeight, locale, measure, resolve);
+    }
+
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental public Theme theme() { return theme; }
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental public int width() { return width; }
+    /** Available height in pixels before measuring this component.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental public int height() { return height; }
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental public Locale locale() { return locale; }
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental @ApiStatus.Internal public TextMeasure measure() { return measure; }
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental public Function<Text, Component> resolve() { return resolve; }
 
     /** Resolves the text in the viewer's locale and removes formatting.
      * @since 7.15.0 */

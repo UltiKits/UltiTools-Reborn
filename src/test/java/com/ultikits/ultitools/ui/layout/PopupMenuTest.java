@@ -21,7 +21,7 @@ class PopupMenuTest {
     private static final Text NAME = Text.plain("Language");
     private static final Text CLOSE = Text.plain("Close");
     private static final Text HINT = Text.plain("Choose a language");
-    private static final BuildScope SCOPE = new BuildScope(Theme.LIGHT, 128, Locale.ENGLISH,
+    private static final BuildScope SCOPE = BuildScope.of(Theme.LIGHT, 128, Locale.ENGLISH,
             (runs, size) -> runs.stream().mapToInt(r -> r.text().length() * 5).sum(),
             text -> ((Text.Literal) text).component());
     private static final List<SelectCard<String>> ITEMS = List.of(
@@ -62,7 +62,7 @@ class PopupMenuTest {
 
     @Test
     void trailingTooltipBlocksCardOnlyWithinItsBounds() {
-        var card = SelectCard.of(NAME, "card").trailing(new Tooltip<>(NAME, HINT, Node.text(CLOSE)));
+        var card = SelectCard.of(NAME, "card").trailing(Tooltip.of(NAME, HINT, Node.text(CLOSE)));
         var targets = hits(draw(card));
         assertEquals(0, targets.getFirst().actionId());
         assertEquals(new Rect(99, 4, 25, 8), targets.getLast().rect());
@@ -72,11 +72,11 @@ class PopupMenuTest {
 
     @Test
     void friendCardReservesBothSidesAndCentersShorterContent() {
-        var avatar = new Node.Icon<String>(UiIcon.head(new UUID(1, 2)), 16);
+        var avatar = Node.<String>icon(UiIcon.head(new UUID(1, 2)), 16);
         var status = Node.<String>text(Text.plain("OK"));
         var card = SelectCard.of(NAME, "profile").leading(avatar).trailing(status)
                 .selected(true).detail(NAME).hint(HINT).key("friend");
-        var drawing = Drawing.record(card, new BuildScope(SCOPE.theme(), 68, SCOPE.locale(),
+        var drawing = Drawing.record(card, BuildScope.of(SCOPE.theme(), 68, SCOPE.locale(),
                 SCOPE.measure(), SCOPE.resolve()), 162);
         assertEquals(List.of("Lang…", "Lang…", "OK"), lines(drawing));
         assertTrue(drawing.commands().contains(new DrawCommand.Icon(avatar.icon(), 4, 4, 16)));
@@ -93,8 +93,8 @@ class PopupMenuTest {
 
     @Test
     void sideButtonsPaintOverCardAndRemainSeparatePlainActions() {
-        var left = Node.button(Text.plain("L"), "left");
-        var right = Node.button(Text.plain("R"), "right");
+        var left = Controls.button(Text.plain("L"), "left").style(ButtonPart.BODY,(b,v) -> b.width(0).padding(4));
+        var right = Controls.button(Text.plain("R"), "right").style(ButtonPart.BODY,(b,v) -> b.width(0).padding(4));
         var card = SelectCard.of(NAME, "card").leading(left).trailing(right);
         var drawing = Drawing.record(card, SCOPE, 162);
         var targets = hits(drawing);
@@ -111,7 +111,7 @@ class PopupMenuTest {
     void noSidesPreservesOriginalTreeAndDrawing() {
         var card = SelectCard.of(NAME, "card");
         var reset = card.leading(Node.text(NAME)).trailing(Node.text(CLOSE)).leading(null).trailing(null);
-        var expected = new Node.Target<>(NAME, "card", null, null, Node.<String>text(NAME));
+        var expected = Node.target(NAME, "card", Node.<String>text(NAME));
         assertEquals(expected, reset.buildPlain(SCOPE));
         assertEquals(draw(card), draw(reset));
         assertEquals(List.of("Language"), lines(draw(card)));
@@ -142,7 +142,7 @@ class PopupMenuTest {
 
     @Test
     void tooltipAndDisabledCardKeepHintsWithoutActions() {
-        assertHintOnly(new Tooltip<>(NAME, HINT, Node.text(NAME)));
+        assertHintOnly(Tooltip.of(NAME, HINT, Node.text(NAME)));
         assertHintOnly(SelectCard.<String>of(NAME, null).hint(HINT));
     }
 
@@ -166,7 +166,7 @@ class PopupMenuTest {
     }
 
     private static Drawing<String> draw(Node<String> node, int width) {
-        var scope = new BuildScope(SCOPE.theme(), width, SCOPE.locale(), SCOPE.measure(), SCOPE.resolve());
+        var scope = BuildScope.of(SCOPE.theme(), width, SCOPE.locale(), SCOPE.measure(), SCOPE.resolve());
         var drawing = Drawing.record(node, scope, 162);
         assertFalse(drawing.commands().isEmpty());
         Rect canvas = new Rect(0, 0, width, 162);
@@ -218,7 +218,7 @@ class PopupMenuTest {
 
     @Test
     void rejectsWidthsThatCannotHoldTheMarkerOrCardPadding() {
-        var tiny = new BuildScope(SCOPE.theme(), 8, SCOPE.locale(), SCOPE.measure(), SCOPE.resolve());
+        var tiny = BuildScope.of(SCOPE.theme(), 8, SCOPE.locale(), SCOPE.measure(), SCOPE.resolve());
         assertThrows(IllegalArgumentException.class, () -> ITEMS.getFirst().build(tiny));
         for (var trigger : PopupMenu.Trigger.values()) {
             assertThrows(IllegalArgumentException.class, () -> menu(trigger, false, "open").build(tiny));
@@ -231,7 +231,7 @@ class PopupMenuTest {
             var closed = draw(menu(trigger, false, "open"));
             assertEquals(List.of("open"), closed.actions());
             var anchor = hits(closed).getFirst().rect();
-            var drawing = draw(Node.column(0, menu(trigger, true, "open"), Node.button(NAME, "behind")));
+            var drawing = draw(Node.column(0, menu(trigger, true, "open"), Controls.button(NAME, "behind")));
             var active = hits(drawing).stream().filter(h -> h.actionId() != null).toList();
             assertEquals(List.of("behind", "close", "zh", "en"),
                     active.stream().map(h -> drawing.actions().get(h.actionId())).toList());
@@ -244,7 +244,7 @@ class PopupMenuTest {
     @CsvSource({"0,0", "115,0", "0,146", "115,146"})
     void popupStaysAttachedAtEachCorner(int x, int y) {
         var menu = menu(PopupMenu.Trigger.MORE, true, "open");
-        var drawing = draw(new Node.Stack<>(128, 162, List.of(new Node.At<>(x, y, menu))));
+        var drawing = draw(Node.stack(128, 162, List.of(Node.at(x, y, menu))));
         var boxes = drawing.commands().stream().filter(DrawCommand.Box.class::isInstance)
                 .map(DrawCommand.Box.class::cast).map(DrawCommand.Box::rect).toList();
         assertEquals(new Rect(x, y, 13, 16), boxes.getFirst());
@@ -284,7 +284,7 @@ class PopupMenuTest {
         var cards = draw(SelectCard.list(List.of(card)), 28);
         assertEquals(List.of(expected, expected), lines(cards));
         assertEquals(name, hits(cards).getFirst().name());
-        var tip = draw(new Tooltip<>(name, name, Node.text(name)), 20);
+        var tip = draw(Tooltip.of(name, name, Node.text(name)), 20);
         assertEquals(value, String.join("", lines(tip)));
         assertEquals(name, hits(tip).getFirst().hint());
         for (var trigger : PopupMenu.Trigger.values()) {

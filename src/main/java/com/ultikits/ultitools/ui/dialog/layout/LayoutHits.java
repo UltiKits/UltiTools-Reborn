@@ -53,16 +53,16 @@ public record LayoutHits(Map<Hit,List<Rect>> regions, Map<String,Integer> action
     }
 
     private static Map<Hit,List<Rect>> visible(Drawing<?> drawing, List<Hit> hits, Map<String,Integer> counts) {
-        var grid = new Hit[CONTENT_HEIGHT][CONTENT_WIDTH];
-        var occupied = new BitSet(CONTENT_HEIGHT * CONTENT_WIDTH);
+        var grid = new Hit[contentHeight()][contentWidth()];
+        var occupied = new BitSet(contentHeight() * contentWidth());
         for (var hit : hits.reversed()) {
             var r = hit.rect();
-            Objects.checkFromIndexSize(r.x(), r.width(), CONTENT_WIDTH);
-            Objects.checkFromIndexSize(r.y(), r.height(), CONTENT_HEIGHT);
+            Objects.checkFromIndexSize(r.x(), r.width(), contentWidth());
+            Objects.checkFromIndexSize(r.y(), r.height(), contentHeight());
             if (hit.actionId() != null) Objects.checkIndex(hit.actionId(), drawing.actions().size());
             counts.merge(hit.key(), 1, Integer::sum);
             for (int y = r.y(); y < r.y()+r.height(); y++) {
-                int base = y*CONTENT_WIDTH;
+                int base = y*contentWidth();
                 for (int i = occupied.nextClearBit(base+r.x()); i < base+r.x()+r.width(); i = occupied.nextClearBit(i+1)) {
                     grid[y][i-base] = hit;
                     occupied.set(i);
@@ -71,7 +71,7 @@ public record LayoutHits(Map<Hit,List<Rect>> regions, Map<String,Integer> action
         }
         var regions = split(grid);
         // If a spare row is unavailable, extend a short first strip only through empty cells.
-        if (drawing.height()+9>CONTENT_HEIGHT) {
+        if (drawing.height()+9>contentHeight()) {
             regions.replaceAll((hit, parts) -> parts.stream().map(r -> extend(grid,r)).toList());
             omitShortDismissStrip(hits, regions);
         }
@@ -113,7 +113,7 @@ public record LayoutHits(Map<Hit,List<Rect>> regions, Map<String,Integer> action
         for (var c : drawing.commands()) if (c instanceof DrawCommand.Sprite s && s.rect().y()<7)
             first = Math.max(first,sprites.firstOffset(s.id())-s.rect().y());
         if (first == shift) return shift;
-        int spare = Math.min(rows*9,CONTENT_HEIGHT)-drawing.height();
+        int spare = Math.min(rows*9,contentHeight())-drawing.height();
         for (int candidate=first; candidate<=Math.min(spare,shift+9); candidate++) {
             if (preservesIcons(drawing,shift,candidate)) return candidate;
         }
@@ -155,20 +155,20 @@ public record LayoutHits(Map<Hit,List<Rect>> regions, Map<String,Integer> action
             }
         }
         int best = 0;
-        for (int delta=1; delta<9 && height+base+delta<=CONTENT_HEIGHT; delta++)
+        for (int delta=1; delta<9 && height+base+delta<=contentHeight(); delta++)
             if (costs[delta] < costs[best]) best = delta;
         return base+best;
     }
 
     private static Map<Hit,List<Rect>> split(Hit[][] grid) {
         var regions = new LinkedHashMap<Hit,List<Rect>>();
-        int[] indexes = new int[CONTENT_WIDTH];
+        int[] indexes = new int[contentWidth()];
         Arrays.fill(indexes, -1);
         for (int y = 0; y < grid.length; y++) {
-            for (int left = 0, end; left < CONTENT_WIDTH; left = end) {
+            for (int left = 0, end; left < contentWidth(); left = end) {
                 Hit hit = grid[y][left];
                 end = left+1;
-                while (end < CONTENT_WIDTH && grid[y][end] == hit) end++;
+                while (end < contentWidth() && grid[y][end] == hit) end++;
                 if (hit == null || hit.actionId() == null && hit.hint() == null) continue;
                 var parts = regions.computeIfAbsent(hit, ignored -> new ArrayList<>());
                 int i = indexes[left];

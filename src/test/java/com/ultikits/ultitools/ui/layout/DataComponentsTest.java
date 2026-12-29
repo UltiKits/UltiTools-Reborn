@@ -16,7 +16,7 @@ class DataComponentsTest {
     private static final Theme THEME = Theme.LIGHT;
 
     private BuildScope scope(int width) {
-        return new BuildScope(THEME, width, Locale.ENGLISH, (runs, size) -> runs.stream()
+        return BuildScope.of(THEME, width, Locale.ENGLISH, (runs, size) -> runs.stream()
                 .mapToInt(run -> run.text().length() * 5).sum(),
                 text -> ((Text.Literal) text).component());
     }
@@ -28,8 +28,8 @@ class DataComponentsTest {
     private Table<String> styledTable() {
         Text cell = Text.literal(Component.text("A", NamedTextColor.RED)
                 .append(Component.text("B", NamedTextColor.BLUE).decorate(TextDecoration.BOLD)));
-        return new Table<>(List.of(Table.Column.fixed(NAME, 40)),
-                List.of(new Table.Row<>(NAME, List.of(cell), null, false)), LONG);
+        return Table.of(List.of(Table.Column.fixed(NAME, 40)),
+                List.of(Table.Row.of(NAME, List.of(cell), null, false)), LONG);
     }
 
     private void assertCellStyles(Drawing<?> drawing) {
@@ -49,8 +49,8 @@ class DataComponentsTest {
         assertEquals(0, ProgressBar.pixels(0, 101));
         assertEquals(1, ProgressBar.pixels(Double.MIN_VALUE, 101));
         assertEquals(101, ProgressBar.pixels(1, 101));
-        assertThrows(IllegalArgumentException.class, () -> new ProgressBar<>(Double.NaN));
-        assertThrows(IllegalArgumentException.class, () -> new ProgressBar<>(1.1));
+        assertThrows(IllegalArgumentException.class, () -> ProgressBar.of(Double.NaN));
+        assertThrows(IllegalArgumentException.class, () -> ProgressBar.of(1.1));
     }
 
     @Test void exactAllocation() {
@@ -58,18 +58,18 @@ class DataComponentsTest {
         assertArrayEquals(new int[]{25, 25, 51}, table.widths(101));
         assertThrows(IllegalArgumentException.class, () -> table.widths(27));
         assertThrows(IllegalArgumentException.class, () -> table(List.of(
-                new Table.Row<>(NAME, List.of(NAME), null, false))));
+                Table.Row.of(NAME, List.of(NAME), null, false))));
     }
 
     private Table<String> table(List<Table.Row<String>> rows) {
-        return new Table<>(List.of(Table.Column.fixed(NAME, 25), Table.Column.weighted(COUNT, 1),
+        return Table.of(List.of(Table.Column.fixed(NAME, 25), Table.Column.weighted(COUNT, 1),
                 Table.Column.weighted(LONG, 2)), rows, Text.plain("Empty"));
     }
 
     @Test void chartLimits() {
-        assertThrows(IllegalArgumentException.class, () -> new BarChart.Bar(NAME, -1));
-        assertThrows(IllegalArgumentException.class, () -> new BarChart<>(List.of()));
-        assertThrows(IllegalArgumentException.class, () -> new StepBar<>(List.of(NAME), 1));
+        assertThrows(IllegalArgumentException.class, () -> BarChart.Bar.of(NAME, -1));
+        assertThrows(IllegalArgumentException.class, () -> BarChart.of(List.of()));
+        assertThrows(IllegalArgumentException.class, () -> StepBar.of(List.of(NAME), 1));
     }
 
     private Drawing<?> draw(Node<?> node, int width, int height) {
@@ -102,13 +102,13 @@ class DataComponentsTest {
     }
 
     private void assertRowColors(Theme theme) {
-        var table = new Table<String>(List.of(Table.Column.fixed(NAME, 40)), List.of(
-                new Table.Row<>(NAME, List.of(NAME), "a", true),
-                new Table.Row<>(NAME, List.of(NAME), "b", false),
-                new Table.Row<>(NAME, List.of(NAME), null, false),
-                new Table.Row<>(NAME, List.of(NAME), null, true)), LONG);
+        var table = Table.<String>of(List.of(Table.Column.fixed(NAME, 40)), List.of(
+                Table.Row.of(NAME, List.of(NAME), "a", true),
+                Table.Row.of(NAME, List.of(NAME), "b", false),
+                Table.Row.of(NAME, List.of(NAME), null, false),
+                Table.Row.of(NAME, List.of(NAME), null, true)), LONG);
         var s = scope(40);
-        var drawing = Drawing.record(table, new BuildScope(theme, 40, s.locale(), s.measure(), s.resolve()), 64);
+        var drawing = Drawing.record(table, BuildScope.of(theme, 40, s.locale(), s.measure(), s.resolve()), 64);
         var boxes = drawing.commands().stream().filter(DrawCommand.Box.class::isInstance)
                 .map(DrawCommand.Box.class::cast).toList();
         assertEquals(List.of(theme.border(), theme.accent(), theme.surface(), theme.surface(), theme.surface()),
@@ -124,8 +124,8 @@ class DataComponentsTest {
 
     @Test void alignedRowsAndNamedSelection() {
         var cells = List.of(NAME, Text.plain("3"), LONG);
-        var table = table(List.of(new Table.Row<>(NAME, cells, "pick", true),
-                new Table.Row<>(COUNT, cells, null, false)));
+        var table = table(List.of(Table.Row.of(NAME, cells, "pick", true),
+                Table.Row.of(COUNT, cells, null, false)));
         var drawing = draw(table, 101, 38);
         var boxes = drawing.commands().stream().filter(DrawCommand.Box.class::isInstance)
                 .map(DrawCommand.Box.class::cast).map(DrawCommand.Box::rect).toList();
@@ -164,26 +164,26 @@ class DataComponentsTest {
     }
 
     @Test void chartAndProgressCoordinates() {
-        assertEquals(List.of(), fills(new ProgressBar<>(0), 101));
-        assertEquals(List.of(1), fills(new ProgressBar<>(1e-10), 101));
-        assertEquals(List.of(101), fills(new ProgressBar<>(1), 101));
-        assertEquals(List.of(), fills(new BarChart<>(List.of(new BarChart.Bar(NAME, 0))), 101));
-        var chart = new BarChart<>(List.of(new BarChart.Bar(LONG, 1), new BarChart.Bar(COUNT, Long.MAX_VALUE)));
+        assertEquals(List.of(), fills(ProgressBar.of(0), 101));
+        assertEquals(List.of(1), fills(ProgressBar.of(1e-10), 101));
+        assertEquals(List.of(101), fills(ProgressBar.of(1), 101));
+        assertEquals(List.of(), fills(BarChart.of(List.of(BarChart.Bar.of(NAME, 0))), 101));
+        var chart = BarChart.of(List.of(BarChart.Bar.of(LONG, 1), BarChart.Bar.of(COUNT, Long.MAX_VALUE)));
         assertEquals(List.of(1, 201), fills(chart, 201));
-        assertEquals(List.of(0, 34, 68), lines(draw(new StepBar<>(List.of(NAME, COUNT, LONG), 1), 102, 12))
+        assertEquals(List.of(0, 34, 68), lines(draw(StepBar.of(List.of(NAME, COUNT, LONG), 1), 102, 12))
                 .stream().map(DrawCommand.Line::x).toList());
     }
 
     @Test void multilingualLabelsKeepValuesAndStepStates() {
-        var steps = new StepBar<>(List.of(NAME, COUNT, LONG), 1);
+        var steps = StepBar.of(List.of(NAME, COUNT, LONG), 1);
         var labels = lines(draw(steps, 102, 12));
         assertEquals(List.of("姓名", "Count", "超长超长超…"), labels.stream().map(DataComponentsTest::content).toList());
         assertEquals(List.of(THEME.success(), THEME.accent(), THEME.muted()),
                 labels.stream().map(line -> line.runs().getFirst().color()).toList());
         assertTrue(labels.get(1).runs().getFirst().bold());
 
-        var chart = new BarChart<>(List.of(new BarChart.Bar(NAME, 0), new BarChart.Bar(COUNT, 10),
-                new BarChart.Bar(Text.plain("Long".repeat(100)), 3)));
+        var chart = BarChart.of(List.of(BarChart.Bar.of(NAME, 0), BarChart.Bar.of(COUNT, 10),
+                BarChart.Bar.of(Text.plain("Long".repeat(100)), 3)));
         var values = lines(draw(chart, 44, 56));
         assertEquals(List.of("姓名", "0", "Count", "10", "LongLo…", "3"),
                 values.stream().map(DataComponentsTest::content).toList());
@@ -192,11 +192,11 @@ class DataComponentsTest {
 
     @Test void narrowLayoutsRejectOrKeepOnePixel() {
         assertThrows(IllegalArgumentException.class, () -> draw(table(List.of()), 48, 21));
-        assertThrows(IllegalArgumentException.class, () -> draw(new StepBar<>(List.of(NAME, COUNT), 0), 15, 12));
-        var chart = new BarChart<>(List.of(new BarChart.Bar(NAME, 1)));
+        assertThrows(IllegalArgumentException.class, () -> draw(StepBar.of(List.of(NAME, COUNT), 0), 15, 12));
+        var chart = BarChart.of(List.of(BarChart.Bar.of(NAME, 1)));
         assertThrows(IllegalArgumentException.class, () -> draw(chart, 16, 16));
-        assertEquals(List.of(1), fills(new ProgressBar<>(Double.MIN_VALUE), 1));
-        assertThrows(IllegalArgumentException.class, () -> draw(new ProgressBar<>(1), 0, 6));
+        assertEquals(List.of(1), fills(ProgressBar.of(Double.MIN_VALUE), 1));
+        assertThrows(IllegalArgumentException.class, () -> draw(ProgressBar.of(1), 0, 6));
     }
 
     private String literal(Node<?> node) {
@@ -205,27 +205,27 @@ class DataComponentsTest {
 
     @Test void plainDataAndActions() {
         var s = scope(101);
-        assertEquals("25%", literal(new ProgressBar<>(.25).buildPlain(s)));
-        assertEquals("100%", literal(new ProgressBar<>(1).buildPlain(s)));
-        var step = new StepBar<>(List.of(NAME, COUNT, LONG), 1);
+        assertEquals("25%", literal(ProgressBar.of(.25).buildPlain(s)));
+        assertEquals("100%", literal(ProgressBar.of(1).buildPlain(s)));
+        var step = StepBar.of(List.of(NAME, COUNT, LONG), 1);
         var plain = (Node.Flow<?>) step.buildPlain(s);
         assertEquals(List.of("[x] 姓名", "> Count", "[ ] " + "超长".repeat(100)),
                 plain.children().stream().map(this::literal).toList());
-        var chart = new BarChart<>(List.of(new BarChart.Bar(NAME, Long.MAX_VALUE)));
+        var chart = BarChart.of(List.of(BarChart.Bar.of(NAME, Long.MAX_VALUE)));
         assertEquals("姓名: " + Long.MAX_VALUE, literal(((Node.Flow<?>) chart.buildPlain(s)).children().getFirst()));
-        var table = table(List.of(new Table.Row<>(NAME, List.of(NAME, COUNT, LONG), "pick", true)));
+        var table = table(List.of(Table.Row.of(NAME, List.of(NAME, COUNT, LONG), "pick", true)));
         var target = (Node.Target<?>) ((Node.Flow<?>) table.buildPlain(s)).children().getLast();
         assertEquals("pick", target.action());
         assertEquals("* 姓名 | Count | " + "超长".repeat(100), literal(target.child()));
         assertThrows(IllegalArgumentException.class, () -> chart.build(scope(10)));
         assertThrows(IllegalArgumentException.class, () -> step.build(scope(10)));
-        assertThrows(IllegalArgumentException.class, () -> new ProgressBar<>(1).build(scope(0)));
+        assertThrows(IllegalArgumentException.class, () -> ProgressBar.of(1).build(scope(0)));
     }
 
     @Test void allZeroAndExtremeScales() {
-        var chart = new BarChart<>(List.of(new BarChart.Bar(NAME, 0), new BarChart.Bar(COUNT, 0)));
+        var chart = BarChart.of(List.of(BarChart.Bar.of(NAME, 0), BarChart.Bar.of(COUNT, 0)));
         assertEquals(0, filledWidths(chart, 101).size());
-        var huge = new BarChart<>(List.of(new BarChart.Bar(NAME, 1), new BarChart.Bar(COUNT, Long.MAX_VALUE)));
+        var huge = BarChart.of(List.of(BarChart.Bar.of(NAME, 1), BarChart.Bar.of(COUNT, Long.MAX_VALUE)));
         assertEquals(List.of(1, 201), filledWidths(huge, 201));
     }
 
@@ -237,7 +237,7 @@ class DataComponentsTest {
 
     // Quarter-pixel advances from dialog-assets/widths.bin (ff0ff3db0), planes 4 and 5.
     private BuildScope fontScope(int width) {
-        return new BuildScope(THEME, width, Locale.ENGLISH, (runs, size) -> {
+        return BuildScope.of(THEME, width, Locale.ENGLISH, (runs, size) -> {
             int quarters = runs.stream().mapToInt(run -> run.text().chars().map(c -> (run.bold() ? 4 : 0) + switch (c) {
                 case '超', '长' -> size == FontSize.SMALL ? 28 : 32;
                 case '…' -> size == FontSize.SMALL ? 28 : 33;
@@ -249,8 +249,8 @@ class DataComponentsTest {
     }
 
     @Test void minimumColumnsFitBoldEllipsisAndTwoDigits() {
-        var table = new Table<>(List.of(Table.Column.fixed(LONG, 16), Table.Column.weighted(LONG, 1)),
-                List.of(new Table.Row<>(NAME, List.of(LONG, Text.plain("10")), null, true)), LONG);
+        var table = Table.of(List.of(Table.Column.fixed(LONG, 16), Table.Column.weighted(LONG, 1)),
+                List.of(Table.Row.of(NAME, List.of(LONG, Text.plain("10")), null, true)), LONG);
         var labels = lines(Drawing.record(table, fontScope(32), 25));
         assertEquals(List.of("…", "…", "…", "10"), labels.stream().map(DataComponentsTest::content).toList());
         assertTrue(labels.stream().allMatch(line -> line.runs().stream().allMatch(DrawCommand.Run::bold)));
@@ -259,19 +259,19 @@ class DataComponentsTest {
     }
 
     @Test void minimumLabelWidthsFitDialogEllipsis() {
-        var steps = new StepBar<>(List.of(LONG), 0);
+        var steps = StepBar.of(List.of(LONG), 0);
         assertEquals("…", content(lines(Drawing.record(steps, fontScope(8), 12)).getFirst()));
-        var chart = new BarChart<>(List.of(new BarChart.Bar(LONG, 1)));
+        var chart = BarChart.of(List.of(BarChart.Bar.of(LONG, 1)));
         assertEquals("…", content(lines(Drawing.record(chart, fontScope(18), 16)).getFirst()));
         assertThrows(IllegalArgumentException.class, () -> chart.build(fontScope(17)));
     }
 
     @Test void lineBreaksStayInsideOneRow() {
         Text label = Text.plain("A\r\nB\nC");
-        var table = new Table<>(List.of(Table.Column.fixed(label, 40)),
-                List.of(new Table.Row<>(NAME, List.of(label), null, false)), label);
-        var steps = new StepBar<>(List.of(label), 0);
-        var chart = new BarChart<>(List.of(new BarChart.Bar(label, 1)));
+        var table = Table.of(List.of(Table.Column.fixed(label, 40)),
+                List.of(Table.Row.of(NAME, List.of(label), null, false)), label);
+        var steps = StepBar.of(List.of(label), 0);
+        var chart = BarChart.of(List.of(BarChart.Bar.of(label, 1)));
         assertEquals(List.of("A B C", "A B C"), lines(draw(table, 40, 25)).stream().map(DataComponentsTest::content).toList());
         assertEquals("A B C", content(lines(draw(steps, 40, 12)).getFirst()));
         assertEquals("A B C", content(lines(draw(chart, 40, 16)).getFirst()));
@@ -279,16 +279,16 @@ class DataComponentsTest {
     }
 
     @Test void partialProgressNeverClaimsCompletion() {
-        assertEquals(List.of(100), fills(new ProgressBar<>(.999), 101));
-        assertEquals(List.of(1), fills(new ProgressBar<>(.999), 1));
+        assertEquals(List.of(100), fills(ProgressBar.of(.999), 101));
+        assertEquals(List.of(1), fills(ProgressBar.of(.999), 1));
     }
 
     @Test void plainPercentagesAreShortAndPreserveEndpoints() {
         var s = scope(101);
-        assertEquals("0%", literal(new ProgressBar<>(0).buildPlain(s)));
-        assertEquals("33.33%", literal(new ProgressBar<>(1d / 3).buildPlain(s)));
-        assertEquals("30%", literal(new ProgressBar<>(.1 + .2).buildPlain(s)));
-        assertEquals("<0.01%", literal(new ProgressBar<>(Double.MIN_VALUE).buildPlain(s)));
-        assertEquals(">99.99%", literal(new ProgressBar<>(Math.nextDown(1d)).buildPlain(s)));
+        assertEquals("0%", literal(ProgressBar.of(0).buildPlain(s)));
+        assertEquals("33.33%", literal(ProgressBar.of(1d / 3).buildPlain(s)));
+        assertEquals("30%", literal(ProgressBar.of(.1 + .2).buildPlain(s)));
+        assertEquals("<0.01%", literal(ProgressBar.of(Double.MIN_VALUE).buildPlain(s)));
+        assertEquals(">99.99%", literal(ProgressBar.of(Math.nextDown(1d)).buildPlain(s)));
     }
 }

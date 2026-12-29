@@ -40,7 +40,7 @@ public final class PixelArt<A> implements UiComponent<A> {
             throw new IllegalArgumentException("PixelArt dimensions must be in 1..32");
         }
         int width = rows[0].length;
-        if (side < 1 || side > Layout.CONTENT_WIDTH / width || side > Layout.CONTENT_HEIGHT / rows.length) {
+        if (side < 1 || side > Layout.contentWidth() / width || side > Layout.contentHeight() / rows.length) {
             throw new IllegalArgumentException("PixelArt cell size does not fit the page");
         }
         int background = background(rows, width);
@@ -53,7 +53,7 @@ public final class PixelArt<A> implements UiComponent<A> {
         for (Tile tile : tiles) {
             var style = Style.builder().width(tile.run.width * side).height(tile.height * side)
                     .fill(tile.run.color).build();
-            canvas.at(tile.run.x * side, tile.y * side, Node.box(style, new Node.Space<>(1, 1)));
+            canvas.at(tile.run.x * side, tile.y * side, Node.box(style, Node.space(1, 1)));
         }
         image = canvas.build();
     }

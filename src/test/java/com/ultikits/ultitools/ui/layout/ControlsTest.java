@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class ControlsTest {
     private static final Text NAME = Text.plain("数量 Count");
     private static final List<Text> ITEMS = List.of(Text.plain("Home"), Text.plain("中文".repeat(100)));
-    private static final BuildScope SCOPE = new BuildScope(Theme.LIGHT, Layout.CONTENT_WIDTH, Locale.ENGLISH,
+    private static final BuildScope SCOPE = BuildScope.of(Theme.LIGHT, Layout.contentWidth(), Locale.ENGLISH,
             (runs, size) -> runs.stream().mapToInt(run -> run.text().length() * 6).sum(),
             text -> text instanceof Text.Translated t ? Component.text(t.key().path().substring(3))
                     : ((Text.Literal) text).component());
@@ -104,9 +104,9 @@ class ControlsTest {
         assertThrows(IllegalArgumentException.class, () -> Controls.radio(ITEMS, 2, n -> n));
         assertThrows(IllegalArgumentException.class, () -> Controls.quantityBar(NAME, 0,
                 Integer.MIN_VALUE, Integer.MAX_VALUE, n -> fail()).build(SCOPE));
-        var narrow = new BuildScope(Theme.DARK, 4, Locale.CHINA, SCOPE.measure(), SCOPE.resolve());
+        var narrow = BuildScope.of(Theme.DARK, 4, Locale.CHINA, SCOPE.measure(), SCOPE.resolve());
         for (var c : controls(true)) {
-            assertThrows(IllegalArgumentException.class, () -> Drawing.record(c, narrow, Layout.CONTENT_HEIGHT));
+            assertThrows(IllegalArgumentException.class, () -> Drawing.record(c, narrow, Layout.contentHeight()));
             assertThrows(IllegalArgumentException.class, () -> c.buildPlain(narrow));
         }
     }
@@ -131,7 +131,7 @@ class ControlsTest {
         for (var locale : List.of(Locale.CHINA, Locale.ENGLISH)) {
             boolean zh = locale.equals(Locale.CHINA);
             String title = zh ? "数量" : "Quantity";
-            BuildScope scope = new BuildScope(Theme.LIGHT, Layout.CONTENT_WIDTH, locale, SCOPE.measure(),
+            BuildScope scope = BuildScope.of(Theme.LIGHT, Layout.contentWidth(), locale, SCOPE.measure(),
                     text -> text instanceof Text.Translated t ? Component.text(translated(t.key().path(), zh))
                             : SCOPE.resolve().apply(text));
             for (var name : List.of(title, title.repeat(120))) {
@@ -179,7 +179,7 @@ class ControlsTest {
 
     @Test
     void blankFrameworkTranslationsKeepStateReadable() {
-        var blank = new BuildScope(Theme.LIGHT, SCOPE.width(), Locale.ENGLISH, SCOPE.measure(),
+        var blank = BuildScope.of(Theme.LIGHT, SCOPE.width(), Locale.ENGLISH, SCOPE.measure(),
                 t -> t instanceof Text.Translated ? Component.text(" ") : SCOPE.resolve().apply(t));
         for (var c : controls(true)) {
             draw(c, blank);
@@ -190,7 +190,7 @@ class ControlsTest {
     }
 
     private static BuildScope width(int w) {
-        return new BuildScope(Theme.LIGHT, w, Locale.ENGLISH, SCOPE.measure(),
+        return BuildScope.of(Theme.LIGHT, w, Locale.ENGLISH, SCOPE.measure(),
                 t -> t instanceof Text.Translated key ? Component.text(key.key().toString()) : SCOPE.resolve().apply(t));
     }
 
@@ -239,7 +239,7 @@ class ControlsTest {
     @Test
     void buttonsFillAndCenterEvenWhenTruncated() {
         for (int w : List.of(288, 24)) {
-            for (var button : List.of(Controls.button(NAME, "go"), Controls.primaryButton(NAME, "go"))) {
+            for (var button : List.of(Controls.button(NAME, "go"), Controls.button(NAME, "go", com.ultikits.ultitools.ui.Tone.PRIMARY))) {
                 var drawing = draw(button, width(w));
                 var box = commands(drawing, DrawCommand.Box.class).getFirst();
                 assertEquals(w, box.rect().width());
@@ -248,7 +248,7 @@ class ControlsTest {
                 assertEquals(List.of("go"), draw(button.buildPlain(width(w)), width(w)).actions());
             }
             assertTrue(draw(Controls.button(NAME, null), width(w)).actions().isEmpty());
-            assertEquals(Theme.LIGHT.accent(), commands(draw(Controls.primaryButton(NAME, "go"), width(w)),
+            assertEquals(Theme.LIGHT.accent(), commands(draw(Controls.button(NAME, "go", com.ultikits.ultitools.ui.Tone.PRIMARY), width(w)),
                     DrawCommand.Box.class).getFirst().fill());
         }
     }
@@ -270,8 +270,8 @@ class ControlsTest {
     }
 
     private static <A> Drawing<A> draw(Node<A> control, BuildScope scope) {
-        Drawing<A> drawing = Drawing.record(control, scope, Layout.CONTENT_HEIGHT);
-        assertTrue(drawing.height() <= Layout.CONTENT_HEIGHT);
+        Drawing<A> drawing = Drawing.record(control, scope, Layout.contentHeight());
+        assertTrue(drawing.height() <= Layout.contentHeight());
         assertFalse(drawing.commands().isEmpty());
         int hits = 0;
         for (var command : drawing.commands()) {
@@ -296,7 +296,7 @@ class ControlsTest {
 
     @Test void everyPartAcceptsStyleAndReplacement() {
         exercise(Controls.button(NAME, "go"), ButtonPart.values());
-        exercise(Controls.primaryButton(NAME, "go"), ButtonPart.values());
+        exercise(Controls.button(NAME, "go", com.ultikits.ultitools.ui.Tone.PRIMARY), ButtonPart.values());
         exercise(Controls.checkbox(NAME, true, b -> b), CheckboxPart.values());
         exercise(Controls.tabs(ITEMS, 1, i -> i), TabPart.values());
         exercise(Controls.radio(ITEMS, 1, i -> i), RadioPart.values());
@@ -312,7 +312,7 @@ class ControlsTest {
             var styled = draw(control.style(key, (s, st) -> s.fill(42)));
             assertTrue(commands(styled, DrawCommand.Box.class).stream().anyMatch(b -> Integer.valueOf(42).equals(b.fill())),
                     key::name);
-            var custom = control.render(key, ctx -> Node.box(Style.builder().fill(43).build(), new Node.Space<>(2, 2)));
+            var custom = control.render(key, ctx -> Node.box(Style.builder().fill(43).build(), Node.space(2, 2)));
             var replaced = draw(custom);
             assertTrue(commands(replaced, DrawCommand.Box.class).stream().anyMatch(b -> Integer.valueOf(43).equals(b.fill())),
                     key::name);
@@ -333,8 +333,8 @@ class ControlsTest {
         assertEquals(new Rect(4, 4, 100, 40), commands(draw(button), DrawCommand.Hit.class).getFirst().rect());
 
         var custom = button.layout(parts -> parts.get(ButtonPart.LABEL))
-                .render(ButtonPart.LABEL, ctx -> new Node.Align<>(Node.Alignment.START,
-                        Node.Alignment.CENTER, new Node.Space<>(8, 10)));
+                .render(ButtonPart.LABEL, ctx -> Node.align(Node.Alignment.START,
+                        Node.Alignment.CENTER, Node.space(8, 10)));
         var frame = Node.box(Style.builder().minHeight(60).padding(5).build(), custom);
         assertEquals(new Rect(5, 5, SCOPE.width() - 10, 50),
                 commands(draw(frame), DrawCommand.Hit.class).getFirst().rect());
@@ -381,11 +381,11 @@ class ControlsTest {
     }
 
     @Test void smallCustomPartsBypassDefaultPreflight() {
-        var narrow = new BuildScope(Theme.LIGHT, 8, Locale.ENGLISH, SCOPE.measure(), SCOPE.resolve());
+        var narrow = BuildScope.of(Theme.LIGHT, 8, Locale.ENGLISH, SCOPE.measure(), SCOPE.resolve());
         var pages = Controls.pages(2, 3, i -> i);
         assertThrows(IllegalArgumentException.class, () -> pages.build(narrow));
         assertEquals(List.of(3), draw(pages.layout(p -> p.get(PagePart.NEXT))
-                .render(PagePart.NEXT, ctx -> Node.box(Style.builder().fill(42).build(), new Node.Space<>(6, 6))), narrow).actions());
+                .render(PagePart.NEXT, ctx -> Node.box(Style.builder().fill(42).build(), Node.space(6, 6))), narrow).actions());
         assertTrue(assertThrows(IllegalArgumentException.class, () -> pages.items((s, nodes) -> Node.row(1, nodes)))
                 .getMessage().contains("pages"));
     }
@@ -393,9 +393,9 @@ class ControlsTest {
     @Test void customComponentsCanExposeRepeatedItems() {
         var component = PartComponent.<String, ButtonPart, ControlState>builder("actions").repeated()
                 .packed((scope, parts) -> {
-                    List<Node<String>> buttons = List.of(Node.button(NAME, "first"), Node.button(NAME, "second"));
+                    List<Node<String>> buttons = List.of(Controls.button(NAME, "first"), Controls.button(NAME, "second"));
                     return parts.arrangeItems(scope, true, buttons, () -> Node.column(1, buttons));
-                }).plain(scope -> Node.button(NAME, "plain")).build();
+                }).plain(scope -> Controls.button(NAME, "plain")).build();
         assertEquals(List.of("first", "second"), draw(component).actions());
         var reordered = component.items((scope, items) -> Node.column(4, items.reversed()));
         assertEquals(List.of("second", "first"), draw(reordered).actions());
@@ -410,7 +410,7 @@ class ControlsTest {
             for (boolean enabled : List.of(true, false)) {
                 var list = new java.util.ArrayList<>(controls(enabled));
                 list.add(Controls.button(NAME, enabled ? "go" : null));
-                list.add(Controls.primaryButton(NAME, enabled ? "go" : null));
+                list.add(Controls.button(NAME, enabled ? "go" : null, com.ultikits.ultitools.ui.Tone.PRIMARY));
                 for (var control : list) {
                     assertEquals(expected.get(index++), draw(control).toString());
                     assertEquals(expected.get(index++), draw(control.buildPlain(SCOPE)).toString());
@@ -425,10 +425,10 @@ class ControlsTest {
                 .style(TabPart.LABEL, (s, st) -> s).style(RadioPart.MARK, (s, st) -> s)
                 .style(TogglePart.TRACK, (s, st) -> s).style(PagePart.NEXT, (s, st) -> s)
                 .style(StepperPart.VALUE, (s, st) -> s).style(QuantityPart.TRACK, (s, st) -> s).build();
-        var local = new BuildScope(theme, SCOPE.width(), SCOPE.locale(), SCOPE.measure(), SCOPE.resolve());
+        var local = BuildScope.of(theme, SCOPE.width(), SCOPE.locale(), SCOPE.measure(), SCOPE.resolve());
         var list = new java.util.ArrayList<>(controls(true));
         list.add(Controls.button(NAME, "go"));
-        list.add(Controls.primaryButton(NAME, "go"));
+        list.add(Controls.button(NAME, "go", com.ultikits.ultitools.ui.Tone.PRIMARY));
         var style = Style.builder().fontSize(FontSize.TITLE).bold(true).build();
         for (var c : list) {
             assertEquals(draw(c), draw(c, local));
@@ -454,8 +454,8 @@ class ControlsTest {
                 () -> assertPair(radio.style(RadioPart.MARK, (s, st) -> s.bold(true)), width + 6),
                 () -> assertPair(radio.style(RadioPart.LABEL, (s, st) -> s.bold(true)), width + 6),
                 () -> assertPair(radio.style(RadioPart.MARK, (s, st) -> s.padding(2)), width + 10),
-                () -> assertPair(check.render(CheckboxPart.MARK, ctx -> new Node.Space<>(10, 8)), width - 14),
-                () -> assertPair(radio.render(RadioPart.LABEL, ctx -> new Node.Space<>(20, 8)), 50));
+                () -> assertPair(check.render(CheckboxPart.MARK, ctx -> Node.space(10, 8)), width - 14),
+                () -> assertPair(radio.render(RadioPart.LABEL, ctx -> Node.space(20, 8)), 50));
     }
 
     private static <A> void assertPair(Node<A> control, int width) {
@@ -485,9 +485,9 @@ class ControlsTest {
 
     @Test void disabledItemsAndHints() {
         var button = Controls.<String>button(NAME, null).render(ButtonPart.BODY,
-                ctx -> new Tooltip<>(NAME, NAME, ctx.content()));
+                ctx -> Tooltip.of(NAME, NAME, ctx.content()));
         assertEquals(NAME, commands(draw(button), DrawCommand.Hit.class).getFirst().hint());
-        var tabs = Controls.<String>tabs(SHORT, 0, null).items((s, list) -> Node.button(NAME, "extra"));
+        var tabs = Controls.<String>tabs(SHORT, 0, null).items((s, list) -> Controls.button(NAME, "extra"));
         assertTrue(draw(tabs).actions().isEmpty());
     }
 

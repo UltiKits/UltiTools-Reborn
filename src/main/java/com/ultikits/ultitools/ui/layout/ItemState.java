@@ -7,7 +7,7 @@ import org.jetbrains.annotations.ApiStatus;
  * Example: {@code ItemState.builder("Alice").row(2).selected(true).build()}.
  * @since 7.15.0 */
 @ApiStatus.Experimental
-public final class ItemState<T> {
+public final class ItemState<T> implements PartState {
     private final T data;
     private final int row;
     private final int column;
@@ -16,6 +16,8 @@ public final class ItemState<T> {
     private final boolean clickable;
     private final boolean current;
     private final boolean expanded;
+
+    @Override public int index() { return row >= 0 ? row : column; }
 
     private ItemState(Builder<T> b) {
         data = b.data;

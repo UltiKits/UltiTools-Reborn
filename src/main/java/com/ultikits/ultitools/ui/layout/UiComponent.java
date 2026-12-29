@@ -11,7 +11,7 @@ import org.jetbrains.annotations.ApiStatus;
  *         return Node.box(Style.builder().padding(padding).fill(scope.theme().surface()).build(), content);
  *     }
  * }
- * var nested = new Card<>(4, new Card<>(2, Node.button(Text.plain("Open"), "open")));
+ * var nested = new Card<>(4, new Card<>(2, Controls.button(Text.plain("Open"), "open")));
  * }</pre>
  * @since 7.15.0 */
 @ApiStatus.Experimental

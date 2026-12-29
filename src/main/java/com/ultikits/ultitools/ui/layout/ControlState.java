@@ -1,20 +1,21 @@
 package com.ultikits.ultitools.ui.layout;
 
 import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.Tone;
 import org.jetbrains.annotations.ApiStatus;
 
 /** State for one control or repeated item. Index is zero-based, value is the represented
  * number or page. Example: {@code ControlState.builder(Text.plain("Music")).selected(true).build()}.
  * @since 7.15.0 */
 @ApiStatus.Experimental
-public final class ControlState {
+public final class ControlState implements PartState {
     private final Text name;
     private final int index;
     private final int value;
     private final boolean enabled;
     private final boolean clickable;
     private final boolean selected;
-    private final boolean primary;
+    private final Tone tone;
 
     private ControlState(Builder b) {
         name = b.name;
@@ -23,7 +24,7 @@ public final class ControlState {
         enabled = b.enabled;
         clickable = enabled && b.clickable;
         selected = b.selected;
-        primary = b.primary;
+        tone = b.tone;
     }
     /** @since 7.15.0 */
     @ApiStatus.Experimental public Text name() { return name; }
@@ -41,7 +42,7 @@ public final class ControlState {
     /** @since 7.15.0 */
     @ApiStatus.Experimental public boolean selected() { return selected; }
     /** @since 7.15.0 */
-    @ApiStatus.Experimental public boolean primary() { return primary; }
+    @ApiStatus.Experimental public Tone tone() { return tone; }
     /** @since 7.15.0 */
     @ApiStatus.Experimental public static Builder builder(Text name) { return new Builder(name); }
 
@@ -49,12 +50,12 @@ public final class ControlState {
     @ApiStatus.Experimental
     public static final class Builder {
         private final Text name;
-        private int index;
+        private int index = -1;
         private int value;
         private boolean enabled = true;
-        private boolean clickable = true;
+        private boolean clickable;
         private boolean selected;
-        private boolean primary;
+        private Tone tone = Tone.DEFAULT;
         private Builder(Text name) { this.name = java.util.Objects.requireNonNull(name); }
         /** @since 7.15.0 */
         @ApiStatus.Experimental public Builder index(int n) { index = n; return this; }
@@ -67,7 +68,7 @@ public final class ControlState {
         /** @since 7.15.0 */
         @ApiStatus.Experimental public Builder selected(boolean b) { selected = b; return this; }
         /** @since 7.15.0 */
-        @ApiStatus.Experimental public Builder primary(boolean b) { primary = b; return this; }
+        @ApiStatus.Experimental public Builder tone(Tone value) { tone = java.util.Objects.requireNonNull(value); return this; }
         /** @since 7.15.0 */
         @ApiStatus.Experimental public ControlState build() { return new ControlState(this); }
     }
