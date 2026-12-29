@@ -177,6 +177,13 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
         return enabled ? result : new Slot<>(name, false, ignored -> result);
     }
 
+    /** True when a callback is registered locally or in the current theme.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public boolean customized(BuildScope scope, Class<P> type) {
+        return layout != null || !styles.isEmpty() || !replacements.isEmpty() || scope.theme().styles(type);
+    }
+
     private static final Style EMPTY = Style.builder().build();
 
     record Slot<A>(String path, boolean enabled, Function<BuildScope, Node<A>> layout) implements UiComponent<A> {

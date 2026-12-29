@@ -33,6 +33,10 @@ public final class Theme {
         return change == null ? defaults : change.apply(defaults, state);
     }
 
+    boolean styles(Class<?> type) {
+        return styles.keySet().stream().anyMatch(key -> key.getDeclaringClass() == type);
+    }
+
     private Theme(Builder b) {
         styles = Map.copyOf(b.styles);
         background = b.background;

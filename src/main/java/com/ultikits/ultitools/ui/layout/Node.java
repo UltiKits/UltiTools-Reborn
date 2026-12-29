@@ -126,9 +126,9 @@ public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.
             LayoutChecks.dimensions(width, height);
         }
     }
-    /** Offers the child both limits and takes all available width. Height follows the child
-     * unless the slot has a fixed height (a vertical fill, a fixed-height box, a stack layer
-     * or the root of a recorded subtree). Centering rounds toward the top left.
+    /** Takes all available width. Height follows the child, growing to at least the enclosing
+     * box's minimum content height. A fixed-height box, vertical fill, stack layer or recorded
+     * subtree root supplies the full slot height. Centering rounds toward the top left.
      * @since 7.15.0 */
     @ApiStatus.Experimental
     record Align<A>(Alignment horizontal, Alignment vertical, Node<A> child) implements Node<A> {
@@ -140,8 +140,11 @@ public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.
             Objects.requireNonNull(child, "child");
         }
     }
-    /** Subtracts padding on both sides before measuring the child. Each automatic dimension
-     * wraps the child plus padding. A fixed dimension includes padding and must fit its parent.
+    /** Reserves margins outside the box. Fixed, minimum and maximum sizes include padding.
+     * An automatic dimension wraps the child plus padding, growing to meet its minimum.
+     * The child must fit inside the available size after margins, size limits and padding
+     * are applied. An aligned child can use the extra height provided by a minimum.
+     * Borders paint inward and shadows take no layout space.
      * @since 7.15.0 */
     @ApiStatus.Experimental
     record Box<A>(Style style, Node<A> child) implements Node<A> {
@@ -199,8 +202,10 @@ public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.
     }
 
     /** Wrap any content in a named click target. A null action is reserved for a hover-only hint.
-     * Passes both constraints through and uses the child's bounds. On a tall dialog the renderer
-     * may extend a short target at the top to eight pixels into free space. Leave eight pixels
+     * Passes constraints through and uses the child's bounds. For a box, including one built
+     * by a component, the target includes padding and excludes the outer margins.
+     * On a tall dialog the renderer may extend a short target at the top to eight pixels
+     * into free space, which can include the bottom margin. Leave eight pixels
      * for the target to avoid a plain dialog when another region blocks this extension.
      * Nested targets take precedence, including a hover-only child which blocks clicks on its parent.
      * Truncated lines appear in order before the supplied hint, each on its own line.
