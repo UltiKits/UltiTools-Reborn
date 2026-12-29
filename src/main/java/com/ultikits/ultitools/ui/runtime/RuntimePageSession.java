@@ -1,7 +1,6 @@
 package com.ultikits.ultitools.ui.runtime;
 
 import com.ultikits.ultitools.scheduling.TaskHandle;
-import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.text.internal.Refusals;
 import com.ultikits.ultitools.ui.Ack;
@@ -34,8 +33,7 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> {
     private static final Duration IDLE = Duration.ofMinutes(10);
     private static final Duration WAIT = Duration.ofSeconds(1);
     private static final Duration LIMIT = Duration.ofSeconds(10);
-    private static final Notice PROCESSING = Notice.builder(
-            Text.of(MessageKey.of("ultitools", "ui.processing"))).build();
+    private final UiPage.Labels labels;
     private final UiPage<S, A> page;
     private final R completionValue;
     private Duration idle = IDLE;
@@ -49,11 +47,12 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> {
                                RuntimeGridSession asker, UiPage<S, A> page, R completionValue) {
         super(service, viewer, intent, asker);
         this.page = page;
+        labels = page == null ? UiPage.Labels.DEFAULT : page.labels();
         this.completionValue = completionValue;
     }
 
     static <S, A> RuntimeSession<Ack> flow(RuntimeUiService service, Player viewer, UiPage<S, A> page) {
-        return new RuntimePageSession<>(service, viewer, PROCESSING, null, page, Ack.ACK);
+        return new RuntimePageSession<>(service, viewer, Notice.builder(page.labels().processing()).build(), null, page, Ack.ACK);
     }
 
     static <R> RuntimeSession<R> single(RuntimeUiService service, Player viewer, UiIntent<R> intent,
@@ -107,7 +106,7 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> {
         advance();
         long current = generation;
         dialogs.page(this, content, exit, answer -> dispatch(() -> runIfCurrent(current,
-                () -> validateAnswer(content, accepted, answer))), callbacks(), retry);
+                () -> validateAnswer(content, accepted, answer))), callbacks(), retry, labels);
         if (isOpen()) { later(idle, () -> requestClose(CloseReason.TIMED_OUT)); }
     }
 
@@ -140,7 +139,7 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> {
         long started = now();
         long operation = generation;
         later(WAIT, () -> {
-            if (!expired(started)) { dialogs.page(this, PROCESSING, exit, ignored -> { }, callbacks(), null); }
+            if (!expired(started)) { dialogs.page(this, intent(), exit, ignored -> { }, callbacks(), null, labels); }
         });
         later(LIMIT, this::timedOut);
         CompletionStage<Optional<S>> stage;
@@ -173,7 +172,7 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> {
 
     private void timedOut() {
         if (finish(CloseReason.TIMED_OUT)) {
-            dialogs.notifyViewer(viewer, Text.of(MessageKey.of("ultitools", "ui.pending")));
+            dialogs.notifyViewer(viewer, labels.pending());
         }
     }
 
@@ -185,7 +184,7 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> {
     private void fail(Throwable failure) {
         runtime.warn(service.owner(), "Page failed", failure);
         if (finish(page == null ? CloseReason.UNSUPPORTED : CloseReason.INTERRUPTED)) {
-            dialogs.notifyViewer(viewer, Text.of(MessageKey.of("ultitools", "ui.error")));
+            dialogs.notifyViewer(viewer, labels.error());
         }
         UiRuntime.rethrowFatal(failure);
     }

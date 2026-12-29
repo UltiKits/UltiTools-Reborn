@@ -15,6 +15,7 @@ import com.ultikits.ultitools.ui.Notice;
 import com.ultikits.ultitools.ui.SliderInput;
 import com.ultikits.ultitools.ui.UiBackend;
 import com.ultikits.ultitools.ui.UiIntent;
+import com.ultikits.ultitools.ui.UiPage;
 import com.ultikits.ultitools.ui.UiSession;
 import com.ultikits.ultitools.ui.runtime.PlayerInventoryPreparation;
 import java.util.Map;
@@ -124,10 +125,18 @@ public final class DialogBackend implements UiBackend {
     @ApiStatus.Experimental
     public <A> void page(UiSession<?> session, UiIntent<A> content, AtomicReference<Runnable> exit,
                          Consumer<? super A> answer, BackendCallbacks<?> callbacks, DialogMapper.Retry retry) {
+        page(session, content, exit, answer, callbacks, retry, UiPage.Labels.DEFAULT);
+    }
+
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental
+    public <A> void page(UiSession<?> session, UiIntent<A> content, AtomicReference<Runnable> exit,
+                         Consumer<? super A> answer, BackendCallbacks<?> callbacks, DialogMapper.Retry retry,
+                         UiPage.Labels labels) {
         Player viewer = session.viewer();
         LongSupplier clock = viewer.getServer() instanceof DialogPresenter.TestServer test ? test::dialogNanos : nanoTime;
         boolean waiting = content instanceof Notice && content == session.intent(); // NOPMD - the session owns one distinct waiting notice
-        DialogModel model = mapper.page(content, viewer, waiting, retry);
+        DialogModel model = mapper.page(content, viewer, waiting, retry, labels);
         String owner = ownerNames.apply(session);
         DialogTicket ticket = new DialogTicket(viewer.getUniqueId(), owner, logger, exit, (role, response) -> {
             if (waiting) { return; }
