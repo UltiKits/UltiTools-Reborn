@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.ui.layout;
 
+import com.ultikits.ultitools.text.Text;
 import java.util.List;
 import java.util.Locale;
 import net.kyori.adventure.text.Component;
@@ -8,7 +9,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class StyleTest {
-    private final BuildScope scope = new BuildScope(Theme.LIGHT, 60, Locale.ENGLISH,
+    private final BuildScope scope = BuildScope.of(Theme.LIGHT, 60, Locale.ENGLISH,
             (runs, size) -> 4, t -> Component.text("Label"));
 
     @Test void buildersCopyValuesWithoutSharingState() {
@@ -44,17 +45,17 @@ class StyleTest {
                 .shadowColor(3).shadowOffsetX(-1).shadowOffsetY(2).build();
         UiComponent<Integer> child = local -> {
             assertEquals(24, local.width());
-            return new Node.Image<>("pic", 5, 5);
+            return Node.image("pic", 5, 5, Text.plain("pic"));
         };
-        var drawing = Drawing.record(Node.row(0, Node.box(s, child), new Node.Image<>("next", 3, 26)), scope, 26);
+        var drawing = Drawing.record(Node.row(0, Node.box(s, child), Node.image("next", 3, 26, Text.plain("next"))), scope, 26);
         assertEquals(26, drawing.height());
         assertEquals(new DrawCommand.Box(new Rect(5, 2, 25, 20), s), drawing.commands().getFirst());
         assertEquals(new DrawCommand.Image("pic", new Rect(9, 3, 5, 5)), drawing.commands().get(1));
         assertEquals(new DrawCommand.Image("next", new Rect(33, 0, 3, 26)), drawing.commands().getLast());
-        var full = Drawing.record(Node.box(s, new Node.Space<>(24, 21)), scope, 40);
+        var full = Drawing.record(Node.box(s, Node.space(24, 21)), scope, 40);
         assertEquals(31, full.height());
         assertEquals(new Rect(5, 2, 30, 25), ((DrawCommand.Box)full.commands().getFirst()).rect());
-        for (var childSize : List.of(new Node.Space<>(25, 1), new Node.Space<>(1, 22))) {
+        for (var childSize : List.of(Node.space(25, 1), Node.space(1, 22))) {
             assertThrows(IllegalArgumentException.class, () -> Drawing.record(Node.box(s, childSize), scope, 40));
         }
     }
@@ -78,7 +79,7 @@ class StyleTest {
         for (var s : List.of(Style.builder().minWidth(61), Style.builder().minHeight(41),
                 Style.builder().margin(Integer.MAX_VALUE), Style.builder().paddingLeft(61))) {
             assertThrows(IllegalArgumentException.class,
-                    () -> Drawing.record(Node.box(s.build(), new Node.Space<>(0, 0)), scope, 40));
+                    () -> Drawing.record(Node.box(s.build(), Node.space(0, 0)), scope, 40));
         }
     }
 

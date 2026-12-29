@@ -2,10 +2,13 @@ package com.ultikits.ultitools.ui;
 
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.layout.FormPage;
+import com.ultikits.ultitools.ui.layout.LayoutChecks;
 import com.ultikits.ultitools.ui.layout.Node;
 import com.ultikits.ultitools.ui.layout.Theme;
 import java.time.Duration;
 import java.util.Objects;
+import lombok.EqualsAndHashCode;
+import lombok.ToString;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
@@ -22,43 +25,81 @@ import org.jetbrains.annotations.Nullable;
  * }</pre>
  * @since 7.15.0 */
 @ApiStatus.Experimental
-public record Layout<A>(Text title, Node<A> root, @Nullable Node<A> footer, @Nullable Theme explicitTheme,
-                        Appearance appearance, @Nullable UiIntent<? extends A> fallback,
-                        @Nullable String backgroundImage, Duration fadeIn, boolean contentFill) implements UiIntent<A> {
+@EqualsAndHashCode
+@ToString
+public final class Layout<A> implements UiIntent<A> {
+    private final Text title;
+    private final Node<A> root;
+    private final @Nullable Node<A> footer;
+    private final @Nullable Theme theme;
+    private final Appearance appearance;
+    private final @Nullable UiIntent<? extends A> fallback;
+    private final @Nullable String backgroundImage;
+    private final Duration fadeIn;
+    private final boolean contentFill;
+
     /** Width of the content area in interface pixels.
      * @since 7.15.0 */
     @ApiStatus.Experimental
-    public static final int CONTENT_WIDTH = 288;
+    public static int contentWidth() { return 288; }
     /** Includes the footer in both modes and the title in PANEL mode only.
      * @since 7.15.0 */
     @ApiStatus.Experimental
-    public static final int CONTENT_HEIGHT = 162;
+    public static int contentHeight() { return 162; }
 
-    /** @since 7.15.0 */
-    @ApiStatus.Experimental
-    public Layout {
+    private Layout(Builder<A> builder) {
+        title = builder.title;
+        root = builder.root;
+        footer = builder.footer;
+        theme = builder.theme;
+        appearance = builder.appearance;
+        fallback = builder.fallback;
+        backgroundImage = builder.backgroundImage;
+        contentFill = builder.contentFill;
         Objects.requireNonNull(title, "title");
-        Objects.requireNonNull(root, "root");
-        if (fallback instanceof Layout<?> || fallback instanceof Grid) {
-            throw new IllegalArgumentException("Layout fallback cannot open another layout or grid. Use Choice, Confirm, Notice or Form.");
-        }
         Objects.requireNonNull(appearance, "appearance");
-        Objects.requireNonNull(fadeIn, "fadeIn");
-        if (fadeIn.isNegative() || fadeIn.compareTo(Duration.ofMillis(400)) > 0) {
+        if (builder.fadeIn.isNegative() || builder.fadeIn.compareTo(Duration.ofMillis(400)) > 0) {
             throw new IllegalArgumentException("fadeIn must be between 0 and 400 ms");
         }
-        if (!contentFill) {
-            if (root instanceof FormPage<?>) throw new IllegalArgumentException("FormPage requires contentFill(true)");
-            // The fade uses an opaque copy of the plate color.
-            fadeIn = Duration.ZERO;
+        if (!contentFill && root instanceof FormPage<?>) {
+            throw new IllegalArgumentException("FormPage requires contentFill(true)");
         }
+        fadeIn = contentFill ? builder.fadeIn : Duration.ZERO;
+    }
+
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental public Text title() { return title; }
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental public Node<A> root() { return root; }
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental public @Nullable Node<A> footer() { return footer; }
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental @Override public @Nullable Theme explicitTheme() { return theme; }
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental public Appearance appearance() { return appearance; }
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental public @Nullable UiIntent<? extends A> fallback() { return fallback; }
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental public @Nullable String backgroundImage() { return backgroundImage; }
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental public Duration fadeIn() { return fadeIn; }
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental public boolean contentFill() { return contentFill; }
+
+    /** Copies all page settings for a new immutable view.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public Builder<A> toBuilder() {
+        var copy = Layout.<A>builder(title).root(root).footer(footer).appearance(appearance)
+                .fallback(fallback).backgroundImage(backgroundImage).fadeIn(fadeIn).contentFill(contentFill);
+        return theme == null ? copy : copy.theme(theme);
     }
 
     /** Returns the declared theme or the light default for a standalone drawing.
      * During display an unset theme uses the server palette if configured.
      * @since 7.15.0 */
     @ApiStatus.Experimental
-    public Theme theme() { return explicitTheme == null ? Theme.LIGHT : explicitTheme; }
+    public Theme theme() { return theme == null ? Theme.LIGHT : theme; }
 
     /** Future releases may add values. Include a {@code default} branch in switches.
      * @since 7.15.0 */
@@ -101,13 +142,23 @@ public record Layout<A>(Text title, Node<A> root, @Nullable Node<A> footer, @Nul
          * through {@code UiComponent.buildPlain}. Supply a Choice, Confirm, Notice or Form.
          * @since 7.15.0 */
         @ApiStatus.Experimental
-        public Builder<A> fallback(UiIntent<? extends A> value) { fallback = value; return this; }
+        public Builder<A> fallback(@Nullable UiIntent<? extends A> value) {
+            if (value instanceof Layout<?> || value instanceof Grid) {
+                throw new IllegalArgumentException("Layout fallback cannot open another layout or grid. Use Choice, Confirm, Notice or Form.");
+            }
+            fallback = value;
+            return this;
+        }
         /** Decorative image behind the page. It takes no layout space.
          * Use the file stem in {@code dialog-images/background}, e.g. {@code clouds} for
          * {@code clouds.png}. IDs match {@code [a-z0-9_-]{1,48}}.
          * @since 7.15.0 */
         @ApiStatus.Experimental
-        public Builder<A> backgroundImage(String id) { backgroundImage = id; return this; }
+        public Builder<A> backgroundImage(@Nullable String id) {
+            if (id != null) LayoutChecks.imageName(id, "backgroundImage");
+            backgroundImage = id;
+            return this;
+        }
         /** Draw the content plate, including the panel border. Defaults to true.
          * Disable it to see a background image through gaps in either appearance.
          * FULL still paints the screen in the theme background color behind the image.
@@ -133,7 +184,7 @@ public record Layout<A>(Text title, Node<A> root, @Nullable Node<A> footer, @Nul
         @ApiStatus.Experimental
         public Layout<A> build() {
             if (root == null) { throw new IllegalStateException("Layout requires a root"); }
-            return new Layout<>(title, root, footer, theme, appearance, fallback, backgroundImage, fadeIn, contentFill);
+            return new Layout<>(this);
         }
     }
 }

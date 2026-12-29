@@ -240,18 +240,19 @@ public final class DialogBackend implements UiBackend {
             try { return scope.measure().width(line,size); }
             catch (LayoutFonts.Unmeasurable unsupported) { return line.stream().mapToInt(r -> r.text().codePointCount(0,r.text().length())).sum() * (size.pixels()+1); }
         };
-        return new Prepared<>(layout,new BuildScope(scope.theme(),scope.width(),scope.locale(),plain,scope.resolve()),null,null,null,null);
+        return new Prepared<>(layout,BuildScope.of(scope.theme(),scope.width(),scope.locale(),plain,scope.resolve()),null,null,null,null);
     }
 
     private <A> Layout<A> displayLayout(Layout<A> original, DialogMapper.Retry retry, boolean packed) {
-        var root = original.root();
-        if (root instanceof FormPage<A> form && retry != null && retry.error() != null) {
-            root = form.withError(retry.error());
+        var layout = original;
+        if (packed && original.explicitTheme() == null) {
+            var defaults = defaultTheme();
+            if (!Theme.LIGHT.equals(defaults)) layout = original.toBuilder().theme(defaults).build();
         }
-        var theme = packed && original.explicitTheme() == null ? defaultTheme() : original.theme();
-        if (root == original.root() && theme == original.theme()) return original;
-        return new Layout<>(original.title(), root, original.footer(), theme, original.appearance(),
-                original.fallback(), original.backgroundImage(), original.fadeIn(), original.contentFill());
+        if (original.root() instanceof FormPage<A> form && retry != null && retry.error() != null) {
+            return layout.toBuilder().root(form.withError(retry.error())).build();
+        }
+        return layout;
     }
 
     private BuildScope layoutScope(Layout<?> layout, Player viewer, boolean smooth) {
@@ -260,7 +261,7 @@ public final class DialogBackend implements UiBackend {
         var locale = messages instanceof ModuleMessages catalog ? catalog.resolvedLocale(viewer) : viewer.locale();
         Function<Text,Component> resolve = messages instanceof ModuleMessages
                 ? text -> messages.render(text, locale) : text -> messages.render(text, viewer);
-        return new BuildScope(layout.theme(), Layout.CONTENT_WIDTH, locale, measure, resolve);
+        return BuildScope.of(layout.theme(), Layout.contentWidth(), locale, measure, resolve);
     }
 
     private <A> Prepared<A> preparePacked(UiSession<?> session, Player viewer, Layout<A> original,

@@ -5,6 +5,7 @@ import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.dialog.*;
 import com.ultikits.ultitools.ui.layout.FormPage;
 import com.ultikits.ultitools.ui.layout.Node;
+import com.ultikits.ultitools.ui.layout.Theme;
 import com.ultikits.ultitools.ui.dialog.panel.PanelDelivery;
 import com.ultikits.ultitools.ui.dialog.panel.PanelMotion;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
@@ -106,7 +107,7 @@ class FormPageSessionTest implements DialogPresenter.Capture {
             return r.get(note) + r.get(gift);
         });
         if (full) builder.appearance(Layout.Appearance.FULL);
-        if (oversized) builder.header(new Node.Space<>(300, 8), 8);
+        if (oversized) builder.header(Node.space(300, 8), 8);
         var session = UiPage.of(0).view(i -> repeat ? FormPage.of(form, r -> r.get(note) + r.get(gift))
                 .below(i < 5 ? "plus" : "different", com.ultikits.ultitools.ui.layout.Controls.toggle(title, i % 2 == 0, _ -> i.toString())).build() : builder.build()).on((i, a) -> {
             actions.add(a);
@@ -173,6 +174,7 @@ class FormPageSessionTest implements DialogPresenter.Capture {
         var delivery = mock(PanelDelivery.class);
         when(delivery.motion()).thenReturn(mock(PanelMotion.class));
         when(delivery.ready(viewer)).thenReturn(true);
+        when(delivery.componentTheme()).thenReturn(Theme.LIGHT);
         doAnswer(call -> {
             show(viewer, call.getArgument(1), call.getArgument(2));
             return null;

@@ -120,7 +120,7 @@ public final class TreeList<A> implements DataComponent<A, TreeList.Piece, TreeL
                     : Text.literal(Component.text(prefix).append(scope.resolve().apply(label)));
             if (plain) {
                 Node<A> text = Node.text(name);
-                nodes.add(entry.action() == null ? text : new Node.Target<>(name, entry.action(), null, entry.id(), text));
+                nodes.add(entry.action() == null ? text : Node.target(name, entry.action(), text).key(entry.id()));
             } else {
                 int index = nodes.size();
                 UiComponent<A> item = local -> packedRow(local, parts, row, index, chosen, marker, label, name);
@@ -164,15 +164,15 @@ public final class TreeList<A> implements DataComponent<A, TreeList.Piece, TreeL
         boolean clipped = scope.width(label, font, bold) > available;
         Text visible = clipped ? shorten(scope, label, font, bold, available) : label;
         var text = parts.resolvedPart(Piece.LABEL, state, state.enabled(), style,
-                new Node.Label<>(visible, null, null, null, Node.Overflow.ELLIPSIS));
+                Node.<A>text(visible).overflow(Node.Overflow.ELLIPSIS));
         nodes.put(Piece.LABEL, text);
         line.add(Node.fill(text));
         var body = parts.resolvedPart(Piece.ROW, state, state.enabled(), frame, Node.row(0, line));
         nodes.put(Piece.ROW, body);
         var child = parts.arrange(scope, state, state.clickable(), nodes,
                 inner -> parts.resolvedPart(Piece.ROW, state, state.clickable(), frame, inner), () -> body);
-        return !state.enabled() && !clipped ? child
-                : new Node.Target<>(name, row.entry.action(), clipped ? name : null, row.entry.id(), child);
+        if (!state.enabled()) return clipped ? Node.hover(name, name, child).key(row.entry.id()) : child;
+        return Node.target(name, row.entry.action(), child).hint(clipped ? name : null).key(row.entry.id());
     }
 
     private Style rowStyle(BuildScope scope, PartComponent<A, Piece, ItemState<Entry<?>>> parts,

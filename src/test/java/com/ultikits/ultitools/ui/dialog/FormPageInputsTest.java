@@ -44,7 +44,7 @@ class FormPageInputsTest {
         var model = new DialogModel(label,List.of(),List.of(new DialogModel.Range("i0",label,1,10,1,3),
                 new DialogModel.Text("i1",label,"",20,lines)),List.of(submit),leave,DialogModel.Kind.MULTI_ACTION,true);
         var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,LayoutSprites.INSTANCE,false);
-        var scope = new BuildScope(Theme.LIGHT,288,java.util.Locale.ENGLISH,LayoutFonts.INSTANCE,
+        var scope = BuildScope.of(Theme.LIGHT,288,java.util.Locale.ENGLISH,LayoutFonts.INSTANCE,
                 t -> ((Text.Literal)t).component());
         assertThrows(IllegalArgumentException.class,() -> FormPage.of(form,r -> r).width(note,110));
         assertThrows(IllegalArgumentException.class,() -> FormPage.of(form,r -> r).width(qty,194));
@@ -82,7 +82,7 @@ class FormPageInputsTest {
         org.mockito.Mockito.when(messages.render(org.mockito.ArgumentMatchers.any(Text.class),
                 org.mockito.ArgumentMatchers.eq(viewer))).thenReturn(label);
         var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,LayoutSprites.INSTANCE,false);
-        var scope = new BuildScope(Theme.LIGHT,288,java.util.Locale.ENGLISH,LayoutFonts.INSTANCE,
+        var scope = BuildScope.of(Theme.LIGHT,288,java.util.Locale.ENGLISH,LayoutFonts.INSTANCE,
                 _ -> label);
         record Case(String font, FormInput<?>... fields) {}
         for (var test : List.of(new Case("38_48",memo,post), new Case("56_66",post,memo),
@@ -121,7 +121,7 @@ class FormPageInputsTest {
         var action = new PanelLayout.Action(title,null,submit.role(),108);
         var exit = new PanelLayout.Action(title,null,leave.role(),108);
         var page = new PanelLayout.Page(title,title,300,List.of(action),exit,1,true,false);
-        var scope = new BuildScope(Theme.LIGHT,288,java.util.Locale.ENGLISH,LayoutFonts.INSTANCE,
+        var scope = BuildScope.of(Theme.LIGHT,288,java.util.Locale.ENGLISH,LayoutFonts.INSTANCE,
                 t -> ((Text.Literal)t).component());
         var renderer = new LayoutRenderer(LayoutFonts.INSTANCE, LayoutSprites.INSTANCE,false);
         for (String text : List.of("配送通知".repeat(30),"Delivery ".repeat(30))) {

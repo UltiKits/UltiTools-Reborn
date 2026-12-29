@@ -255,20 +255,20 @@ public final class DatePicker<A> implements DataComponent<A, DatePicker.Piece, L
             }
             var item = cells.get(i);
             Style s = item.style;
-            layers.add(new Node.At<>(x + s.marginLeft(), y + s.marginTop(), item.node));
+            layers.add(Node.at(x + s.marginLeft(), y + s.marginTop(), item.node));
             x += s.marginLeft() + s.width() + s.marginRight();
             bottom = Math.max(bottom, y + s.marginTop() + s.height() + s.marginBottom());
         }
-        return new Node.Stack<>(scope.width(), bottom, layers);
+        return Node.stack(scope.width(), bottom, layers);
     }
 
     private Cell<A> cell(BuildScope scope, PartComponent<A, Piece, ItemState<LocalDate>> parts, Piece piece,
                          ItemState<LocalDate> state, String value, Style.Builder defaults) {
         Style style = parts.resolve(scope, piece, state, defaults.build());
-        Node<A> label = new Node.Label<>(Text.plain(value), style.fontSize(), style.textColor(), style.bold(), Node.Overflow.ELLIPSIS);
+        Node<A> label = Node.<A>text(Text.plain(value)).size(style.fontSize()).color(style.textColor()).bold(style.bold()).overflow(Node.Overflow.ELLIPSIS);
         Node<A> node = parts.resolvedPart(piece, state, state.enabled(), style.toBuilder().margin(0).fontSize(null).textColor(null).bold(null).build(),
-                new Node.Align<>(Alignment.CENTER, Alignment.CENTER, label));
-        return new Cell<>(new Node.Stack<>(style.width(), style.height(), List.of(new Node.At<>(0, 0, node))), style);
+                Node.align(Alignment.CENTER, Alignment.CENTER, label));
+        return new Cell<>(Node.stack(style.width(), style.height(), List.of(Node.at(0, 0, node))), style);
     }
 
     private Cell<A> arrow(BuildScope scope, PartComponent<A, Piece, ItemState<LocalDate>> parts,
@@ -285,7 +285,7 @@ public final class DatePicker<A> implements DataComponent<A, DatePicker.Piece, L
 
     private Node<A> target(String name, A action, Node<A> child) {
         Text text = Text.plain(name);
-        return new Node.Target<>(text, Objects.requireNonNull(action), text, null, child);
+        return Node.target(text, Objects.requireNonNull(action), child).hint(text);
     }
 
     /** Show one week clipped to the month, with links across both week and month boundaries.

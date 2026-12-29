@@ -44,17 +44,17 @@ public record ProgressBar<A>(double fraction) implements DataComponent<A, Progre
         var track = parts.resolve(scope, Piece.TRACK, state, strip(scope.width(), 6, scope.theme().border()));
         int filled = pixels(fraction, track.width());
         var nodes = new java.util.EnumMap<Piece, Node<A>>(Piece.class);
-        nodes.put(Piece.TRACK, parts.resolvedPart(Piece.TRACK, state, true, track, new Node.Space<>(0, 0)));
+        nodes.put(Piece.TRACK, parts.resolvedPart(Piece.TRACK, state, true, track, Node.space(0, 0)));
         if (filled > 0) {
             var fill = parts.resolve(scope, Piece.FILL, state, strip(filled, track.height(), scope.theme().accent()));
             if (fill.width() == filled) fill = fill.toBuilder().width(Math.max(0, filled - fill.marginLeft() - fill.marginRight())).build();
-            nodes.put(Piece.FILL, parts.resolvedPart(Piece.FILL, state, true, fill, new Node.Space<>(0, 0)));
+            nodes.put(Piece.FILL, parts.resolvedPart(Piece.FILL, state, true, fill, Node.space(0, 0)));
         }
         return parts.arrange(scope, state, true, nodes, () -> {
             List<Node.At<A>> layers = new ArrayList<>();
-            layers.add(new Node.At<>(0, 0, nodes.get(Piece.TRACK)));
-            if (filled > 0) layers.add(new Node.At<>(track.marginLeft(), track.marginTop(), nodes.get(Piece.FILL)));
-            return new Node.Stack<>(track.width() + track.marginLeft() + track.marginRight(),
+            layers.add(Node.at(0, 0, nodes.get(Piece.TRACK)));
+            if (filled > 0) layers.add(Node.at(track.marginLeft(), track.marginTop(), nodes.get(Piece.FILL)));
+            return Node.stack(track.width() + track.marginLeft() + track.marginRight(),
                     track.height() + track.marginTop() + track.marginBottom(), layers);
         });
     }

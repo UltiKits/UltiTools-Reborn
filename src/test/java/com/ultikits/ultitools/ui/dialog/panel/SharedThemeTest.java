@@ -115,10 +115,11 @@ class SharedThemeTest {
         var form = Form.builder(TITLE).input(FIELD);
         var implicit = FormPage.of(form.build(), r -> 1).build();
         assertThat(implicit.explicitTheme()).isNull();
+        assertThat(implicit.toBuilder().build().explicitTheme()).isNull();
         assertThat(implicit.theme()).isSameAs(Theme.LIGHT);
         var builder = FormPage.of(form.theme(Theme.DARK).build(), r -> 1);
         assertThat(builder.build().explicitTheme()).isSameAs(Theme.DARK);
-        assertThat(builder.theme(Theme.LIGHT).build().explicitTheme()).isSameAs(Theme.LIGHT);
+        assertThat(builder.theme(Theme.LIGHT).build().toBuilder().build().explicitTheme()).isSameAs(Theme.LIGHT);
     }
 
     @Test void colorAliasesOnlyFillMissingComponentKeys() {

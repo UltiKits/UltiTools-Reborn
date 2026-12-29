@@ -44,7 +44,7 @@ public record Skeleton<A>(Text label, int width) implements DataComponent<A, Ske
                         if (local.width() < 8 || local.width() > 288)
                             throw new IllegalArgumentException("Skeleton.SHIMMER content width must be in [8, 288]");
                         return Shape.shimmer().width(local.width()).height(height)
-                                .color(Objects.requireNonNullElse(style.textColor(), scope.theme().muted())).build();
+                                .fill(Objects.requireNonNullElse(style.textColor(), scope.theme().muted())).build();
                     };
                     var node = parts.resolvedPart(Piece.SHIMMER, state, true, style, animation);
                     return parts.arrange(scope, state, true, java.util.Map.of(Piece.SHIMMER, node), () -> node);

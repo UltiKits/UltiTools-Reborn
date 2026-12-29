@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ShapeTest {
-    private static final BuildScope SCOPE = new BuildScope(Theme.LIGHT, 288, Locale.US,
+    private static final BuildScope SCOPE = BuildScope.of(Theme.LIGHT, 288, Locale.US,
             (runs, f) -> runs.size(), t -> ((Text.Literal)t).component());
 
     private List<DrawCommand> draw(Node<?> node) {
@@ -17,16 +17,16 @@ class ShapeTest {
 
     @Test void externalPlotsMatchBuiltInGraphics() {
         var data = List.of(new Chart.Entry(Text.plain("A"), 1, 123), new Chart.Entry(Text.plain("B"), 3, 42));
-        Node<Object> line = new Node.Stack<>(170, 74, List.of(
-                new Node.At<>(0, 0, Shape.polyline().width(170).height(74).color(SCOPE.theme().accent())
+        Node<Object> line = Node.stack(170, 74, List.of(
+                Node.at(0, 0, Shape.polyline().width(170).height(74).color(SCOPE.theme().accent())
                         .point(2, 54).point(150, 2).build()),
-                new Node.At<>(0, 52, Shape.circle().size(4).color(123).build()),
-                new Node.At<>(148, 0, Shape.circle().size(4).color(42).build())));
+                Node.at(0, 52, Shape.circle().size(4).fill(123).build()),
+                Node.at(148, 0, Shape.circle().size(4).fill(42).build())));
         assertEquals(draw(line), draw(Chart.line(data)).stream().filter(DrawCommand.Sprite.class::isInstance).toList());
         for (boolean ring : List.of(false, true)) {
-            Node<Object> plot = new Node.Stack<>(64, 64, List.of(
-                    new Node.At<>(0, 0, (ring ? Shape.ring() : Shape.sector()).start(90).sweep(270).color(42).build()),
-                    new Node.At<>(0, 0, (ring ? Shape.ring() : Shape.sector()).sweep(90).color(123).build())));
+            Node<Object> plot = Node.stack(64, 64, List.of(
+                    Node.at(0, 0, (ring ? Shape.ring() : Shape.sector()).start(90).sweep(270).fill(42).build()),
+                    Node.at(0, 0, (ring ? Shape.ring() : Shape.sector()).sweep(90).fill(123).build())));
             var chart = ring ? Chart.ring(data) : Chart.pie(data);
             assertEquals(draw(plot), draw(chart).stream()
                     .filter(c -> c instanceof DrawCommand.Sprite s && s.rect().width() == 64).toList());
@@ -35,12 +35,12 @@ class ShapeTest {
 
     @Test void loading() {
         var name = Text.plain("Loading");
-        assertEquals(draw(new Spinner<>(name)), draw(Shape.spinner().color(SCOPE.theme().accent()).build()));
-        assertEquals(draw(new Skeleton<>(name)), draw(Shape.shimmer().width(64).color(SCOPE.theme().muted()).build()));
+        assertEquals(draw(new Spinner<>(name)), draw(Shape.spinner().fill(SCOPE.theme().accent()).build()));
+        assertEquals(draw(new Skeleton<>(name)), draw(Shape.shimmer().width(64).fill(SCOPE.theme().muted()).build()));
     }
 
     @Test void shapesAndBounds() {
-        var builder = Shape.rectangle().width(16).height(10).color(123);
+        var builder = Shape.rectangle().width(16).height(10).fill(123);
         Shape<String> square = builder.build();
         var rounded = builder.radius(3).build();
         assertEquals(0, assertInstanceOf(DrawCommand.Box.class, draw(square).getFirst()).topLeftRadius());

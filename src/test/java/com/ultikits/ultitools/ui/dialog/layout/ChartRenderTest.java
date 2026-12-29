@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ChartRenderTest {
     private final LayoutSprites sprites = LayoutSprites.INSTANCE;
-    private final BuildScope scope = new BuildScope(Theme.LIGHT,288,Locale.ENGLISH,LayoutFonts.INSTANCE,
+    private final BuildScope scope = BuildScope.of(Theme.LIGHT,288,Locale.ENGLISH,LayoutFonts.INSTANCE,
             t -> ((Text.Literal)t).component());
 
     @Test void lineMarkersAndSegmentsKeepTheirPositions() {
@@ -25,7 +25,7 @@ class ChartRenderTest {
                 var chart = line(random.ints(count,-50,51).toArray());
                 for (int dy=0; dy<9; dy++) {
                     int width = List.of(170,212,288).get(dy%3);
-                    check(new Node.Stack<>(width,74+dy,List.of(new Node.At<>(0,dy,chart))));
+                    check(Node.stack(width,74+dy,List.of(Node.at(0,dy,chart))));
                 }
             }
         }

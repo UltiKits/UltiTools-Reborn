@@ -19,7 +19,7 @@ import org.jetbrains.annotations.Nullable;
  * Node<String> themes = SelectCard.list(List.of(day, night));
  * var avatar = com.ultikits.ultitools.ui.UiIcon.head(java.util.UUID.randomUUID());
  * var friend = SelectCard.of(Text.plain("Alex"), "profile").detail(Text.plain("Building"))
- *         .leading(new Node.Icon<>(avatar, 16)).trailing(Node.text(Text.plain("Online")));
+ *         .leading(Node.icon(avatar, 16)).trailing(Node.text(Text.plain("Online")));
  * }</pre>
  * @since 7.15.0
  */
@@ -133,13 +133,13 @@ public final class SelectCard<A> implements DataComponent<A, SelectCard.Piece, T
         var nodes = new java.util.EnumMap<Piece, Node<A>>(Piece.class);
         var label = parts.part(Piece.LABEL, state, state.enabled(), Style.builder().textColor(ink)
                 .fontSize(FontSize.BODY).bold(selected).build(),
-                new Node.Label<>(name, null, null, null, Node.Overflow.ELLIPSIS));
+                Node.<A>text(name).overflow(Node.Overflow.ELLIPSIS));
         nodes.put(Piece.LABEL, label);
         Node<A> text = label;
         if (detail != null) {
             var info = parts.part(Piece.DETAIL, state, state.enabled(), Style.builder().marginTop(2)
                     .fontSize(FontSize.SMALL).textColor(theme.muted()).bold(false).build(),
-                    new Node.Label<>(detail, null, null, null, Node.Overflow.ELLIPSIS));
+                    Node.<A>text(detail).overflow(Node.Overflow.ELLIPSIS));
             nodes.put(Piece.DETAIL, info);
             text = Node.column(0, label, info);
         }
@@ -212,6 +212,7 @@ public final class SelectCard<A> implements DataComponent<A, SelectCard.Piece, T
     }
 
     Node<A> target(Node<A> content) {
-        return action == null && hint == null ? content : new Node.Target<>(name, action, hint, key, content);
+        if (action == null) return hint == null ? content : Node.hover(name, hint, content).key(key);
+        return Node.target(name, action, content).hint(hint).key(key);
     }
 }
