@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.ui.layout;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.BiFunction;
@@ -20,6 +21,8 @@ import org.jetbrains.annotations.ApiStatus;
 @ApiStatus.Experimental
 public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements UiComponent<A> {
     private final BiFunction<BuildScope, Parts<A, P>, Node<A>> layout;
+    private final boolean repeated;
+    private final BiFunction<BuildScope, List<Node<A>>, Node<A>> items;
     private final String name;
     private final BiFunction<BuildScope, PartComponent<A, P, S>, Node<A>> packed;
     private final Function<BuildScope, Node<A>> plain;
@@ -28,6 +31,8 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
 
     private PartComponent(Builder<A, P, S> b) {
         name = b.name;
+        repeated = b.repeated;
+        items = b.items;
         layout = b.layout;
         packed = Objects.requireNonNull(b.packed, "packed");
         plain = Objects.requireNonNull(b.plain, "plain");
@@ -46,6 +51,12 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
     @ApiStatus.Experimental
     public static final class Builder<A, P extends Enum<P> & Part<S>, S> {
         private final String name;
+        private boolean repeated;
+        private BiFunction<BuildScope, List<Node<A>>, Node<A>> items;
+
+        /** Enables items for components calling arrangeItems from their packed builder.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental public Builder<A, P, S> repeated() { repeated = true; return this; }
         private BiFunction<BuildScope, PartComponent<A, P, S>, Node<A>> packed;
         private Function<BuildScope, Node<A>> plain;
         private final Map<P, BiFunction<Style.Builder, S, Style.Builder>> styles = new HashMap<>();
@@ -76,6 +87,8 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
     private Builder<A, P, S> copy() {
         var b = PartComponent.<A, P, S>builder(name).packed(packed).plain(plain);
         b.layout = layout;
+        b.repeated = repeated;
+        b.items = items;
         b.styles.putAll(styles);
         b.replacements.putAll(replacements);
         return b;
@@ -158,7 +171,28 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
         @ApiStatus.Experimental Node<A> get(P part);
     }
 
+    /** Arranges styled, action-bound nodes in source order. Wrap children in Node.fill for equal row widths.
+     * Example: {@code Controls.tabs(names, 0, i -> i).items((scope, nodes) -> Node.column(4, nodes))}.
+     * @throws IllegalArgumentException if this component has no repeated items
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public PartComponent<A, P, S> items(BiFunction<BuildScope, List<Node<A>>, Node<A>> change) {
+        if (!repeated) throw new IllegalArgumentException(name + " has no repeated items");
+        var b = copy();
+        b.items = Objects.requireNonNull(change);
+        return b.build();
+    }
+
+    /** Component authors pass styled items with actions attached, before default spacing or fill.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public Node<A> arrangeItems(BuildScope scope, List<Node<A>> nodes, java.util.function.Supplier<Node<A>> defaults) {
+        return items == null ? defaults.get() : items.apply(scope, List.copyOf(nodes));
+    }
+
     /** Rearranges or omits parts inside the component's action boundary.
+     * Tabs and radio apply layout per choice. Quantity bars apply it to the entire bar,
+     * with CELL containing the result of items. Use items to arrange the choices or cells.
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public PartComponent<A, P, S> layout(BiFunction<BuildScope, Parts<A, P>, Node<A>> change) {
@@ -181,7 +215,7 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public boolean customized(BuildScope scope, Class<P> type) {
-        return layout != null || !styles.isEmpty() || !replacements.isEmpty() || scope.theme().styles(type);
+        return items != null || layout != null || !styles.isEmpty() || !replacements.isEmpty() || scope.theme().styles(type);
     }
 
     private static final Style EMPTY = Style.builder().build();
