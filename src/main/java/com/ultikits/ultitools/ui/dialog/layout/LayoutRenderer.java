@@ -38,6 +38,12 @@ public final class LayoutRenderer {
 
     private final Set<Component> clipped = new LinkedHashSet<>();
 
+    /** Simple forms have no interactive header. Its passive hits carry the original shortened text. */
+    public void collectClippedLabels(Drawing<?> drawing, BuildScope scope) {
+        for (var command : drawing.commands())
+            if (command instanceof Hit hit && hit.hint() != null) clipped.add(scope.resolve().apply(hit.hint()));
+    }
+
     public List<Component> takeClippedLabels() {
         var result = List.copyOf(clipped);
         clipped.clear();
@@ -475,6 +481,7 @@ public final class LayoutRenderer {
         var local = BuildScope.of(scope.theme(),width,scope.locale(),fonts,t -> ((Text.Literal)t).component());
         var node = Node.text(local.singleLine(Text.literal(value))).size(size).color(color).bold(true).overflow(Node.Overflow.ELLIPSIS);
         var label = Drawing.record(node,local,size.pixels());
+        collectClippedLabels(label,local);
         for (var c : label.commands()) if (c instanceof Line line) {
             int w = fonts.width(line.runs(),size);
             text(row,new Line(line.runs(),144-w/2,0,size),dy);

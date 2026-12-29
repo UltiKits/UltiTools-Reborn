@@ -6,6 +6,8 @@ import com.ultikits.ultitools.ui.dialog.*;
 import com.ultikits.ultitools.ui.dialog.panel.PanelDelivery;
 import com.ultikits.ultitools.ui.layout.Theme;
 import com.ultikits.ultitools.ui.layout.Node;
+import com.ultikits.ultitools.ui.layout.FormPart;
+import net.kyori.adventure.text.format.TextDecoration;
 import io.papermc.paper.dialog.DialogResponseView;
 import java.util.List;
 import java.util.Map;
@@ -34,6 +36,7 @@ class SimpleFormPanelTest {
     private final Messages messages = mock(Messages.class);
     private final RuntimeFixture fixture = new RuntimeFixture();
     private final UiService service = fixture.service("Forms");
+    private final Logger logger = mock(Logger.class);
     private Player viewer;
     private DialogModel shown;
     private DialogTicket ticket;
@@ -58,7 +61,7 @@ class SimpleFormPanelTest {
                 capture(call.getArgument(1),call.getArgument(2),false);
             return null;
         }));
-        fixture.register(ClockedDialogs.create(messages, delivery, mock(Logger.class), service.owner(), () -> now));
+        fixture.register(ClockedDialogs.create(messages, delivery, logger, service.owner(), () -> now));
     }
 
     private void capture(DialogModel model, DialogTicket current, boolean panel) {
@@ -158,6 +161,7 @@ class SimpleFormPanelTest {
 
     @ParameterizedTest @ValueSource(booleans={true,false})
     void validationKeepsDraftEvenWhenPackDisappears(boolean lost) {
+        when(delivery.formTheme()).thenReturn(PanelTheme.read(Map.of("danger-status","#ffd0d0"), ignored -> {}).formTheme());
         var session = open(Form.builder(title).input(note).input(gift)
                 .check(note,s -> s.equals("ok"),Text.plain("Try again")).build());
         assertThat(packed).isTrue();
@@ -169,7 +173,7 @@ class SimpleFormPanelTest {
         if (lost) {
             assertThat(((DialogModel.Toggle)shown.inputs().getLast()).initial()).isFalse();
             assertThat(shown.status()).isEqualTo(Component.text("Try again"));
-        } else assertThat(body()).contains("Try again");
+        } else assertThat(body()).contains("Try again").containsIgnoringCase("#ffd0d0");
         submit("ok");
         assertThat(session.result().toCompletableFuture().getNow(null).value().get(note)).isEqualTo("ok");
     }
@@ -207,10 +211,50 @@ class SimpleFormPanelTest {
         assertThat(PaperDialogPresenter.body(shown)).extracting(Component::color).containsExactly(ink,ink,ink);
     }
 
-    @ParameterizedTest @ValueSource(strings={"no-pack","five","label","body","translation","wide"})
+    @Test void longCancelStaysNative() {
+        var form = Form.builder(title).input(note).build();
+        var label = Text.plain("Cancel this order and return to the menu");
+        UiPage.of(false).<FormResponse>view(next -> form).on((next, answer) -> UiPage.next(true))
+                .labels(UiPage.Labels.DEFAULT.withCancel(label)).show(service,viewer);
+        fixture.advanceTicks(2);
+        assertThat(packed).isFalse();
+        assertThat(shown.exit().label()).isEqualTo(messages.render(label, viewer));
+    }
+
+    @ParameterizedTest @ValueSource(booleans={true,false})
+    void choiceDetailsSurviveStyling(boolean styled) {
+        var theme = styled ? Theme.LIGHT.toBuilder().style(FormPart.CHOICE,(s,state) -> s.radius(2)).build() : Theme.LIGHT;
+        var choice = ChoiceOption.builder(1,title).detail(Text.plain("5g")).build();
+        open(Form.builder(title).theme(theme).input(ChoiceInput.of("mode",title,List.of(choice,ChoiceOption.of(2,title)),1)).build());
+        assertThat(packed).isTrue();
+        var option = ((DialogModel.Single)shown.inputs().getFirst()).options().getFirst();
+        assertThat(GsonComponentSerializer.gson().serialize(option.display())).contains("5g");
+    }
+
+    @ParameterizedTest @ValueSource(booleans={true,false})
+    void callbackFailureReportsPartOnceAndKeepsFormOpen(boolean style) {
+        for (int i=0;i<2;i++) {
+            String message = "attempt " + i;
+            var builder = Theme.LIGHT.toBuilder();
+            if (style) builder.style(FormPart.LABEL,(s,state) -> { throw new IllegalStateException(message); });
+            else builder.render(FormPart.LABEL,ctx -> { throw new NoSuchMethodError(message); });
+            shown = null;
+            open(Form.builder(title).theme(builder.build()).input(note).build());
+            assertThat(packed).isFalse();
+        }
+        verify(logger).warning(contains("LABEL"));
+    }
+
+    @ParameterizedTest @ValueSource(strings={"title","submit","option","STRIKETHROUGH","UNDERLINED","ITALIC","no-pack","five","label","body","translation","wide"})
     void retainsOriginalNativeModel(String reason) {
-        var builder = Form.builder(title).input(note).input(gift);
+        var wide = Text.plain("Send the parcel to the northern harbor ".repeat(3));
+        var builder = Form.builder(reason.equals("title") ? wide : title).input(note).input(gift);
         switch (reason) {
+            case "title" -> { }
+            case "submit" -> builder.submit(wide);
+            case "option" -> builder.input(ChoiceInput.of("mode",title,List.of(ChoiceOption.of(1,title),ChoiceOption.of(2,wide)),1));
+            case "STRIKETHROUGH","UNDERLINED","ITALIC" -> builder.addBody(Text.literal(
+                    Component.text("price").append(Component.text("5g").decorate(TextDecoration.valueOf(reason)))));
             case "no-pack" -> when(delivery.ready(viewer)).thenReturn(false);
             case "five" -> { for (int i=0;i<3;i++) builder.input(ToggleInput.of("more"+i,title,false)); }
             case "label" -> builder.input(ToggleInput.of("name",Text.plain("e\u0301"),false));
@@ -224,5 +268,6 @@ class SimpleFormPanelTest {
         assertThat(packed).isFalse();
         assertThat(shown).isEqualTo(new DialogMapper(messages).map(form,viewer,false));
         verify(delivery,never()).controls(any(),anyInt());
+        if (!reason.equals("no-pack")) verify(logger).fine(contains("native"));
     }
 }

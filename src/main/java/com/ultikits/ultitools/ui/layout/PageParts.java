@@ -42,6 +42,36 @@ public final class PageParts<A, P extends Enum<P> & Part<S>, S> {
         target.renders.putAll(renders);
     }
 
+    /** Attribute inherited callbacks to their part without changing exceptions on explicit layouts. */
+    public static Theme simpleFormTheme(Theme theme) {
+        if (!theme.styles(FormPart.class) && !theme.styles(LayoutPart.class)) return theme;
+        var copy = theme.toBuilder();
+        for (var part : FormPart.values()) guard(theme,copy,part);
+        for (var part : LayoutPart.values()) guard(theme,copy,part);
+        return copy.build();
+    }
+
+    private static <S,P extends Enum<P> & Part<S>> void guard(Theme theme, Theme.Builder copy, P part) {
+        if (theme.has(part)) copy.style(part,(base,state) -> invoke(part,() -> theme.partStyle(part,base,state)));
+        if (theme.renders(part)) copy.render(part,ctx -> invoke(part,() -> theme.replace(part,ctx)));
+    }
+
+    private static <T> T invoke(Enum<?> part, java.util.function.Supplier<T> callback) {
+        try { return Objects.requireNonNull(callback.get()); }
+        catch (RuntimeException | LinkageError failure) { throw new CallbackFailure(part,failure); }
+    }
+
+    @ApiStatus.Internal
+    public static final class CallbackFailure extends IllegalStateException {
+        private static final long serialVersionUID = 1L;
+        private final String part;
+        private CallbackFailure(Enum<?> part, Throwable failure) {
+            super(part.name(),failure);
+            this.part = part.name();
+        }
+        public String part() { return part; }
+    }
+
     static void checkRender(Enum<?> part) {
         if (part == LayoutPart.PLATE || part == FormPart.THUMB)
             throw new IllegalArgumentException(part+" uses a fixed mask. Set fill with style(part, (s, state) -> s.fill(rgb))");

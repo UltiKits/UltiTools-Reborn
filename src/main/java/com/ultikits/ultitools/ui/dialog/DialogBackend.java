@@ -74,12 +74,12 @@ public final class DialogBackend implements UiBackend {
 
     private record FormPanel(DialogModel model, int band) {}
 
-    private FormPanel formPanel(UiIntent<?> content, Player viewer, DialogModel plain, DialogMapper.Retry retry) {
+    private FormPanel formPanel(String owner, UiIntent<?> content, Player viewer, DialogModel plain, DialogMapper.Retry retry) {
         if (!(content instanceof Form form) || !(presenter instanceof PanelDelivery delivery)
                 || retry != null && retry.source() != null || !delivery.ready(viewer)) return null;
         try {
             PanelPresenter.checkFormText(plain);
-            var theme = plain.theme() == null ? delivery.formTheme() : plain.theme();
+            var theme = plain.theme() == null ? delivery.formTheme() : PageParts.simpleFormTheme(plain.theme());
             var scope = layoutScope(theme, viewer, false);
             var layout = simpleLayout(form, plain, scope, retry != null && retry.error() != null);
             var root = (FormPage<FormResponse>) layout.root();
@@ -87,13 +87,27 @@ public final class DialogBackend implements UiBackend {
             root.checkDrawing(drawing);
             var renderer = new LayoutRenderer(LayoutFonts.INSTANCE, LayoutSprites.INSTANCE);
             var leave = plain.exit() == null ? plain.buttons().getLast() : plain.exit();
-            var page = renderer.compile(layout, drawing, LayoutHits.of(drawing, 1, null), scope, leave.label(), ignored -> {});
+            var page = renderer.compile(layout, drawing, LayoutHits.of(drawing, 1, null), scope, leave.label(),
+                    message -> report(owner, message.startsWith("Icon") ? "alignment" : "large", message));
+            renderer.collectClippedLabels(drawing,scope);
             var model = FormPageInputs.packed(plain, page, leave, layout.controlTheme(), root, scope, renderer, new ArrayList<>());
-            return model.exit().tooltip() == null ? new FormPanel(model, root.band(theme)) : null;
+            if (model.exit().tooltip() == null) return new FormPanel(model, root.band(theme));
+            nativeForm(owner, "clipped label");
+        } catch (PageParts.CallbackFailure failure) {
+            String type = failure.getCause().getClass().getName();
+            report(owner, "theme/"+failure.part()+"/"+type,
+                    "Using native form after "+failure.part()+" callback threw "+type);
         } catch (IllegalArgumentException | LayoutRenderer.Failure unavailable) {
-            // No packet has been sent. Keep the original dialog when a field or header cannot fit.
-            return null;
+            nativeForm(owner, unavailable instanceof LayoutRenderer.Failure known ? known.kind() : "layout or text does not fit ("+unavailable.getClass().getSimpleName()+")");
+        } catch (RuntimeException | LinkageError failure) {
+            String type = failure.getClass().getName();
+            report(owner, "form/"+type, "Using native form after preflight failed with "+type);
         }
+        return null;
+    }
+
+    private void nativeForm(String owner, String reason) {
+        if (reported.add(owner+"/native/"+reason)) logger.fine("Using native form for "+owner+" due to "+reason);
     }
 
     private static Layout<FormResponse> simpleLayout(Form form, DialogModel plain, BuildScope scope, boolean error) {
@@ -168,8 +182,9 @@ public final class DialogBackend implements UiBackend {
             return;
         }
         DialogModel model = mapper.map(session.intent(), viewer, ESCAPE_CLOSES);
-        var panel = formPanel(session.intent(), viewer, model, null);
-        DialogTicket ticket = new DialogTicket(session, callbacks, answers, logger, ownerNames.apply(session),
+        String owner = ownerNames.apply(session);
+        var panel = formPanel(owner, session.intent(), viewer, model, null);
+        DialogTicket ticket = new DialogTicket(session, callbacks, answers, logger, owner,
                 panel == null ? null : panel.model());
         tickets.put(session, ticket);
         PlayerInventoryPreparation.beforeShow(viewer);
@@ -205,8 +220,8 @@ public final class DialogBackend implements UiBackend {
         LongSupplier clock = viewer.getServer() instanceof DialogPresenter.TestServer test ? test::dialogNanos : nanoTime;
         boolean waiting = content instanceof Notice && content == session.intent(); // NOPMD - the session owns one distinct waiting notice
         DialogModel model = mapper.page(content, viewer, waiting, retry, labels).inherit(inherited);
-        var panel = formPanel(content, viewer, model, retry);
         String owner = ownerNames.apply(session);
+        var panel = formPanel(owner, content, viewer, model, retry);
         DialogTicket ticket = new DialogTicket(viewer.getUniqueId(), owner, logger, exit, (role, response) -> {
             if (waiting) { return; }
             var result = answers.read(content, role, response, owner, panel == null ? model : panel.model());
@@ -320,7 +335,7 @@ public final class DialogBackend implements UiBackend {
         } catch (IllegalArgumentException failure) {
             if (root == null) throw failure;
             String reason = failure.getMessage() == null ? failure.getClass().getName() : failure.getMessage();
-            report(owner, "form/"+reason, "Form layout unavailable. " + reason);
+            report(owner, "form/"+failure.getClass().getName(), "Form layout unavailable. " + reason);
             return new Prepared<>(layout, scope, null, null, null, null);
         }
         if (root != null) root.checkDrawing(drawing);
@@ -336,11 +351,11 @@ public final class DialogBackend implements UiBackend {
                 if (scope.measure() instanceof TextMeasure.Curves &&
                         ("curve".equals(known.kind()) || "size".equals(known.kind())))
                     return prepare(session,original,labels,retry,false);
-                report(owner, known.kind()+"/"+known.getMessage(), "Using plain layout. " + known.getMessage());
+                report(owner, known.kind()+"/"+known.getClass().getName(), "Using plain layout. " + known.getMessage());
             } else {
                 String type = failure.getClass().getName();
                 String detail = type + ": " + failure.getMessage();
-                report(owner, detail, "Using plain layout. " + detail);
+                report(owner, "compile/"+type, "Using plain layout. " + detail);
             }
         }
         return null;

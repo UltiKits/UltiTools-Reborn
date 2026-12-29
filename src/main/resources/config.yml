@@ -275,12 +275,13 @@ dialog-panel:
   # Explicit themes take precedence. Dialogs can also inherit a component page's colors in the same session.
   # 没有有效配置时，组件页默认浅色，单独打开的窗口用下列深色。配置任一有效颜色后，未指定主题的组件页以 Theme.DARK 为底套用配置。
   # 显式主题优先，窗口也可以继承同一会话里组件页的颜色。重载后下次显示生效。
-  # On standalone dialogs, the six tones affect only the left stripe. / 单独打开的窗口里，六种操作色仅用于按钮左侧色条。
+  # The six tones color button stripes. Form panels also use primary for toggles, choices and actions.
+  # 六种操作色用于按钮左侧色条。表单面板的开关、选项和操作按钮也用 primary。
   # panel #10141C — background, fixed alpha 228 / 底板，透明通道值固定为 228
   # border #3C4658 — sides and horizontal separators / 竖边和上下分隔线
   # text #FFFFFF — title, body and button labels / 标题、正文、按钮名称
   # status #FFD666 — normal status / 普通状态
-  # danger-status #FF7078 — destructive confirmation status / 危险确认状态
+  # danger-status #FF7078 — destructive confirmation status and form errors / 危险确认状态和表单校验错误
   # secondary #A8B4C6 — summary / 摘要
   # detail #9EAABC — right-hand button detail / 按钮右侧小字
   # button #262C38 — regular button background / 常规按钮底

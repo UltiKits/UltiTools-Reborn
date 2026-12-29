@@ -3,6 +3,8 @@ package com.ultikits.ultitools.ui.dialog.panel;
 import com.ultikits.ultitools.ui.dialog.DialogModel;
 import com.ultikits.ultitools.ui.dialog.DialogTicket;
 import com.ultikits.ultitools.ui.dialog.PaperDialogPresenter;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.format.TextColor;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.ApiStatus;
@@ -26,15 +28,22 @@ public final class PanelPresenter {
 
     /** Reject dynamic text before the form renderer can flatten a translation or discard a hover. */
     public static void checkFormText(DialogModel model) {
-        var widths = PanelText.defaults();
-        PanelText.read(model.title(), widths);
-        for (var line : PaperDialogPresenter.body(model)) PanelText.read(line, widths);
-        for (var button : model.buttons()) PanelText.read(button.label(), widths);
-        if (model.exit() != null) PanelText.read(model.exit().label(), widths);
+        checkLabel(model.title());
+        for (var line : PaperDialogPresenter.body(model)) checkLabel(line);
+        for (var button : model.buttons()) checkLabel(button.label());
+        if (model.exit() != null) checkLabel(model.exit().label());
         for (var field : model.inputs()) {
-            PanelText.read(field.label(), widths);
+            checkLabel(field.label());
             if (field instanceof DialogModel.Single choice)
-                for (var option : choice.options()) PanelText.read(PaperDialogPresenter.label(option.display(), option.detail()), widths);
+                for (var option : choice.options()) checkLabel(PaperDialogPresenter.label(option.display(), option.detail()));
+        }
+    }
+
+    private static void checkLabel(Component label) {
+        for (var glyph : PanelText.read(label, PanelText.defaults()).glyphs()) {
+            var style = glyph.style();
+            if (style.hasDecoration(TextDecoration.STRIKETHROUGH) || style.hasDecoration(TextDecoration.UNDERLINED)
+                    || style.hasDecoration(TextDecoration.ITALIC)) throw new PanelText.Unmeasurable();
         }
     }
 

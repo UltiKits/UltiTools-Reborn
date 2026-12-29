@@ -376,6 +376,10 @@ class PanelDeliveryTest {
         delivery.show(viewer, form, ticket);
         verify(panel).tryShow(viewer, form, ticket);
         verifyNoInteractions(plain);
+        when(panel.tryShow(viewer, form, ticket)).thenReturn("title does not fit");
+        delivery.show(viewer, form, ticket);
+        verify(plain).show(viewer, form, ticket);
+        assertThat(warnings).isEmpty();
         assertThat(dir.resolve("dialog-used")).doesNotExist();
     }
 
