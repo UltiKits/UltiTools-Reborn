@@ -933,6 +933,13 @@ code changes. Keep handling write refusals and I/O errors. A plugin's own file o
 
 ### User interfaces and messages (7.15)
 
+As of 7.15.0, module authors and connected external plugins can opt into experimental
+`ui.layout.Controls` for tabs, pagination, steppers, discrete quantity bars, switches,
+checkboxes and radio choices. Pass the current value from page state and map available
+values to actions. Page numbers start at one, choice indices at zero. Disabled options
+and steps outside the bounds have no action. Existing dialogs need no changes and
+server operators have no new setup.
+
 As of 7.15.0, upgrading from 7.14.1 can add a resource pack prompt when players join
 the world. Once a non-form framework dialog has opened, the server remembers that use in
 `dialog-used` and offers the optional pack once per subsequent eligible connection. If Paper

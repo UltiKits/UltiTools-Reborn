@@ -1,0 +1,117 @@
+package com.ultikits.ultitools.ui.layout;
+
+import com.ultikits.ultitools.text.Text;
+import java.util.List;
+import java.util.Locale;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class ControlsTest {
+    private static final Text NAME = Text.plain("数量 Count");
+    private static final List<Text> ITEMS = List.of(Text.plain("Home"), Text.plain("中文".repeat(100)));
+    private static final BuildScope SCOPE = new BuildScope(Theme.LIGHT, 180, Locale.ENGLISH,
+            (line, size, bold) -> line.codePointCount(0, line.length()) * 6,
+            text -> text instanceof Text.Translated t ? t.key().path().substring(3) : PlainTextComponentSerializer.plainText().serialize(((Text.Literal) text).component()));
+
+    @Test
+    void boundariesNeverOfferInvalidActions() {
+        assertEquals(List.of("page2"), draw(Controls.pages(1, 2, true, n -> "page" + n)).actions());
+        assertEquals(List.of(1), draw(Controls.pages(2, 2, true, n -> n)).actions());
+        assertEquals(List.of(0), draw(Controls.stepper(NAME, -1, -1, 1, true, n -> n)).actions());
+        assertEquals(List.of(0), draw(Controls.stepper(NAME, 1, -1, 1, true, n -> n)).actions());
+        assertTrue(draw(Controls.pages(1, 1, true, n -> fail())).actions().isEmpty());
+    }
+
+    @Test
+    void selectedAndDisabledValuesDoNotCreateActions() {
+        for (var c : controls(false)) {
+            assertDoesNotThrow(() -> c.build(SCOPE));
+            assertDoesNotThrow(() -> c.buildPlain(SCOPE));
+        }
+        var tabs = Controls.tabs(ITEMS, 0, true, i -> "tab" + i);
+        var row = assertInstanceOf(Node.Flow.class, tabs.build(SCOPE));
+        var second = assertInstanceOf(Node.Fill.class, row.children().get(1));
+        var target = assertInstanceOf(Node.Target.class, second.child());
+        assertEquals("tab1", target.action());
+        assertEquals(ITEMS.get(1), target.name());
+        assertEquals(tabs.build(SCOPE), tabs.build(SCOPE));
+    }
+
+    private static List<UiComponent<String>> controls(boolean enabled) {
+        Text longName = Text.plain("数量 Count".repeat(40));
+        return List.of(Controls.tabs(ITEMS, 0, enabled, n -> "tab" + n),
+                Controls.radio(ITEMS, 0, enabled, n -> "radio" + n),
+                Controls.pages(2, 3, enabled, n -> "page" + n),
+                Controls.stepper(longName, 2, 1, 3, enabled, n -> "step" + n),
+                Controls.quantityBar(longName, 2, 1, 3, enabled, n -> "bar" + n),
+                Controls.toggle(longName, true, enabled, b -> "toggle" + b),
+                Controls.checkbox(longName, false, enabled, b -> "check" + b));
+    }
+
+    @Test
+    void plainBooleanAndRadioStateIsExplicit() {
+        var toggle = Controls.toggle(NAME, true, true, b -> b);
+        var target = assertInstanceOf(Node.Target.class, toggle.buildPlain(SCOPE));
+        assertEquals(false, target.action());
+        assertEquals(Text.plain("switch_on 数量 Count"), target.name());
+        var checked = Controls.checkbox(NAME, true, false, b -> fail());
+        assertEquals(Text.plain("selected 数量 Count"),
+                assertInstanceOf(Node.Label.class, checked.buildPlain(SCOPE)).text());
+        var radio = Controls.radio(ITEMS, 0, true, i -> i);
+        var list = assertInstanceOf(Node.Flow.class, radio.buildPlain(SCOPE));
+        assertEquals(Text.plain("selected Home"),
+                assertInstanceOf(Node.Label.class, list.children().getFirst()).text());
+    }
+
+    @Test
+    void invalidRangesAndImpossibleWidthsFailBeforeBuildingTargets() {
+        assertThrows(IllegalArgumentException.class, () -> Controls.pages(0, 3, true, n -> n));
+        assertThrows(IllegalArgumentException.class, () -> Controls.radio(ITEMS, 2, true, n -> n));
+        assertThrows(IllegalArgumentException.class, () -> Controls.quantityBar(NAME, 0,
+                Integer.MIN_VALUE, Integer.MAX_VALUE, true, n -> fail()).build(SCOPE));
+        var narrow = new BuildScope(Theme.DARK, 4, Locale.CHINA, SCOPE.measure(), SCOPE.resolve());
+        for (var c : controls(true)) {
+            assertThrows(IllegalArgumentException.class, () -> c.build(narrow));
+        }
+    }
+
+    @Test
+    void canvasPreservesActionsNamesAndBoundsWithAndWithoutDecoration() {
+        var expected = List.of(List.of("tab1"), List.of("radio1"), List.of("page1", "page3"),
+                List.of("step1", "step3"), List.of("bar1", "bar3"), List.of("togglefalse"), List.of("checktrue"));
+        for (boolean enabled : List.of(true, false)) {
+            int index = 0;
+            for (var c : controls(enabled)) {
+                var actions = enabled ? expected.get(index) : List.of();
+                assertEquals(actions, draw(c).actions());
+                assertEquals(actions, draw(c.buildPlain(SCOPE)).actions());
+                index++;
+            }
+        }
+    }
+
+    private static <A> Drawing<A> draw(Node<A> control) {
+        Drawing<A> drawing = Drawing.record(control, SCOPE, 162);
+        assertFalse(drawing.commands().isEmpty());
+        int hits = 0;
+        for (var command : drawing.commands()) {
+            Rect rect = switch (command) {
+                case DrawCommand.Box b -> b.rect();
+                case DrawCommand.Line l -> new Rect(l.x(), l.y(),
+                        SCOPE.measure().width(l.text(), l.size(), l.bold()), l.size().pixels());
+                case DrawCommand.Hit h -> {
+                    assertFalse(SCOPE.resolve().apply(h.name()).isBlank());
+                    assertEquals(hits++, h.actionId());
+                    yield h.rect();
+                }
+                default -> throw new AssertionError(command);
+            };
+            assertTrue(rect.x() >= 0 && rect.y() >= 0 && rect.width() > 0 && rect.height() > 0
+                    && rect.x() + rect.width() <= SCOPE.width() && rect.y() + rect.height() <= 162, rect::toString);
+        }
+        assertEquals(drawing.actions().size(), hits);
+        return drawing;
+    }
+}
