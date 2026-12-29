@@ -88,6 +88,48 @@ class FormPageSessionTest implements DialogPresenter.Capture {
         assertThat(((DialogModel.Text) frames.getLast().inputs().getFirst()).initial()).isEqualTo("draft");
     }
 
+    @ParameterizedTest @ValueSource(booleans={true,false})
+    void pendingDraftActionDropsDoubleClicksUntilTheNextForm(boolean packed) {
+        var service = fixture.service("FormOwner");
+        var messages = mock(Messages.class);
+        when(messages.render(any(Text.class),any(Audience.class))).thenReturn(Component.text("Note"));
+        DialogPresenter plain = new DialogPresenter() {
+            public void show(Player p, DialogModel m, DialogTicket t) { FormPageSessionTest.this.show(p,m,t); }
+            public void dismiss(Player p) { ticket = null; }
+        };
+        fixture.register(ClockedDialogs.create(messages, packed ? this : plain, mock(Logger.class), service.owner(), () -> now));
+        var waiting = new java.util.concurrent.CompletableFuture<Optional<Integer>>();
+        var form = Form.builder(title).input(note).build();
+        var layout = FormPage.of(form, r -> "submit")
+                .below("buy", com.ultikits.ultitools.ui.layout.Controls.button(title, "buy"), r -> r.get(note)).build();
+        UiPage.of(0).view(_ -> layout).onAsync((i,a) -> {
+            actions.add(i + ":" + a);
+            return waiting;
+        }).show(service,viewer);
+        fixture.advanceTicks(2);
+        var first = ticket;
+        var buy = frames.getLast().buttons().getLast().role();
+        var response = mock(DialogResponseView.class);
+        when(response.getText("i0")).thenReturn("draft");
+        first.accept(buy,response,viewer);
+        first.accept(buy,response,viewer);
+        fixture.advanceTicks(3);
+        first.accept(buy,response,viewer);
+        assertThat(actions).containsExactly("0:draft");
+        waiting.complete(UiPage.next(1));
+        fixture.advanceTicks(5);
+        assertThat(ticket).isNotSameAs(first);
+        assertThat(((DialogModel.Text) frames.getLast().inputs().getFirst()).initial()).isEqualTo("draft");
+        assertThat(actions).containsExactly("0:draft");
+        now += 400_000_000L;
+        first.accept(buy,response,viewer);
+        fixture.advanceTicks(3);
+        assertThat(actions).containsExactly("0:draft");
+        ticket.accept(frames.getLast().buttons().getLast().role(),response,viewer);
+        fixture.advanceTicks(3);
+        assertThat(actions).containsExactly("0:draft","1:draft");
+    }
+
     @Test void redrawWithAnExplicitAlternativeUsesItWhenTheHeaderNoLongerFits() {
         var service = fixture.service("FormOwner");
         var messages = mock(Messages.class);
@@ -98,13 +140,17 @@ class FormPageSessionTest implements DialogPresenter.Capture {
         UiPage.of(0).view(i -> FormPage.of(form,r -> r.get(note))
                 .below("add",com.ultikits.ultitools.ui.layout.Controls.button(title,"add"))
                 .header(Node.space(i == 0 ? 8 : 300,8),8).fallback(alternative).build())
-                .on((i,a) -> UiPage.next(i+1)).show(service,viewer);
+                .on((i,a) -> { actions.add(a); return i == 0 ? UiPage.next(1) : UiPage.end(); }).show(service,viewer);
         fixture.advanceTicks(2);
         var response = mock(DialogResponseView.class);
         when(response.getText("i0")).thenReturn("draft");
         ticket.accept(frames.getLast().buttons().getLast().role(),response,viewer);
         fixture.advanceTicks(4);
         assertThat(frames.getLast().buttons().getFirst().role()).isInstanceOf(ButtonRole.Pick.class);
+        now += 400_000_000L;
+        ticket.accept(frames.getLast().buttons().getFirst().role(),null,viewer);
+        fixture.advanceTicks(3);
+        assertThat(actions).containsExactly("add","other");
     }
 
     @Test void olderFrameCanRepeatAnActionButCannotOverwriteNewerText() {

@@ -161,7 +161,10 @@ class LayoutClickTest {
             return null;
         }).when(capture).presentLayout(eq(viewer), any(), any(), any(), any(), any());
         backend.layout(session, frame, exit, answers::add, callbacks,
-                values -> fail("Unexpected submit"), values -> retained.add(values.get(note)));
+                values -> fail("Unexpected submit"), (button, values) -> {
+                    retained.add(values.get(note));
+                    answers.add(frame.controls().get(button.index()));
+                });
         var event = packet(buy.get());
         when(event.getDialogResponseView().getText("i0")).thenReturn("draft");
         backend.click(event);
