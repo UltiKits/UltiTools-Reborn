@@ -1,8 +1,10 @@
 package com.ultikits.ultitools.ui.layout;
 
+import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Text;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.time.format.TextStyle;
 import java.util.ArrayList;
 import java.util.List;
@@ -30,10 +32,15 @@ import org.jetbrains.annotations.Nullable;
 public final class DatePicker<A> implements UiComponent<A> {
     private static final int PITCH = 15;
     private static final int HEADER = 30;
-    private final LocalDate cursor, today, selected, min, max;
+    private final LocalDate cursor;
+    private final LocalDate today;
+    private final LocalDate selected;
+    private final LocalDate min;
+    private final LocalDate max;
     private final DayOfWeek weekStart;
     private final Set<LocalDate> disabled;
-    private final Function<LocalDate, A> pick, browse;
+    private final Function<LocalDate, A> pick;
+    private final Function<LocalDate, A> browse;
 
     /** Defaults to Monday, all dates enabled, no today marker and no selection.
      * @since 7.15.0 */
@@ -46,8 +53,12 @@ public final class DatePicker<A> implements UiComponent<A> {
     @ApiStatus.Experimental
     public static final class Builder<A> {
         private final LocalDate cursor;
-        private final Function<LocalDate, A> pick, browse;
-        private LocalDate today, selected, min = LocalDate.MIN, max = LocalDate.MAX;
+        private final Function<LocalDate, A> pick;
+        private final Function<LocalDate, A> browse;
+        private LocalDate today;
+        private LocalDate selected;
+        private LocalDate min = LocalDate.MIN;
+        private LocalDate max = LocalDate.MAX;
         private DayOfWeek weekStart = DayOfWeek.MONDAY;
         private Set<LocalDate> disabled = Set.of();
 
@@ -104,13 +115,18 @@ public final class DatePicker<A> implements UiComponent<A> {
         return !date.isBefore(min) && !date.isAfter(max) && !disabled.contains(date);
     }
 
-    private String title(boolean zh) {
-        return zh ? cursor.getYear() + "年" + cursor.getMonthValue() + "月"
-                : cursor.getMonth().getDisplayName(TextStyle.FULL, Locale.ENGLISH) + " " + cursor.getYear();
+    private String title(BuildScope scope) {
+        if (cursor.getYear() <= 0) return cursor.getMonthValue() + "/" + cursor.getYear();
+        return cursor.format(DateTimeFormatter.ofLocalizedPattern("yMMMM").withLocale(scope.locale()));
     }
 
-    private String heading(BuildScope scope, int pitch, boolean zh) {
-        String full = title(zh);
+    private static String translated(BuildScope scope, MessageKey message, String fallback) {
+        String text = scope.plain(Text.of(message));
+        return text.isBlank() || text.equals(message.translationKey()) ? fallback : text;
+    }
+
+    private String heading(BuildScope scope, int pitch) {
+        String full = title(scope);
         if (scope.width(Text.plain(full), FontSize.BODY, true) <= 5 * pitch - 2) return full;
         return cursor.getMonthValue() + "/" + cursor.getYear();
     }
@@ -120,11 +136,11 @@ public final class DatePicker<A> implements UiComponent<A> {
                 : day.getDisplayName(TextStyle.SHORT, Locale.ENGLISH).substring(0, 2);
     }
 
-    private String describe(LocalDate date, boolean zh) {
-        String name = date + " " + weekday(date.getDayOfWeek(), zh);
-        if (date.equals(today)) name += zh ? " 今天" : " Today";
-        if (date.equals(selected)) name += zh ? " 已选" : " Selected";
-        if (!enabled(date)) name += zh ? " 不可选" : " Unavailable";
+    private String describe(LocalDate date, BuildScope scope) {
+        String name = date + " " + weekday(date.getDayOfWeek(), scope.locale().getLanguage().equals("zh"));
+        if (date.equals(today)) name += " " + translated(scope, MessageKey.of("ultitools", "ui.date_picker.today"), "Today");
+        if (date.equals(selected)) name += " " + translated(scope, MessageKey.of("ultitools", "ui.date_picker.selected"), "Selected");
+        if (!enabled(date)) name += " " + translated(scope, MessageKey.of("ultitools", "ui.date_picker.unavailable"), "Unavailable");
         return name;
     }
 
@@ -133,7 +149,6 @@ public final class DatePicker<A> implements UiComponent<A> {
     @Override
     @ApiStatus.Experimental
     public Node<A> build(BuildScope scope) {
-        boolean zh = scope.locale().getLanguage().equals("zh");
         int pitch = scope.width() / 7;
         if (pitch < 16) throw new IllegalArgumentException("DatePicker needs at least 112 pixels");
         int left = (scope.width() - 7 * pitch) / 2;
@@ -141,9 +156,10 @@ public final class DatePicker<A> implements UiComponent<A> {
         var theme = scope.theme();
         LocalDate first = cursor.withDayOfMonth(1);
         LocalDate last = cursor.withDayOfMonth(cursor.lengthOfMonth());
-        layers.add(new Node.At<>(left, 0, monthButton(theme, pitch, first, true, zh)));
-        layers.add(new Node.At<>(left + pitch, 0, cell(5 * pitch, heading(scope, pitch, zh), theme.text(), true, null, null)));
-        layers.add(new Node.At<>(left + 6 * pitch, 0, monthButton(theme, pitch, last, false, zh)));
+        layers.add(new Node.At<>(left, 0, monthButton(theme, pitch, first, true, scope)));
+        layers.add(new Node.At<>(left + pitch, 0, cell(5 * pitch, heading(scope, pitch), theme.text(), true, null, null)));
+        layers.add(new Node.At<>(left + 6 * pitch, 0, monthButton(theme, pitch, last, false, scope)));
+        boolean zh = scope.locale().getLanguage().equals("zh");
         for (int i = 0; i < 7; i++) {
             layers.add(new Node.At<>(left + i * pitch, PITCH,
                     cell(pitch, weekday(weekStart.plus(i), zh), theme.muted(), false, null, null)));
@@ -152,7 +168,7 @@ public final class DatePicker<A> implements UiComponent<A> {
         for (int i = 0; i < cursor.lengthOfMonth(); i++) {
             int slot = offset + i;
             layers.add(new Node.At<>(left + slot % 7 * pitch, HEADER + slot / 7 * PITCH,
-                    day(theme, pitch, first.plusDays(i), zh)));
+                    day(theme, pitch, first.plusDays(i), scope)));
         }
         return new Node.Stack<>(scope.width(), HEADER + ((offset + cursor.lengthOfMonth() + 6) / 7) * PITCH, layers);
     }
@@ -165,22 +181,22 @@ public final class DatePicker<A> implements UiComponent<A> {
         return Node.box(style.build(), new Node.Align<>(Alignment.CENTER, Alignment.CENTER, label));
     }
 
-    private Node<A> day(Theme theme, int pitch, LocalDate date, boolean zh) {
+    private Node<A> day(Theme theme, int pitch, LocalDate date, BuildScope scope) {
         boolean active = enabled(date);
         boolean chosen = date.equals(selected);
         int color = !active ? theme.muted() : chosen ? theme.surface() : theme.text();
         Integer fill = active && chosen ? theme.accent() : null;
         Integer border = date.equals(today) ? theme.info() : null;
         Node<A> node = cell(pitch, Integer.toString(date.getDayOfMonth()), color, chosen, fill, border);
-        return active ? target(describe(date, zh), pick.apply(date), node) : node;
+        return active ? target(describe(date, scope), pick.apply(date), node) : node;
     }
 
-    private Node<A> monthButton(Theme theme, int pitch, LocalDate edge, boolean back, boolean zh) {
+    private Node<A> monthButton(Theme theme, int pitch, LocalDate edge, boolean back, BuildScope scope) {
         boolean active = back ? edge.isAfter(min) : edge.isBefore(max);
         String symbol = back ? "<" : ">";
         if (!active) return cell(pitch, symbol, theme.muted(), true, null, null);
         Node<A> arrow = cell(pitch, symbol, theme.accent(), true, theme.surface(), theme.border());
-        String name = back ? (zh ? "上月" : "Previous month") : (zh ? "下月" : "Next month");
+        String name = monthName(scope, back);
         return target(name, browse.apply(edge.plusDays(back ? -1 : 1)), arrow);
     }
 
@@ -200,16 +216,21 @@ public final class DatePicker<A> implements UiComponent<A> {
         LocalDate first = cursor.withDayOfMonth(start);
         LocalDate last = cursor.withDayOfMonth(end);
         List<Node<A>> rows = new ArrayList<>();
-        rows.add(Node.text(Text.plain(title(zh))));
+        rows.add(Node.text(Text.plain(title(scope))));
         if (first.isAfter(min)) rows.add(link(first.minusDays(1), true, zh));
         for (int n = start; n <= end; n++) {
             LocalDate date = cursor.withDayOfMonth(n);
-            String name = describe(date, zh);
+            String name = describe(date, scope);
             Node<A> label = Node.text(Text.plain(name));
             rows.add(enabled(date) ? target(name, pick.apply(date), label) : label);
         }
         if (last.isBefore(max)) rows.add(link(last.plusDays(1), false, zh));
         return Node.column(1, rows);
+    }
+
+    private static String monthName(BuildScope scope, boolean back) {
+        return back ? translated(scope, MessageKey.of("ultitools", "ui.date_picker.previous_month"), "Previous month")
+                : translated(scope, MessageKey.of("ultitools", "ui.date_picker.next_month"), "Next month");
     }
 
     private Node<A> link(LocalDate destination, boolean back, boolean zh) {

@@ -39,6 +39,12 @@ command:
     entry: "<yellow><usage>"
     entry_described: "<yellow><usage> <gray>- <description>"
 ui:
+  date_picker:
+    today: "今天"
+    selected: "已选"
+    unavailable: "不可选"
+    previous_month: "上月"
+    next_month: "下月"
   ok: "确定"
   "yes": "是"
   "no": "否"

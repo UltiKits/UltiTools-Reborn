@@ -4,6 +4,7 @@ import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Layout;
 import java.time.*;
 import java.util.*;
+import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
@@ -12,7 +13,8 @@ class DatePickerTest {
     private static final LocalDate FIRST = LocalDate.of(2024, 9, 1);
     private static final BuildScope EN = new BuildScope(Theme.LIGHT, 288, Locale.ENGLISH,
             (runs, size) -> runs.stream().mapToInt(r -> r.text().length() * 6).sum(),
-            t -> ((Text.Literal) t).component());
+            t -> t instanceof Text.Translated tr ? Component.text(tr.key().translationKey())
+                    : ((Text.Literal) t).component());
 
     private static String content(DrawCommand.Line line) {
         return line.runs().stream().map(DrawCommand.Run::text).collect(java.util.stream.Collectors.joining());
@@ -93,7 +95,11 @@ class DatePickerTest {
     @Test void minimumWidthKeepsLocalizedLabelsAndAllThirtyDates() {
         for (Locale locale : List.of(Locale.CHINA, Locale.ENGLISH)) {
             boolean zh = locale.equals(Locale.CHINA);
-            var scope = new BuildScope(Theme.DARK, 112, locale, EN.measure(), EN.resolve());
+            var messages = org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(
+                    new java.io.File("src/main/resources/messages/" + locale.getLanguage() + ".yml"));
+            var scope = new BuildScope(Theme.DARK, 112, locale, EN.measure(),
+                    t -> t instanceof Text.Translated tr ? Component.text(messages.getString(tr.key().path()))
+                            : EN.resolve().apply(t));
             var drawing = Drawing.record(picker(FIRST, DayOfWeek.MONDAY), scope, 120);
             assertEquals(120, drawing.height());
             inside(drawing, 112, 120);
