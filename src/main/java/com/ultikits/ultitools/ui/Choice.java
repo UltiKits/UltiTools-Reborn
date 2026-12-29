@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.ui;
 
 import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.layout.Theme;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -12,6 +13,7 @@ import org.jetbrains.annotations.Nullable;
  * @param <T> answer type; values must be immutable
  */
 public final class Choice<T> implements UiIntent<T> {
+    private final @Nullable Theme theme;
     private final @Nullable UiIcon icon;
     private final @Nullable Text summary;
     private final @Nullable Text status;
@@ -22,6 +24,7 @@ public final class Choice<T> implements UiIntent<T> {
     private final List<ChoiceOption<T>> options;
 
     private Choice(Builder<T> builder, List<ChoiceOption<T>> options) {
+        theme = builder.theme;
         icon = builder.icon;
         summary = builder.summary;
         status = builder.status;
@@ -34,6 +37,9 @@ public final class Choice<T> implements UiIntent<T> {
 
     /** @throws IllegalArgumentException at build if empty or values are not unique */
     public static <T> Builder<T> builder(Text title) { return new Builder<>(Objects.requireNonNull(title, "title")); }
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental
+    @Override public @Nullable Theme explicitTheme() { return theme; }
     /** @since 7.15.0 */
     @ApiStatus.Experimental
     @Override public @Nullable UiIcon icon() { return icon; }
@@ -61,6 +67,7 @@ public final class Choice<T> implements UiIntent<T> {
     public boolean equals(@Nullable Object o) {
         return this == o || o instanceof Choice<?> other && title.equals(other.title)
                 && body.equals(other.body) && options.equals(other.options)
+                && Objects.equals(theme, other.theme)
                 && Objects.equals(icon, other.icon)
                 && Objects.equals(summary, other.summary)
                 && Objects.equals(status, other.status)
@@ -68,8 +75,9 @@ public final class Choice<T> implements UiIntent<T> {
                 && Objects.equals(cancel, other.cancel);
     }
 
-    @Override public int hashCode() { return Objects.hash(title, body, options, icon, summary, status, columns, cancel); }
+    @Override public int hashCode() { return Objects.hash(title, body, options, theme, icon, summary, status, columns, cancel); }
     @Override public String toString() { return "Choice[title=" + title + ", body=" + body + ", options=" + options
+            + ", theme=" + theme
             + ", icon=" + icon
             + ", summary=" + summary
             + ", status=" + status
@@ -81,6 +89,7 @@ public final class Choice<T> implements UiIntent<T> {
      * @param <T> answer type
      */
     public static final class Builder<T> {
+        private @Nullable Theme theme;
         private @Nullable UiIcon icon;
         private @Nullable Text summary;
         private @Nullable Text status;
@@ -91,6 +100,12 @@ public final class Choice<T> implements UiIntent<T> {
         private final List<ChoiceOption<T>> options = new ArrayList<>();
 
         private Builder(Text title) { this.title = title; }
+
+        /** Overrides the previous component page and server colors for this dialog.
+         * Requires the panel pack. Example: {@code builder.theme(Theme.LIGHT)}.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental
+        public Builder<T> theme(Theme value) { theme = Objects.requireNonNull(value, "theme"); return this; }
 
         /** Sets a decorative icon. Plain dialogs and form choice inputs omit it.
          * @since 7.15.0 */

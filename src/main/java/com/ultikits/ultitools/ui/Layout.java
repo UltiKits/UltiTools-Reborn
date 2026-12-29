@@ -9,7 +9,8 @@ import java.util.Objects;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
-/** A component tree for a single {@link UiPage} view. Keep state in the page and supply immutable actions.
+/** A component tree for a single {@link UiPage} view or a direct {@code ui.show(player, layout)}.
+ * Direct display completes with the selected action or mapped form submission. Keep state in the page and supply immutable actions.
  * A one-line panel title takes 10 pixels plus a 4-pixel gap, leaving 148 for the body and footer.
  * A shortened panel title shows its full text on hover. Full pages draw the title separately.
  * The footer follows the body with a four-pixel gap. A vertical fill consumes the remaining height.
@@ -21,7 +22,7 @@ import org.jetbrains.annotations.Nullable;
  * }</pre>
  * @since 7.15.0 */
 @ApiStatus.Experimental
-public record Layout<A>(Text title, Node<A> root, @Nullable Node<A> footer, Theme theme,
+public record Layout<A>(Text title, Node<A> root, @Nullable Node<A> footer, @Nullable Theme explicitTheme,
                         Appearance appearance, @Nullable UiIntent<? extends A> fallback,
                         @Nullable String backgroundImage, Duration fadeIn, boolean contentFill) implements UiIntent<A> {
     /** Width of the content area in interface pixels.
@@ -38,7 +39,9 @@ public record Layout<A>(Text title, Node<A> root, @Nullable Node<A> footer, Them
     public Layout {
         Objects.requireNonNull(title, "title");
         Objects.requireNonNull(root, "root");
-        Objects.requireNonNull(theme, "theme");
+        if (fallback instanceof Layout<?> || fallback instanceof Grid) {
+            throw new IllegalArgumentException("Layout fallback cannot open another layout or grid. Use Choice, Confirm, Notice or Form.");
+        }
         Objects.requireNonNull(appearance, "appearance");
         Objects.requireNonNull(fadeIn, "fadeIn");
         if (fadeIn.isNegative() || fadeIn.compareTo(Duration.ofMillis(400)) > 0) {
@@ -50,6 +53,12 @@ public record Layout<A>(Text title, Node<A> root, @Nullable Node<A> footer, Them
             fadeIn = Duration.ZERO;
         }
     }
+
+    /** Returns the declared theme or the light default for a standalone drawing.
+     * During display an unset theme uses the server palette if configured.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public Theme theme() { return explicitTheme == null ? Theme.LIGHT : explicitTheme; }
 
     /** Future releases may add values. Include a {@code default} branch in switches.
      * @since 7.15.0 */
@@ -67,7 +76,7 @@ public record Layout<A>(Text title, Node<A> root, @Nullable Node<A> footer, Them
         private final Text title;
         private Node<A> root;
         private Node<A> footer;
-        private Theme theme = Theme.LIGHT;
+        private Theme theme;
         private Appearance appearance = Appearance.PANEL;
         private UiIntent<? extends A> fallback;
         private String backgroundImage;
@@ -84,12 +93,12 @@ public record Layout<A>(Text title, Node<A> root, @Nullable Node<A> footer, Them
         public Builder<A> footer(Node<A> value) { footer = value; return this; }
         /** @since 7.15.0 */
         @ApiStatus.Experimental
-        public Builder<A> theme(Theme value) { theme = value; return this; }
+        public Builder<A> theme(Theme value) { theme = Objects.requireNonNull(value, "theme"); return this; }
         /** @since 7.15.0 */
         @ApiStatus.Experimental
         public Builder<A> appearance(Appearance value) { appearance = value; return this; }
         /** Without the resource pack this intent takes precedence over automatic conversion
-         * through {@code UiComponent.buildPlain}.
+         * through {@code UiComponent.buildPlain}. Supply a Choice, Confirm, Notice or Form.
          * @since 7.15.0 */
         @ApiStatus.Experimental
         public Builder<A> fallback(UiIntent<? extends A> value) { fallback = value; return this; }

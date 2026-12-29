@@ -1,12 +1,28 @@
 package com.ultikits.ultitools.ui.dialog.panel;
 
+import com.ultikits.ultitools.ui.layout.Theme;
 import java.util.*;
 import java.util.function.Consumer;
+import java.util.function.ObjIntConsumer;
+import java.util.function.ToIntFunction;
 import net.kyori.adventure.text.format.TextColor;
 import org.jetbrains.annotations.ApiStatus;
 
 @ApiStatus.Internal
-public record PanelTheme(Map<String, TextColor> colors) {
+public record PanelTheme(Map<String, TextColor> colors, Theme components) {
+    private record Channel(String key, String alias, ToIntFunction<Theme> get, ObjIntConsumer<Theme.Builder> set) {}
+    private static final List<Channel> CHANNELS = List.of(
+            new Channel("panel", null, Theme::background, Theme.Builder::background),
+            new Channel("button", "danger-button", Theme::surface, Theme.Builder::surface),
+            new Channel("border", "default", Theme::border, Theme.Builder::border),
+            new Channel("text", null, Theme::text, Theme.Builder::text),
+            new Channel("secondary", "detail", Theme::muted, Theme.Builder::muted),
+            new Channel("primary", null, Theme::accent, Theme.Builder::accent),
+            new Channel("success", null, Theme::success, Theme.Builder::success),
+            new Channel("warning", "status", Theme::warning, Theme.Builder::warning),
+            new Channel("danger", "danger-status", Theme::danger, Theme.Builder::danger),
+            new Channel("info", null, Theme::info, Theme.Builder::info));
+
     private static final Map<String, Integer> DARK = Map.ofEntries(
             Map.entry("panel", 0x10141c),
             Map.entry("border", 0x3c4658),
@@ -26,15 +42,38 @@ public record PanelTheme(Map<String, TextColor> colors) {
 
     public PanelTheme { colors = Map.copyOf(colors); }
 
+    static PanelTheme from(Theme theme) {
+        var palette = new HashMap<String, TextColor>();
+        for (var channel : CHANNELS) {
+            var color = TextColor.color(channel.get.applyAsInt(theme));
+            palette.put(channel.key, color);
+            if (channel.alias != null) palette.put(channel.alias, color);
+        }
+        return new PanelTheme(palette, theme);
+    }
+
+    private static Theme components(Map<String, TextColor> overrides) {
+        if (overrides.isEmpty()) return Theme.LIGHT;
+        var builder = Theme.DARK.toBuilder();
+        for (var channel : CHANNELS) {
+            var color = overrides.get(channel.key);
+            if (color == null && channel.alias != null) color = overrides.get(channel.alias);
+            if (color != null) channel.set.accept(builder, color.value());
+        }
+        return builder.build();
+    }
+
     public static PanelTheme read(Map<String, String> config, Consumer<String> warning) {
         var result = new TreeMap<String, TextColor>();
+        var overrides = new HashMap<String, TextColor>();
         new TreeMap<>(DARK).forEach((name, rgb) -> {
             String value = config.get(name);
             if (value != null && !value.matches("#[0-9a-fA-F]{6}")) {
                 warning.accept("Invalid panel color " + name + ", expected #RRGGBB. Using default.");
                 value = null;
             }
-            result.put(name, value == null ? TextColor.color(rgb) : TextColor.fromHexString(value));
+            if (value != null) overrides.put(name, TextColor.fromHexString(value));
+            result.put(name, overrides.getOrDefault(name, TextColor.color(rgb)));
         });
         for (String background : List.of("panel", "button", "danger-button")) {
             var foregrounds = background.equals("panel") ? List.of("text", "secondary", "status", "danger-status")
@@ -44,7 +83,7 @@ public record PanelTheme(Map<String, TextColor> colors) {
                     warning.accept("Low contrast between " + foreground + " and " + background);
             }
         }
-        return new PanelTheme(result);
+        return new PanelTheme(result, components(overrides));
     }
 
     private static double contrast(TextColor foreground, TextColor background, boolean translucent) {

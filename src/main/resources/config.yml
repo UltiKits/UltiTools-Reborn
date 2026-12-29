@@ -270,7 +270,12 @@ dialog-panel:
     merged: []
   # Quote hex colors or YAML treats # as a comment. Example: colors: {panel: "#203040"}
   # 十六进制颜色必须加引号，否则 YAML 会把 # 后的内容当成注释。例如 colors: {panel: "#203040"}。默认值如下。
-  # The six tones affect only the left stripe. / 六种操作色仅用于按钮左侧色条。
+  # With no valid entries, component pages are light and standalone dialogs use the dark defaults below.
+  # A valid entry switches unthemed pages to Theme.DARK with your overrides. Reload to apply on next display.
+  # Explicit themes take precedence. Dialogs can also inherit a component page's colors in the same session.
+  # 没有有效配置时，组件页默认浅色，单独打开的窗口用下列深色。配置任一有效颜色后，未指定主题的组件页以 Theme.DARK 为底套用配置。
+  # 显式主题优先，窗口也可以继承同一会话里组件页的颜色。重载后下次显示生效。
+  # On standalone dialogs, the six tones affect only the left stripe. / 单独打开的窗口里，六种操作色仅用于按钮左侧色条。
   # panel #10141C — background, fixed alpha 228 / 底板，透明通道值固定为 228
   # border #3C4658 — sides and horizontal separators / 竖边和上下分隔线
   # text #FFFFFF — title, body and button labels / 标题、正文、按钮名称
