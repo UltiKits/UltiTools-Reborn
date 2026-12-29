@@ -58,6 +58,7 @@ ui:
   "yes": "是"
   "no": "否"
   submit: "提交"
+  max_lines: "<label>：最多 <n> 行"
   cancel: "取消"
   leave: "离开"
   next: "下一页"
