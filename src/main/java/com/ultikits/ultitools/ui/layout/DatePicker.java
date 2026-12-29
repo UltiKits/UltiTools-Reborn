@@ -29,9 +29,13 @@ import org.jetbrains.annotations.Nullable;
  * @since 7.15.0
  */
 @ApiStatus.Experimental
-public final class DatePicker<A> implements UiComponent<A> {
-    private static final int PITCH = 15;
-    private static final int HEADER = 30;
+public final class DatePicker<A> implements DataComponent<A, DatePicker.Piece, LocalDate> {
+    /** Layout receives all weekdays and all days as two grids. Weekdays use their first occurrence. Example: {@code DatePicker.Piece.PREVIOUS}.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public enum Piece implements Part<ItemState<LocalDate>> { PREVIOUS, TITLE, NEXT, WEEKDAY, DAY }
+
+    private static final int GAP = 2;
     private final LocalDate cursor;
     private final LocalDate today;
     private final LocalDate selected;
@@ -127,7 +131,7 @@ public final class DatePicker<A> implements UiComponent<A> {
 
     private String heading(BuildScope scope, int pitch) {
         String full = title(scope);
-        if (scope.width(Text.plain(full), FontSize.BODY, true) <= 5 * pitch - 2) return full;
+        if (scope.width(Text.plain(full), FontSize.BODY, true) <= 5 * pitch - GAP) return full;
         return cursor.getMonthValue() + "/" + cursor.getYear();
     }
 
@@ -163,56 +167,94 @@ public final class DatePicker<A> implements UiComponent<A> {
      * @since 7.15.0 */
     @Override
     @ApiStatus.Experimental
-    public Node<A> build(BuildScope scope) {
+    public PartComponent<A, Piece, ItemState<LocalDate>> parts() {
+        return PartComponent.<A, Piece, ItemState<LocalDate>>builder("DatePicker")
+                .plain(this::buildPlain).packed(this::packed).build();
+    }
+
+    private Node<A> packed(BuildScope scope, PartComponent<A, Piece, ItemState<LocalDate>> parts) {
         int pitch = scope.width() / 7;
         if (pitch < 16) throw new IllegalArgumentException("DatePicker needs at least 112 pixels");
-        int left = (scope.width() - 7 * pitch) / 2;
-        var layers = new ArrayList<Node.At<A>>();
         var theme = scope.theme();
         LocalDate first = cursor.withDayOfMonth(1);
         LocalDate last = cursor.withDayOfMonth(cursor.lengthOfMonth());
-        layers.add(new Node.At<>(left, 0, monthButton(theme, pitch, first, true, scope)));
-        layers.add(new Node.At<>(left + pitch, 0, cell(5 * pitch, heading(scope, pitch), theme.text(), true, null, null)));
-        layers.add(new Node.At<>(left + 6 * pitch, 0, monthButton(theme, pitch, last, false, scope)));
-        var labels = weekdays(scope, pitch - 2);
-        for (int i = 0; i < 7; i++) {
-            layers.add(new Node.At<>(left + i * pitch, PITCH,
-                    cell(pitch, labels.get(weekStart.plus(i).ordinal()), theme.muted(), false, null, null)));
-        }
+        var previous = arrow(scope, parts, pitch, first, true);
+        var title = cell(scope, parts, Piece.TITLE, ItemState.builder(cursor).build(),
+                heading(scope, pitch), defaults(5 * pitch, theme.text()).bold(true));
+        var next = arrow(scope, parts, pitch, last, false);
+        var labels = weekdays(scope, pitch - GAP);
+        var weekdays = new ArrayList<Cell<A>>();
         int offset = column(first);
-        for (int i = 0; i < cursor.lengthOfMonth(); i++) {
-            int slot = offset + i;
-            layers.add(new Node.At<>(left + slot % 7 * pitch, HEADER + slot / 7 * PITCH,
-                    day(theme, pitch, first.plusDays(i), scope)));
+        for (int i = 0; i < 7; i++) {
+            var date = first.plusDays(Math.floorMod(i - offset, 7));
+            weekdays.add(cell(scope, parts, Piece.WEEKDAY, ItemState.builder(date).column(i).build(),
+                    labels.get(weekStart.plus(i).ordinal()), defaults(pitch, theme.muted())));
         }
-        return new Node.Stack<>(scope.width(), HEADER + ((offset + cursor.lengthOfMonth() + 6) / 7) * PITCH, layers);
+        var days = new ArrayList<Cell<A>>();
+        for (int i = 0; i < cursor.lengthOfMonth(); i++) {
+            LocalDate date = first.plusDays(i);
+            var state = ItemState.builder(date).row((offset + i) / 7).column((offset + i) % 7)
+                    .selected(date.equals(selected)).enabled(enabled(date)).current(date.equals(today)).build();
+            int ink = !state.enabled() ? theme.muted() : state.selected() ? theme.surface() : theme.text();
+            var style = defaults(pitch, ink).bold(state.selected());
+            if (state.enabled() && state.selected()) style.fill(theme.accent());
+            if (state.current()) style.border(theme.info());
+            var day = cell(scope, parts, Piece.DAY, state, Integer.toString(i + 1), style);
+            days.add(state.enabled() ? day.with(target(describe(date, scope), pick.apply(date), day.node)) : day);
+        }
+        var names = grid(scope, weekdays, 0, pitch);
+        var dates = grid(scope, days, offset, pitch);
+        return parts.arrange(scope, true, java.util.Map.of(Piece.PREVIOUS, previous.node, Piece.TITLE, title.node,
+                Piece.NEXT, next.node, Piece.WEEKDAY, names, Piece.DAY, dates),
+                () -> Node.column(0, grid(scope, List.of(previous, title, next), 0, pitch), names, dates));
     }
 
-    private Node<A> cell(int width, String value, int color, boolean bold, Integer fill, Integer border) {
-        var style = Style.builder().width(width - 2).height(PITCH - 1).radius(3);
-        if (fill != null) style.fill(fill);
-        if (border != null) style.border(border);
-        Node<A> label = new Node.Label<>(Text.plain(value), FontSize.BODY, color, bold, Node.Overflow.ELLIPSIS);
-        return Node.box(style.build(), new Node.Align<>(Alignment.CENTER, Alignment.CENTER, label));
+    private static Style.Builder defaults(int pitch, int color) {
+        return Style.builder().width(pitch - GAP).height(14).marginRight(GAP).marginBottom(1)
+                .radius(3).textColor(color).fontSize(FontSize.BODY).bold(false);
     }
 
-    private Node<A> day(Theme theme, int pitch, LocalDate date, BuildScope scope) {
-        boolean active = enabled(date);
-        boolean chosen = date.equals(selected);
-        int color = !active ? theme.muted() : chosen ? theme.surface() : theme.text();
-        Integer fill = active && chosen ? theme.accent() : null;
-        Integer border = date.equals(today) ? theme.info() : null;
-        Node<A> node = cell(pitch, Integer.toString(date.getDayOfMonth()), color, chosen, fill, border);
-        return active ? target(describe(date, scope), pick.apply(date), node) : node;
+    private record Cell<A>(Node<A> node, Style style) {
+        Cell<A> with(Node<A> child) { return new Cell<>(child, style); }
     }
 
-    private Node<A> monthButton(Theme theme, int pitch, LocalDate edge, boolean back, BuildScope scope) {
+    private Node<A> grid(BuildScope scope, List<Cell<A>> cells, int offset, int pitch) {
+        var layers = new ArrayList<Node.At<A>>();
+        int left = (scope.width() - 7 * pitch) / 2;
+        int x = left + offset * pitch, y = 0, bottom = 0;
+        for (int i = 0; i < cells.size(); i++) {
+            if (i > 0 && (i + offset) % 7 == 0) {
+                x = left;
+                y = bottom;
+            }
+            var item = cells.get(i);
+            Style s = item.style;
+            layers.add(new Node.At<>(x + s.marginLeft(), y + s.marginTop(), item.node));
+            x += s.marginLeft() + s.width() + s.marginRight();
+            bottom = Math.max(bottom, y + s.marginTop() + s.height() + s.marginBottom());
+        }
+        return new Node.Stack<>(scope.width(), bottom, layers);
+    }
+
+    private Cell<A> cell(BuildScope scope, PartComponent<A, Piece, ItemState<LocalDate>> parts, Piece piece,
+                         ItemState<LocalDate> state, String value, Style.Builder defaults) {
+        Style style = parts.resolve(scope, piece, state, defaults.build());
+        Node<A> label = new Node.Label<>(Text.plain(value), style.fontSize(), style.textColor(), style.bold(), Node.Overflow.ELLIPSIS);
+        Node<A> node = parts.resolvedPart(piece, state, state.enabled(), style.toBuilder().margin(0).fontSize(null).textColor(null).bold(null).build(),
+                new Node.Align<>(Alignment.CENTER, Alignment.CENTER, label));
+        return new Cell<>(new Node.Stack<>(style.width(), style.height(), List.of(new Node.At<>(0, 0, node))), style);
+    }
+
+    private Cell<A> arrow(BuildScope scope, PartComponent<A, Piece, ItemState<LocalDate>> parts,
+                          int pitch, LocalDate edge, boolean back) {
         boolean active = back ? edge.isAfter(min) : edge.isBefore(max);
-        String symbol = back ? "<" : ">";
-        if (!active) return cell(pitch, symbol, theme.muted(), true, null, null);
-        Node<A> arrow = cell(pitch, symbol, theme.accent(), true, theme.surface(), theme.border());
-        String name = monthName(scope, back);
-        return target(name, browse.apply(edge.plusDays(back ? -1 : 1)), arrow);
+        var theme = scope.theme();
+        var style = defaults(pitch, active ? theme.accent() : theme.muted()).bold(true);
+        if (active) style.fill(theme.surface()).border(theme.border());
+        var date = active ? edge.plusDays(back ? -1 : 1) : edge;
+        var arrow = cell(scope, parts, back ? Piece.PREVIOUS : Piece.NEXT,
+                ItemState.builder(date).enabled(active).build(), back ? "<" : ">", style);
+        return active ? arrow.with(target(monthName(scope, back), browse.apply(date), arrow.node)) : arrow;
     }
 
     private Node<A> target(String name, A action, Node<A> child) {

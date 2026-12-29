@@ -22,7 +22,12 @@ import org.jetbrains.annotations.Nullable;
  * @since 7.15.0
  */
 @ApiStatus.Experimental
-public record Table<A>(List<Column> columns, List<Row<A>> rows, Text empty) implements UiComponent<A> {
+public record Table<A>(List<Column> columns, List<Row<A>> rows, Text empty) implements DataComponent<A, Table.Piece, Text> {
+    /** Layout receives the header row and either all data rows or the empty message. Example: {@code Table.Piece.HEADER}.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public enum Piece implements Part<ItemState<Text>> { HEADER, ROW, CELL, EMPTY }
+
     private static final int MIN_WIDTH = 16;
 
     /** @since 7.15.0 */
@@ -89,35 +94,61 @@ public record Table<A>(List<Column> columns, List<Row<A>> rows, Text empty) impl
 
     /** @since 7.15.0 */
     @Override @ApiStatus.Experimental
-    public Node<A> build(BuildScope scope) {
-        int[] widths = widths(scope.width());
-        Theme t = scope.theme();
-        List<Node<A>> body = new ArrayList<>();
-        body.add(line(scope, columns.stream().map(Column::header).toList(), widths, t.border(), t.text(), true, null));
-        for (Row<A> row : rows) {
-            boolean enabled = row.action != null;
-            int fill = enabled && row.selected ? t.accent() : t.surface();
-            int ink = !enabled ? t.muted() : row.selected ? t.surface() : t.text();
-            Integer border = !enabled && row.selected ? t.accent() : null;
-            body.add(row.wrap(line(scope, row.cells, widths, fill, ink, row.selected, border)));
-        }
-        if (rows.isEmpty()) body.add(new Node.Label<>(scope.singleLine(empty), FontSize.BODY, t.muted(), false, Node.Overflow.ELLIPSIS));
-        return Node.column(1, body);
+    public PartComponent<A, Piece, ItemState<Text>> parts() {
+        return PartComponent.<A, Piece, ItemState<Text>>builder("Table")
+                .plain(this::buildPlain).packed(this::packed).build();
     }
 
-    private Node<A> line(BuildScope scope, List<Text> cells, int[] widths, int fill, int ink,
-                         boolean bold, @Nullable Integer border) {
+    private Node<A> packed(BuildScope scope, PartComponent<A, Piece, ItemState<Text>> parts) {
+        int[] widths = widths(scope.width());
+        var header = line(scope, parts, widths, -1);
+        List<Node<A>> body = new ArrayList<>();
+        for (int i = 0; i < rows.size(); i++) {
+            var row = rows.get(i);
+            var state = ItemState.builder(row.name).row(i).enabled(row.action != null).selected(row.selected).build();
+            var style = parts.resolve(scope, Piece.ROW, state,
+                    Style.builder().marginBottom(i + 1 < rows.size() ? 1 : 0).build());
+            var content = parts.resolvedPart(Piece.ROW, state, state.enabled(), style.toBuilder().margin(0).build(),
+                    line(scope, parts, widths, i));
+            body.add(Node.box(Style.builder().fontSize(FontSize.BODY).marginTop(style.marginTop()).marginBottom(style.marginBottom())
+                    .marginLeft(style.marginLeft()).marginRight(style.marginRight()).build(), row.wrap(content)));
+        }
+        Node<A> data = rows.isEmpty()
+                ? parts.part(Piece.EMPTY, ItemState.builder(empty).build(), true,
+                        Style.builder().textColor(scope.theme().muted()).fontSize(FontSize.BODY).bold(false).build(),
+                        new Node.Label<>(scope.singleLine(empty), null, null, null, Node.Overflow.ELLIPSIS))
+                : Node.column(0, body);
+        var groups = new java.util.EnumMap<Piece, Node<A>>(Piece.class);
+        groups.put(Piece.HEADER, header);
+        if (rows.isEmpty()) groups.put(Piece.EMPTY, data);
+        else {
+            groups.put(Piece.ROW, data);
+            groups.put(Piece.CELL, data);
+        }
+        return parts.arrange(scope, true, groups, () -> Node.column(0, header, data));
+    }
+
+    private Node<A> line(BuildScope scope, PartComponent<A, Piece, ItemState<Text>> parts, int[] widths, int index) {
+        Theme t = scope.theme();
+        boolean header = index < 0;
+        Row<A> row = header ? null : rows.get(index);
+        boolean enabled = header || row.action != null;
+        boolean selected = !header && row.selected;
+        int fill = header ? t.border() : enabled && selected ? t.accent() : t.surface();
+        int ink = !enabled ? t.muted() : selected ? t.surface() : t.text();
         List<Node<A>> nodes = new ArrayList<>();
         for (int i = 0; i < widths.length; i++) {
-            var style = Style.builder().width(widths[i]).padding(2).fill(fill);
-            if (border != null) style.border(border);
-            nodes.add(Node.box(style.build(),
-                    new Node.Label<>(scope.singleLine(cells.get(i)), FontSize.BODY, ink, bold, Node.Overflow.ELLIPSIS)));
+            Text text = header ? columns.get(i).header : row.cells.get(i);
+            var state = ItemState.builder(text).row(index).column(i).enabled(enabled).selected(selected).build();
+            var style = Style.builder().width(widths[i]).padding(2).fill(fill).fontSize(FontSize.BODY)
+                    .bold(header || selected).textColor(ink).marginBottom(header ? 1 : 0);
+            if (!enabled && selected) style.border(t.accent());
+            nodes.add(parts.part(header ? Piece.HEADER : Piece.CELL, state, enabled, style.build(),
+                    new Node.Label<>(scope.singleLine(text), null, null, null, Node.Overflow.ELLIPSIS)));
         }
         return Node.row(0, nodes);
     }
 
-    /** @since 7.15.0 */
     @Override @ApiStatus.Experimental
     public Node<A> buildPlain(BuildScope scope) {
         List<Node<A>> body = new ArrayList<>();
