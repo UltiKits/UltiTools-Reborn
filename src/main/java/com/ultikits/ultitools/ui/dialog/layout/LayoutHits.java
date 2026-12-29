@@ -2,6 +2,8 @@ package com.ultikits.ultitools.ui.dialog.layout;
 
 import com.ultikits.ultitools.ui.layout.*;
 import com.ultikits.ultitools.ui.layout.DrawCommand.Hit;
+import com.ultikits.ultitools.ui.layout.DrawCommand.Icon;
+import com.ultikits.ultitools.ui.UiIcon;
 import java.security.SecureRandom;
 import java.util.*;
 import net.kyori.adventure.key.Key;
@@ -36,8 +38,7 @@ public record LayoutHits(Map<Hit,List<Rect>> regions, Map<String,Integer> action
             }
         }
         var regions = split(grid);
-        int shift = regions.values().stream().flatMap(List::stream)
-                .anyMatch(r -> r.y()+Integer.highestOneBit(r.height()) < 7) ? 6 : 0;
+        int shift = alignment(drawing,regions);
         rows = Math.max(2,Math.max(rows,Math.ceilDiv(drawing.height()+shift,9)));
         var actions = new HashMap<String,Integer>();
         var tokens = new HashMap<Integer,String>();
@@ -60,6 +61,30 @@ public record LayoutHits(Map<Hit,List<Rect>> regions, Map<String,Integer> action
         }
         return new LayoutHits(Map.copyOf(regions), Map.copyOf(actions), Map.copyOf(tokens),
                 Map.copyOf(positions), Set.copyOf(stable), rows, shift);
+    }
+
+    // The client paints an eight-pixel object one pixel above the start of its text row.
+    static int objectRow(int y) { return (y+5)/9; }
+
+    private static int alignment(Drawing<?> drawing, Map<Hit,List<Rect>> regions) {
+        int base = 0, height = drawing.height();
+        for (var parts : regions.values()) for (var r : parts) {
+            if (r.y()+Integer.highestOneBit(r.height()) < 7) base = 9;
+            height = Math.max(height,r.y()+r.height());
+        }
+        int[] costs = new int[9];
+        for (var c : drawing.commands()) if (c instanceof Icon i) {
+            if (i.size()==16 && i.icon() instanceof UiIcon.Item item &&
+                    LayoutSprites.INSTANCE.item16(item.material().name().toLowerCase(Locale.ROOT),0).isPresent()) continue;
+            for (int delta=0; delta<9; delta++) {
+                int y = i.y()+(i.size()-8)/2+delta;
+                costs[delta] += Math.abs(objectRow(y)*9-1-y);
+            }
+        }
+        int best = 0;
+        for (int delta=1; delta<9 && height+base+delta<=CONTENT_HEIGHT; delta++)
+            if (costs[delta] < costs[best]) best = delta;
+        return base+best;
     }
 
     private static Map<Hit,List<Rect>> split(Hit[][] grid) {

@@ -57,6 +57,10 @@ public final class LayoutSprites {
             String[] parts = line.split(" ");
             items.put("item16/"+parts[0],new Item(items.size(),Integer.parseInt(parts[1])));
         }
+        // Three centered strips leave the native one-pixel focus rim visible.
+        rectangle("leave/0",100,18,50,9,18,12,1);
+        rectangle("leave/1",104,16,13,2,16,11,1);
+        rectangle("leave/2",106,12,53,6,12,9,1);
         register.accept(this);
         if (cells.size() > 0x17ff) throw new IllegalArgumentException("Sprite range exhausted");
         cells.keySet().forEach(id -> glyphs.put(id, Character.toString(0xe000 + glyphs.size())));

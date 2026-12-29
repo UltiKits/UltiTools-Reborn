@@ -23,7 +23,7 @@ import com.ultikits.ultitools.ui.dialog.panel.*;
 import com.ultikits.ultitools.ui.layout.*;
 import io.papermc.paper.connection.PlayerGameConnection;
 import io.papermc.paper.event.player.PlayerCustomClickEvent;
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import net.kyori.adventure.text.Component;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
@@ -193,8 +193,7 @@ public final class DialogBackend implements UiBackend {
         Player viewer = session.viewer();
         boolean capture = presenter instanceof DialogPresenter.Capture;
         TextMeasure measure = LayoutFonts.INSTANCE;
-        var resolve = (Function<Text,String>) text ->
-                PlainTextComponentSerializer.plainText().serialize(messages.render(text, viewer));
+        Function<Text,Component> resolve = text -> messages.render(text, viewer);
         var scope = new BuildScope(layout.theme(), Layout.CONTENT_WIDTH, viewer.locale(), measure, resolve);
         if (presenter instanceof PanelDelivery delivery) delivery.markUsed();
         if (capture || presenter instanceof PanelDelivery delivery && delivery.ready(viewer)) {
@@ -209,7 +208,7 @@ public final class DialogBackend implements UiBackend {
                 try {
                     var renderer = new LayoutRenderer(LayoutFonts.INSTANCE, LayoutSprites.INSTANCE);
                     var page = renderer.compile(layout, drawing, hits, scope, model.buttons().getFirst().label(),
-                            message -> report(owner, "large", message));
+                            message -> report(owner, message.startsWith("Icon") ? "alignment" : "large", message));
                     return new Prepared<>(layout, scope, drawing, hits, model, page);
                 } catch (RuntimeException | LinkageError failure) {
                     String reason = failure instanceof LayoutRenderer.Failure ? failure.getMessage() : failure.getClass().getName();
@@ -219,9 +218,9 @@ public final class DialogBackend implements UiBackend {
                 report(owner, "text", "Using plain layout for unmeasurable text.");
             }
         }
-        TextMeasure plain = (line, size, bold) -> {
-            try { return measure.width(line,size,bold); }
-            catch (LayoutFonts.Unmeasurable unsupported) { return line.codePointCount(0,line.length()) * (size.pixels()+1); }
+        TextMeasure plain = (line, size) -> {
+            try { return measure.width(line,size); }
+            catch (LayoutFonts.Unmeasurable unsupported) { return line.stream().mapToInt(r -> r.text().codePointCount(0,r.text().length())).sum() * (size.pixels()+1); }
         };
         return new Prepared<>(layout,new BuildScope(scope.theme(),scope.width(),scope.locale(),plain,resolve),null,null,null,null);
     }

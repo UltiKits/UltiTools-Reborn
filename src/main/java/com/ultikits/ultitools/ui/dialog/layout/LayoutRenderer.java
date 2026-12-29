@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.ui.dialog.layout;
 
 import com.ultikits.ultitools.ui.Layout;
+import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.UiIcon;
 import com.ultikits.ultitools.ui.dialog.ButtonRole;
 import com.ultikits.ultitools.ui.dialog.panel.PanelLayout;
@@ -55,7 +56,7 @@ public final class LayoutRenderer {
             var style = Style.style();
             if (hit.actionId() != null) style.clickEvent(ClickEvent.custom(LayoutHits.KEY,
                     BinaryTagHolder.binaryTagHolder("{u:\"" + hits.tokens().get(hit.actionId()) + "\"}")));
-            if (hit.hint() != null) style.hoverEvent(HoverEvent.showText(Component.text(scope.resolve().apply(hit.hint()))));
+            if (hit.hint() != null) style.hoverEvent(HoverEvent.showText(hint(scope.resolve().apply(hit.hint()))));
             var event = style.build();
             for (var r : area) blocks(r.x(),r.y()+shift,r.width(),r.height(),event,true);
         });
@@ -69,7 +70,7 @@ public final class LayoutRenderer {
         for (int index=0; index<commands.size(); index++) {
             var command = commands.get(index);
             var bounds = switch (command) {
-                case Line l -> new Rect(l.x(),l.y(),fonts.width(l.text(),l.size(),l.bold()),l.size().pixels());
+                case Line l -> new Rect(l.x(),l.y(),fonts.width(l.runs(),l.size()),l.size().pixels());
                 case Icon i -> new Rect(i.x(),i.y(),i.size(),i.size());
                 case Sprite sprite -> sprite.rect();
                 default -> null;
@@ -90,7 +91,9 @@ public final class LayoutRenderer {
             }
         }
         for (var row : rows) row.kind = "Icon";
-        icons.forEach(this::icon);
+        var errors = new StringJoiner(", ");
+        for (Icon icon : icons) icon(icon,errors);
+        if (errors.length()>0) warn.accept("Icon alignment: "+errors);
         var body = Component.text();
         for (int i=0; i<count; i++) {
             if (i>0) body.appendNewline();
@@ -98,6 +101,7 @@ public final class LayoutRenderer {
         }
         LayoutRow.verify(rows);
         var title = title(layout,scope);
+        leave = leave(leave,scope);
         var message = body.build();
         // Repeated hover text can be much larger than the packet budget. Never expand it as one string.
         var totals = new HashMap<String,Long>();
@@ -113,7 +117,7 @@ public final class LayoutRenderer {
             if (bytes > 262144) throw new Failure(detail);
             warn.accept(detail);
         }
-        var action = new PanelLayout.Action(leave,null,new ButtonRole.Cancel(),288);
+        var action = new PanelLayout.Action(leave,null,new ButtonRole.Cancel(),108);
         return new PanelLayout.Page(title,message,300,List.of(action),null,1,true,true);
     }
 
@@ -138,21 +142,57 @@ public final class LayoutRenderer {
             for (int x=-960; x<960; x+=160)
                 row.put(x*4,glyph(tile).color(TextColor.color(scope.theme().background())),tile.advance4());
         }
-        String label = scope.resolve().apply(layout.title());
-        int w = fonts.width(label,FontSize.TITLE,true);
-        text(row,new Line(label,144-w/2,0,FontSize.TITLE,scope.theme().text(),true),0);
+        centered(row,scope.resolve().apply(layout.title()),scope,FontSize.TITLE,272,scope.theme().text());
         return row.finish();
+    }
+
+    private static Component hint(Component value) {
+        return value.clickEvent(null).hoverEvent(null).children(value.children().stream().map(LayoutRenderer::hint).toList());
+    }
+
+    private Component leave(Component label, BuildScope scope) {
+        var row = new LayoutRow(sprites,0,false);
+        for (int i=0; i<3; i++) {
+            var tile = sprites.tile("leave/"+i,0);
+            row.put(-2*tile.width(),glyph(tile).color(TextColor.color(scope.theme().accent())),tile.advance4());
+        }
+        centered(row,label,scope,FontSize.BODY,96,scope.theme().surface());
+        return row.finish();
+    }
+
+    private void centered(LayoutRow row, Component value, BuildScope scope, FontSize size, int width, int color) {
+        var local = new BuildScope(scope.theme(),width,scope.locale(),fonts,t -> ((Text.Literal)t).component());
+        var node = new Node.Label<>(local.singleLine(Text.literal(value)),size,color,true,Node.Overflow.ELLIPSIS);
+        var label = Drawing.record(node,local,size.pixels());
+        for (var c : label.commands()) if (c instanceof Line line) {
+            int w = fonts.width(line.runs(),size);
+            text(row,new Line(line.runs(),144-w/2,0,size),0);
+        }
     }
 
     private void text(LayoutRow row, Line line, int dy) {
         int pos = (line.x()-144)*4;
-        for (var run : fonts.runs(line.text(),line.size(),line.bold(),dy)) {
-            var value = Component.text(run.text(),TextColor.color(line.color())).font(run.font())
-                    .decoration(TextDecoration.BOLD,line.bold());
-            int[] steps = run.text().codePoints().map(cp -> fonts.runs(Character.toString(cp),line.size(),line.bold(),dy)
-                    .stream().mapToInt(LayoutFonts.Run::advance4).sum()).toArray();
-            row.put(pos,value,run.advance4(),steps);
-            pos += run.advance4();
+        var parts = line.runs();
+        for (int i=0; i<parts.size();) {
+            boolean bold = parts.get(i).bold();
+            var span = Component.text();
+            int advance = 0;
+            while (i<parts.size() && parts.get(i).bold()==bold) {
+                var part = parts.get(i++);
+                for (var run : fonts.runs(part.text(),line.size(),false,dy)) {
+                    span.append(Component.text(run.text(),TextColor.color(part.color())).font(run.font()));
+                    advance = Math.addExact(advance,run.advance4());
+                }
+            }
+            if (advance==0) continue;
+            // All advances in a text span are positive. The last glyph defines its peak.
+            var value = span.build().compact();
+            row.put(pos,value,advance);
+            if (bold) {
+                pos += LayoutFonts.BOLD_OFFSET4;
+                row.put(pos,value,advance);
+            }
+            pos += advance;
         }
     }
 
@@ -169,7 +209,7 @@ public final class LayoutRenderer {
         rows[row].put((s.rect().x()-144)*4,image.color(TextColor.color(s.tint())),paint.advance4(),peak,paint.advance4()-peak);
     }
 
-    private void icon(Icon i) {
+    private void icon(Icon i, StringJoiner errors) {
         int y = i.y()+shift, x = i.x()-144;
         ObjectContents object;
         if (i.icon() instanceof UiIcon.Item item) {
@@ -184,7 +224,10 @@ public final class LayoutRenderer {
             object = PanelLayout.sprite(name);
         } else object = ObjectContents.playerHead(((UiIcon.Head)i.icon()).playerId());
         int pad = (i.size()-8)/2;
-        if (object != null) rows[(y+pad+4)/9].put((x+pad)*4,Component.object(object),32);
+        int row = LayoutHits.objectRow(y+pad);
+        int dy = row*9-1-y-pad;
+        if (Math.abs(dy)>1) errors.add("("+i.x()+","+i.y()+") dy="+dy);
+        if (object != null) rows[row].put((x+pad)*4,Component.object(object),32);
     }
 
     private void box(Box b) {
