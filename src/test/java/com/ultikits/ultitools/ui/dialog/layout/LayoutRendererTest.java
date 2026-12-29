@@ -61,7 +61,8 @@ class LayoutRendererTest {
         var warnings = new ArrayList<String>();
         renderer.compile(Layout.<Integer>builder(TITLE).root(Node.text(TITLE)).build(),full,hits,scope,
                 Component.text("Leave"),warnings::add);
-        assertThat(warnings).singleElement().asString().contains("(3,32)","(3,59)","dy=3");
+        assertThat(warnings).singleElement().asString().contains("(3,32)","(3,59)","dy=3",
+                "heads and 8-pixel icons", "multiples of 9", "16-pixel item sprites", "within 1 pixel");
     }
 
     @Test void everyCharacterOfAnEntirePageCanHaveItsOwnColor() {

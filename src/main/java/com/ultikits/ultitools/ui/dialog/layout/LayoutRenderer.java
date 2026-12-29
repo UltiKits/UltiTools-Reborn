@@ -83,7 +83,10 @@ public final class LayoutRenderer {
         for (int i=0; i<commands.size(); i++)
             layer(paint,commands.get(i),commands.subList(i+1,commands.size()),scope,errors);
         paint.flush();
-        if (errors.length()>0) warn.accept("Icon alignment: "+errors);
+        if (errors.length()>0) warn.accept("Icon alignment: "+errors
+                + ". Space the centers of player heads and 8-pixel icons vertically in multiples of 9 pixels."
+                + " Leave 8 pixels free below the content for alignment."
+                + " At any spacing, 16-pixel item sprites stay within 1 pixel of the requested position.");
         var body = Component.text();
         for (int i=0; i<count; i++) {
             if (i>0) body.appendNewline();
