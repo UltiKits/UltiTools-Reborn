@@ -1,6 +1,15 @@
 package com.ultikits.ultitools.ui.dialog;
 
 import com.ultikits.ultitools.ui.dialog.panel.PanelLayout;
+import com.ultikits.ultitools.ui.dialog.panel.PanelMotion;
+import com.ultikits.ultitools.ui.dialog.panel.PanelPack;
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import io.papermc.paper.datacomponent.item.UseCooldown;
+import net.kyori.adventure.key.Key;
+import io.papermc.paper.datacomponent.item.DyedItemColor;
+import org.bukkit.Color;
+import org.bukkit.Material;
+import org.bukkit.inventory.ItemStack;
 import io.papermc.paper.dialog.Dialog;
 import io.papermc.paper.registry.data.dialog.ActionButton;
 import io.papermc.paper.registry.data.dialog.DialogBase;
@@ -68,12 +77,27 @@ public final class PaperDialogPresenter implements DialogPresenter {
 
     /** Present an already measured page. Selection and fallback belong to the caller. */
     public void showPanel(Player viewer, PanelLayout.Page page, DialogTicket ticket) {
-        var base = base(page.title(), page.escapeCloses(), ticket)
-                .body(page.body() == null ? List.of() : List.of(DialogBody.plainMessage(page.body(), page.width())))
-                .build();
+        showPanel(viewer, page, ticket, null, 0, Duration.ZERO, 0);
+    }
+
+    void showPanel(Player viewer, PanelLayout.Page page, DialogTicket ticket, @Nullable PanelMotion motion,
+                   int rows, Duration fade, int background) {
+        List<DialogBody> body = new ArrayList<>();
+        if (page.body() != null) body.add(DialogBody.plainMessage(page.body(), page.width()));
+        boolean veil = motion != null && rows <= 17;
+        if (veil) {
+            var item = ItemStack.of(Material.PAPER);
+            item.setData(DataComponentTypes.ITEM_MODEL, Key.key("ultitools", "l" + PanelPack.VERSION + "/veil" + rows));
+            item.setData(DataComponentTypes.DYED_COLOR, DyedItemColor.dyedItemColor(Color.fromRGB(background)));
+            item.setData(DataComponentTypes.USE_COOLDOWN, UseCooldown.useCooldown(.4f).cooldownGroup(PanelMotion.GROUP));
+            body.add(DialogBody.item(item, null, false, false, 1, 1));
+        }
+        var base = base(page.title(), page.escapeCloses(), ticket).body(body).build();
         if (page.notice()) {
             var notice = DialogType.notice(panelButton(page.actions().getFirst(), ticket));
-            viewer.showDialog(Dialog.create(builder -> builder.empty().base(base).type(notice)));
+            var dialog = Dialog.create(builder -> builder.empty().base(base).type(notice));
+            if (motion == null) viewer.showDialog(dialog);
+            else ticket.releaseOnClose(motion.show(viewer, veil ? fade : Duration.ZERO, () -> viewer.showDialog(dialog)));
             return;
         }
         var type = DialogType.multiAction(page.actions().stream().map(a -> panelButton(a, ticket)).toList())

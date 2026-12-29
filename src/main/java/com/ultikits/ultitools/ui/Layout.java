@@ -93,7 +93,8 @@ public record Layout<A>(Text title, Node<A> root, @Nullable Node<A> footer, Them
         @ApiStatus.Experimental
         public Builder<A> backgroundImage(String id) { backgroundImage = id; return this; }
         /** Defaults to 300 ms. Zero disables the fade. The maximum is 400 ms.
-         * A page too tall for the fade layer appears immediately without an error.
+         * Fades on first open or when the layout title changes within the session.
+         * Consecutive layouts with equal titles, FULL layouts and pages over 17 lines appear immediately.
          * @since 7.15.0 */
         @ApiStatus.Experimental
         public Builder<A> fadeIn(Duration value) { fadeIn = Objects.requireNonNull(value, "fadeIn"); return this; }

@@ -7,7 +7,24 @@ import com.ultikits.ultitools.ui.*;
 import com.ultikits.ultitools.ui.dialog.layout.LayoutHits;
 import com.ultikits.ultitools.ui.dialog.panel.PanelDelivery;
 import com.ultikits.ultitools.ui.layout.Node;
+import com.ultikits.ultitools.ui.layout.Spinner;
+import com.ultikits.ultitools.ui.layout.Skeleton;
+import com.ultikits.ultitools.ui.dialog.panel.PanelMotion;
+import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import io.papermc.paper.connection.PlayerGameConnection;
+import com.ultikits.ultitools.ui.layout.Theme;
+import com.ultikits.ultitools.ui.dialog.panel.PanelLayout;
+import com.ultikits.ultitools.utils.MockBukkitHelper;
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import io.papermc.paper.datacomponent.item.DyedItemColor;
+import io.papermc.paper.datacomponent.item.UseCooldown;
+import io.papermc.paper.dialog.Dialog;
+import io.papermc.paper.registry.data.dialog.*;
+import io.papermc.paper.registry.data.dialog.body.ItemDialogBody;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.Material;
+import org.bukkit.Color;
+import org.mockbukkit.mockbukkit.MockBukkit;
 import io.papermc.paper.dialog.DialogResponseView;
 import io.papermc.paper.event.player.PlayerCustomClickEvent;
 import java.util.*;
@@ -19,6 +36,8 @@ import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -166,10 +185,114 @@ class LayoutClickTest {
         assertThat(answers).isEmpty();
     }
 
+    @Test void motionSettingIsReadAtEveryOpenWithoutChangingTargets() {
+        var messages = mock(Messages.class);
+        when(messages.render(any(Text.class),any(Audience.class))).thenReturn(Component.text("Read"));
+        var delivery = mock(PanelDelivery.class);
+        var motion = mock(PanelMotion.class);
+        when(delivery.ready(viewer)).thenReturn(true);
+        when(delivery.motion()).thenReturn(motion);
+        var packed = ClockedDialogs.create(messages,delivery,mock(Logger.class),"Test",() -> now);
+        var target = new Node.Target<>(title,42,null,"go",new Node.Space<Integer>(32,12));
+        var layout = Layout.<Integer>builder(title).root(Node.row(0,new Spinner<>(title),
+                new Skeleton<>(title,16),target)).build();
+        var captured = backend.prepare(session,layout,UiPage.Labels.DEFAULT);
+        assertThat(captured.page()).isNull();
+        assertThat(captured.drawing()).isNotNull();
+        for (boolean enabled : new boolean[]{true,false,true}) {
+            when(motion.enabled()).thenReturn(enabled);
+            var frame = packed.prepare(session,layout,UiPage.Labels.DEFAULT);
+            assertThat(frame.page()).isNotNull();
+            var json = GsonComponentSerializer.gson().serialize(frame.page().body());
+            assertThat(json).contains("motion/spinner","motion/bar0","motion/bar1",frame.hits().tokens().get(0));
+            assertThat(json.contains("/static")).isEqualTo(!enabled);
+            assertThat(frame.hits().positions()).isEqualTo(captured.hits().positions());
+            assertThat(frame.drawing().actions()).isEqualTo(List.of(42));
+        }
+    }
+
+    @Test void retiringPageReleasesItsFadeOnce() {
+        var ticket = new DialogTicket(viewer.getUniqueId(),"Test",mock(Logger.class),exit,
+                (role,response) -> {},cause -> {},null);
+        Runnable release = mock(Runnable.class);
+        ticket.releaseOnClose(release);
+        ticket.shown();
+        verifyNoInteractions(release);
+        assertThat(ticket.invalidate()).isTrue();
+        assertThat(ticket.invalidate()).isFalse();
+        verify(release).run();
+    }
+
+    static List<Theme> fadeThemes() { return List.of(Theme.DARK,Theme.LIGHT); }
+
+    @ParameterizedTest
+    @MethodSource("fadeThemes")
+    void packedFadeUsesThemeAndPageLifetime(Theme theme) {
+        MockBukkitHelper.ensureCleanState();
+        MockBukkit.mock();
+        try (var factory = mockStatic(DialogInstancesProvider.class);
+             var dialogs = mockStatic(Dialog.class);
+             var stacks = mockStatic(ItemStack.class);
+             var dyes = mockStatic(DyedItemColor.class);
+             var cooldowns = mockStatic(UseCooldown.class)) {
+            var provider = mock(DialogInstancesProvider.class);
+            var base = mock(DialogBase.Builder.class, RETURNS_SELF);
+            var builder = mock(ItemDialogBody.Builder.class, RETURNS_SELF);
+            var veil = mock(ItemDialogBody.class);
+            var stack = mock(ItemStack.class);
+            var dye = mock(DyedItemColor.class);
+            var dialog = mock(Dialog.class);
+            var cooldown = mock(UseCooldown.Builder.class, RETURNS_SELF);
+            factory.when(DialogInstancesProvider::instance).thenReturn(provider);
+            dialogs.when(() -> Dialog.create(any())).thenReturn(dialog);
+            stacks.when(() -> ItemStack.of(Material.PAPER)).thenReturn(stack);
+            dyes.when(() -> DyedItemColor.dyedItemColor(Color.fromRGB(theme.background()))).thenReturn(dye);
+            cooldowns.when(() -> UseCooldown.useCooldown(.4f)).thenReturn(cooldown);
+            when(provider.dialogBaseBuilder(any())).thenReturn(base);
+            when(provider.actionButtonBuilder(any())).thenReturn(mock(ActionButton.Builder.class, RETURNS_SELF));
+            when(provider.itemDialogBodyBuilder(stack)).thenReturn(builder);
+            when(builder.build()).thenReturn(veil);
+            var delivery = mock(PanelDelivery.class);
+            var motion = mock(PanelMotion.class, withSettings().useConstructor().defaultAnswer(CALLS_REAL_METHODS));
+            when(delivery.motion()).thenReturn(motion);
+            backend = ClockedDialogs.create(mock(Messages.class),delivery,mock(Logger.class),"Test",() -> now);
+            sendFrame(theme,"Orders",17);
+            verify(base).body(argThat(body -> body.size() == 2 && body.contains(veil)));
+            verify(stack).setData(DataComponentTypes.DYED_COLOR,dye);
+            var order = inOrder(viewer);
+            order.verify(viewer).setCooldown(PanelMotion.GROUP,6);
+            order.verify(viewer).showDialog(dialog);
+            sendFrame(theme,"Orders",17);
+            verify(viewer,times(1)).setCooldown(PanelMotion.GROUP,6);
+            sendFrame(theme,"Details",17);
+            verify(viewer,times(2)).setCooldown(PanelMotion.GROUP,6);
+            backend.close(session);
+            verify(viewer,times(2)).setCooldown(PanelMotion.GROUP,0);
+            clearInvocations(viewer,base,provider);
+            sendFrame(theme,"Details",18);
+            verify(base).body(argThat(body -> body.size() == 1 && !body.contains(veil)));
+            verify(provider,never()).itemDialogBodyBuilder(any());
+            verify(viewer,never()).setCooldown(eq(PanelMotion.GROUP),anyInt());
+            verify(viewer).showDialog(dialog);
+        } finally {
+            MockBukkitHelper.safeUnmock();
+        }
+    }
+
+    private void sendFrame(Theme theme, String name, int rows) {
+        var layout = Layout.<Integer>builder(Text.plain(name)).theme(theme).root(Node.text(title)).build();
+        var leave = new PanelLayout.Action(Component.text("Leave"),null,new ButtonRole.Cancel(),288);
+        var page = new PanelLayout.Page(Component.empty(),Component.text("Body"),300,List.of(leave),null,1,true,true);
+        var hits = new LayoutHits(Map.of(),Map.of(),Map.of(),Map.of(),Set.of(),rows,0);
+        var frame = new DialogBackend.Prepared<>(layout,null,null,hits,null,page);
+        backend.layout(session,frame,exit,answers::add,callbacks);
+    }
+
     @Test void eachCauseIsReportedOnceWithoutLeakingArbitraryText() {
         var logger = mock(Logger.class);
         var delivery = mock(PanelDelivery.class);
         when(delivery.ready(viewer)).thenReturn(true);
+        when(delivery.motion()).thenReturn(mock(PanelMotion.class));
         var messages = mock(Messages.class);
         when(messages.render(any(Text.class),any(Audience.class))).thenReturn(Component.text("Read"));
         backend = ClockedDialogs.create(messages,delivery,logger,"Test",() -> now);

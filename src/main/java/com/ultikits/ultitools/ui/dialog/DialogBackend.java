@@ -48,7 +48,7 @@ public final class DialogBackend implements UiBackend {
     private final DialogAnswers answers;
     private final Logger logger;
     private final Function<? super UiSession<?>, String> ownerNames;
-    private record Active(UiSession<?> session, DialogTicket ticket, LayoutHits hits) {}
+    private record Active(UiSession<?> session, DialogTicket ticket, LayoutHits hits, Text title) {}
     private final Map<UUID, Active> layouts = new ConcurrentHashMap<>();
     private final Set<String> reported = ConcurrentHashMap.newKeySet();
     private final Map<UiSession<?>, DialogTicket> tickets = new ConcurrentHashMap<>();
@@ -81,12 +81,12 @@ public final class DialogBackend implements UiBackend {
     @Override
     public boolean supports(UiIntent<?> intent, Player viewer) {
         return switch (intent) {
-            case Notice ignored -> true;
-            case Confirm ignored -> true;
-            case Choice<?> ignored -> true;
+            case Notice _ -> true;
+            case Confirm _ -> true;
+            case Choice<?> _ -> true;
             case Form form -> form.inputs().stream().filter(SliderInput.class::isInstance)
                     .map(SliderInput.class::cast).allMatch(DialogBackend::representable);
-            case Grid ignored -> false;
+            case Grid _ -> false;
             case Layout<?> _ -> false;
             default -> false;
         };
@@ -163,7 +163,7 @@ public final class DialogBackend implements UiBackend {
     }
 
     private void install(UiSession<?> session, DialogTicket ticket, BackendCallbacks<?> callbacks,
-                         LayoutHits hits, Runnable sendDialog) {
+                         Prepared<?> frame, Runnable sendDialog) {
         if (!session.isOpen()) { ticket.invalidate(); return; }
         try {
             sendDialog.run();
@@ -174,7 +174,8 @@ public final class DialogBackend implements UiBackend {
         if (!session.isOpen()) { ticket.invalidate(); return; }
         DialogTicket previous = tickets.put(session, ticket);
         if (previous != null) retire(session, previous);
-        if (hits != null) layouts.put(session.viewer().getUniqueId(), new Active(session, ticket, hits));
+        if (frame != null) layouts.put(session.viewer().getUniqueId(),
+                new Active(session, ticket, frame.hits, frame.layout.title()));
         ticket.shown();
         callbacks.shown();
     }
@@ -229,7 +230,8 @@ public final class DialogBackend implements UiBackend {
                 var model = mapper.page(Notice.builder(layout.title()).build(), viewer, true, null, labels);
                 if (capture && root == null) return new Prepared<>(layout, scope, drawing, hits, model, null);
                 try {
-                    var renderer = new LayoutRenderer(LayoutFonts.INSTANCE, LayoutSprites.INSTANCE);
+                    var renderer = new LayoutRenderer(LayoutFonts.INSTANCE, LayoutSprites.INSTANCE,
+                            presenter instanceof PanelDelivery panels && panels.motion().enabled());
                     var page = renderer.compile(layout, drawing, hits, scope, model.buttons().getFirst().label(),
                             message -> report(owner, message.startsWith("Icon") ? "alignment" : "large", message));
                     if (root != null) model = FormPageInputs.packed(mapper.page(root.form(), viewer, false, retry, labels),
@@ -280,11 +282,16 @@ public final class DialogBackend implements UiBackend {
                 },
                 callbacks::interrupted, session.wasShown() ? clock : null);
         ticket.layout(frame.hits, submit != null);
-        install(session, ticket, callbacks, frame.hits, () -> {
+        install(session, ticket, callbacks, frame, () -> {
             if (presenter instanceof DialogPresenter.Capture capture)
                 capture.presentLayout(viewer, frame.model, ticket, frame.layout, frame.drawing, frame.scope);
             else if (submit != null) new PaperDialogPresenter().showFormPage(viewer, frame.model, ticket);
-            else new PaperDialogPresenter().showPanel(viewer, frame.page, ticket);
+            else if (presenter instanceof PanelDelivery delivery) {
+                var prior = layouts.get(viewer.getUniqueId());
+                boolean same = prior != null && prior.session == session && prior.title.equals(frame.layout.title());
+                new PaperDialogPresenter().showPanel(viewer, frame.page, ticket, delivery.motion(),
+                        frame.hits.rows(), same ? java.time.Duration.ZERO : frame.layout.fadeIn(), frame.layout.theme().background());
+            } else new PaperDialogPresenter().showPanel(viewer, frame.page, ticket);
         });
     }
 

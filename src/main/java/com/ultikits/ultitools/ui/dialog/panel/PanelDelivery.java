@@ -26,7 +26,9 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerResourcePackStatusEvent;
 import org.bukkit.plugin.Plugin;
@@ -47,6 +49,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     private final DialogPresenter plain;
     private final Function<PanelTheme, PanelPresenter> renderer;
     private final byte[] hash;
+    private final PanelMotion motion = new PanelMotion();
     private PanelSettings settings;
     private PanelPresenter panel;
     private boolean used;
@@ -92,6 +95,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
                 failedDownloads.clear();
                 downloadFailures = 0;
             }
+            motion.enabled(next.animations() && !next.mode().equals("off"));
             settings = next;
             panel = nextPanel;
         } catch (RuntimeException | LinkageError unavailable) {
@@ -164,11 +168,26 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
 
     @EventHandler
     public void quit(PlayerQuitEvent event) {
+        motion.quit(event.getPlayer());
         connections.remove(event.getPlayer());
+    }
+
+    /** @since 7.15.0 */
+    public PanelMotion motion() { return motion; }
+
+    @EventHandler
+    public void changedWorld(PlayerChangedWorldEvent event) {
+        motion.stop(event.getPlayer());
+    }
+
+    @EventHandler
+    public void respawn(PlayerRespawnEvent event) {
+        motion.stop(event.getPlayer());
     }
 
     @Override
     public void show(Player viewer, DialogModel model, DialogTicket ticket) {
+        motion.stop(viewer);
         boolean form = !model.inputs().isEmpty() || model.buttons().stream().anyMatch(b -> b.role() instanceof ButtonRole.Submit);
         if (!tryPanel(viewer, model, ticket)) plain.show(viewer, model, ticket);
         if (!form) markUsed();
@@ -225,11 +244,13 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
 
     @Override
     public void dismiss(Player viewer) {
+        motion.stop(viewer);
         plain.dismiss(viewer);
     }
 
     @Override
     public void close() {
+        motion.enabled(false);
         HandlerList.unregisterAll(this);
         connections.clear();
         failedDownloads.clear();

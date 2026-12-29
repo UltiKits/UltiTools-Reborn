@@ -37,6 +37,14 @@ class LayoutRendererTest {
         }
     }
 
+    @Test void missingStillNamesTheRequiredAsset() {
+        var page = Layout.builder(TITLE).root(new Node.Sprite<>("motion/missing",8,8,0xffffff)).build();
+        var drawing = Drawing.layout(page,scope.locale(),fonts,scope.resolve());
+        var off = new LayoutRenderer(fonts, LayoutSprites.INSTANCE, false);
+        assertThatThrownBy(() -> off.compile(page,drawing,LayoutHits.of(drawing,2,null),scope,
+                Component.text("Leave"),s -> fail(s))).isInstanceOf(LayoutRenderer.Failure.class).hasMessageContaining("motion/missing/static");
+    }
+
     @Test void boldIsOverprintedOnceWithoutChangingGlyphAdvances() {
         var line = new DrawCommand.Line(List.of(new DrawCommand.Run("我的好友",0xffffff,true)),0,0,FontSize.BODY);
         var drawing = new Drawing<Integer>(List.of(line),List.of(),8);

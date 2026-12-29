@@ -933,6 +933,15 @@ code changes. Keep handling write refusals and I/O errors. A plugin's own file o
 
 ### User interfaces and messages (7.15)
 
+As of 7.15.0, operators can set `dialog-panel.animations: false` to disable layout motion
+while keeping panels enabled. The default is true. Module authors and external plugin
+developers can place `Spinner` and `Skeleton` in a layout with localized text for plain
+dialogs. Existing dialogs require no changes. In packed layouts, the 8 px indicators
+snap to a text line (up to 4 px vertically) and continue from the current client frame
+when reopened. Use separate rows for multiple placeholders. Panels fade from the theme background on
+first open and when the layout title changes. Same-title updates in a session, full
+layouts and pages over 17 body lines appear immediately. Low frame rates can skip the first opaque frame.
+
 As of 7.15.0, module authors and external plugin developers can return a `Layout`
 from a `UiPage` view. Earlier versions only offered ordinary dialog pages.
 With the pack loaded, a panel covers the native focus outline and retains Escape

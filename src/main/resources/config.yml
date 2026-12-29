@@ -246,6 +246,9 @@ dialog-panel:
   # github 从发布页下载（快照版跳过），custom 从 url 下载原样 ZIP。
   # merged 表示已把 assets/ultitools 合入自己的包，"off" 关闭对话框面板。强制资源包的服请用 merged。
   mode: "github"
+  # Use unquoted false to disable fades and loading animations while keeping panels.
+  # 设为不带引号的 false 可关闭淡入和加载动画，保留对话框面板。
+  animations: true
   # Direct HTTP(S) link for custom mode. Players can see it. Do not include secrets.
   # custom 模式的 HTTP(S) 直链，玩家可见，请勿带密钥。
   url: ""

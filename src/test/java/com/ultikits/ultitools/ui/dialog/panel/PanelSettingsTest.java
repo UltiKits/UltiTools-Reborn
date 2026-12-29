@@ -7,6 +7,15 @@ import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class PanelSettingsTest {
+    @Test void quotedAnimationFlagsWarnAndUseTheDefault() throws Exception {
+        for (var flag : java.util.List.of("false", "off")) {
+            var config = new YamlConfiguration();
+            config.loadFromString("dialog-panel:\n  animations: \"" + flag + "\"");
+            var messages = new java.util.ArrayList<String>();
+            assertThat(PanelSettings.read(config, "7.15.0", messages::add).animations()).isTrue();
+            assertThat(messages).singleElement().asString().contains("dialog-panel.animations");
+        }
+    }
     @Test
     void freshInstallUsesGithub() throws Exception {
         YamlConfiguration defaults = new YamlConfiguration();

@@ -191,6 +191,33 @@ class LayoutRasterTest {
         }
     }
 
+    @Test void fadeLeavesTenPixelsOfThemedPanelOnEitherSide() {
+        var assets = new HashMap<String,byte[]>();
+        LayoutSprites.INSTANCE.write(assets,new TreeMap<>());
+        for (int rows=2; rows<=17; rows++) {
+            String path = LayoutSprites.ROOT+"items/"+LayoutSprites.BASE+"veil"+rows+".json";
+            var frames = JsonParser.parseString(new String(assets.get(path),UTF_8))
+                    .getAsJsonObject().getAsJsonObject("model").getAsJsonArray("entries");
+            for (var frame : frames) {
+                var matrix = frame.getAsJsonObject().getAsJsonObject("model").getAsJsonArray("transformation");
+                // The centered 1px item starts one pixel left of the raster midpoint.
+                double left = 159 + 16 * matrix.get(3).getAsDouble();
+                double right = left + 16 * matrix.get(0).getAsDouble();
+                assertEquals(10, left - 6);
+                assertEquals(10, 314 - right);
+            }
+            for (var theme : List.of(Theme.LIGHT,Theme.DARK)) {
+                var panel = Layout.<Integer>builder(layout.title()).root(layout.root()).theme(theme).build();
+                var image = render(List.of(),rows,panel);
+                for (int y=10; y<10+rows*9; y++) for (int i=0; i<10; i++) {
+                    int expected = i==0 ? theme.border() : theme.background();
+                    assertEquals(expected,image.getRGB(6+i,y)&0xffffff);
+                    assertEquals(expected,image.getRGB(313-i,y)&0xffffff);
+                }
+            }
+        }
+    }
+
     private static int panelPixel(Theme theme, int side, int edge) {
         int cut = switch (edge) { case 0 -> 4; case 1 -> 2; case 2,3 -> 1; default -> 0; };
         if (side < cut) return 0;

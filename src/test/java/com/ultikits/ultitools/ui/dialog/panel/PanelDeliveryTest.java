@@ -65,6 +65,28 @@ class PanelDeliveryTest {
         start();
     }
 
+    @Test
+    void motionStopsAcrossWorldChangesRespawnDismissAndReload() {
+        var p = player();
+        var world = mock(org.bukkit.event.player.PlayerChangedWorldEvent.class);
+        var respawn = mock(org.bukkit.event.player.PlayerRespawnEvent.class);
+        when(world.getPlayer()).thenReturn(p);
+        when(respawn.getPlayer()).thenReturn(p);
+        var motion = delivery.motion();
+        Runnable show = () -> motion.show(p, java.time.Duration.ofMillis(300), () -> {});
+        show.run();
+        delivery.changedWorld(world);
+        show.run();
+        delivery.respawn(respawn);
+        show.run();
+        delivery.dismiss(p);
+        show.run();
+        config.set("dialog-panel.animations", false);
+        delivery.reload(config);
+        assertThat(motion.enabled()).isFalse();
+        verify(p, times(4)).setCooldown(net.kyori.adventure.key.Key.key("ultitools", "ui/layout/veil"), 0);
+    }
+
     private void start() throws Exception {
         delivery = new PanelDelivery(dir, "7.15.0", warnings::add, plain, theme -> panel);
         delivery.reload(config);
