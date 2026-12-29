@@ -105,6 +105,8 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
 
     /** Replaces a part. Return ctx.content() to retain the styled default. A nested target wins over the outer
      * target where they overlap. Disabled parts suppress nested actions. Plain layout is unchanged.
+     * Checkbox and radio captions use their measured width. Replacements without an intrinsic
+     * width, such as a row with a fill child, occupy the space left after the mark.
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public PartComponent<A, P, S> render(P part, Function<RenderContext<A, S>, Node<A>> render) {
@@ -253,14 +255,6 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
     }
 
     String name() { return name; }
-
-    /** Whether a part has replacement content.
-     * @since 7.15.0 */
-    @ApiStatus.Experimental public boolean replaced(P part) { return replacements.containsKey(part); }
-
-    /** Whether item or part placement has been overridden.
-     * @since 7.15.0 */
-    @ApiStatus.Experimental public boolean rearranged() { return items != null || layout != null; }
 
     /** True when a callback is registered locally or in the current theme.
      * @since 7.15.0 */

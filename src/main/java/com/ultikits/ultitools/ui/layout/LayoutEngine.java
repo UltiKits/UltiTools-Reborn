@@ -112,7 +112,7 @@ final class LayoutEngine<A> {
             }
             case Node.Flow<A> flow -> flow.direction() == Node.Direction.GRID
                     ? grid(flow, w, h, path) : linear(flow, w, h, path);
-            case Node.Fill<A> _ -> throw new IllegalArgumentException(path + " requires a bounded row or column");
+            case Node.Fill<A> _, Node.Flexible<A> _ -> throw new IllegalArgumentException(path + " requires a bounded row or column");
             case Node.Space<A> space -> new Tile(space.width(), space.height(), (x, y) -> {});
             case Node.Align<A> align -> {
                 Tile child = measure(align.child(), w, h, path);
@@ -278,6 +278,14 @@ final class LayoutEngine<A> {
         return new Tile(w, h, (x, y) -> paints.forEach(p -> p.at(x, y)));
     }
 
+    private static int weight(Node<?> node) {
+        return switch (node) {
+            case Node.Fill<?> fill -> fill.weight();
+            case Node.Flexible<?> flexible -> flexible.weight();
+            default -> 0;
+        };
+    }
+
     private Tile linear(Node.Flow<A> flow, int w, int h, String path) {
         boolean row = flow.direction() == Node.Direction.ROW;
         int limit = row ? w : h;
@@ -288,8 +296,9 @@ final class LayoutEngine<A> {
         int main = fit(path, axis, (long) flow.gap() * Math.max(0, count - 1), limit);
         long weights = 0;
         for (int i = 0; i < count; i++) {
-            if (nodes.get(i) instanceof Node.Fill<A> fill) {
-                weights += fill.weight();
+            int weight = weight(nodes.get(i));
+            if (weight > 0) {
+                weights += weight;
             } else {
                 String child = path + "[" + i + "]";
                 parts[i] = measure(nodes.get(i), w, h, child);
@@ -301,20 +310,25 @@ final class LayoutEngine<A> {
             int[] shares = new int[count];
             int extra = remaining;
             for (int i = 0; i < count; i++) {
-                if (nodes.get(i) instanceof Node.Fill<A> fill) {
-                    shares[i] = (int) ((long) remaining * fill.weight() / weights);
+                int weight = weight(nodes.get(i));
+                if (weight > 0) {
+                    shares[i] = (int) ((long) remaining * weight / weights);
                     extra -= shares[i];
                 }
             }
             for (int i = 0; i < count; i++) {
+                if (parts[i] != null) continue;
+                int share = shares[i] + (extra-- > 0 ? 1 : 0);
                 if (nodes.get(i) instanceof Node.Fill<A> fill) {
-                    int share = shares[i] + (extra-- > 0 ? 1 : 0);
                     Tile child = measure(fill.child(), row ? share : w, row ? h : share,
                             path + "[" + i + "]/Fill", row ? 0 : share);
                     parts[i] = new Tile(row ? share : child.w, row ? child.h : share, child.paint);
+                } else if (nodes.get(i) instanceof Node.Flexible<A> flexible) {
+                    parts[i] = measure(flexible.child(), row ? share : w, row ? h : share,
+                            path + "[" + i + "]/Flexible");
                 }
+                main += row ? parts[i].w : parts[i].h;
             }
-            main = limit;
         }
         int cross = 0;
         for (Tile part : parts) { cross = Math.max(cross, row ? part.h : part.w); }

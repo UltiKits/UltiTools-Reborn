@@ -41,6 +41,28 @@ class DrawingTest {
         assertEquals(List.of(new Rect(0, 3, 6, 4), new Rect(7, 0, 4, 10), new Rect(12, 3, 5, 4)),
                 hits(result).stream().map(DrawCommand.Hit::rect).toList());
     }
+    @Test void flexibleRowUsesOnlyMeasuredWidth() {
+        var row = Node.row(1, Node.flexible(target("short", 3, 4)), target("fixed", 4, 4));
+        var result = Drawing.record(row, scope(20), 10);
+        assertEquals(new Rect(4, 0, 4, 4), hits(result).getLast().rect());
+        fails(() -> Drawing.record(row, scope(7), 10), "row[0]/Flexible/Target", "width");
+        fails(() -> Drawing.record(Node.flexible(row), scope(20), 10), "root/Flexible", "bounded");
+    }
+
+    @Test void flexibleColumnLeavesUnusedHeightFree() {
+        var column = Node.column(2, Node.flexible(target("first", 4, 3)), target("last", 4, 5));
+        var result = Drawing.record(column, scope(10), 20);
+        assertEquals(new Rect(0, 5, 4, 5), hits(result).getLast().rect());
+        fails(() -> Drawing.record(column, scope(10), 9), "column[0]/Flexible", "height");
+    }
+
+    @Test void flexibleChildrenKeepHitBoundsAndRespectDisabledParts() {
+        var row = Node.row(1, Node.flexible(target("click", 3, 4)), new Node.Space<String>(2, 4));
+        assertEquals(new Rect(0, 0, 3, 4), hits(Drawing.record(row, scope(20), 8)).getFirst().rect());
+        var disabled = Controls.<String>button(NAME, null).render(ButtonPart.BODY, ctx -> row);
+        assertTrue(Drawing.record(disabled, scope(100), 30).actions().isEmpty());
+    }
+
     @Test void wrapsWordsAndCodePoints() {
         var result = Drawing.record(Node.text(Text.plain("one two\n中文😀天a")), scope(16), 32);
         assertEquals(List.of("one", "two", "中文😀天", "a"),
