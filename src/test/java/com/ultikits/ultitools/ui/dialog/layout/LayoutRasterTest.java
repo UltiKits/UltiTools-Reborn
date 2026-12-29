@@ -644,4 +644,65 @@ class LayoutRasterTest {
             MockBukkit.unmock();
         }
     }
+    @Test void arbitraryDiametersMatchPixelCenterGeometry() {
+        for (int d = 1; d <= 162; d++) {
+            int hole = d / 2;
+            for (int kind = 0; kind < 3; kind++) {
+                // Existing antialiased graphics are checked separately by ChartRenderTest and ChartAssetsTest.
+                if (d == 4 && kind == 0 || d == 64 && kind != 1) continue;
+                var builder = switch (kind) {
+                    case 0 -> Shape.circle();
+                    case 1 -> Shape.ring().innerDiameter(hole);
+                    default -> Shape.sector().start(315).sweep(135);
+                };
+                var page = render(Drawing.record(builder.size(d).color(INK).build(), scope, 162).commands());
+                for (int y = 0; y < d; y++) for (int x = 0; x < d; x++) {
+                    int dx = 2*x+1-d, dy = 2*y+1-d;
+                    int r2 = dx*dx + dy*dy;
+                    boolean covered = r2 < d*d && switch (kind) {
+                        case 0 -> true;
+                        case 1 -> r2 >= hole*hole;
+                        default -> dy < 0 && dx >= dy || r2 == 0;
+                    };
+                    if (covered != (rgb(page,x,y) == INK)) fail("kind " + kind + ", diameter " + d + " at " + x + "," + y);
+                }
+            }
+        }
+    }
+
+    @Test void outlinesKeepHolesAndStrokeBothRays() {
+        for (var b : List.of(Shape.circle(), Shape.rectangle(), Shape.ring().innerDiameter(10),
+                Shape.sector().sweep(90))) {
+            var commands = Drawing.record(b.size(32).fill(null).border(EDGE).borderWidth(2).build(), scope, 162);
+            var page = render(commands.commands());
+            assertEquals(EDGE, rgb(page, 16, 1));
+            assertNotEquals(EDGE, rgb(page, 21, 5));
+        }
+        var sector = render(Drawing.record(Shape.sector().size(32).sweep(90)
+                .fill(INK).border(EDGE).borderWidth(2).build(), scope, 162).commands());
+        assertEquals(EDGE, rgb(sector, 16, 6));
+        assertEquals(EDGE, rgb(sector, 25, 15));
+        assertEquals(INK, rgb(sector, 21, 5));
+        var ring = render(Drawing.record(Shape.ring().size(32).innerDiameter(10)
+                .fill(null).border(EDGE).borderWidth(2).build(), scope, 162).commands());
+        assertEquals(EDGE, rgb(ring, 21, 16));
+        assertNotEquals(EDGE, rgb(ring, 20, 16));
+    }
+
+    @Test void thickerPathsAndParameterDiagnostics() {
+        for (int stroke : List.of(2, 3, 4)) {
+            var path = Shape.polyline().size(16).point(1,8).point(14,8).lineWidth(stroke).color(INK).build();
+            var page = render(Drawing.record(path, scope, 162).commands());
+            assertEquals(stroke, java.util.stream.IntStream.range(0,16).filter(y -> rgb(page,8,y)==INK).count());
+        }
+        for (var b : List.of(Shape.check(), Shape.arrow())) {
+            var thick = render(Drawing.record(b.size(24).lineWidth(4).color(INK).build(),scope,162).commands());
+            assertTrue(java.util.stream.IntStream.range(0,576).filter(i -> rgb(thick,i%24,i/24)==INK).count()>80);
+        }
+        Map.of("lineWidth", Shape.check().lineWidth(0), "innerDiameter", Shape.ring().size(8).innerDiameter(8),
+                "borderWidth", Shape.rectangle().borderWidth(-1), "size", Shape.circle().size(163))
+                .forEach((name,b) -> assertTrue(assertThrows(IllegalArgumentException.class,b::build)
+                        .getMessage().contains(name)));
+    }
+
 }
