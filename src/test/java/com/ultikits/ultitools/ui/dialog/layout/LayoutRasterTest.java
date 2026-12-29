@@ -328,13 +328,18 @@ class LayoutRasterTest {
     @Test void customSubmitKeepsBottomPaddingAndRim() {
         var field = TextInput.builder("note",layout.title()).build();
         var form = Form.builder(layout.title()).input(field).build();
-        var face = Node.<Integer>box(Style.builder().width(108).height(20).fill(INK).build(),new Node.Space<>(1,1));
-        var panel = FormPage.of(form,r -> 1).submitFace(face).build();
+        var face = Node.<Integer>box(Style.builder().width(108).height(20).radius(4).fill(INK).build(),new Node.Space<>(1,1));
+        var panel = FormPage.of(form,r -> 1).submitFace(face).leaveFace(face).build();
         var drawing = Drawing.layout(panel,scope.locale(),scope.measure(),scope.resolve());
         var page = new LayoutRenderer(LayoutFonts.INSTANCE,sprites).compile(panel,drawing,
                 LayoutHits.of(drawing,2,null),scope,Component.text("Leave"),s -> fail(s));
         var image = raster(page.body(),2);
         paintSubmit(image,page.actions().getFirst().label(),79);
+        paintSubmit(image,page.exit().label(),139);
+        for (int x : new int[]{106,213}) {
+            assertEquals(panel.theme().background(),image.getRGB(x,85)&0xffffff);
+            for (int y : new int[]{145,164}) assertEquals(panel.theme().border(),image.getRGB(x,y)&0xffffff);
+        }
         assertEquals(INK,image.getRGB(160,94)&0xffffff);
         for (int x=10;x<310;x++) {
             assertEquals(panel.theme().background(),image.getRGB(x,103)&0xffffff);

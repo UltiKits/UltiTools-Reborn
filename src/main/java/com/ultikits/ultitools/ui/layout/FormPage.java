@@ -322,7 +322,7 @@ public final class FormPage<A> implements UiComponent<A> {
         private Node<A> submitFace, leaveFace;
         private final Map<Integer,Integer> widths = new HashMap<>();
 
-        /** Replace the panel Submit face in a 108 by 20 slot. Nested actions are unsupported.
+        /** Replace the panel Submit face in a panel-colored 108 by 20 slot. Nested actions are unsupported.
          * @since 7.15.0 */
         @ApiStatus.Experimental
         public Builder<A> submitFace(Node<A> face) {
@@ -330,7 +330,7 @@ public final class FormPage<A> implements UiComponent<A> {
             return this;
         }
 
-        /** Replace the panel Leave face in a 108 by 20 slot. Nested actions are unsupported.
+        /** Replace the panel Leave face in a square-cornered 108 by 20 slot. Nested actions are unsupported.
          * @since 7.15.0 */
         @ApiStatus.Experimental
         public Builder<A> leaveFace(Node<A> face) {

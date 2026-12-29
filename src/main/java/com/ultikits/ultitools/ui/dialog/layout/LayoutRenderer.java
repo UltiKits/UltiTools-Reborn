@@ -41,12 +41,12 @@ public final class LayoutRenderer {
     }
 
     public <A> Component control(Node<A> node, BuildScope scope, List<A> actions) {
-        return control(node, scope, actions, 278);
+        return control(node, scope, actions, 278, actions != null);
     }
 
-    private <A> Component control(Node<A> node, BuildScope scope, List<A> actions, int width) {
+    private <A> Component control(Node<A> node, BuildScope scope, List<A> actions, int width, boolean outside) {
         var style = com.ultikits.ultitools.ui.layout.Style.builder().width(width).height(20);
-        if (actions != null) style.fill(scope.theme().surface()).border(scope.theme().border());
+        if (outside) style.fill(scope.theme().surface()).border(scope.theme().border());
         var slot = new Node.Stack<A>(288,20,List.of(new Node.At<>((288-width)/2,0,
                 Node.box(style.build(),node))));
         var drawing = Drawing.record(slot,scope,20);
@@ -156,7 +156,7 @@ public final class LayoutRenderer {
         LayoutRow.verify(rows);
         var title = title(layout,scope);
         leave = panelForm && layout.root() instanceof FormPage<?> root && root.leaveFace() != null
-                ? control(root.leaveFace(),scope,null,108) : leave(leave,scope);
+                ? control(root.leaveFace(),scope,null,108,true) : leave(leave,scope);
         var message = body.build();
         // Repeated hover text can be much larger than the packet budget. Never expand it as one string.
         var totals = new HashMap<String,Long>();
@@ -219,7 +219,8 @@ public final class LayoutRenderer {
             band(row,x,x+2,12,1,edge);
         }
         if (root.submitFace() != null) {
-            row.put(0,control(root.submitFace(),scope,null,108),0);
+            band(row,-54,54,-6,16,fill);
+            row.put(0,control(root.submitFace(),scope,null,108,false),0);
         } else {
             var tile = sprites.tile("leave/0",0);
             row.paint(-2*tile.width(),tile,TextColor.color(theme.accent()));

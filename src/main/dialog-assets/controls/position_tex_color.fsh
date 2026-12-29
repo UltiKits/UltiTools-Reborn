@@ -22,6 +22,9 @@ void main() {
     if (sampleColor.a==0.0) discard;
     if (handleTop>0.9999 && edge<0.0001 && abs(halfSquared.y-100.0)<0.3) {
         // The 200px native nine-slice tiles its interior at 198px.
+        // The 178px and 266px tracks have separate one-pixel side tiles.
+        if (abs(halfSquared.x-0.25)<0.1 &&
+            (abs(abs(mid.x)-88.5)<0.1 || abs(abs(mid.x)-132.5)<0.1)) discard;
         vec2 size = round(vec2(mid.x, sqrt(max(halfSquared.x,0.0))));
         if (abs(mid.x-size.x)>=0.1 || abs(halfSquared.x-size.y*size.y)>=0.5) {
             fragColor = sampleColor*ColorModulator;
@@ -43,8 +46,13 @@ void main() {
                 return;
             }
         }
-        if (abs(mid.x)<129.1 && abs(halfSquared.x-16.0)<0.3)
-            sampleColor.rgb = thumbs[band%4]/255.0+sampleColor.rgb*0.07;
+        if (abs(mid.x)<129.1 && abs(halfSquared.x-16.0)<0.3) {
+            // A light outer rim against dark rails and a dark inner rim against light rails.
+            vec2 inset = vec2(4,10)-abs(bounds.xy-mid);
+            float distanceToEdge = min(inset.x,inset.y);
+            sampleColor.rgb = distanceToEdge<1.0 ? vec3(1.0) : distanceToEdge<2.0 ? vec3(0.0)
+                    : thumbs[band%4]/255.0+sampleColor.rgb*0.07;
+        }
     }
     fragColor = sampleColor*ColorModulator;
 }
