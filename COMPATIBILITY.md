@@ -985,13 +985,17 @@ validates the inputs and returns its mapped action. Without the pack both entry 
 use the plain view. A custom `fallback` must be a `Choice`, `Confirm`, `Notice` or `Form`.
 A nested layout or chest grid fails at construction. Earlier versions only offered ordinary dialog pages.
 With the pack loaded, a panel covers the native focus outline and retains Escape
-and a separate Leave button. Each page accepts one answer. For rapid repeats,
-keep a unique target key and the same visible position across consecutive pages
-and complete the action immediately. A pending action drops queued clicks, ignores
-further answers and restores the guard even for unchanged keys on the next page.
-For synchronous form controls, reusing the form, key and position lets rapid clicks
-advance the current state at most once per tick. Use a new form for each record.
-Change the key when the operation changes so the 300 ms guard applies.
+and a separate Leave button. Each page accepts one answer. For rapid repeats
+on a layout target or a form button below the inputs, keep its unique key and visible
+position unchanged and finish the action immediately. A click sent from an earlier
+page then runs the current page's action. For form buttons, reuse the same `Form`
+instance for that record. A new record needs a new form.
+If two clicks arrive in the same tick before a redraw, a layout accepts only the first.
+The next target is still unknown. Form buttons can queue up to 64 clicks against the
+same form and button identity, processing one per tick. Older drafts cannot overwrite
+edits from newer pages. A pending action discards queued clicks, ignores further
+answers and restores the 300 ms guard on the next page even for unchanged keys.
+Change the key when the operation changes.
 On pages 154 to 162 pixels tall, a gap of one to seven pixels above a popup
 ignores clicks. Other visible areas outside the popup still dismiss it.
 In a custom stack, start an overlapping foreground graphic on the same row as
@@ -5752,9 +5756,9 @@ Paper has no notification for other ways a Dialog can be displaced, such as anot
 Dialog, so those still rely on `TIMED_OUT`. Timeout dismisses the visible Dialog, including one shown by
 another plugin. Give long-lived Dialogs a suitable explicit `ShowOptions` timeout instead of relying on
 the ten-minute default. As of 7.15.0, native dialog buttons use the same custom click event
-as layout targets. Answer tokens expire on redraw or close. Leave and Escape belong to the
-session and remain valid across redraws. The server retains no Paper callbacks for these buttons.
-Session timeouts count ticks.
+as layout targets. Only targets eligible for rapid repeats keep their answer tokens across
+redraws. Leave and Escape remain available for the session. Closing it invalidates every token.
+The server retains no Paper callbacks for these buttons. Session timeouts count ticks.
 
 Before showing either backend, if the player's current menu is their own survival or creative backpack and
 its cursor or 2x2 crafting inputs are nonempty, the framework closes that menu through vanilla's cleanup:

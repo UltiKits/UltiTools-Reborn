@@ -17,6 +17,7 @@ import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import java.util.logging.Logger;
 import net.kyori.adventure.audience.Audience;
+import net.kyori.adventure.nbt.api.BinaryTagHolder;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
@@ -36,10 +37,10 @@ public final class DialogTicket {
     private boolean formPage;
     private Mailbox mailbox;
     private boolean acceptingControls = true;
-    private final Set<Object> stableControls = new HashSet<>();
+    private final Set<String> stableControls = new HashSet<>();
     private long sequence;
     private Form form;
-    private final Map<ButtonRole.Control,Object> identities = new HashMap<>();
+    private final Map<ButtonRole.Control,String> identities = new HashMap<>();
     private final UUID viewerId;
     private final String ownerName;
     private final Logger logger;
@@ -52,7 +53,7 @@ public final class DialogTicket {
     // A redraw carries identities forward only for unchanged keys at the same position.
     private static final class Mailbox {
         DialogTicket active;
-        final Deque<Object> clicks = new ArrayDeque<>();
+        final Deque<String> clicks = new ArrayDeque<>();
         DialogResponseView latest;
         long newest;
     }
@@ -63,16 +64,16 @@ public final class DialogTicket {
         mailbox = reuse ? old.mailbox : new Mailbox();
         sequence = reuse ? old.sequence + 1 : 1;
         for (var button : buttons) if (button.role() instanceof ButtonRole.Control role) {
-            Object previous = reuse ? old.identities.get(role) : null;
+            String previous = reuse ? old.identities.get(role) : null;
             if (previous != null) stableControls.add(previous);
-            identities.put(role, previous == null ? new Object() : previous);
+            identities.put(role, previous == null ? "b." + LayoutHits.nonce() : previous);
         }
     }
 
     private void drain() {
         while (!claimed.get() && !mailbox.clicks.isEmpty()) {
             var id = mailbox.clicks.removeFirst();
-            for (var entry : identities.entrySet()) if (entry.getValue() == id) {
+            for (var entry : identities.entrySet()) if (entry.getValue().equals(id)) {
                 if (claimed.compareAndSet(false, true)) handler.get().answer().accept(entry.getKey(), mailbox.latest);
                 return;
             }
@@ -138,10 +139,19 @@ public final class DialogTicket {
 
     String token(ButtonRole role) {
         boolean leave = isPage() && role instanceof ButtonRole.Cancel;
-        String token = leave && exitToken != null ? exitToken : "b." + LayoutHits.nonce();
+        String token = role instanceof ButtonRole.Control control ? identities.get(control) : null;
+        if (token == null) token = leave && exitToken != null ? exitToken : "b." + LayoutHits.nonce();
         if (leave) exitToken = token;
         buttons.put(token, role);
         return token;
+    }
+
+    BinaryTagHolder payload(ButtonRole role) {
+        String token = token(role);
+        // The token identifies the operation. Only the draft needs the sending frame's sequence.
+        if (role instanceof ButtonRole.Control)
+            return BinaryTagHolder.binaryTagHolder("{u:\"" + token + "\",v:\"" + sequence + "\"}");
+        return LayoutHits.payload(token);
     }
 
     @Nullable ButtonRole button(String token) { return buttons.get(token); }
@@ -209,12 +219,25 @@ public final class DialogTicket {
                 || mailbox.clicks.size() >= 64) return;
         if (!live.stableControls.contains(id) && live.transitionClock != null
                 && live.transitionClock.getAsLong() - live.shownAt < TRANSITION_NANOS) return;
-        if (sequence >= mailbox.newest) {
-            mailbox.newest = sequence;
+        long source = draftSequence(response);
+        if (source < 1 || source > sequence) return;
+        if (source >= mailbox.newest) {
+            mailbox.newest = source;
             mailbox.latest = response;
         }
         mailbox.clicks.addLast(id);
         live.drain();
+    }
+
+    private long draftSequence(@Nullable DialogResponseView response) {
+        String value = response == null ? null : response.getText("v");
+        if (value == null) return sequence; // Direct presenters already hold the sending ticket.
+        if (value.length() > 19) return 0;
+        try {
+            return Long.parseLong(value);
+        } catch (NumberFormatException invalid) {
+            return 0;
+        }
     }
 
     private void acceptPage(@Nullable Callbacks current, ButtonRole role, @Nullable DialogResponseView response) {

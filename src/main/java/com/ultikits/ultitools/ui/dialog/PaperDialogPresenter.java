@@ -32,7 +32,7 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * The only adapter that constructs server-owned Paper dialog registry objects.
- * Buttons carry opaque ticket-local tokens and use the same event as text targets.
+ * Buttons carry opaque tokens and use the same event as text targets.
  */
 @ApiStatus.Internal
 public final class PaperDialogPresenter implements DialogPresenter {
@@ -123,7 +123,7 @@ public final class PaperDialogPresenter implements DialogPresenter {
     }
 
     private static DialogAction click(ButtonRole role, DialogTicket ticket) {
-        return customClick(ticket.token(role));
+        return DialogAction.customClick(LayoutHits.KEY, ticket.payload(role));
     }
 
     private static DialogAction customClick(String token) {
