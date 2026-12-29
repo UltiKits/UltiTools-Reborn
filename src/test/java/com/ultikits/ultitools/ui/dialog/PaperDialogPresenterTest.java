@@ -113,6 +113,41 @@ class PaperDialogPresenterTest {
         }
     }
 
+    @Test void panelFormUsesOneSubmitAndOneFooterExitWithMatchingWidths() {
+        var title = Component.text("Submit");
+        var hint = Component.text("Full label");
+        var submit = new DialogModel.Button(title, hint, new ButtonRole.Submit());
+        var leave = new DialogModel.Button(Component.text("Leave"), null, new ButtonRole.Cancel());
+        var model = new DialogModel(title, List.of(), List.of(), List.of(submit), leave,
+                DialogModel.Kind.MULTI_ACTION, true);
+        var provider = mock(DialogInstancesProvider.class);
+        var base = mock(DialogBase.Builder.class, RETURNS_SELF);
+        var button = mock(ActionButton.Builder.class, RETURNS_SELF);
+        var layout = mock(MultiActionType.Builder.class, RETURNS_SELF);
+        var primary = mock(ActionButton.class);
+        var exit = mock(ActionButton.class);
+        when(provider.dialogBaseBuilder(title)).thenReturn(base);
+        when(provider.actionButtonBuilder(any())).thenReturn(button);
+        when(button.build()).thenReturn(primary, exit);
+        when(provider.multiAction(List.of(primary))).thenReturn(layout);
+        var ticket = mock(DialogTicket.class);
+        when(ticket.isPage()).thenReturn(true);
+        when(ticket.guardsAnswers()).thenReturn(true);
+        var dialog = mock(Dialog.class);
+        try (var factory = mockStatic(DialogInstancesProvider.class);
+             var dialogs = mockStatic(Dialog.class)) {
+            factory.when(DialogInstancesProvider::instance).thenReturn(provider);
+            dialogs.when(() -> Dialog.create(any())).thenReturn(dialog);
+            new PaperDialogPresenter().showFormPage(mock(Player.class), model, ticket);
+        }
+        verify(button, times(2)).width(108);
+        verify(button).tooltip(hint);
+        verify(layout).columns(1);
+        verify(layout).exitAction(exit);
+        verify(base).canCloseWithEscape(true);
+        verifyPolicy(provider, base, true, true);
+    }
+
     private static void verifyPolicy(DialogInstancesProvider provider, DialogBase.Builder base,
                                      boolean page, boolean guarded) {
         var options = ArgumentCaptor.forClass(ClickCallback.Options.class);

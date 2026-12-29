@@ -56,6 +56,12 @@ public final class PaperDialogPresenter implements DialogPresenter {
                 .body(body(model).stream().map(line -> packed ? DialogBody.plainMessage(line, 300) : DialogBody.plainMessage(line)).toList())
                 .inputs(model.inputs().stream().map(field -> input(field, packed)).toList())
                 .build();
+        if (packed && model.kind() == DialogModel.Kind.MULTI_ACTION) {
+            var type = DialogType.multiAction(List.of(formButton(model.buttons().getFirst(), ticket)))
+                    .columns(1).exitAction(formButton(model.exit(), ticket)).build();
+            viewer.showDialog(Dialog.create(builder -> builder.empty().base(base).type(type)));
+            return;
+        }
         List<ActionButton> buttons = model.buttons().stream().map(button -> button(button, ticket, model.columns())).toList();
         DialogType type = switch (model.kind()) {
             case NOTICE -> DialogType.notice(buttons.getFirst());
@@ -80,6 +86,10 @@ public final class PaperDialogPresenter implements DialogPresenter {
                 .columns(page.columns());
         if (page.exit() != null) type.exitAction(panelButton(page.exit(), ticket));
         viewer.showDialog(Dialog.create(builder -> builder.empty().base(base).type(type.build())));
+    }
+
+    private static ActionButton formButton(DialogModel.Button button, DialogTicket ticket) {
+        return panelButton(new PanelLayout.Action(button.label(), button.tooltip(), button.role(), 108), ticket);
     }
 
     private static ActionButton panelButton(PanelLayout.Action action, DialogTicket ticket) {

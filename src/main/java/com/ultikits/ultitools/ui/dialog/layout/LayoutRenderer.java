@@ -75,12 +75,15 @@ public final class LayoutRenderer {
             var event = style.build();
             for (var r : area) clicks(r.x(),r.y()+shift,r.width(),r.height(),event);
         });
-        if (form && layout.appearance()==Layout.Appearance.PANEL && drawing.height()%9!=0) {
-            // The native scroll container clips at the last field, even between text baselines.
-            plate(rows[0],layout,hits.rows()-1);
-            extendPlate(rows[0],layout.theme(),drawing.height()+8);
-        } else {
-            plate(rows[0],layout,hits.rows());
+        plate(rows[0],layout,hits.rows());
+        boolean panelForm = form && layout.appearance()==Layout.Appearance.PANEL;
+        if (panelForm) {
+            // Replace the rounded rim with straight sides through the 10px gap before Submit.
+            // The plate can overhang the last field by 0..8px. A 16px strip covers every rim.
+            int dy = drawing.height()+8+10-16-4;
+            band(rows[0],-154,-153,dy,16,layout.theme().border());
+            band(rows[0],153,154,dy,16,layout.theme().border());
+            band(rows[0],-153,153,dy,16,layout.theme().background());
         }
         var paint = new LayoutPaint(rows,sprites,shift);
         var errors = new StringJoiner(", ");
@@ -118,33 +121,46 @@ public final class LayoutRenderer {
             warn.accept(detail + ". Above 256 KiB the page falls back to a plain dialog.");
         }
         var action = new PanelLayout.Action(leave,null,new ButtonRole.Cancel(),108);
+        if (panelForm) {
+            var root = (FormPage<?>)layout.root();
+            var label = submit(scope.resolve().apply(root.form().submit()),scope);
+            var button = new PanelLayout.Action(label,null,new ButtonRole.Submit(),108);
+            return new PanelLayout.Page(title,message,300,List.of(button),action,1,true,false);
+        }
         return new PanelLayout.Page(title,message,300,List.of(action),null,1,true,true);
     }
 
-    // Match the four stepped corner pixels of the plate masks. Paint the outer silhouette,
-    // then its inset fill. The 16px strips overlap the old rim even at the maximum 8px extension
-    // and keep their starts within the first line's available vertical offsets.
-    private void extendPlate(LayoutRow row, Theme theme, int bottom) {
+    // The native 108x20 button starts 6px above the label line. Keep the top and side
+    // focus rims, cover the bottom 5px with four rows of padding and the final border.
+    private Component submit(Component label, BuildScope scope) {
+        var row = new LayoutRow(sprites,0,false);
+        var theme = scope.theme();
+        int fill = theme.background();
+        int edge = theme.border();
         for (int side : new int[]{-1,1}) {
-            strip(row,side,153,1,bottom-4,theme.border());
-            strip(row,side,152,1,bottom-2,theme.border());
-            strip(row,side,150,2,bottom-1,theme.border());
-            strip(row,side,152,1,bottom-4,theme.background());
-            strip(row,side,150,2,bottom-2,theme.background());
+            int x = side == -1 ? -154 : 153;
+            band(row,x,x+1,-6,16,edge);
+            band(row,side == -1 ? -153 : 54,side == -1 ? -54 : 153,-6,16,fill);
+            x = side == -1 ? -153 : 152;
+            band(row,x,x+1,10,2,edge);
+            x = side == -1 ? -152 : 150;
+            band(row,x,x+2,10,2,fill);
+            band(row,x,x+2,12,1,edge);
         }
-        for (int left=-150; left<150;) {
-            int width = Integer.highestOneBit(Math.min(16,150-left));
-            strip(row,1,left,width,bottom,theme.border());
-            strip(row,1,left,width,bottom-1,theme.background());
-            left += width;
-        }
+        var tile = sprites.tile("leave/0",0);
+        row.paint(-2*tile.width(),tile,TextColor.color(theme.accent()));
+        band(row,-150,150,9,4,fill);
+        band(row,-150,150,13,1,edge);
+        centered(row,label,scope,FontSize.BODY,96,theme.surface(),-2);
+        return row.finish();
     }
 
-    private void strip(LayoutRow row, int side, int start, int width, int bottom, int color) {
-        // The first text line starts four pixels below the panel top.
-        var tile = sprites.under(width,16,bottom-16-4);
-        int x = side==1 ? start : -start-width;
-        row.put(x*4,glyph(tile).color(TextColor.color(color)),tile.advance4());
+    private void band(LayoutRow row, int left, int right, int dy, int height, int color) {
+        for (int x=left; x<right;) {
+            int width = Integer.highestOneBit(Math.min(16,right-x));
+            row.paint(x*4,sprites.under(width,height,dy),TextColor.color(color));
+            x += width;
+        }
     }
 
     void plate(LayoutRow row, Layout<?> layout, int count) {
@@ -219,7 +235,7 @@ public final class LayoutRenderer {
             for (int x=-960; x<960; x+=160)
                 row.put(x*4,glyph(tile).color(TextColor.color(scope.theme().background())),tile.advance4());
         }
-        centered(row,scope.resolve().apply(layout.title()),scope,FontSize.TITLE,272,scope.theme().text());
+        centered(row,scope.resolve().apply(layout.title()),scope,FontSize.TITLE,272,scope.theme().text(),0);
         return row.finish();
     }
 
@@ -231,17 +247,17 @@ public final class LayoutRenderer {
         var row = new LayoutRow(sprites,0,false);
         var tile = sprites.tile("leave/0",0);
         row.put(-2*tile.width(),glyph(tile).color(TextColor.color(scope.theme().accent())),tile.advance4());
-        centered(row,label,scope,FontSize.BODY,96,scope.theme().surface());
+        centered(row,label,scope,FontSize.BODY,96,scope.theme().surface(),0);
         return row.finish();
     }
 
-    private void centered(LayoutRow row, Component value, BuildScope scope, FontSize size, int width, int color) {
+    private void centered(LayoutRow row, Component value, BuildScope scope, FontSize size, int width, int color, int dy) {
         var local = new BuildScope(scope.theme(),width,scope.locale(),fonts,t -> ((Text.Literal)t).component());
         var node = new Node.Label<>(local.singleLine(Text.literal(value)),size,color,true,Node.Overflow.ELLIPSIS);
         var label = Drawing.record(node,local,size.pixels());
         for (var c : label.commands()) if (c instanceof Line line) {
             int w = fonts.width(line.runs(),size);
-            text(row,new Line(line.runs(),144-w/2,0,size),0);
+            text(row,new Line(line.runs(),144-w/2,0,size),dy);
         }
     }
 

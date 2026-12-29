@@ -43,6 +43,13 @@ final class FormPageInputs {
         var submit = plain.buttons().getFirst();
         if (!hints.isEmpty()) submit = new DialogModel.Button(submit.label(),
                 Component.join(net.kyori.adventure.text.JoinConfiguration.newlines(), hints), submit.role());
+        if (page.exit() != null) {
+            submit = new DialogModel.Button(page.actions().getFirst().label(), submit.tooltip(), submit.role());
+            leave = new DialogModel.Button(page.exit().label(), null, leave.role());
+            checkSize(inputs, page, submit, leave);
+            return new DialogModel(page.title(), List.of(page.body()), inputs, List.of(submit), leave,
+                    DialogModel.Kind.MULTI_ACTION, true);
+        }
         checkSize(inputs, page, submit, leave);
         return new DialogModel(page.title(), List.of(page.body()), inputs, List.of(submit, leave), null,
                 DialogModel.Kind.CONFIRMATION, true);

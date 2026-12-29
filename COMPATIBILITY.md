@@ -1041,6 +1041,15 @@ form retains the submitted values and validation error. Hover Submit for the ful
 requires `allowDiscardOnNavigation()` because it loses unsaved edits. Use the original
 `Form` for instructions needed without the pack. Existing forms and server settings need no changes.
 
+In panel mode Submit sits inside the panel below the fields. Leave stays in the footer and
+Escape leaves without submitting. Full mode keeps both buttons in the footer. The panel
+uses up to 200 logical pixels including the 30 pixels for Submit and its gap, fitting a
+204-pixel viewport. With 174 pixels available, scroll to reach the bottom when the total
+exceeds 174. Without a header or validation, count 56 pixels plus 43 per text field,
+30 per slider or choice and 27 per toggle. Examples that scroll include three text fields
+(185), four sliders or four choices (176), five toggles (191), a text field with two sliders
+and a toggle (186), and two text fields with a slider and a toggle (199).
+
 As of 7.15.0, module authors and external plugin developers can opt into server-side
 validation with `Form.Builder.required`, `range` and `check` (one field or the whole response).
 Previously authors had to validate and reopen the form themselves. A standalone form without
