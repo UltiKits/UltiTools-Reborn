@@ -64,6 +64,7 @@ class SharedThemeTest {
                 var result = renderer.layout(model);
                 assertThat(result.reason()).isNull();
                 var title = result.page() == null ? result.nativeTitle() : result.page().title();
+                WindowFonts.check(title);
                 assertThat(GsonComponentSerializer.gson().serialize(title).toLowerCase(Locale.ROOT)).contains("#10141c");
             }
             assertThat(GsonComponentSerializer.gson().serialize(frame.page().body()).toLowerCase(Locale.ROOT))
@@ -108,6 +109,7 @@ class SharedThemeTest {
             assertThat(window.explicitTheme()).isSameAs(theme);
             var result = layout.layout(mapper.map(window, viewer, false));
             var title = result.page() == null ? result.nativeTitle() : result.page().title();
+            WindowFonts.check(title);
             assertThat(GsonComponentSerializer.gson().serialize(title).toLowerCase(Locale.ROOT))
                     .contains("#abcdef").doesNotContain("#123456");
         }

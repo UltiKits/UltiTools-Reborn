@@ -21,6 +21,7 @@ final class WindowParts {
             new PageParts.Builder<Void,LayoutPart,LayoutPart.State>().build();
     private static final PageParts<Void,ButtonPart,ControlState> BUTTON =
             new PageParts.Builder<Void,ButtonPart,ControlState>().build();
+    private static final Style EMPTY = Style.builder().build();
     private final LayoutRenderer renderer = new LayoutRenderer(LayoutFonts.INSTANCE,LayoutSprites.INSTANCE);
     private final PanelLayout panel;
     private final LayoutPart.State page;
@@ -63,11 +64,11 @@ final class WindowParts {
         var style = PAGE.style(scope.theme(),LayoutPart.TITLE,page,
                 Style.builder().bold(true).textColor(color("text")).textAlign(CENTER));
         var local = scope.withSize(256,20);
-        var content = withIcon(model.icon(),Node.text(page.title()));
-        var node = PAGE.node(local,LayoutPart.TITLE,page,style,content);
-        boolean flat = node instanceof Node.Box<Void> box && box.child() == content && box.style().equals(style)
+        var content = withIcon(model.icon(),Node.<Void>text(page.title()).overflow(Node.Overflow.ELLIPSIS));
+        var rendered = PAGE.node(local,LayoutPart.TITLE,page,EMPTY,content);
+        boolean flat = content.equals(rendered)
                 && style.equals(Style.builder().bold(style.bold()).textColor(style.textColor()).textAlign(CENTER).build());
-        var centered = Node.align(CENTER,CENTER,node);
+        var centered = aligned(style,Node.box(style,rendered));
         var heading = slot(centered,256,flat ? commands -> flatRow(commands,0) : null);
         // The native title is centered together with a 10px gap and a 20px warning button.
         int half = flat ? (headingWidth+1)/2 : 128;
@@ -101,27 +102,35 @@ final class WindowParts {
         var frame = BUTTON.style(scope.theme(),ButtonPart.BODY,state,base);
         if (leave) frame = PAGE.style(scope.theme(),LayoutPart.LEAVE,page,frame.toBuilder());
         var type = BUTTON.style(scope.theme(),ButtonPart.LABEL,state);
-        var text = BUTTON.node(local,ButtonPart.LABEL,state,type,Node.text(Text.literal(label)));
+        var text = BUTTON.node(local,ButtonPart.LABEL,state,EMPTY,Node.text(Text.literal(label)));
+        if (!type.equals(EMPTY)) text = Node.box(type,text);
         var content = withIcon(button.icon(),text);
         if (detail!=null) content = Node.row(8,Node.fill(content),Node.<Void>text(Text.literal(detail)).color(color("detail")));
         var stripe = Node.<Void>box(Style.builder().fill(color(state.tone().name().toLowerCase(Locale.ROOT))).build(),
                 Node.space(2,Math.max(1,Math.min(18,(frame.height()==0 ? 20 : frame.height())-frame.paddingTop()-frame.paddingBottom()))));
         var row = Node.align(START,CENTER,Node.row(5,stripe,Node.fill(content)));
-        var face = BUTTON.node(local,ButtonPart.BODY,state,frame,row);
-        if (leave) face = PAGE.node(local,LayoutPart.LEAVE,page,Style.builder().build(),face);
-        boolean flat = flatButton(face,row,frame,text,width);
+        // Both renderers replace the contents of one native slot. Apply its frame exactly once.
+        var rendered = BUTTON.node(local,ButtonPart.BODY,state,EMPTY,row);
+        if (leave) rendered = PAGE.node(local,LayoutPart.LEAVE,page,EMPTY,rendered);
+        var face = Node.box(frame,rendered == row ? row : aligned(frame,rendered));
+        boolean flat = rendered == row && flatButton(frame,text,width);
         var value = slot(face,width,flat ? commands -> flatRow(commands,cols) : null);
         return leave ? footer(value) : value;
     }
 
     private Component footer(Component value) {
         if (plate.border()==null || plate.borderWidth()==0) return value;
-        return panel.decoration("footer","border").color(TextColor.color(plate.border())).append(value);
+        // A child of the decoration would inherit its bitmap-only font.
+        var edge = panel.decoration("footer","border").color(TextColor.color(plate.border()));
+        return Component.empty().append(edge).append(value);
     }
 
-    private static boolean flatButton(Node<Void> face, Node<Void> row, Style frame, Node<Void> text, int width) {
-        return face instanceof Node.Box<Void> box && box.child()==row && box.style().equals(frame)
-                && simpleLabel(text) && frame.fill()!=null && frame.equals(buttonStyle(width,frame.textColor(),frame.fill()).build());
+    private static Node<Void> aligned(Style style, Node<Void> content) {
+        return Node.align(Objects.requireNonNullElse(style.textAlign(),CENTER),CENTER,content);
+    }
+
+    private static boolean flatButton(Style frame, Node<Void> text, int width) {
+        return simpleLabel(text) && frame.fill()!=null && frame.equals(buttonStyle(width,frame.textColor(),frame.fill()).build());
     }
 
     private static Style.Builder buttonStyle(int width, Integer ink, int fill) {

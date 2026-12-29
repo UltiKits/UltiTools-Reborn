@@ -78,6 +78,7 @@ class PanelTest {
     }
 
     private String visible(Component value) {
+        WindowFonts.check(value);
         var result = new StringBuilder();
         for (var c : value.iterable(ComponentIteratorType.DEPTH_FIRST)) {
             if (c instanceof TextComponent t) {
