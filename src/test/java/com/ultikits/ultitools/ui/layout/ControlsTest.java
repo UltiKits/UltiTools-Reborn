@@ -339,4 +339,66 @@ class ControlsTest {
         assertEquals(new Rect(5, 5, SCOPE.width() - 10, 50),
                 commands(draw(frame), DrawCommand.Hit.class).getFirst().rect());
     }
+
+    private static final List<Text> SHORT = List.of(Text.plain("A"), Text.plain("B"), Text.plain("C"));
+
+    @Test void verticalTabsKeepTheirActions() {
+        var tabs = Controls.tabs(SHORT, 1, i -> i).items((scope, items) -> Node.column(7, items));
+        var result = draw(tabs);
+        var boxes = commands(result, DrawCommand.Box.class);
+        var hits = commands(result, DrawCommand.Hit.class);
+        assertEquals(List.of(0, 2), result.actions());
+        assertEquals(boxes.getFirst().rect(), hits.getFirst().rect());
+        assertEquals(boxes.getLast().rect(), hits.getLast().rect());
+        assertEquals(2 * (boxes.getFirst().rect().height() + 7), hits.getLast().rect().y());
+        assertTrue(draw(Controls.tabs(SHORT, 1, null).items((s, items) -> Node.column(7, items))).actions().isEmpty());
+    }
+
+    @Test void horizontalRadioKeepsItsActions() {
+        var result = draw(Controls.radio(SHORT, 1, i -> i).items((scope, items) ->
+                Node.row(6, items.stream().map(Node::fill).toList())));
+        var hits = commands(result, DrawCommand.Hit.class);
+        assertEquals(List.of(0, 2), result.actions());
+        assertEquals(0, hits.getFirst().rect().x());
+        assertEquals(2 * ((SCOPE.width() - 12) / 3 + 6), hits.getLast().rect().x());
+        assertEquals(commands(result, DrawCommand.Box.class).getLast().rect(), hits.getLast().rect());
+        assertTrue(draw(Controls.radio(SHORT, 1, null).items((s, items) -> Node.grid(3, 6, items))).actions().isEmpty());
+    }
+
+    @Test void quantitySegmentsUseTheActualCellWidth() {
+        var result = draw(Controls.quantityBar(NAME, 2, 1, 3, i -> i).items((s, items) -> Node.grid(3, 7, items)));
+        var tracks = commands(result, DrawCommand.Box.class).stream().map(DrawCommand.Box::rect)
+                .filter(r -> r.height() <= 4).toList();
+        var hits = commands(result, DrawCommand.Hit.class);
+        assertEquals(List.of(1, 3), result.actions());
+        assertEquals(3, tracks.size());
+        assertEquals(tracks.get(0).width() + 7, tracks.get(1).x());
+        assertEquals(SCOPE.width(), tracks.getLast().x() + tracks.getLast().width());
+        assertEquals(tracks.getLast().x(), hits.getLast().rect().x());
+        assertEquals(tracks.getLast().width(), hits.getLast().rect().width());
+        assertTrue(draw(Controls.quantityBar(NAME, 2, 1, 3, null)
+                .items((s, items) -> Node.grid(3, 7, items))).actions().isEmpty());
+    }
+
+    @Test void smallCustomPartsBypassDefaultPreflight() {
+        var narrow = new BuildScope(Theme.LIGHT, 8, Locale.ENGLISH, SCOPE.measure(), SCOPE.resolve());
+        var pages = Controls.pages(2, 3, i -> i);
+        assertThrows(IllegalArgumentException.class, () -> pages.build(narrow));
+        assertEquals(List.of(3), draw(pages.layout((s, p) -> p.get(PagePart.NEXT))
+                .render(PagePart.NEXT, ctx -> Node.box(Style.builder().fill(42).build(), new Node.Space<>(6, 6))), narrow).actions());
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> pages.items((s, nodes) -> Node.row(1, nodes)))
+                .getMessage().contains("pages"));
+    }
+
+    @Test void customComponentsCanExposeRepeatedItems() {
+        var component = PartComponent.<String, ButtonPart, ControlState>builder("actions").repeated()
+                .packed((scope, parts) -> {
+                    List<Node<String>> buttons = List.of(Node.button(NAME, "first"), Node.button(NAME, "second"));
+                    return parts.arrangeItems(scope, buttons, () -> Node.column(1, buttons));
+                }).plain(scope -> Node.button(NAME, "plain")).build();
+        assertEquals(List.of("first", "second"), draw(component).actions());
+        var reordered = component.items((scope, items) -> Node.column(4, items.reversed()));
+        assertEquals(List.of("second", "first"), draw(reordered).actions());
+        assertEquals(List.of("plain"), draw(reordered.buildPlain(SCOPE)).actions());
+    }
 }
