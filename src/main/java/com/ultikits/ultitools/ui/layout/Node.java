@@ -266,15 +266,14 @@ public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.
             layers = List.copyOf(layers);
         }
     }
-    /** Tinted graphic with a fixed rectangle that must fit the parent.
-     * Use a 0xRRGGBB tint. Built-in rectangles use {@code solid/WxH}, for example
-     * {@code solid/16x16}. At any vertical position, W can be 1, 2, 4, 8, 16, 32, 64 or 128
-     * and H can be 8, 16, 32, 64 or 128. Match the declared size to the ID.
+    /** Internal drawing primitive. Use {@link Shape} for custom graphics.
      * @since 7.15.0 */
     @ApiStatus.Experimental
+    @ApiStatus.Internal
     record Sprite<A>(String id, int width, int height, int tint) implements Node<A> {
         /** @since 7.15.0 */
         @ApiStatus.Experimental
+        @ApiStatus.Internal
         public Sprite {
             Objects.requireNonNull(id, "id");
             LayoutChecks.rgb(tint, "tint");

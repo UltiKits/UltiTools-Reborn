@@ -110,12 +110,12 @@ public final class Chart<A> implements UiComponent<A> {
     }
 
     private Text shorten(BuildScope scope, Text full, String numbers, int width) {
-        var styled = StyledText.read(scope.resolve().apply(full));
+        String text = scope.plain(full);
         var chars = BreakIterator.getCharacterInstance(scope.locale());
-        chars.setText(styled.text().substring(0, styled.text().length() - numbers.length() - 1));
+        chars.setText(text.substring(0, text.length() - numbers.length() - 1));
         Text best = Text.plain(numbers);
         for (int end = chars.first(); end != BreakIterator.DONE; end = chars.next()) {
-            var candidate = Text.literal(Component.text().append(styled.component(0, end))
+            var candidate = Text.literal(Component.text().append(scope.resolve().apply(scope.prefix(full, end)))
                     .append(Component.text("\u2026 " + numbers)).build());
             if (scope.width(candidate, FontSize.SMALL, false) > width) break;
             best = candidate;
@@ -156,50 +156,29 @@ public final class Chart<A> implements UiComponent<A> {
         return new Node.Target<>(hint, null, hint, null, child);
     }
 
-    private Node<A> dot(Entry entry) { return new Node.Sprite<>("chart/dot", 4, 4, entry.color); }
+    private Node<A> dot(Entry entry) { return Shape.circle().size(4).color(entry.color).build(); }
 
     private Node<A> plot(BuildScope scope) {
         var layers = new ArrayList<Node.At<A>>();
         var points = new ArrayList<Node.At<A>>();
         var min = data.stream().map(Entry::number).min(BigDecimal::compareTo).orElseThrow();
         var max = data.stream().map(Entry::number).max(BigDecimal::compareTo).orElseThrow();
-        int lastX = 0;
-        int lastY = 0;
+        var line = Shape.polyline().width(170).height(74).color(scope.theme().accent());
         for (int i = 0; i < data.size(); i++) {
             Entry entry = data.get(i);
             int x = data.size() == 1 ? 76 : 2 + (int) Math.rint(148.0 * i / (data.size()-1));
             int y = 2 + (min.compareTo(max) == 0 ? 26 : max.subtract(entry.number()).multiply(BigDecimal.valueOf(52))
                     .divide(max.subtract(min), 0, RoundingMode.HALF_EVEN).intValueExact());
-            if (i > 0) connect(layers, lastX, lastY, x-lastX, y-lastY, scope.theme().accent());
+            line.point(x, y);
             points.add(new Node.At<>(x-2, y-2, hover(detail(scope, entry), dot(entry))));
-            lastX = x;
-            lastY = y;
         }
+        if (points.size() > 1) layers.add(new Node.At<>(0, 0, line.build()));
         layers.addAll(points);
         return new Node.Stack<>(170, 74, layers);
     }
 
-    // Major coordinates are integral. The cell encodes the minor axis in half-pixel steps.
-    private void connect(List<Node.At<A>> layers, int x, int y, int dx, int dy, int color) {
-        boolean vertical = Math.abs(dy) > dx;
-        int major = vertical ? Math.abs(dy) : dx;
-        int minor = vertical ? dx : dy;
-        int sign = vertical && dy < 0 ? -1 : 1;
-        for (int offset = 0, last = 0; offset < major;) {
-            int n = Math.min(16, Integer.highestOneBit(major-offset));
-            int next = (int) Math.rint(2.0 * minor * (offset+n) / major);
-            int low = Math.min(last, next);
-            int left = x - 1 + (vertical ? Math.floorDiv(low, 2) : offset);
-            int top = y - 1 + (vertical ? sign * offset + Math.min(0, sign*n) : Math.floorDiv(low, 2));
-            String id = "chart/line/" + (vertical ? 1 : 0) + "/" + n + "/" + (low & 1) + "/" + (next-last) + "/" + sign;
-            layers.add(new Node.At<>(left, top, new Node.Sprite<>(id, n+3, n+3, color)));
-            offset += n;
-            last = next;
-        }
-    }
-
     private Node<A> circle(BuildScope scope) {
-        var arcs = new ArrayList<Node.Sprite<A>>();
+        var arcs = new ArrayList<Shape<A>>();
         var legend = new ArrayList<Node<A>>();
         var hints = new Text[360];
         BigDecimal cumulative = BigDecimal.ZERO;
@@ -209,16 +188,15 @@ public final class Chart<A> implements UiComponent<A> {
             int end = cumulative.multiply(BigDecimal.valueOf(360)).divide(total, 0, RoundingMode.HALF_EVEN).intValueExact();
             Text hint = detail(scope, entry);
             Arrays.fill(hints, start, end, hint);
-            while (start < end) {
-                int n = start % 8 == 0 && end - start >= 8 ? 8 : 1;
-                String id = (kind == Kind.PIE ? "chart/pie/" : "chart/ring/") + start + (n == 1 ? "" : "/" + n);
-                arcs.add(new Node.Sprite<>(id, 64, 64, entry.color));
-                start += n;
+            if (start < end) {
+                var arc = kind == Kind.PIE ? Shape.sector() : Shape.ring();
+                arcs.add(arc.start(start).sweep(end-start).color(entry.color).build());
+                start = end;
             }
             legend.add(caption(scope, entry, scope.width() - 77, true));
         }
         var layers = new ArrayList<Node.At<A>>();
-        arcs.sort(Comparator.comparingInt(Node.Sprite::tint));
+        arcs.sort(Comparator.comparingInt(Shape::color));
         arcs.forEach(s -> layers.add(new Node.At<>(0, 0, s)));
         for (int y = 0; y < 64; y += 8) {
             int left = 0;
