@@ -347,8 +347,9 @@ class PanelTest {
                 DialogModel.Kind.CONFIRMATION,false);
         var provider = mock(DialogInstancesProvider.class);
         var builder = mock(io.papermc.paper.registry.data.dialog.input.TextDialogInput.Builder.class, RETURNS_SELF);
-        when(provider.textBuilder("i0", input.label())).thenReturn(builder);
+        when(provider.textBuilder(eq("i0"), any())).thenReturn(builder);
         verifySend(model,provider);
+        verify(provider).textBuilder("i0", input.label().shadowColor(ShadowColor.none()));
         verify(builder).initial("Boat");
         verify(builder).maxLength(24);
         verify(provider).confirmation(any(),any());

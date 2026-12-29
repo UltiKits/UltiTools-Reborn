@@ -64,29 +64,27 @@ public final class PanelPresenter {
         return new DialogModel.Button(label,hint,button.role(),button.tone(),button.icon(),null);
     }
 
+    private static Component plateText(Component text, @Nullable TextColor ink) {
+        return (ink == null ? text : text.colorIfAbsent(ink)).shadowColor(ShadowColor.none());
+    }
+
     private static DialogModel nativeText(DialogModel model) {
-        if (!isForm(model)) {
-            var body = PaperDialogPresenter.body(model).stream()
-                    .map(line -> model.theme() == null ? line : line.colorIfAbsent(TextColor.color(model.theme().text())))
-                    .map(line -> line.shadowColor(ShadowColor.none())).toList();
-            return new DialogModel(model.title(),body,model.inputs(),
-                    model.buttons().stream().map(PanelPresenter::nativeButton).toList(),
-                    model.exit() == null ? null : nativeButton(model.exit()),model.kind(),model.escapeCloses(),
-                    model.icon(),null,null,model.columns(),model.theme());
-        }
-        if (model.theme() == null) return model;
-        var ink = TextColor.color(model.theme().text());
-        var body = model.body().stream().map(line -> line.colorIfAbsent(ink)).toList();
+        var ink = model.theme() == null ? null : TextColor.color(model.theme().text());
+        var body = model.body().stream().map(line -> plateText(line, ink)).toList();
         var inputs = model.inputs().stream().<DialogModel.Input>map(field -> switch (field) {
-            case DialogModel.Text t -> new DialogModel.Text(t.key(), t.label().colorIfAbsent(ink),
+            case DialogModel.Text t -> new DialogModel.Text(t.key(), plateText(t.label(), ink),
                     t.initial(), t.maxLength(), t.maxLines(), t.panelWidth());
-            case DialogModel.Toggle t -> new DialogModel.Toggle(t.key(), t.label().colorIfAbsent(ink), t.initial());
+            case DialogModel.Toggle t -> new DialogModel.Toggle(t.key(), plateText(t.label(), ink), t.initial());
             // The client paints these labels on dark buttons, outside the themed plate.
             case DialogModel.Single s -> s;
             case DialogModel.Range r -> r;
         }).toList();
-        return new DialogModel(model.title(), body, inputs, model.buttons(), model.exit(), model.kind(),
-                model.escapeCloses(), model.icon(), model.summary() == null ? null : model.summary().colorIfAbsent(ink),
-                model.status() == null ? null : model.status().colorIfAbsent(ink), model.columns(), model.theme());
+        // Native form actions keep their original white-on-dark button styling.
+        boolean form = isForm(model);
+        var buttons = form ? model.buttons() : model.buttons().stream().map(PanelPresenter::nativeButton).toList();
+        var exit = form || model.exit() == null ? model.exit() : nativeButton(model.exit());
+        return new DialogModel(model.title(), body, inputs, buttons, exit, model.kind(),
+                model.escapeCloses(), model.icon(), model.summary() == null ? null : plateText(model.summary(), ink),
+                model.status() == null ? null : plateText(model.status(), ink), model.columns(), model.theme());
     }
 }

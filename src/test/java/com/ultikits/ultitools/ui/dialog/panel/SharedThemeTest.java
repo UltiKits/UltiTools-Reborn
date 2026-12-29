@@ -154,6 +154,24 @@ class SharedThemeTest {
         assertThat(danger.colors().get("danger-button").value()).isEqualTo(0x8B1A1A);
     }
 
+    @Test void noPackKeepsTheOriginalNativeForm() throws Exception {
+        when(viewer.getUniqueId()).thenReturn(UUID.randomUUID());
+        var plain = mock(DialogPresenter.class);
+        var ticket = mock(DialogTicket.class);
+        when(messages.render(any(Text.class),eq(viewer))).thenReturn(Component.text("Visit"));
+        var form = Form.builder(TITLE).theme(Theme.LIGHT).input(FIELD).input(ToggleInput.of("on",TITLE,true))
+                .summary(TITLE).status(TITLE).addBody(TITLE).build();
+        var model = new DialogMapper(messages).map(form,viewer,false);
+        try (var delivery = new PanelDelivery(dir,"7.15.0",ignored -> {},plain,PanelPresenter::new,() -> {})) {
+            config.set("dialog-panel.mode","off");
+            delivery.reload(config);
+            delivery.show(viewer,model,ticket);
+            verify(plain).show(same(viewer),same(model),same(ticket));
+            assertThat(model.inputs()).allSatisfy(field -> assertThat(field.label().shadowColor()).isNull());
+            assertThat(PaperDialogPresenter.body(model)).allSatisfy(text -> assertThat(text.shadowColor()).isNull());
+        }
+    }
+
     @Test void nativeLabelsUsePlateInkOnlyOutsideButtons() {
         var color = TextColor.color(Theme.LIGHT.text());
         var original = Component.text("blue", NamedTextColor.BLUE);
@@ -175,8 +193,19 @@ class SharedThemeTest {
             for (var model : List.of(plain,themed,mapper.map(confirm,viewer,false)))
                 assertThat(presenter.tryShow(viewer,model,ticket)).isNull();
             var sent = ArgumentCaptor.forClass(DialogModel.class);
-            verify(paper,times(3)).showNative(eq(viewer),sent.capture(),eq(ticket),any());
-            assertThat(sent.getAllValues().getFirst()).isSameAs(plain);
+            var title = ArgumentCaptor.forClass(Component.class);
+            verify(paper,times(3)).showNative(eq(viewer),sent.capture(),eq(ticket),title.capture());
+            assertThat(title.getAllValues()).allSatisfy(t -> assertThat(t.shadowColor()).isEqualTo(ShadowColor.none()));
+            for (var sentForm : sent.getAllValues().subList(0,2)) {
+                assertThat(PaperDialogPresenter.body(sentForm)).hasSize(4).allSatisfy(text ->
+                        assertThat(text.shadowColor()).isEqualTo(ShadowColor.none()));
+                assertThat(sentForm.inputs()).extracting(field -> field.label().shadowColor())
+                        .containsExactly(ShadowColor.none(),ShadowColor.none(),null,null);
+                assertThat(sentForm.inputs().subList(2,4)).isEqualTo(plain.inputs().subList(2,4));
+                assertThat(sentForm.buttons()).isEqualTo(plain.buttons());
+            }
+            assertThat(PaperDialogPresenter.body(sent.getAllValues().getFirst())).extracting(Component::color)
+                    .containsExactly(null,null,null,original.color());
             var rendered = sent.getAllValues().get(1);
             assertThat(PaperDialogPresenter.body(rendered)).extracting(Component::color)
                     .containsExactly(color,color,color,original.color());
