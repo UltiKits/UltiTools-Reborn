@@ -21,7 +21,11 @@ import org.jetbrains.annotations.Nullable;
 /**
  * A page root with a drawn header and one column of native inputs. Only submission carries
  * field values. Navigation replaces the controls and discards unsaved edits.
- * Use the original form's body for instructions needed without the resource pack.
+ * The drawn page omits the form's body, status and summary. The ordinary form omits the
+ * header and its navigation. Put essential instructions in both views.
+ * Supply server-localized labels. Client-side translations can appear as keys on the drawn page.
+ * An explicit fallback applies only on first display. If a validation retry cannot be drawn,
+ * the original form reopens with the submitted values and error.
  * With no header or rules, both appearances fit three labeled text fields (33 pixels each),
  * or five toggles. Both appearances fit four sliders or choices.
  * Native labels retain colors but use regular weight because they cannot overprint bold text.

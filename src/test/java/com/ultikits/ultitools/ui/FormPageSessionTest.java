@@ -4,6 +4,10 @@ import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.dialog.*;
 import com.ultikits.ultitools.ui.layout.FormPage;
+import com.ultikits.ultitools.ui.layout.Node;
+import com.ultikits.ultitools.ui.dialog.panel.PanelDelivery;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import static org.assertj.core.api.Assertions.atIndex;
 import io.papermc.paper.dialog.DialogResponseView;
 import java.util.*;
 import java.util.logging.Logger;
@@ -41,7 +45,7 @@ class FormPageSessionTest implements DialogPresenter.Capture {
         when(messages.render(any(Text.class), any(Audience.class))).thenReturn(Component.text("Note"));
         DialogPresenter plain = new DialogPresenter() {
             public void show(Player p, DialogModel m, DialogTicket t) { FormPageSessionTest.this.show(p,m,t); }
-            public void dismiss(Player p) {}
+            public void dismiss(Player p) { ticket = null; }
         };
         fixture.register(ClockedDialogs.create(messages, packed ? this : plain, mock(Logger.class), service.owner(), () -> now));
         var form = Form.builder(title).input(note).input(gift).check(note, s -> s.length() > 1, title).build();
@@ -50,7 +54,7 @@ class FormPageSessionTest implements DialogPresenter.Capture {
             return r.get(note) + r.get(gift);
         });
         if (full) builder.appearance(Layout.Appearance.FULL);
-        if (oversized) builder.header(new com.ultikits.ultitools.ui.layout.Node.Space<>(300, 8), 8);
+        if (oversized) builder.header(new Node.Space<>(300, 8), 8);
         var session = UiPage.of(0).view(i -> builder.build()).on((i, a) -> {
             actions.add(a);
             return UiPage.end();
@@ -65,7 +69,7 @@ class FormPageSessionTest implements DialogPresenter.Capture {
 
     @Override public void present(Player p, DialogModel m, DialogTicket t, UiIntent<?> intent) { show(p,m,t); }
     @Override public void show(Player p, DialogModel model, DialogTicket current) { frames.add(model); ticket = current; }
-    @Override public void dismiss(Player p) {}
+    @Override public void dismiss(Player p) { ticket = null; }
 
     private void submit(String value) {
         var response = mock(DialogResponseView.class);
@@ -90,7 +94,7 @@ class FormPageSessionTest implements DialogPresenter.Capture {
         assertThat(retry.kind()).isEqualTo(first.kind());
         assertThat(((DialogModel.Text) retry.inputs().getFirst()).initial()).isEqualTo("x");
         assertThat(((DialogModel.Toggle) retry.inputs().getLast()).initial()).isTrue();
-        assertThat(net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+        assertThat(PlainTextComponentSerializer.plainText()
                 .serialize(retry.inputs().getLast().label())).isEqualTo("Note");
         submit("ok");
         assertThat(mapped).isOne();
@@ -98,11 +102,69 @@ class FormPageSessionTest implements DialogPresenter.Capture {
         assertThat(session.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Completed<>(Ack.ACK));
     }
 
+    @ParameterizedTest @ValueSource(booleans={true,false})
+    void retryKeepsOriginalFieldsWhenDrawingBecomesUnavailable(boolean lostPack) {
+        var service = fixture.service("RetryOwner");
+        var messages = mock(Messages.class);
+        var error = Text.plain("Error");
+        var rendered = Component.text(lostPack ? "Short" : "Too short ".repeat(50));
+        when(messages.render(any(Text.class), any(Audience.class))).thenReturn(Component.text("Note"));
+        when(messages.render(eq(error), any(Audience.class))).thenReturn(rendered);
+        var delivery = mock(PanelDelivery.class);
+        when(delivery.ready(viewer)).thenReturn(true);
+        doAnswer(call -> {
+            show(viewer, call.getArgument(1), call.getArgument(2));
+            return null;
+        }).when(delivery).show(eq(viewer), any(), any());
+        fixture.register(ClockedDialogs.create(messages, delivery, mock(Logger.class), service.owner(), () -> now));
+        var original = Form.builder(title).input(note).input(gift).check(note, s -> s.length() > 1, error).build();
+        UiIntent<?> alternative = lostPack ? Form.builder(title).input(TextInput.builder("other", title).build()).build()
+                : Choice.<String>builder(title).option("other", title).build();
+        var layout = FormPage.<Object>of(original, r -> r.get(note) + r.get(gift)).fallback(alternative).build();
+        try (var paper = mockConstruction(PaperDialogPresenter.class, withSettings().defaultAnswer(call -> {
+            if (call.getMethod().getName().equals("showFormPage"))
+                show(viewer, call.getArgument(1), call.getArgument(2));
+            return null;
+        }))) {
+            UiPage.of(0).view(i -> layout).on((i, value) -> {
+                actions.add(value.toString());
+                return UiPage.end();
+            }).show(service, viewer);
+            fixture.advanceTicks(2);
+            assertThat(paper.constructed()).hasSize(1);
+            assertThat(frames.getFirst().kind()).isEqualTo(DialogModel.Kind.CONFIRMATION);
+            if (lostPack) when(delivery.ready(viewer)).thenReturn(false);
+            submit("x");
+            assertThat(frames).hasSize(2);
+            var retry = frames.getLast();
+            assertThat(retry.status()).isEqualTo(rendered);
+            assertThat(((DialogModel.Text) retry.inputs().getFirst()).initial()).isEqualTo("x");
+            assertThat(((DialogModel.Toggle) retry.inputs().getLast()).initial()).isTrue();
+            assertThat(actions).isEmpty();
+            submit("ok");
+            assertThat(actions).containsExactly("oktrue");
+        }
+    }
+
+    @Test void unsupportedSliderUsesExplicitAlternativeEvenWithPack() {
+        var service = fixture.service("SliderOwner");
+        var messages = mock(Messages.class);
+        when(messages.render(any(Text.class), any(Audience.class))).thenReturn(Component.text("Note"));
+        fixture.register(ClockedDialogs.create(messages, this, mock(Logger.class), service.owner(), () -> now));
+        var slider = SliderInput.builder("n", title, 100000000, 100000010).build();
+        var form = Form.builder(title).input(slider).build();
+        var layout = FormPage.of(form, r -> "value").fallback(Choice.<String>builder(title)
+                .option("other", title).build()).build();
+        UiPage.of(0).view(i -> layout).on((i, value) -> UiPage.end()).show(service, viewer);
+        fixture.advanceTicks(2);
+        assertThat(frames.getFirst().buttons().getFirst().role()).isInstanceOf(ButtonRole.Pick.class);
+    }
+
     @Test void firstValidSubmitIsClaimedOnce() {
         full = true;
         open(true,false);
         assertThat(frames.getFirst().body().getFirst().children())
-                .hasSize(3).contains(Component.newline(), org.assertj.core.api.Assertions.atIndex(1));
+                .hasSize(3).contains(Component.newline(), atIndex(1));
         assertThat(frames.getFirst().kind()).isEqualTo(DialogModel.Kind.CONFIRMATION);
         submit("hello");
         assertThat(mapped).isOne();

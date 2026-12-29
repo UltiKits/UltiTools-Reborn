@@ -4,6 +4,7 @@ import com.ultikits.ultitools.ui.*;
 import com.ultikits.ultitools.ui.dialog.*;
 import com.ultikits.ultitools.ui.layout.BuildScope;
 import com.ultikits.ultitools.ui.layout.Drawing;
+import com.ultikits.ultitools.ui.layout.FormPage;
 import io.papermc.paper.dialog.DialogResponseView;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -38,7 +39,8 @@ public final class TestDialogs {
             }
             @Override public void presentLayout(Player viewer, DialogModel model, DialogTicket ticket,
                                                 Layout<?> layout, Drawing<?> drawing, BuildScope scope) {
-                frames.put(viewer.getUniqueId(), new Frame(ticket, layout, model, new TestLayout<>(drawing, scope)));
+                UiIntent<?> content = layout.root() instanceof FormPage<?> page ? page.form() : layout;
+                frames.put(viewer.getUniqueId(), new Frame(ticket, content, model, new TestLayout<>(drawing, scope)));
             }
             @Override public void show(Player viewer, DialogModel model, DialogTicket ticket) {
                 throw new IllegalStateException("Missing dialog intent");

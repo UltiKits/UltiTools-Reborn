@@ -216,7 +216,8 @@ public final class DialogBackend implements UiBackend {
                     drawing = Drawing.layout(layout, scope.locale(), measure, resolve);
                 } catch (IllegalArgumentException failure) {
                     if (root == null) throw failure;
-                    report(owner, "form", "Form layout unavailable. Using original form.");
+                    String reason = failure.getMessage() == null ? failure.getClass().getName() : failure.getMessage();
+                    report(owner, "form", "Form layout unavailable. " + reason);
                     return new Prepared<>(layout, scope, null, null, null, null);
                 }
                 if (root != null) root.checkDrawing(drawing);

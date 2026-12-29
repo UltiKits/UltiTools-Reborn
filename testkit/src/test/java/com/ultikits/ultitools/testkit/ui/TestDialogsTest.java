@@ -6,6 +6,7 @@ import com.ultikits.ultitools.testkit.UltiToolsTest;
 import com.ultikits.ultitools.testkit.time.TestTime;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.*;
+import com.ultikits.ultitools.ui.layout.FormPage;
 import fixture.external.ExternalFixturePlugin;
 import fixture.inprocess.FixtureModule;
 import java.util.List;
@@ -19,6 +20,31 @@ import static org.assertj.core.api.Assertions.*;
 @UltiToolsTest(value = FixtureModule.class, externalPlugins = ExternalFixturePlugin.class)
 class TestDialogsTest {
     @Autowired private UiService ui;
+
+    @Test void formPageSubmitsAndRestoresFields(ServerMock server, TestDialogs dialogs) {
+        var time = new TestTime(server);
+        var viewer = server.addPlayer();
+        var rate = SliderInput.builder("rate", Text.plain("Rate"), 0, 1).step(0.1).initial(0.1).build();
+        var form = Form.builder(Text.plain("Rate")).input(rate).range(rate, 0.5, 1, Text.plain("Low")).build();
+        var page = FormPage.of(form, response -> response.get(rate)).build();
+        var result = new CompletableFuture<Double>();
+        UiPage.of(0).view(i -> page).on((i, value) -> {
+            result.complete(value);
+            return UiPage.end();
+        }).show(ui, viewer);
+        time.advanceTicks(4);
+        assertThat(dialogs.layout(viewer)).isPresent();
+        dialogs.submit(viewer, Map.of("rate", 0.2));
+        time.advanceTicks(4);
+        var retry = dialogs.current(viewer).orElseThrow();
+        assertThat(retry.labels()).containsEntry("rate", "Rate");
+        assertThat(retry.values()).containsEntry("rate", 0.2);
+        assertThat(result).isNotDone();
+        time.advance(java.time.Duration.ofSeconds(1));
+        dialogs.submit(viewer, Map.of("rate", 0.8));
+        time.advanceTicks(4);
+        assertThat(result).isCompletedWithValue(0.8);
+    }
 
     @Test void fractionalSliderUsesResponsePrecision(ServerMock server, TestDialogs dialogs) {
         var time = new TestTime(server);
