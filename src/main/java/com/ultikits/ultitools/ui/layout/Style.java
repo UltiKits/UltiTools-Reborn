@@ -21,6 +21,18 @@ import static com.ultikits.ultitools.ui.Layout.*;
 @EqualsAndHashCode
 @ToString
 public final class Style {
+    private final @Nullable Integer textColor;
+    /** Null inherits the enclosing box value.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental public @Nullable Integer textColor() { return textColor; }
+    private final @Nullable FontSize fontSize;
+    /** Null inherits the enclosing box value.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental public @Nullable FontSize fontSize() { return fontSize; }
+    private final @Nullable Boolean bold;
+    /** Null inherits the enclosing box value.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental public @Nullable Boolean bold() { return bold; }
     private final int width, height, minWidth, minHeight, maxWidth, maxHeight;
     private final int paddingTop, paddingRight, paddingBottom, paddingLeft;
     private final int marginTop, marginRight, marginBottom, marginLeft;
@@ -30,6 +42,9 @@ public final class Style {
     private final boolean horizontalGradient, shadow;
 
     private Style(Builder b) {
+        textColor = b.textColor;
+        fontSize = b.fontSize;
+        bold = b.bold;
         width = range("width", b.width, 0, Integer.MAX_VALUE);
         height = range("height", b.height, 0, Integer.MAX_VALUE);
         minWidth = range("minWidth", b.minWidth, 0, Integer.MAX_VALUE);
@@ -57,6 +72,7 @@ public final class Style {
         gradientEnd = b.gradientEnd;
         horizontalGradient = b.horizontalGradient;
         shadow = b.shadow;
+        LayoutChecks.rgb(textColor, "textColor");
         LayoutChecks.rgb(fill, gradientEnd == null ? "fill" : "gradientStart");
         LayoutChecks.rgb(border, "border");
         LayoutChecks.rgb(gradientEnd, "gradientEnd");
@@ -155,9 +171,21 @@ public final class Style {
         private @Nullable Integer fill, border, gradientEnd;
         private boolean horizontalGradient, shadow;
 
+        private @Nullable Integer textColor;
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public Builder textColor(@Nullable Integer value) { textColor = value; return this; }
+        private @Nullable FontSize fontSize;
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public Builder fontSize(@Nullable FontSize value) { fontSize = value; return this; }
+        private @Nullable Boolean bold;
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public Builder bold(@Nullable Boolean value) { bold = value; return this; }
         private Builder() {}
 
         private Builder(Style source) {
+            textColor = source.textColor;
+            fontSize = source.fontSize;
+            bold = source.bold;
             width = source.width;
             height = source.height;
             minWidth = source.minWidth;

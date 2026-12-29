@@ -96,4 +96,43 @@ class TogglePartsTest {
                     .anyMatch(r -> r.x() <= 12 && r.x() + r.width() > 12 && r.y() <= 3 && r.y() + r.height() > 3)));
         }
     }
+    @Test
+    void sizesPlacementAndText() {
+        var toggle = Controls.toggle(NAME, true, b -> b)
+                .style(TogglePart.TRACK, (s, st) -> s.width(36).height(16))
+                .style(TogglePart.THUMB, (s, st) -> s.width(10).height(10).margin(3))
+                .style(TogglePart.LABEL, (s, st) -> s.textColor(42).fontSize(FontSize.TITLE).bold(true))
+                .render(TogglePart.THUMB, ctx -> {
+                    assertTrue(ctx.state().on());
+                    assertEquals(10, ctx.scope().width());
+                    return ctx.content();
+                });
+        var d = Drawing.record(toggle, SCOPE, 40);
+        assertEquals(16, d.height());
+        assertEquals(new Rect(23, 3, 10, 10), ((DrawCommand.Box) d.commands().get(2)).rect());
+        var line = (DrawCommand.Line) d.commands().getLast();
+        assertEquals(40, line.x());
+        assertEquals(FontSize.TITLE, line.size());
+        assertEquals(new DrawCommand.Run("数量 Count", 42, true), line.runs().getFirst());
+        var left = toggle.layout((scope, p) -> Node.row(1, p.get(TogglePart.LABEL), p.get(TogglePart.TRACK)));
+        var moved = Drawing.record(left, SCOPE, 40);
+        assertEquals(0, ((DrawCommand.Line) moved.commands().get(1)).x());
+        assertEquals(List.of(false), moved.actions());
+        assertEquals(toggle.buildPlain(SCOPE), left.buildPlain(SCOPE));
+        assertEquals(3, moved.commands().size());
+    }
+
+    @Test
+    void inheritedTextUsesClosestSpecifiedProperty() {
+        var inner = Style.builder().textColor(12).bold(false).build();
+        var outer = Style.builder().textColor(11).bold(true).fontSize(FontSize.SMALL).build();
+        var body = Node.box(outer, Node.column(1, Node.box(inner, Node.text(NAME)), Node.text(NAME),
+                new Node.Label<>(NAME, FontSize.TITLE, 13, false, Node.Overflow.WRAP)));
+        var lines = Drawing.record(body, SCOPE, 40).commands().stream()
+                .filter(DrawCommand.Line.class::isInstance).map(DrawCommand.Line.class::cast).toList();
+        assertEquals(List.of(FontSize.SMALL, FontSize.SMALL, FontSize.TITLE),
+                lines.stream().map(DrawCommand.Line::size).toList());
+        assertEquals(List.of(new DrawCommand.Run("数量 Count", 12, false), new DrawCommand.Run("数量 Count", 11, true),
+                new DrawCommand.Run("数量 Count", 13, false)), lines.stream().flatMap(l -> l.runs().stream()).toList());
+    }
 }

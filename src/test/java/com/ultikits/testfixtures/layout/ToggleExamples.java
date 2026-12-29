@@ -22,7 +22,7 @@ interface ToggleExamples {
 
     default Node<Toggle> illustrated(Text name, boolean on, UiIcon sun, UiIcon moon) {
         return Controls.toggle(name, on, Toggle::new)
-                .render(TogglePart.THUMB, st -> new Node.Icon<>(st.on() ? sun : moon, 8));
+                .render(TogglePart.THUMB, ctx -> new Node.Icon<>(ctx.state().on() ? sun : moon, 8));
     }
 
     default Theme theme() {

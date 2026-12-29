@@ -4,6 +4,7 @@ import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Text;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.IntFunction;
@@ -187,23 +188,45 @@ public final class Controls {
         return PartComponent.<A, TogglePart, ToggleState>builder("toggle")
                 .plain(binary(name, on, action, true)::buildPlain)
                 .packed((scope, parts) -> {
-                    requireWidth(scope, 36, "toggle");
                     Theme theme = scope.theme();
                     Text title = title(scope, name);
                     boolean enabled = action != null;
                     var state = ToggleState.builder(title).on(on).enabled(enabled).build();
                     int color = enabled && on ? theme.accent() : theme.muted();
-                    var track = parts.part(TogglePart.TRACK, state, enabled,
-                            Style.builder().fill(color).radius(5).build(), new Node.Space<>(20, 10));
-                    var thumb = parts.part(TogglePart.THUMB, state, enabled,
-                            Style.builder().fill(theme.surface()).radius(4).build(), new Node.Space<>(8, 8));
-                    var caption = parts.part(TogglePart.LABEL, state, enabled, Style.builder().build(),
-                            label(title, enabled ? theme.text() : theme.muted()));
-                    Node<A> slider = new Node.Stack<>(20, 10, List.of(new Node.At<>(0, 0, track),
-                            new Node.At<>(on ? 11 : 1, 1, new Node.Stack<>(8, 8, List.of(new Node.At<>(0, 0, thumb))))));
+                    var rail = parts.resolve(scope, TogglePart.TRACK, state,
+                            Style.builder().width(20).height(10).fill(color).radius(5).build());
+                    var knob = parts.resolve(scope, TogglePart.THUMB, state,
+                            Style.builder().width(8).height(8).margin(1).fill(theme.surface()).radius(4).build());
+                    var track = sized(parts, TogglePart.TRACK, state, rail);
+                    var thumb = sized(parts, TogglePart.THUMB, state, knob);
+                    var caption = parts.part(TogglePart.LABEL, state, enabled,
+                            Style.builder().textColor(enabled ? theme.text() : theme.muted()).build(),
+                            new Node.Label<>(title, null, null, null, Node.Overflow.ELLIPSIS));
+                    Node<A> body = parts.arrange(scope, enabled, Map.of(TogglePart.TRACK, track,
+                            TogglePart.THUMB, thumb, TogglePart.LABEL, caption), () -> {
+                        int w = rail.width() + rail.marginLeft() + rail.marginRight();
+                        int h = rail.height() + rail.marginTop() + rail.marginBottom();
+                        requireWidth(scope, w + 16L, "toggle.TRACK");
+                        int dx = rail.width() - knob.width() - knob.marginLeft() - knob.marginRight();
+                        int dy = rail.height() - knob.height() - knob.marginTop() - knob.marginBottom();
+                        if (dx < 0 || dy < 0) throw new IllegalArgumentException("toggle.THUMB exceeds toggle.TRACK");
+                        Node<A> slider = new Node.Stack<>(w, h, List.of(new Node.At<>(0, 0, track),
+                                new Node.At<>(rail.marginLeft() + (on ? dx : 0), rail.marginTop() + dy / 2, thumb)));
+                        return Node.row(4, slider, Node.fill(caption));
+                    });
                     Text target = prefix(scope, binaryState(scope, true, on, false) + " ", title);
-                    return link(target, enabled ? action.apply(!on) : null, enabled, Node.row(4, slider, Node.fill(caption)));
+                    return link(target, enabled ? action.apply(!on) : null, enabled, body);
                 }).build();
+    }
+
+    private static <A> Node<A> sized(PartComponent<A, TogglePart, ToggleState> parts,
+                                      TogglePart part, ToggleState state, Style style) {
+        var node = parts.resolvedPart(part, state, state.enabled(), style.toBuilder().margin(0).build(),
+                new Node.Space<>(0, 0));
+        var bounds = new Node.Stack<>(style.width(), style.height(), List.of(new Node.At<>(0, 0, node)));
+        return new Node.Stack<>(style.width() + style.marginLeft() + style.marginRight(),
+                style.height() + style.marginTop() + style.marginBottom(),
+                List.of(new Node.At<>(style.marginLeft(), style.marginTop(), bounds)));
     }
 
     /** Independent check mark. The action receives the opposite value.

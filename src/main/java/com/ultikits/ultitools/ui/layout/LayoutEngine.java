@@ -20,6 +20,9 @@ final class LayoutEngine<A> {
     private final int height;
     private final List<DrawCommand> commands = new ArrayList<>();
     private final List<A> actions = new ArrayList<>();
+    private FontSize fontSize = FontSize.BODY;
+    private Integer textColor;
+    private boolean bold;
     private boolean disabledPart;
     private boolean nativeControl;
     private boolean overlay;
@@ -110,7 +113,10 @@ final class LayoutEngine<A> {
                         offset(align.vertical(), slot - child.h)));
             }
             case Node.Box<A> box -> box(box, w, h, path);
-            case Node.Label<A> label -> label(label, w, h, path);
+            case Node.Label<A> label -> label(new Node.Label<>(label.text(),
+                    label.size() == null ? fontSize : label.size(),
+                    label.color() == null ? textColor : label.color(),
+                    label.bold() == null ? bold : label.bold(), label.overflow()), w, h, path);
             case Node.Icon<A> icon -> new Tile(icon.size(), icon.size(),
                     (x, y) -> commands.add(new DrawCommand.Icon(icon.icon(), x, y, icon.size())));
             case Node.Target<A> target -> {
@@ -217,12 +223,24 @@ final class LayoutEngine<A> {
         int outerH = limit(path, "height", s.height(), s.minHeight(), s.maxHeight(), h - my);
         int px = fit(path, "paddingLeft + paddingRight", (long) s.paddingLeft() + s.paddingRight(), outerW);
         int py = fit(path, "paddingTop + paddingBottom", (long) s.paddingTop() + s.paddingBottom(), outerH);
+        FontSize priorSize = fontSize;
+        Integer priorColor = textColor;
+        boolean priorBold = bold;
+        if (s.fontSize() != null) fontSize = s.fontSize();
+        if (s.textColor() != null) textColor = s.textColor();
+        if (s.bold() != null) bold = s.bold();
         Tile child = measure(box.child(), outerW - px, outerH - py, path, s.height() != 0);
+        fontSize = priorSize;
+        textColor = priorColor;
+        bold = priorBold;
         int bw = s.width() == 0 ? Math.max(s.minWidth(), child.w + px) : outerW;
         int bh = s.height() == 0 ? Math.max(s.minHeight(), child.h + py) : outerH;
         return new Tile(bw + mx, bh + my, (x, y) -> {
             var rect = new Rect(x + s.marginLeft(), y + s.marginTop(), bw, bh);
-            commands.add(new DrawCommand.Box(rect, s));
+            if (s.fill() != null || s.border() != null || s.shadow()
+                    || (s.textColor() == null && s.fontSize() == null && s.bold() == null)) {
+                commands.add(new DrawCommand.Box(rect, s));
+            }
             child.paint.at(rect.x() + s.paddingLeft(), rect.y() + s.paddingTop());
         });
     }

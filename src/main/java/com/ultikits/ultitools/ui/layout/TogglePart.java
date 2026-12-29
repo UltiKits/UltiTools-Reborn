@@ -7,13 +7,13 @@ import org.jetbrains.annotations.ApiStatus;
  * @since 7.15.0 */
 @ApiStatus.Experimental
 public enum TogglePart implements Part<ToggleState> {
-    /** Background behind the thumb, 20 by 10 pixels.
+    /** Background behind the thumb, 20 by 10 pixels by default.
      * @since 7.15.0 */
     @ApiStatus.Experimental TRACK,
-    /** Moving handle, 8 by 8 pixels.
+    /** Moving handle, 8 by 8 pixels by default.
      * @since 7.15.0 */
     @ApiStatus.Experimental THUMB,
-    /** Caption in the remaining row width. Style decorates its box. Replace it to change typography.
+    /** Caption in the remaining row width. Style sets its box and typography.
      * @since 7.15.0 */
     @ApiStatus.Experimental LABEL
 }
