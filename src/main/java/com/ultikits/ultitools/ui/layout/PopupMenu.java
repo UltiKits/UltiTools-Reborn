@@ -14,7 +14,7 @@ import org.jetbrains.annotations.Nullable;
  * A dropdown takes the available width. Wrap it in {@code Node.fill(menu)} in a row.
  * Test the open state. The entire popup must fit above or below the trigger.
  * Allow 4 pixels of padding in total, 16 per option, 9 extra per detail and 2 per gap.
- * Use a separate page for longer lists.
+ * Taller side content increases the option height. Use a separate page for longer lists.
  * <pre>{@code
  * var choices = List.of(SelectCard.of(Text.plain("Day"), "day").selected(true));
  * var menu = PopupMenu.builder(Text.plain("Day"), choices)

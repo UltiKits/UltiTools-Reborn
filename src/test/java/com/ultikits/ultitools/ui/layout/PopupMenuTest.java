@@ -3,9 +3,14 @@ package com.ultikits.ultitools.ui.layout;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.UiIcon;
 import java.util.List;
-import java.util.UUID;
 import java.util.Locale;
-import net.kyori.adventure.text.TextComponent;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import net.kyori.adventure.text.Component;
+
+import static net.kyori.adventure.text.format.NamedTextColor.BLUE;
+import static net.kyori.adventure.text.format.NamedTextColor.RED;
+import static net.kyori.adventure.text.format.TextDecoration.BOLD;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -17,12 +22,53 @@ class PopupMenuTest {
     private static final Text CLOSE = Text.plain("Close");
     private static final Text HINT = Text.plain("Choose a language");
     private static final BuildScope SCOPE = new BuildScope(Theme.LIGHT, 128, Locale.ENGLISH,
-            (line, size, bold) -> line.length() * 5,
-            text -> ((TextComponent) ((Text.Literal) text).component()).content());
+            (runs, size) -> runs.stream().mapToInt(r -> r.text().length() * 5).sum(),
+            text -> ((Text.Literal) text).component());
     private static final List<SelectCard<String>> ITEMS = List.of(
             SelectCard.of(Text.plain("中文"), "zh").selected(true).hint(HINT).key("first"),
             SelectCard.of(Text.plain("English".repeat(20)), "en").detail(Text.plain("Detail")),
             SelectCard.of(Text.plain("Unavailable"), null));
+
+    private static final Text STYLED = Text.literal(Component.text("A", RED).decorate(BOLD)
+            .append(Component.text("B", BLUE).decoration(BOLD, false)));
+
+    @Test
+    void cardAndMenuDrawBothColorsAndExplicitWeights() {
+        var card = SelectCard.of(STYLED, "pick").detail(STYLED).selected(true);
+        var expected = List.of(new DrawCommand.Run("A", RED.value(), true),
+                new DrawCommand.Run("B", BLUE.value(), false));
+        for (var trigger : PopupMenu.Trigger.values()) {
+            var menu = PopupMenu.builder(STYLED, List.of(card)).trigger(trigger)
+                    .openAction("open").dismiss(CLOSE, "close").open(true).build();
+            long count = draw(menu).commands().stream().filter(c -> c instanceof DrawCommand.Line line
+                    && line.runs().equals(expected)).count();
+            assertEquals(trigger == PopupMenu.Trigger.DROPDOWN ? 3 : 2, count);
+        }
+    }
+
+    @Test
+    void plainTriggerAndOptionKeepStyledNamesAndDetail() {
+        var card = SelectCard.of(STYLED, "pick").detail(STYLED);
+        var menu = PopupMenu.builder(STYLED, List.of(card)).openAction("open").dismiss(CLOSE, "close");
+        var button = (Node.Target<String>) menu.build().buildPlain(SCOPE);
+        assertEquals(STYLED, button.name());
+        var open = (Node.Flow<String>) menu.open(true).build().buildPlain(SCOPE);
+        var options = (Node.Flow<String>) open.children().getFirst();
+        var option = (SelectCard<String>) options.children().getFirst();
+        var target = (Node.Target<String>) option.buildPlain(SCOPE);
+        assertEquals(STYLED, target.name());
+        assertEquals(Node.column(1, Node.text(STYLED), Node.text(STYLED)), target.child());
+    }
+
+    @Test
+    void trailingTooltipBlocksCardOnlyWithinItsBounds() {
+        var card = SelectCard.of(NAME, "card").trailing(new Tooltip<>(NAME, HINT, Node.text(CLOSE)));
+        var targets = hits(draw(card));
+        assertEquals(0, targets.getFirst().actionId());
+        assertEquals(new Rect(99, 4, 25, 8), targets.getLast().rect());
+        assertNull(targets.getLast().actionId());
+        assertEquals(HINT, targets.getLast().hint());
+    }
 
     @Test
     void friendCardReservesBothSidesAndCentersShorterContent() {
@@ -91,7 +137,7 @@ class PopupMenuTest {
         assertTrue(drawing.commands().stream().anyMatch(c -> c instanceof DrawCommand.Box b
                 && Integer.valueOf(Theme.LIGHT.accent()).equals(b.border())));
         assertTrue(drawing.commands().stream().anyMatch(c -> c instanceof DrawCommand.Line l
-                && l.color() == Theme.LIGHT.muted() && l.text().equals("Unavailable")));
+                && l.runs().equals(List.of(new DrawCommand.Run("Unavailable", Theme.LIGHT.muted(), false)))));
     }
 
     @Test
@@ -130,7 +176,7 @@ class PopupMenuTest {
                 case DrawCommand.Box b -> b.rect();
                 case DrawCommand.Hit h -> h.rect();
                 case DrawCommand.Line l -> new Rect(l.x(), l.y(),
-                        SCOPE.measure().width(l.text(), l.size(), l.bold()), l.size().pixels());
+                        SCOPE.measure().width(l.runs(), l.size()), l.size().pixels());
                 default -> throw new AssertionError(command);
             };
             assertInside(rect, canvas);
@@ -226,7 +272,8 @@ class PopupMenuTest {
 
     private static List<String> lines(Drawing<String> drawing) {
         return drawing.commands().stream().filter(DrawCommand.Line.class::isInstance)
-                .map(DrawCommand.Line.class::cast).map(DrawCommand.Line::text).toList();
+                .map(DrawCommand.Line.class::cast).map(l -> l.runs().stream()
+                        .map(DrawCommand.Run::text).collect(Collectors.joining())).toList();
     }
 
     @ParameterizedTest
@@ -242,10 +289,12 @@ class PopupMenuTest {
         assertEquals(name, hits(tip).getFirst().hint());
         for (var trigger : PopupMenu.Trigger.values()) {
             var menu = PopupMenu.builder(name, List.of(card)).trigger(trigger).openAction("open")
-                    .dismiss(CLOSE, "close").hint(name).key("key");
+                    .dismiss(CLOSE, "close").hint(HINT).key("key");
             var closed = draw(menu.build(), 36);
             assertEquals(name, hits(closed).getFirst().name());
-            assertEquals(name, hits(closed).getFirst().hint());
+            boolean cut = trigger == PopupMenu.Trigger.DROPDOWN && !expected.equals(value);
+            assertEquals(cut ? value + "\nChoose a language" : "Choose a language",
+                    SCOPE.plain(hits(closed).getFirst().hint()));
             assertEquals(trigger == PopupMenu.Trigger.MORE ? List.of("⋯") : List.of(expected, "▼"), lines(closed));
             var opened = draw(menu.open(true).build(), 32);
             var labels = lines(opened);

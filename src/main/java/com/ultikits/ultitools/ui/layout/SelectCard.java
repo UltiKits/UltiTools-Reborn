@@ -10,7 +10,7 @@ import org.jetbrains.annotations.Nullable;
 /**
  * A full-width choice with an optional second line. A null action disables the card.
  * Side nodes take their natural width before the center receives the remaining space.
- * Nested buttons take priority over the card within their bounds.
+ * Nested targets take priority within their bounds. A hover-only target blocks card clicks there.
  * Long lines use ellipses while the target retains its full name.
  * <pre>{@code
  * var day = SelectCard.of(Text.plain("Day"), "day").selected(true).detail(Text.plain("Bright"));
