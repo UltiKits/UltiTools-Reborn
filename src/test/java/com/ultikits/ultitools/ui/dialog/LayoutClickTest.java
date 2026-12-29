@@ -27,6 +27,7 @@ import io.papermc.paper.datacomponent.item.UseCooldown;
 import io.papermc.paper.dialog.Dialog;
 import io.papermc.paper.registry.data.dialog.*;
 import io.papermc.paper.registry.data.dialog.body.ItemDialogBody;
+import io.papermc.paper.registry.data.dialog.type.MultiActionType;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.Material;
 import org.bukkit.Color;
@@ -150,6 +151,64 @@ class LayoutClickTest {
         backend.click(packet(pick.get()));
         verify(result).completed(42);
         assertThat(pick.get()).startsWith("b.").hasSize(24);
+    }
+
+    @Test void windowsUseOneFixedKeyAndSpendTheAnswerOnce() {
+        assertThat(windowAnswers(Choice.<Integer>builder(title).option(42, title).build())).containsExactly(42);
+        assertThat(windowAnswers(Confirm.builder(title).build())).containsExactly(true);
+        assertThat(windowAnswers(Notice.builder(title).build())).containsExactly(Ack.ACK);
+    }
+
+    private <R> List<R> windowAnswers(UiIntent<R> intent) {
+        UiSession<R> single = mock(UiSession.class);
+        UiBackend.BackendCallbacks<R> result = mock(UiBackend.BackendCallbacks.class);
+        when(single.viewer()).thenReturn(viewer);
+        when(single.isOpen()).thenReturn(true);
+        when(single.intent()).thenReturn(intent);
+        when(viewer.isOnline()).thenReturn(true);
+        when(viewer.getOpenInventory()).thenReturn(mock(org.bukkit.inventory.InventoryView.class));
+        List<R> received = new ArrayList<>();
+        doAnswer(call -> received.add(call.getArgument(0))).when(result).completed(any());
+        List<String> tokens = new ArrayList<>();
+        doAnswer(call -> {
+            captureWindowButtons(call.getArgument(1), call.getArgument(2), tokens);
+            return null;
+        }).when(capture).present(eq(viewer), any(), any(), eq(intent));
+        backend.open(single, result);
+        assertThat(tokens).isNotEmpty().doesNotHaveDuplicates();
+        var wrong = packet(tokens.getFirst());
+        when(wrong.getIdentifier()).thenReturn(Key.key("other:layout"));
+        backend.click(wrong);
+        assertThat(received).isEmpty();
+        backend.click(packet(tokens.getFirst()));
+        for (String token : tokens) backend.click(packet(token));
+        verify(result, never()).closed(any());
+        verify(result, never()).interrupted(any());
+        return received;
+    }
+
+    private void captureWindowButtons(DialogModel model, DialogTicket ticket, List<String> tokens) {
+        var provider = mock(DialogInstancesProvider.class);
+        when(provider.dialogBaseBuilder(any())).thenReturn(mock(DialogBase.Builder.class, RETURNS_SELF));
+        when(provider.actionButtonBuilder(any())).thenReturn(mock(ActionButton.Builder.class, RETURNS_SELF));
+        when(provider.multiAction(anyList())).thenReturn(mock(MultiActionType.Builder.class, RETURNS_SELF));
+        when(provider.customClick(any(), any())).thenAnswer(call -> {
+            assertThat(call.<Key>getArgument(0)).isEqualTo(LayoutHits.KEY);
+            String data = call.<net.kyori.adventure.nbt.api.BinaryTagHolder>getArgument(1).string();
+            String token = data.substring(4, data.length() - 2);
+            assertThat(token).startsWith("b.").hasSize(24);
+            assertThat(data).isEqualTo(LayoutHits.payload(token).string());
+            tokens.add(token);
+            return null;
+        });
+        try (var factory = mockStatic(DialogInstancesProvider.class);
+             var dialogs = mockStatic(Dialog.class)) {
+            factory.when(DialogInstancesProvider::instance).thenReturn(provider);
+            dialogs.when(() -> Dialog.create(any())).thenReturn(mock(Dialog.class));
+            new PaperDialogPresenter().show(viewer, model, ticket);
+        }
+        assertThat(tokens).hasSize(model.buttons().size() + (model.exit() == null ? 0 : 1));
+        verify(provider, never()).register(any(), any());
     }
 
     @Test void nativeFormControlRetainsInputAndStopsWhenPending() {
@@ -338,7 +397,10 @@ class LayoutClickTest {
             var layout = FormPage.of(form, r -> 0).below("add", Controls.button(title, tokens.size()+1)).build();
             var frame = backend.prepare(session, layout, UiPage.Labels.DEFAULT);
             backend.layout(session, frame, exit, answers::add, callbacks,
-                    values -> fail("Unexpected submit"), values -> retained.add(values.get(note)));
+                    values -> fail("Unexpected submit"), (button, values) -> {
+                        retained.add(values.get(note));
+                        answers.add(frame.controls().get(button.index()));
+                    });
             when(session.wasShown()).thenReturn(true);
             int source = value.equals("stale") ? 1 : tokens.size();
             var click = packet(tokens.get(source - 1));
