@@ -293,4 +293,37 @@ class ControlsTest {
         assertEquals(drawing.actions().size(), hits);
         return drawing;
     }
+
+    @Test void everyPartAcceptsStyleAndReplacement() {
+        exercise(Controls.button(NAME, "go"), ButtonPart.values());
+        exercise(Controls.primaryButton(NAME, "go"), ButtonPart.values());
+        exercise(Controls.checkbox(NAME, true, b -> b), CheckboxPart.values());
+        exercise(Controls.tabs(ITEMS, 1, i -> i), TabPart.values());
+        exercise(Controls.radio(ITEMS, 1, i -> i), RadioPart.values());
+        exercise(Controls.pages(2, 3, i -> i), PagePart.values());
+        exercise(Controls.stepper(NAME, 2, 1, 3, i -> i), StepperPart.values());
+        exercise(Controls.quantityBar(NAME, 2, 1, 3, i -> i), QuantityPart.values());
+    }
+
+    private static <A, P extends Enum<P> & Part<ControlState>> void exercise(
+            PartComponent<A, P, ControlState> control, P[] keys) {
+        var base = draw(control);
+        for (P key : keys) {
+            var styled = draw(control.style(key, (s, st) -> s.fill(42)));
+            assertTrue(commands(styled, DrawCommand.Box.class).stream().anyMatch(b -> Integer.valueOf(42).equals(b.fill())),
+                    key::name);
+            var custom = control.render(key, ctx -> Node.box(Style.builder().fill(43).build(), new Node.Space<>(2, 2)));
+            var replaced = draw(custom);
+            assertTrue(commands(replaced, DrawCommand.Box.class).stream().anyMatch(b -> Integer.valueOf(43).equals(b.fill())),
+                    key::name);
+            assertEquals(base.actions(), replaced.actions());
+            assertEquals(draw(control.buildPlain(SCOPE)), draw(custom.buildPlain(SCOPE)));
+        }
+    }
+
+    @Test void arrangedPagesKeepActions() {
+        var pages = Controls.pages(2, 3, i -> i).layout((scope, p) ->
+                Node.column(1, p.get(PagePart.NEXT), p.get(PagePart.PREVIOUS)));
+        assertEquals(List.of(3, 1), draw(pages).actions());
+    }
 }
