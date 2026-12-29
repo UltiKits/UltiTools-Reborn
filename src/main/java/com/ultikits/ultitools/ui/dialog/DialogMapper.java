@@ -57,7 +57,7 @@ public final class DialogMapper {
 
     /** @since 7.15.0 */
     @ApiStatus.Experimental
-    public record Retry(FormResponse values, Text error) {}
+    public record Retry(FormResponse values, @Nullable Text error) {}
 
     // A native notice or confirmation would reuse Ack or No for Escape.
     DialogModel page(UiIntent<?> intent, Player viewer, boolean waiting, @Nullable Retry retry) {
@@ -70,7 +70,7 @@ public final class DialogMapper {
             DialogModel base = form(form, viewer, true, retry);
             return new DialogModel(base.title(), base.body(), base.inputs(), base.buttons(), cancel,
                     DialogModel.Kind.MULTI_ACTION, true, base.icon(), base.summary(),
-                    retry == null ? base.status() : messages.render(retry.error(), viewer), 1);
+                    retry == null || retry.error() == null ? base.status() : messages.render(retry.error(), viewer), 1);
         }
         DialogModel content = map(intent, viewer, false);
         DialogModel.Button leave = button(labels.leave(), new ButtonRole.Cancel(), viewer);

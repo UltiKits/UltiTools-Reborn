@@ -9,7 +9,7 @@ import org.jetbrains.annotations.Nullable;
 
 /** Read-only snapshot. The release tag follows the asset, independently of the running plugin. */
 record PanelSettings(String mode, @Nullable String url, PanelTheme theme, boolean animations) {
-    private static final String RELEASE = "https://github.com/UltiKits/UltiTools-Reborn/releases/download/v7.15.0/";
+    static final String RELEASE = "https://github.com/UltiKits/UltiTools-Reborn/releases/download/v7.15.0/";
 
     static PanelSettings read(ConfigurationSection config, String version, Consumer<String> warn) {
         Object root = config.get("dialog-panel");
@@ -59,7 +59,7 @@ record PanelSettings(String mode, @Nullable String url, PanelTheme theme, boolea
         return theme;
     }
 
-    private static @Nullable String mirror(String address) {
+    static @Nullable String mirror(String address) {
         try {
             URI uri = URI.create(address);
             String ascii = uri.toASCIIString();

@@ -72,9 +72,14 @@ public record DialogModel(Component title, List<Component> body, List<Input> inp
      * @param initial initial text
      * @param maxLength maximum UTF-16 length
      * @param maxLines maximum line count
+     * @param panelWidth width of the panel text box
      */
     @ApiStatus.Internal
-    public record Text(String key, Component label, String initial, int maxLength, int maxLines) implements Input {}
+    public record Text(String key, Component label, String initial, int maxLength, int maxLines, int panelWidth) implements Input {
+        public Text(String key, Component label, String initial, int maxLength, int maxLines) {
+            this(key,label,initial,maxLength,maxLines,278);
+        }
+    }
 
     /**
      * Boolean control.
@@ -117,8 +122,13 @@ public record DialogModel(Component title, List<Component> body, List<Input> inp
      * @param start inclusive minimum
      * @param end inclusive maximum
      * @param step positive increment
+     * @param panelWidth width of the panel slider
      * @param initial initial value
      */
     @ApiStatus.Internal
-    public record Range(String key, Component label, float start, float end, float step, float initial) implements Input {}
+    public record Range(String key, Component label, float start, float end, float step, float initial, int panelWidth) implements Input {
+        public Range(String key, Component label, float start, float end, float step, float initial) {
+            this(key,label,start,end,step,initial,128);
+        }
+    }
 }

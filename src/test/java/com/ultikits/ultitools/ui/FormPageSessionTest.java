@@ -34,6 +34,44 @@ class FormPageSessionTest implements DialogPresenter.Capture {
     private long now;
     private int mapped;
     private boolean full;
+    private boolean repeat;
+
+    @Test void olderFrameCanRepeatAnActionButCannotOverwriteNewerText() {
+        repeat = true;
+        open(true,false);
+        var old = ticket;
+        var role = frames.getLast().buttons().get(1).role();
+        for (String value : List.of("first","newer","stale")) {
+            var response = mock(DialogResponseView.class);
+            when(response.getText("i0")).thenReturn(value);
+            when(response.getText("i1")).thenReturn("false");
+            (value.equals("stale") ? old : ticket).accept(role,response,viewer);
+            fixture.advanceTicks(4);
+        }
+        assertThat(actions).containsExactly("0","1","2");
+        assertThat(((DialogModel.Text) frames.getLast().inputs().getFirst()).initial()).isEqualTo("newer");
+    }
+
+    @Test void stableRowsReplayClicksOnCurrentStateAndPreserveLatestDraft() {
+        repeat = true;
+        open(true,false);
+        var old = ticket;
+        var role = frames.getLast().buttons().get(1).role();
+        for (String value : List.of("ab","abc","abcd","abcde","")) {
+            var response = mock(DialogResponseView.class);
+            when(response.getText("i0")).thenReturn(value);
+            when(response.getText("i1")).thenReturn("true");
+            old.accept(role,response,viewer);
+        }
+        fixture.advanceTicks(30);
+        assertThat(actions).containsExactly("0","1","2","3","4");
+        assertThat(((DialogModel.Text) frames.getLast().inputs().getFirst()).initial()).isEmpty();
+        old.accept(role,null,viewer);
+        fixture.advanceTicks(3);
+        assertThat(actions).hasSize(5);
+        submit("done");
+        assertThat(actions).endsWith("donetrue");
+    }
 
     @BeforeEach void setup() {
         viewer = MockBukkit.mock().addPlayer("Reader");
@@ -56,8 +94,10 @@ class FormPageSessionTest implements DialogPresenter.Capture {
         });
         if (full) builder.appearance(Layout.Appearance.FULL);
         if (oversized) builder.header(new Node.Space<>(300, 8), 8);
-        var session = UiPage.of(0).view(i -> builder.build()).on((i, a) -> {
+        var session = UiPage.of(0).view(i -> repeat ? FormPage.of(form, r -> r.get(note) + r.get(gift))
+                .below(i < 5 ? "plus" : "different", com.ultikits.ultitools.ui.layout.Controls.toggle(title, i % 2 == 0, _ -> i.toString())).build() : builder.build()).on((i, a) -> {
             actions.add(a);
+            if (repeat && i < 5) return UiPage.next(i+1);
             return UiPage.end();
         }).show(service,viewer);
         fixture.advanceTicks(2);
@@ -75,7 +115,9 @@ class FormPageSessionTest implements DialogPresenter.Capture {
     private void submit(String value) {
         var response = mock(DialogResponseView.class);
         when(response.getText("i0")).thenReturn(value);
-        when(response.getBoolean("i1")).thenReturn(true);
+        if (frames.getLast().inputs().getLast() instanceof DialogModel.Single)
+            when(response.getText("i1")).thenReturn("true");
+        else when(response.getBoolean("i1")).thenReturn(true);
         now += 400_000_000L;
         for (int i=0; i<2; i++) ticket.accept(frames.getLast().buttons().getFirst().role(),response,viewer);
         fixture.advanceTicks(3);
@@ -94,7 +136,10 @@ class FormPageSessionTest implements DialogPresenter.Capture {
         var retry = frames.getLast();
         assertThat(retry.kind()).isEqualTo(first.kind());
         assertThat(((DialogModel.Text) retry.inputs().getFirst()).initial()).isEqualTo("x");
-        assertThat(((DialogModel.Toggle) retry.inputs().getLast()).initial()).isTrue();
+        if (packed) {
+            var toggle = (DialogModel.Single) retry.inputs().getLast();
+            assertThat(toggle.options().stream().filter(DialogModel.Option::initial).map(DialogModel.Option::id)).containsExactly("true");
+        } else assertThat(((DialogModel.Toggle) retry.inputs().getLast()).initial()).isTrue();
         assertThat(PlainTextComponentSerializer.plainText()
                 .serialize(retry.inputs().getLast().label())).isEqualTo("Note");
         submit("ok");
@@ -187,7 +232,7 @@ class FormPageSessionTest implements DialogPresenter.Capture {
         submit("x");
         var answer = mock(DialogResponseView.class);
         when(answer.getText("i0")).thenReturn("valid");
-        when(answer.getBoolean("i1")).thenReturn(false);
+        when(answer.getText("i1")).thenReturn("false");
         now += 299_000_000L;
         ticket.accept(role,answer,viewer);
         now += 1_000_000L;

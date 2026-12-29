@@ -1,0 +1,50 @@
+package com.ultikits.ultitools.ui.dialog.panel;
+
+import java.nio.file.*;
+import java.util.*;
+import org.bukkit.Server;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Player;
+import org.bukkit.event.player.PlayerResourcePackStatusEvent;
+import org.bukkit.plugin.Plugin;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+class ControlDeliveryTest {
+    @Test void fixedOverlayFitsAlongsideMainPack() throws Exception {
+        var pack = ControlDelivery.pack();
+        assertEquals("4b7e8b25085d72d5b38dc8802018dc8a15d84e2b",pack.sha1());
+        assertArrayEquals(pack.bytes(), ControlDelivery.pack().bytes());
+        Files.write(Path.of("target/ultitools-dialog-controls-1.zip"),pack.bytes());
+        assertTrue(pack.bytes().length + PanelPack.generate().bytes().length <= 2_100_000);
+    }
+
+    @Test void unknownPackWarnsOnceUnlessAdministratorConfirmsCompatibility() {
+        var delivery = new ControlDelivery();
+        delivery.plugin = mock(Plugin.class);
+        var player = mock(Player.class);
+        when(player.getServer()).thenReturn(mock(Server.class));
+        var event = mock(PlayerResourcePackStatusEvent.class);
+        var id = UUID.randomUUID();
+        when(event.getPlayer()).thenReturn(player);
+        when(event.getID()).thenReturn(id);
+        delivery.status(event,new ImageRegistry());
+        var config = new YamlConfiguration();
+        var warnings = new ArrayList<String>();
+        for (String mode : List.of("auto","auto","off","on")) {
+            config.set("dialog-panel.controls",mode);
+            if (mode.equals("on")) config.set("dialog-panel.controls-url","");
+            delivery.reload(config);
+            delivery.offer(player,warnings::add);
+        }
+        assertEquals(1,warnings.size());
+        for (String s : List.of(id.toString(),"assets/minecraft/shaders/core/","text","position_tex_color","gui","overlay","'on'"))
+            assertTrue(warnings.getFirst().contains(s));
+        verify(player,never()).addResourcePack(any(),anyString(),any(),isNull(String.class),anyBoolean());
+        config.set("dialog-panel.controls-url",null);
+        delivery.reload(config);
+        delivery.offer(player,warnings::add);
+        verify(player).addResourcePack(eq(ControlDelivery.ID),eq(ControlDelivery.URL),any(),isNull(String.class),eq(false));
+    }
+}
