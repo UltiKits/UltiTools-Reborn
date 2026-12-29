@@ -20,15 +20,23 @@ void main() {
     vec2 halfSquared = bounds.zw - slope*bounds.xy + mid*mid;
     float edge = fwidth(handleTop);
     if (sampleColor.a==0.0) discard;
-    if (handleTop>0.9999 && edge<0.0001 && abs(halfSquared.y-100.0)<0.3) {
+    bool multiline = abs(halfSquared.y-81.0)<0.3;
+    if (handleTop>0.9999 && edge<0.0001 && (multiline || abs(halfSquared.y-100.0)<0.3)) {
         // The 200px native nine-slice tiles its interior at 198px.
         vec2 size = round(vec2(mid.x, sqrt(max(halfSquared.x,0.0))));
         if (abs(mid.x-size.x)>=0.1 || abs(halfSquared.x-size.y*size.y)>=0.5) {
             fragColor = sampleColor*ColorModulator;
             return;
         }
-        if (band<16 && (size==vec2(0,52) || size==vec2(0,96) ||
-                        size==vec2(-41,99) || size==vec2(99,41)))
+        bool field = (size==vec2(0,52) || size==vec2(0,96) ||
+                        size==vec2(-41,99) || size==vec2(99,41));
+        if (multiline) {
+            // Only the black, opaque 18px interior tiles of the native text sprite.
+            if (band<16 && field && sampleColor==vec4(0,0,0,1)) sampleColor.rgb = vec3(1.0);
+            fragColor = sampleColor*ColorModulator;
+            return;
+        }
+        if (band<16 && field)
             sampleColor.rgb = abs(bounds.y-mid.y)>9.0 ? vec3(0.42+sampleColor.r*0.35) : vec3(1.0);
         if (abs(mid.x)<0.1 && abs(halfSquared.x-2916.0)<0.5) sampleColor.rgb = vec3(0.72,0.84,0.97);
         if (size==vec2(0,88) || size==vec2(-33,99) || size==vec2(99,33))

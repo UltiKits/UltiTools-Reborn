@@ -31,16 +31,18 @@ class FormPageInputsTest {
         return FormPageInputs.packed(model, page, leave, Theme.DARK);
     }
 
-    @Test void panelWidthsFacesAndStyledCaptionReachTheNativeDialog() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints={1,4,8})
+    void panelWidthsFacesAndStyledCaptionReachTheNativeDialog(int lines) {
         var title = Text.plain("Title");
-        var note = TextInput.builder("note",title).build();
+        var note = TextInput.builder("note",title).maxLines(lines).build();
         var qty = SliderInput.builder("qty",title,1,10).build();
         var form = Form.builder(title).input(qty).input(note).build();
         var label = Component.text("Label",NamedTextColor.RED,TextDecoration.BOLD);
         var submit = new DialogModel.Button(label,null,new ButtonRole.Submit());
         var leave = new DialogModel.Button(label,null,new ButtonRole.Cancel());
         var model = new DialogModel(label,List.of(),List.of(new DialogModel.Range("i0",label,1,10,1,3),
-                new DialogModel.Text("i1",label,"",20,1)),List.of(submit),leave,DialogModel.Kind.MULTI_ACTION,true);
+                new DialogModel.Text("i1",label,"",20,lines)),List.of(submit),leave,DialogModel.Kind.MULTI_ACTION,true);
         var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,LayoutSprites.INSTANCE,false);
         var scope = new BuildScope(Theme.LIGHT,288,java.util.Locale.ENGLISH,LayoutFonts.INSTANCE,
                 t -> ((Text.Literal)t).component());
@@ -62,6 +64,46 @@ class FormPageInputsTest {
             var run = field.label().children().getLast().children().getFirst();
             assertEquals(NamedTextColor.RED,run.color());
             assertEquals(TextDecoration.State.TRUE,run.decoration(TextDecoration.BOLD));
+        }
+    }
+
+    @Test void mixedFieldsUseTheNextFixedLabelForEachMask() {
+        var title = Text.plain("Title");
+        var line = TextInput.builder("line",title).build();
+        var memo = TextInput.builder("memo",title).maxLines(4).build();
+        var post = TextInput.builder("post",title).maxLines(12).build();
+        var qty = SliderInput.builder("qty",title,1,10).build();
+        var qty2 = SliderInput.builder("qty2",title,1,10).build();
+        var gift = ToggleInput.of("gift",title,false);
+        var choice = ChoiceInput.of("size",title,List.of(ChoiceOption.of(1,title),ChoiceOption.of(2,title)));
+        var messages = org.mockito.Mockito.mock(com.ultikits.ultitools.text.Messages.class);
+        var viewer = org.mockito.Mockito.mock(org.bukkit.entity.Player.class);
+        var label = Component.text("Title");
+        org.mockito.Mockito.when(messages.render(org.mockito.ArgumentMatchers.any(Text.class),
+                org.mockito.ArgumentMatchers.eq(viewer))).thenReturn(label);
+        var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,LayoutSprites.INSTANCE,false);
+        var scope = new BuildScope(Theme.LIGHT,288,java.util.Locale.ENGLISH,LayoutFonts.INSTANCE,
+                _ -> label);
+        record Case(String font, FormInput<?>... fields) {}
+        for (var test : List.of(new Case("38_48",memo,post), new Case("56_66",post,memo),
+                new Case("38_78",memo,qty,line),new Case("38_54",line,memo,gift),
+                new Case("38_84",memo,qty,choice),new Case("38_114",memo,qty,qty2),
+                new Case("56_72",gift,post),new Case("56_102",post,qty),
+                new Case("56_132",post,qty,qty2))) {
+            var builder = Form.builder(title);
+            for (var field : test.fields()) builder.input(field);
+            var form = builder.build();
+            var layout = FormPage.of(form,r -> 1).theme(Theme.LIGHT)
+                    .below("more",Node.button(title,2)).build();
+            var drawing = com.ultikits.ultitools.ui.layout.Drawing.layout(layout,scope.locale(),LayoutFonts.INSTANCE,scope.resolve());
+            var hits = com.ultikits.ultitools.ui.dialog.layout.LayoutHits.of(drawing,2,null);
+            var page = renderer.compile(layout,drawing,hits,scope,label,s -> fail(s));
+            var model = new DialogMapper(messages).map(form,viewer,true);
+            var leave = new DialogModel.Button(label,null,new ButtonRole.Cancel());
+            var result = FormPageInputs.packed(model,page,leave,Theme.LIGHT,(FormPage<Integer>)layout.root(),
+                    scope,renderer,new java.util.ArrayList<>());
+            assertEquals(2,result.buttons().size());
+            assertTrue(result.toString().contains("/fc"+test.font()),test.font());
         }
     }
 

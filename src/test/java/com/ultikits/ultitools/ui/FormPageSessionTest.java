@@ -26,7 +26,7 @@ class FormPageSessionTest implements DialogPresenter.Capture {
     private final List<DialogModel> frames = new ArrayList<>();
     private final List<String> actions = new ArrayList<>();
     private final Text title = Text.plain("Note");
-    private final TextInput note = TextInput.builder("note", title).build();
+    private TextInput note = TextInput.builder("note", title).build();
     private final ToggleInput gift = ToggleInput.of("gift", title, false);
     private Player viewer;
     private RuntimeFixture fixture;
@@ -35,6 +35,19 @@ class FormPageSessionTest implements DialogPresenter.Capture {
     private int mapped;
     private boolean full;
     private boolean repeat;
+
+    @ParameterizedTest @ValueSource(booleans={true,false})
+    void multilineRetryKeepsLineBreaks(boolean packed) {
+        note = TextInput.builder("note", title).maxLines(6).build();
+        open(packed,false);
+        submit("\n");
+        assertThat(mapped).isZero();
+        var retry = (DialogModel.Text) frames.getLast().inputs().getFirst();
+        assertThat(retry.initial()).isEqualTo("\n");
+        assertThat(retry.maxLines()).isEqualTo(6);
+        submit("first\nsecond");
+        assertThat(actions).containsExactly("first\nsecondtrue");
+    }
 
     @Test void olderFrameCanRepeatAnActionButCannotOverwriteNewerText() {
         repeat = true;

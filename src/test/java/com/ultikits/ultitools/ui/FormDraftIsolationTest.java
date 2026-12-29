@@ -28,20 +28,20 @@ class FormDraftIsolationTest implements DialogPresenter.Capture {
     @Override public void dismiss(Player p) { ticket = null; }
 
     /** Each record gets its own form, optionally sharing a field. */
-    private String secondPageInitial(boolean shared) {
+    private String secondPageInitial(boolean shared, int lines) {
         var service = fixture.service("FormOwner");
         var messages = mock(Messages.class);
         when(messages.render(any(Text.class), any(Audience.class))).thenReturn(Component.text("Note"));
         fixture.register(ClockedDialogs.create(messages, this, mock(Logger.class), service.owner(), () -> 0L));
-        var common = TextInput.builder("note", Text.plain("Note")).build();
+        var common = TextInput.builder("note", Text.plain("Note")).maxLines(lines).build();
         UiPage.of(0).view(i -> {
-            var note = shared ? common : TextInput.builder("note", Text.plain("Note")).build();
+            var note = shared ? common : TextInput.builder("note", Text.plain("Note")).maxLines(lines).build();
             var form = Form.builder(Text.plain("Record " + i)).input(note).build();
             return FormPage.of(form, r -> r.get(note)).below("next", Node.button(Text.plain("Next"), "next")).build();
         }).on((i, a) -> UiPage.next(i + 1)).show(service, viewer);
         fixture.advanceTicks(2);
         var response = mock(DialogResponseView.class);
-        when(response.getText("i0")).thenReturn("for record 0");
+        when(response.getText("i0")).thenReturn(lines == 1 ? "for record 0" : "for\nrecord 0");
         var previous = ticket;
         var next = frames.getLast().buttons().get(1).role();
         previous.accept(next, response, viewer);
@@ -50,6 +50,8 @@ class FormDraftIsolationTest implements DialogPresenter.Capture {
         assertThat(frames).hasSize(2);
         return ((DialogModel.Text) frames.getLast().inputs().getFirst()).initial();
     }
-    @Test void draftOfOneFormMustNotFillAnother() { assertThat(secondPageInitial(false)).isEmpty(); }
-    @Test void sharedFieldStaysBlank() { assertThat(secondPageInitial(true)).isEmpty(); }
+    @Test void draftOfOneFormMustNotFillAnother() { assertThat(secondPageInitial(false,1)).isEmpty(); }
+    @Test void sharedFieldStaysBlank() { assertThat(secondPageInitial(true,1)).isEmpty(); }
+    @Test void differentMultilineRecord() { assertThat(secondPageInitial(false,4)).isEmpty(); }
+    @Test void sharedMultilineField() { assertThat(secondPageInitial(true,4)).isEmpty(); }
 }

@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.ui.dialog;
 
+import com.ultikits.ultitools.ui.layout.FormPage;
 import com.ultikits.ultitools.ui.dialog.panel.PanelLayout;
 import com.ultikits.ultitools.ui.dialog.panel.PanelMotion;
 import com.ultikits.ultitools.ui.dialog.panel.PanelPack;
@@ -202,7 +203,8 @@ public final class PaperDialogPresenter implements DialogPresenter {
                 .initial(text.initial()).maxLength(text.maxLength());
         if (packed) builder.width(text.panelWidth()).labelVisible(true);
         if (text.maxLines() > 1) {
-            builder.multiline(TextDialogInput.MultilineOptions.create(text.maxLines(), boxHeight(text)));
+            Integer height = packed ? Integer.valueOf(FormPage.boxHeight(text.maxLines())) : boxHeight(text);
+            builder.multiline(TextDialogInput.MultilineOptions.create(text.maxLines(), height));
         }
         return builder.build();
     }
