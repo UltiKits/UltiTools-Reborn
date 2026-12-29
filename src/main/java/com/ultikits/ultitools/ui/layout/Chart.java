@@ -3,11 +3,13 @@ package com.ultikits.ultitools.ui.layout;
 import com.ultikits.ultitools.text.Text;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.text.BreakIterator;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import net.kyori.adventure.text.Component;
 import org.jetbrains.annotations.ApiStatus;
 
 /**
@@ -85,17 +87,40 @@ public final class Chart<A> implements UiComponent<A> {
         return text + " (" + percent.divide(total, 2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() + "%)";
     }
 
-    private Text detail(BuildScope scope, Entry entry, int width) {
-        String label = scope.resolve().apply(entry.label).replaceAll("\\R", " ");
-        String numbers = figures(entry);
-        if (width >= 0) {
-            int room = width - scope.measure().width(" " + numbers, FontSize.SMALL, false);
-            if (scope.measure().width(label, FontSize.SMALL, false) > room) {
-                if (room < scope.measure().width("\u2026", FontSize.SMALL, false)) return Text.plain(numbers);
-                label = new LabelLines(small(entry.label), scope.measure(), "chart", room, 7).split(label).getFirst();
+    private Text detail(BuildScope scope, Entry entry) {
+        Component label = scope.resolve().apply(scope.singleLine(entry.label));
+        return Text.literal(Component.text().append(label).append(Component.text(" " + figures(entry))).build().compact());
+    }
+
+    private Node<A> caption(BuildScope scope, Entry entry, int width, boolean legend) {
+        Text full = detail(scope, entry);
+        Text visible = full;
+        boolean clipped = scope.width(full, FontSize.SMALL, false) > width;
+        if (clipped) {
+            String numbers = figures(entry);
+            if (scope.width(Text.plain(numbers), FontSize.SMALL, false) <= width) {
+                visible = shorten(scope, full, numbers, width);
             }
         }
-        return Text.plain(label + " " + numbers);
+        Node<A> child = small(visible);
+        if (legend) child = Node.row(3, dot(entry), Node.fill(child));
+        // When even the figures overflow, the engine supplies the original styled line on hover.
+        if (visible != full || (legend && !clipped)) return hover(full, child);
+        return child;
+    }
+
+    private Text shorten(BuildScope scope, Text full, String numbers, int width) {
+        var styled = StyledText.read(scope.resolve().apply(full));
+        var chars = BreakIterator.getCharacterInstance(scope.locale());
+        chars.setText(styled.text().substring(0, styled.text().length() - numbers.length() - 1));
+        Text best = Text.plain(numbers);
+        for (int end = chars.first(); end != BreakIterator.DONE; end = chars.next()) {
+            var candidate = Text.literal(Component.text().append(styled.component(0, end))
+                    .append(Component.text("\u2026 " + numbers)).build());
+            if (scope.width(candidate, FontSize.SMALL, false) > width) break;
+            best = candidate;
+        }
+        return best;
     }
 
     private Node.Label<A> small(Text text) {
@@ -106,7 +131,7 @@ public final class Chart<A> implements UiComponent<A> {
         int columns = data.size() > 16 ? 2 : 1;
         int width = (scope.width() - (columns - 1) * 2) / columns;
         return Node.grid(columns, 2, data.stream().map(e ->
-                hover(detail(scope, e, -1), small(detail(scope, e, width)))).toList());
+                caption(scope, e, width, false)).toList());
     }
 
     /** Lists labels, original values and, for nonzero circular charts, percentages.
@@ -114,7 +139,7 @@ public final class Chart<A> implements UiComponent<A> {
     @ApiStatus.Experimental
     @Override public Node<A> buildPlain(BuildScope scope) {
         if (data.isEmpty()) return Node.text(Text.plain("—"));
-        return Node.column(0, data.stream().map(e -> Node.<A>text(detail(scope, e, -1))).toList());
+        return Node.column(0, data.stream().map(e -> Node.<A>text(detail(scope, e))).toList());
     }
 
     /** Uses the textual view when the plot cannot fit horizontally.
@@ -146,7 +171,7 @@ public final class Chart<A> implements UiComponent<A> {
             int y = 2 + (min.compareTo(max) == 0 ? 26 : max.subtract(entry.number()).multiply(BigDecimal.valueOf(52))
                     .divide(max.subtract(min), 0, RoundingMode.HALF_EVEN).intValueExact());
             if (i > 0) connect(layers, lastX, lastY, x-lastX, y-lastY, scope.theme().accent());
-            points.add(new Node.At<>(x-2, y-2, hover(detail(scope, entry, -1), dot(entry))));
+            points.add(new Node.At<>(x-2, y-2, hover(detail(scope, entry), dot(entry))));
             lastX = x;
             lastY = y;
         }
@@ -182,7 +207,7 @@ public final class Chart<A> implements UiComponent<A> {
         for (Entry entry : data) {
             cumulative = cumulative.add(entry.number());
             int end = cumulative.multiply(BigDecimal.valueOf(360)).divide(total, 0, RoundingMode.HALF_EVEN).intValueExact();
-            Text hint = detail(scope, entry, -1);
+            Text hint = detail(scope, entry);
             Arrays.fill(hints, start, end, hint);
             while (start < end) {
                 int n = start % 8 == 0 && end - start >= 8 ? 8 : 1;
@@ -190,8 +215,7 @@ public final class Chart<A> implements UiComponent<A> {
                 arcs.add(new Node.Sprite<>(id, 64, 64, entry.color));
                 start += n;
             }
-            legend.add(hover(hint, Node.row(3, dot(entry),
-                    Node.fill(small(detail(scope, entry, scope.width() - 77))))));
+            legend.add(caption(scope, entry, scope.width() - 77, true));
         }
         var layers = new ArrayList<Node.At<A>>();
         arcs.sort(Comparator.comparingInt(Node.Sprite::tint));
