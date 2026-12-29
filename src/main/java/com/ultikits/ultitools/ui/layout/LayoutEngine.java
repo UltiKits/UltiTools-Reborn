@@ -32,7 +32,7 @@ final class LayoutEngine<A> {
     private PartComponent.Replacement<A> replacement;
     private boolean nativeControl;
     private boolean overlay;
-    private boolean panel;
+    private boolean pageLayout;
     private @Nullable Runnable popup;
     private final List<DrawCommand.Hit> automaticHints = new ArrayList<>();
     private @Nullable List<Component> targetHints;
@@ -73,14 +73,17 @@ final class LayoutEngine<A> {
     }
 
     Drawing<A> page(Layout<A> page) {
+        pageLayout = true;
         int top = 0;
         fallback = page.fallback() != null;
-        panel = page.appearance() == Layout.Appearance.PANEL;
-        if (panel) {
-            var title = Node.<A>text(page.title()).size(FontSize.TITLE).bold(true).overflow(Node.Overflow.ELLIPSIS);
-            Tile heading = measure(title, width, height, "title");
-            heading.paint.at(0, 0);
-            top = fit("title", "height", heading.h + GAP, height);
+        if (!page.noTitle()) {
+            Style style = page.parts().style(scope.theme(),LayoutPart.TITLE,page.partState());
+            var title = Node.<A>text(page.title()).size(style.fontSize()==null ? FontSize.TITLE : style.fontSize())
+                    .color(style.textColor()).bold(style.bold()==null || style.bold()).overflow(Node.Overflow.ELLIPSIS);
+            Tile heading = measure(page.parts().node(scope.withSize(width,10),LayoutPart.TITLE,page.partState(),style,title),
+                    width,10,"title");
+            heading.inSlot(width,10,false,false).paint.at(0, 0);
+            top = fit("title", "height", 10 + GAP, height);
         }
         Tile footer = page.footer() == null ? null : measure(page.footer(), width, height - top, "footer");
         int reserved = footer == null ? 0 : fit("footer", "height", footer.h + GAP, height - top);
@@ -263,7 +266,7 @@ final class LayoutEngine<A> {
             int top = menu.h <= below ? y + anchor.h : y - menu.h;
             popup = () -> {
                 used = Math.max(used, top + menu.h);
-                commands.add(new DrawCommand.Hit(new Rect(0, 0, width, panel ? used : height),
+                commands.add(new DrawCommand.Hit(new Rect(0, 0, width, pageLayout ? used : height),
                         register(layer.dismissAction()), layer.dismissName(), null, null));
                 commands.add(new DrawCommand.Hit(new Rect(left, top, menu.w, menu.h), null, layer.dismissName(), null, null));
                 int start = commands.size();

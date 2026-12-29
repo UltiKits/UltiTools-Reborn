@@ -19,7 +19,7 @@ class LayoutRendererTest {
     private final BuildScope scope = BuildScope.of(Theme.LIGHT,288,Locale.ENGLISH,fonts,
             t -> Component.text(t == TITLE ? "Friends" : "汐 Иван John"));
 
-    @Test void contentFillDefaultsToOnAndCannotBeRemovedFromForms() {
+    @Test void contentFillDefaultsToOnAndCanBeRemovedFromForms() {
         var builder = Layout.<Integer>builder(TITLE).root(Node.text(TITLE));
         var original = builder.build();
         assertThat(original.contentFill()).isTrue();
@@ -29,8 +29,7 @@ class LayoutRendererTest {
                 .input(TextInput.builder("note",TITLE).build()).build();
         for (var mode : Layout.Appearance.values()) {
             var root = FormPage.of(form,r -> 1).appearance(mode).build().root();
-            assertThatThrownBy(() -> builder.root(root).appearance(mode).contentFill(false).build())
-                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("FormPage");
+            assertThat(builder.root(root).appearance(mode).contentFill(false).build().contentFill()).isFalse();
         }
     }
 
@@ -56,7 +55,7 @@ class LayoutRendererTest {
             var style = Style.builder().border(0x101010);
             if (horizontal) style.horizontalGradient(0x203040,0xffeedd);
             else style.verticalGradient(0x203040,0xffeedd);
-            var layout = Layout.<Integer>builder(TITLE).appearance(Layout.Appearance.FULL)
+            var layout = Layout.<Integer>builder(TITLE).noTitle().appearance(Layout.Appearance.FULL)
                     .root(Node.box(style.build(),Node.space(288,162))).build();
             var drawing = Drawing.layout(layout,scope.locale(),fonts,scope.resolve());
             var page = renderer.compile(layout,drawing,LayoutHits.of(drawing,18,null),scope,
@@ -81,8 +80,8 @@ class LayoutRendererTest {
             });
             var json = GsonComponentSerializer.gson().serialize(page.body());
             assertThat(json).contains("汐","Иван John",hits.tokens().get(0),"ultitools:layout");
-            assertThat(GsonComponentSerializer.gson().serialize(page.title()).contains("Friends"))
-                    .isEqualTo(mode == Layout.Appearance.FULL);
+            assertThat(json).contains("Friends");
+            assertThat(GsonComponentSerializer.gson().serialize(page.title())).doesNotContain("Friends");
             assertThat(page.escapeCloses()).isTrue();
         }
     }
@@ -153,7 +152,7 @@ class LayoutRendererTest {
                 .root(Node.target(TITLE, 1, Node.text(TITLE)).hint(TITLE).key("id")).build();
         var drawing = Drawing.layout(layout,build.locale(),fonts,build.resolve());
         var page = renderer.compile(layout,drawing,LayoutHits.of(drawing,18,null),build,Component.text("Leave"),s -> fail(s));
-        for (var value : List.of(page.body(),page.title())) {
+        for (var value : List.of(page.body())) {
             String json = GsonComponentSerializer.gson().serialize(value).toLowerCase(Locale.ROOT);
             assertThat(json).contains("#6789ab","#654321").doesNotContain("discard","run_command");
         }

@@ -1,0 +1,23 @@
+package com.ultikits.ultitools.ui.layout;
+
+import com.ultikits.ultitools.text.Text;
+import org.jetbrains.annotations.ApiStatus;
+
+/** Page slots. PLATE radii are limited to 0..7 to cover the native focus outline.
+ * Example: {@code builder.style(LayoutPart.TITLE, (s, title) -> s.bold(false))}.
+ * @since 7.15.0 */
+@ApiStatus.Experimental
+public enum LayoutPart implements Part<LayoutPart.State> {
+    TITLE, LEAVE, PLATE;
+
+    /** Page context shared by all layout parts.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public static final class State {
+        private final Text title;
+        @ApiStatus.Internal public State(Text title) { this.title = title; }
+
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public Text title() { return title; }
+    }
+}

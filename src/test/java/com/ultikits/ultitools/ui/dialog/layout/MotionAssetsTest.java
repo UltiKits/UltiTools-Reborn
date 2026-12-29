@@ -96,7 +96,7 @@ class MotionAssetsTest {
         var files = new TreeMap<String,byte[]>();
         LayoutSprites.INSTANCE.write(files, new TreeMap<>());
         String root = LayoutSprites.ROOT + "items/" + LayoutSprites.BASE + "veil";
-        for (int n = 1; n <= 17; n++) {
+        for (int n = 1; n <= 18; n++) {
             var item = JsonParser.parseString(new String(files.get(root + n + ".json"), StandardCharsets.UTF_8)).getAsJsonObject();
             assertTrue(item.get("oversized_in_gui").getAsBoolean());
             var entries = item.getAsJsonObject("model").getAsJsonArray("entries");
@@ -124,7 +124,7 @@ class MotionAssetsTest {
                 }
             }
         }
-        assertFalse(files.containsKey(root + "18.json"));
+        assertFalse(files.containsKey(root + "19.json"));
         for (int i = 0; i <= 8; i++) {
             var png = files.get(LayoutSprites.ROOT + "textures/item/" + LayoutSprites.BASE + "fade" + i + ".png");
             assertEquals(0xffffff, ImageIO.read(new ByteArrayInputStream(png)).getRGB(0, 0) & 0xffffff);

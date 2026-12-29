@@ -221,8 +221,9 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
         Node<A> styled = style.equals(EMPTY) ? content : Node.box(style, content);
         var replacement = replacements.get(part);
         return new Slot<>(this, name + "." + part.name(), enabled, scope -> {
-            if (replacement == null) return styled;
-            var node = checked(part.name(), () -> replacement.apply(new RenderContext<>(scope, state, styled)));
+            var context = new RenderContext<>(scope, state, styled);
+            if (replacement == null) return checked(part.name(), () -> scope.theme().replace(part, context));
+            var node = checked(part.name(), () -> replacement.apply(context));
             return customPlain || node == styled ? node : new Replacement<>(replacement.getClass(), part.getDeclaringClass().getSimpleName() + "." + part, List.of(styled), node);
         });
     }
@@ -236,7 +237,7 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
         private final S state;
         private final Node<A> content;
 
-        private RenderContext(BuildScope scope, S state, Node<A> content) {
+        RenderContext(BuildScope scope, S state, Node<A> content) {
             this.scope = scope;
             this.state = state;
             this.content = content;
