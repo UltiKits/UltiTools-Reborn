@@ -149,6 +149,8 @@ public final class LayoutRenderer {
         }
         var tile = sprites.tile("leave/0",0);
         row.paint(-2*tile.width(),tile,TextColor.color(theme.accent()));
+        // The padding hides the native bottom rim. Restore its idle color on the last visible row.
+        band(row,-54,54,8,1,0x000000);
         band(row,-150,150,9,4,fill);
         band(row,-150,150,13,1,edge);
         centered(row,label,scope,FontSize.BODY,96,theme.surface(),-2);
@@ -158,7 +160,8 @@ public final class LayoutRenderer {
     private void band(LayoutRow row, int left, int right, int dy, int height, int color) {
         for (int x=left; x<right;) {
             int width = Integer.highestOneBit(Math.min(16,right-x));
-            row.paint(x*4,sprites.under(width,height,dy),TextColor.color(color));
+            var tile = dy>=0 && dy<9 ? sprites.tile("solid/"+width+"x"+height,dy) : sprites.under(width,height,dy);
+            row.paint(x*4,tile,TextColor.color(color));
             x += width;
         }
     }
