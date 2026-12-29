@@ -1,0 +1,179 @@
+package com.ultikits.ultitools.ui.dialog.layout;
+
+import com.google.gson.Gson;
+import com.ultikits.ultitools.ui.dialog.panel.PanelPack;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import javax.imageio.ImageIO;
+import net.kyori.adventure.key.Key;
+import org.jetbrains.annotations.ApiStatus;
+
+@ApiStatus.Internal
+public final class LayoutSprites {
+    static final String ROOT = "assets/ultitools/", BASE = "l" + PanelPack.VERSION + "/";
+    private static final String PREFIX = "ultitools.l" + PanelPack.VERSION + ".";
+    public static final LayoutSprites INSTANCE = new LayoutSprites(LayoutAssets::register);
+
+    @ApiStatus.Internal
+    public sealed interface Paint permits Tile, ObjectTile { int advance4(); }
+    @ApiStatus.Internal
+    public record ObjectTile(Key atlas, Key sprite, int advance4) implements Paint {}
+    @ApiStatus.Internal
+    public record Tile(Key font, String translationKey, int advance4, int width, int height) implements Paint {}
+    @ApiStatus.Internal
+    private record Cell(int w, int h, int advance, int start, int count) {}
+    @ApiStatus.Internal
+    private record Sheet(String file, int height, int ascent, int count, int cols, List<String> ids) {}
+    private final Map<String, Cell> cells = new TreeMap<>();
+    private final Map<String, Sheet> sheets = new TreeMap<>();
+    private final Map<String, List<String>> runs = new TreeMap<>();
+    private final Map<String, String> glyphs = new HashMap<>(), keys = new HashMap<>();
+    private final Map<String, byte[]> images = new TreeMap<>();
+
+    LayoutSprites(java.util.function.Consumer<LayoutSprites> register) {
+        for (int h = 1; h <= 128; h *= 2) {
+            for (int w = 1; w <= 128; w *= 2) {
+                String size = w + "x" + h;
+                int scale = Math.min(w,h);
+                rectangle("solid/"+size, w, h, w/scale, h/scale, h, 7, 9);
+                if (h < 7) rectangle("paint/"+size, w, h, w, 7, 7, 7, 7-h);
+            }
+            if (h <= 64) rectangle("hit/1x"+h, 1, h, 1, 3*h, h, 7, 9);
+        }
+        for (int i=0; i<6; i++) rectangle("full/"+i, 160, 180, 8, 9, 180, 20-180*i, 1);
+        register.accept(this);
+        if (cells.size() > 0x17ff) throw new IllegalArgumentException("Sprite range exhausted");
+        cells.keySet().forEach(id -> glyphs.put(id, Character.toString(0xe000 + glyphs.size())));
+        runs.forEach((id, parts) -> {
+            Cell first = cells.get(parts.getFirst());
+            for (String part : parts) {
+                Cell c = cells.get(part);
+                if (c == null || c.count != 9 || c.w != first.w || c.h != first.h || c.advance == 0)
+                    throw new IllegalArgumentException(id);
+            }
+            add(id, new Cell(first.w, first.h, 0, first.start, 9));
+        });
+        cells.keySet().forEach(id -> keys.put(id, PREFIX + Integer.toString(keys.size(),36)));
+    }
+
+    private void add(String id, Cell cell) {
+        if (id.isBlank() || cells.putIfAbsent(id,cell) != null) throw new IllegalArgumentException(id);
+    }
+
+    private void rectangle(String id, int w, int h, int pw, int ph, int height, int ascent, int count) {
+        String file = "r/"+pw+"_"+ph+"_"+(id.startsWith("paint/") ? h : ph)+".png";
+        try { images.putIfAbsent(file, PanelPack.white(pw, ph, (id.startsWith("paint/") ? h : ph))); }
+        catch (IOException e) { throw new UncheckedIOException(e); }
+        int start = Math.max(0,ascent-height);
+        add(id, new Cell(w,h,Math.round(pw*(float)height/ph)+1,start,count));
+        sheets.put(id,new Sheet(file,height,ascent-start,count,1,List.of(id)));
+    }
+
+    /** Stack equal-sized atlas cells, returning the cursor to the origin. */
+    void registerRun(String id, List<String> tileIds) {
+        if (!keys.isEmpty() || tileIds.isEmpty() || runs.putIfAbsent(id,List.copyOf(tileIds)) != null)
+            throw new IllegalArgumentException(id);
+    }
+
+    /** Relative PNG under dialog-assets, empty identifiers skip cells. */
+    void registerAtlas(String path, int cellPx, int size, List<String> ids) {
+        if (!keys.isEmpty() || !path.matches("[a-z0-9_-]+/[a-z0-9_/-]+[.]png") || size < 1 || size > 255 || cellPx < 1)
+            throw new IllegalArgumentException(path);
+        byte[] png = asset(path);
+        try {
+            var image = ImageIO.read(new ByteArrayInputStream(png));
+            int cols = image.getWidth()/cellPx;
+            if (image.getWidth()%cellPx != 0 || image.getHeight()%cellPx != 0 || cols*(image.getHeight()/cellPx) != ids.size()
+                    || images.putIfAbsent(path,png) != null) throw new IllegalArgumentException(path);
+            int start = Math.max(0,7-size);
+            for (int i=0; i<ids.size(); i++) {
+                if (ids.get(i).isEmpty()) continue;
+                int right = 0;
+                for (int y=0; y<cellPx; y++) for (int x=cellPx-1; x>=right; x--)
+                    if (image.getRGB(i%cols*cellPx+x,i/cols*cellPx+y) >>> 24 != 0) right = x+1;
+                add(ids.get(i), new Cell(size,size,Math.round(right*((float)size/cellPx))+1,start,9));
+            }
+            sheets.put("@"+path,new Sheet(path,size,7-start,9,cols,List.copyOf(ids)));
+        } catch (IOException e) { throw new UncheckedIOException(e); }
+    }
+
+    private static boolean raised(String id) {
+        return switch (id) { case "solid/128x16","solid/32x16","solid/8x16","solid/4x16" -> true; default -> false; };
+    }
+
+    /** Top offset max(0,7-height)..+8. Use paint/ for smaller offsets without clicks, full/ at 0. */
+    public Tile tile(String id, int dy) {
+        Cell c = cells.get(id);
+        if (c == null) throw new IllegalArgumentException(id);
+        int n = dy-c.start;
+        if ((n < 0 || n >= c.count) && !(dy == -4 && raised(id))) throw new IllegalArgumentException(id+" at "+dy);
+        return new Tile(Key.key("ultitools",BASE+"g"+n),keys.get(id),4*c.advance,c.w,c.h);
+    }
+
+    /** Draw last. Other packs may change the rightmost opaque column. Empty means center an 8px object. */
+    public Optional<Tile> item16(String name, int dy) { return Optional.empty(); }
+
+    /** Signed quarter pixels. Apply each translation in order without bold. */
+    public List<Tile> move4(int distance4) {
+        var result = new ArrayList<Tile>();
+        while (distance4 != 0) {
+            int d = distance4/4 == 0 ? distance4 : 4*Math.clamp(distance4/4,-326,326);
+            result.add(new Tile(Key.key("ultitools",BASE+"m"),PREFIX+"m."+d,d,0,0));
+            distance4 -= d;
+        }
+        return result;
+    }
+
+    private static String move(int d) { return Character.toString(0xe600+d); }
+    static byte[] asset(String name) {
+        try (var in = LayoutSprites.class.getResourceAsStream("/dialog-assets/"+name)) {
+            if (in == null) throw new FileNotFoundException(name);
+            return in.readAllBytes();
+        } catch (IOException e) { throw new UncheckedIOException(e); }
+    }
+
+    static void font(Map<String,byte[]> files, String name, List<?> providers) {
+        files.put(ROOT+"font/"+BASE+name+".json",new Gson().toJson(Map.of("providers",providers)).getBytes(StandardCharsets.UTF_8));
+    }
+
+    public void write(Map<String,byte[]> files, Map<String,String> lang) {
+        images.forEach((path,png) -> files.put(ROOT+"textures/"+BASE+path,png.clone()));
+        glyphs.forEach((id,g) -> lang.put(keys.get(id),g));
+        var advances = new TreeMap<String,Number>();
+        for (int d=-1304; d<=1304; d++) if (d%4 == 0 || Math.abs(d)<4) {
+            advances.put(move(d),d/4.0);
+            lang.put(PREFIX+"m."+d,move(d));
+        }
+        font(files,"m",List.of(new TreeMap<>(Map.of("type","space","advances",advances))));
+        var backs = new TreeMap<String,Integer>();
+        runs.forEach((id, parts) -> {
+            var line = new StringBuilder();
+            for (String part : parts) {
+                int back = -cells.get(part).advance;
+                String space = Character.toString(0xf8ff+back);
+                backs.put(space,back);
+                line.append(glyphs.get(part)).append(space);
+            }
+            lang.put(keys.get(id),line.toString());
+        });
+        for (int n : new int[]{-4,0,1,2,3,4,5,6,7,8}) {
+            var providers = new ArrayList<Object>();
+            if (!backs.isEmpty()) providers.add(new TreeMap<>(Map.of("type","space","advances",backs)));
+            for (var entry : sheets.entrySet()) {
+                Sheet s = entry.getValue();
+                if (n < 0 ? !raised(entry.getKey()) : n >= s.count) continue;
+                if (s.ascent-n > s.height) throw new IllegalArgumentException(s.file);
+                var rows = new ArrayList<String>();
+                var row = new StringBuilder();
+                for (String id : s.ids) {
+                    row.append(id.isEmpty() ? "\0" : glyphs.get(id));
+                    if (row.length() == s.cols) { rows.add(row.toString()); row.setLength(0); }
+                }
+                providers.add(new TreeMap<>(Map.of("type","bitmap","file","ultitools:"+BASE+s.file,
+                        "height",s.height,"ascent",s.ascent-n,"chars",rows)));
+            }
+            font(files,"g"+n,providers);
+        }
+    }
+}

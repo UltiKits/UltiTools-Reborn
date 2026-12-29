@@ -251,7 +251,7 @@ class PanelDeliveryTest {
         join(next);
         load(next);
         verify(next).addResourcePack(eq(PanelPack.ID),
-                eq("https://github.com/UltiKits/UltiTools-Reborn/releases/download/v7.15.0/ultitools-dialog-panel-1.zip"),
+                eq("https://github.com/UltiKits/UltiTools-Reborn/releases/download/v7.15.0/ultitools-dialog-panel-2.zip"),
                 eq(HexFormat.of().parseHex(PanelPack.generate().sha1())), isNull(), eq(false));
         verify(next, never()).removeResourcePacks();
         verify(next, never()).removeResourcePack(any());
