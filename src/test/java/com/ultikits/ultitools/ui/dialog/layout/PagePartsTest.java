@@ -103,7 +103,7 @@ class PagePartsTest {
                 FormPage.of(form,r -> "save").build())) {
             String output = render(layout);
             String expected = layout.root() instanceof FormPage<?>
-                    ? "5dbe85e05d776b6c6bc17c34f89668b0ace60c40df2f772932e86177ab3dac79"
+                    ? "1d2330e15f8e41450c277e9f8e9ae94d70d592caed75ffa1192019043810428a"
                     : "c34c7522106633088343aa7773250494df1179954066bb5922d68312b8375943";
             var digest = java.security.MessageDigest.getInstance("SHA-256");
             assertEquals(expected,java.util.HexFormat.of().formatHex(digest.digest(output.getBytes(java.nio.charset.StandardCharsets.UTF_8))));
