@@ -101,7 +101,11 @@ class LayoutPackTest {
             assertEquals(604,tile.advance4());
             assertEquals(9*i+8,tile.height());
             var image = ImageIO.read(new ByteArrayInputStream(files.get(ROOT+"textures/"+BASE+"plate/"+i+".png")));
-            assertEquals(150*image.getHeight(),image.getWidth()*tile.height());
+            assertEquals(450,image.getWidth());
+            assertEquals(tile.height(),image.getHeight());
+            assertEquals(0,image.getRGB(150,0) >>> 24);
+            assertEquals(-1,image.getRGB(154,0));
+            assertEquals(-1,image.getRGB(449,4));
             assertEquals(-1,image.getRGB(0,0));
         }
     }

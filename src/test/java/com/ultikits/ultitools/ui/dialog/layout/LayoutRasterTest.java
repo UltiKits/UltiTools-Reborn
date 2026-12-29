@@ -145,6 +145,40 @@ class LayoutRasterTest {
         return new Box(new Rect(x,y,w,h),color,null,0,false);
     }
 
+    @Test void panelOutlineCoversFocusWithRoundedCornersAndNoSeam() {
+        var page = render(List.of());
+        for (int y=0; y<170; y++) for (int x=0; x<300; x++) {
+            int edge = Math.min(y,169-y);
+            int side = Math.min(x,299-x);
+            boolean frame = switch (edge) {
+                case 0 -> side>=4;
+                case 1 -> side==2 || side==3;
+                case 2,3 -> side==1;
+                default -> side==0;
+            };
+            assertEquals(frame ? Theme.LIGHT.border() : Theme.LIGHT.background(),page.getRGB(x+10,y+6)&0xffffff);
+        }
+    }
+
+    @Test void leaveCoversTheEntireNativeFillButKeepsTheHoverRim() {
+        var drawing = new Drawing<Integer>(List.of(),List.of(),18);
+        var label = new LayoutRenderer(LayoutFonts.INSTANCE,sprites).compile(layout,drawing,
+                LayoutHits.of(drawing,2,null),scope,Component.text("X"),s -> fail(s)).actions().getFirst().label();
+        var page = new BufferedImage(108,20,BufferedImage.TYPE_INT_RGB);
+        int x=54*4;
+        for (var child : label.children()) {
+            if (!(child instanceof TranslatableComponent t)) break;
+            var face = fonts.computeIfAbsent(t.font().value(),this::font);
+            for (int cp : translations.get(t.key()).codePoints().toArray()) {
+                var glyph = face.get(cp);
+                glyph.paint(page,x/4,13,Theme.LIGHT.accent());
+                x+=glyph.advance();
+            }
+        }
+        for (int j=0; j<20; j++) for (int i=0; i<108; i++)
+            assertEquals(i==0 || j==0 || i==107 || j==19 ? 0 : Theme.LIGHT.accent(),page.getRGB(i,j)&0xffffff);
+    }
+
     @Test void transparentTallSpriteKeepsItsInkAndBackground() {
         var commands = List.<DrawCommand>of(fill(0,5,30,30,PAPER),new Sprite("badge",new Rect(3,8,24,24),INK));
         assertPixels(commands,15,8,12,24,INK);

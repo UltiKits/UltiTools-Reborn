@@ -64,6 +64,12 @@ public final class LayoutRenderer {
         var plate = sprites.tile("plate/"+count,0);
         for (int x : new int[]{-150,0})
             rows[0].put(x*4,glyph(plate).color(TextColor.color(layout.theme().background())),plate.advance4());
+        if (layout.appearance()==Layout.Appearance.PANEL) {
+            for (int x : new int[]{-150,0}) {
+                var edge = sprites.tile((x<0 ? "left/" : "right/")+count,0);
+                rows[0].put(x*4,glyph(edge).color(TextColor.color(layout.theme().border())),edge.advance4());
+            }
+        }
         var paint = new LayoutPaint(rows,sprites,shift);
         var errors = new StringJoiner(", ");
         var commands = drawing.commands();
@@ -162,10 +168,8 @@ public final class LayoutRenderer {
 
     private Component leave(Component label, BuildScope scope) {
         var row = new LayoutRow(sprites,0,false);
-        for (int i=0; i<3; i++) {
-            var tile = sprites.tile("leave/"+i,0);
-            row.put(-2*tile.width(),glyph(tile).color(TextColor.color(scope.theme().accent())),tile.advance4());
-        }
+        var tile = sprites.tile("leave/0",0);
+        row.put(-2*tile.width(),glyph(tile).color(TextColor.color(scope.theme().accent())),tile.advance4());
         centered(row,label,scope,FontSize.BODY,96,scope.theme().surface());
         return row.finish();
     }

@@ -82,6 +82,9 @@ released digests when bumping the content version.
   client's 256 by 256 glyph texture. Each plate half covers 150 pixels and advances
   151. Move back one pixel before its neighbor. Only noninteractive paint glyphs
   have transparent bottom padding. Use two 1 by 64 click strips for a height of 128.
+- Each plate sheet contains an opaque half followed by the left and right rounded
+  outlines. The background covers the entire focus rectangle, even at the corners.
+  Leave uses a single 106 by 18 fill inside the native 108 by 20 hover rim.
 - The renderer places each fill before the earliest row that overlaps it, while
   keeping it above any underlying foreground. Short strokes share six providers
   for the 24 masks in `paint.png`. For a fill displaced by whole rows,
@@ -89,7 +92,7 @@ released digests when bumping the content version.
   index is `25 * floorMod(dy, 9) + 5 * log2(height) + log2(width)`. The font
   selects the row distance `floorDiv(dy, 9)` from −1 and 1 through 17.
 - The base v2 ZIP with these masks has SHA-1
-  `4acdae2d214d03934d4505cd1f50798bfd5b3248` and occupies 1,789,405 bytes.
-  Its 7,236 providers include 7,187 bitmap providers. Their decoded RGBA
-  images occupy 13,488,904 bytes, counting each provider's PNG dimensions
+  `8bf814140c85fbbfc1ded60cbca577aff16765ef` and occupies 1,790,008 bytes.
+  Its 7,234 providers include 7,185 bitmap providers. Their decoded RGBA
+  images occupy 16,035,176 bytes, counting each provider's PNG dimensions
   once, including vanilla textures from the 26.3 client.
