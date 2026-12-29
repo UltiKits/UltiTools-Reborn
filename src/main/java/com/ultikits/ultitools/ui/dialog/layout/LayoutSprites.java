@@ -18,13 +18,17 @@ public final class LayoutSprites {
     public record Tile(Key font, String translationKey, int advance4, int width, int height) implements Paint {}
 
     private LayoutSprites() {}
+    /** Stack equal-sized atlas cells, returning the cursor to the origin. */
+    void registerRun(String id, List<String> tileIds) {
+        throw new UnsupportedOperationException();
+    }
 
     /** Relative PNG under dialog-assets, empty identifiers skip cells. */
     void registerAtlas(String path, int cellPx, int displaySize, List<String> rowMajorIds) {
         throw new UnsupportedOperationException();
     }
 
-    /** dy is the top offset from the line top (0..17 for solid/WxH). */
+    /** dy is the top offset from the line top [max(0,7-height), max(0,7-height)+8], or 0 for full/0..5. */
     public Tile tile(String id, int dy) {
         throw new UnsupportedOperationException();
     }
