@@ -3,7 +3,6 @@ import ctypes
 import hashlib
 import io
 import json
-import math
 import operator
 import struct
 import sys
@@ -207,14 +206,21 @@ for start in range(0, len(items), 128):
         pack(f"i{start//128}_{offset}.json",
              json.dumps(dict(providers=providers), ensure_ascii=False, separators=(",", ":")).encode())
 
-# Reduce each white half-panel by the exact aspect ratio. Store the PNGs
-# themselves so the runtime never calls a platform-dependent compressor.
+# Two copies of the rounded fill overlap by eight pixels at the center.
+# Each top corner cuts four pixels, so the top and bottom rows meet exactly.
 (dest / "plate").mkdir(exist_ok=True)
 for n in range(1, 19):
     h = 9*n+8
-    scale = math.gcd(150, h)
-    image = Image.new("L", (150//scale, h//scale), 255)
-    image.save(dest / "plate" / f"{n}.png", compress_level=9)
+    width = 158
+    image = Image.new("1", (3*width, h))
+    for y in range(h):
+        k = min(y, h-1-y)
+        start, end = [(4, width), (2, 4), (1, 2), (1, 2)][k] if k < 4 else (0, 1)
+        image.paste(1, (start, y, width-start, y+1))
+        for x in range(start, end):
+            image.putpixel((width+x, y), 1)
+            image.putpixel((3*width-1-x, y), 1)
+    image.save(dest / "plate" / f"{n}.png", transparency=0, compress_level=9)
 
 # Short strokes share transparent padding. Extended strokes carry a local y
 # offset in the pixel mask. Font ascent selects the whole nine-pixel band.

@@ -23,7 +23,7 @@ class LayoutProjectionTest {
                 .compile(layout,drawing,hits,scope,Component.text("Leave"),s -> fail(s));
     }
 
-    @Test void plateIsOpaqueFromLeftToRightForEveryHeightIncludingEmptyPages() {
+    @Test void plateSpansThePanelForEveryHeightIncludingEmptyPages() {
         for (int n=0; n<=18; n++) {
             var drawing = new Drawing<Integer>(List.of(), List.of(), n*9);
             var hits = LayoutHits.of(drawing,n,null);
@@ -38,14 +38,14 @@ class LayoutProjectionTest {
             for (var child : first) {
                 var key = ((TranslatableComponent)child).key();
                 if (key.equals(tile.translationKey())) {
-                    int left = cursor/4-136+150;
+                    int left = cursor/4-136+154;
                     coverage.set(left,left+tile.width());
                     cursor += tile.advance4();
-                } else cursor += delta(key);
+                } else cursor += frame(key,rows) ? tile.advance4() : delta(key);
             }
             assertThat(cursor).isEqualTo(272*4);
             assertThat(covered(coverage)).isTrue();
-            coverage.clear(299);
+            coverage.clear(307);
             assertThat(covered(coverage)).isFalse();
         }
     }
@@ -63,7 +63,11 @@ class LayoutProjectionTest {
         assertThat(order).containsExactly("plate","plate","heading");
     }
 
-    private boolean covered(BitSet bits) { return bits.nextClearBit(0)==300; }
+    private boolean covered(BitSet bits) { return bits.nextClearBit(0)==308; }
+    private boolean frame(String key,int rows) {
+        return key.equals(sprites.tile("left/"+rows,0).translationKey())
+                || key.equals(sprites.tile("right/"+rows,0).translationKey());
+    }
     private int delta(String key) { return Integer.parseInt(key.substring(key.lastIndexOf('.')+1)); }
 
     @Test void replayEncodedClickGlyphsAtEveryPixelIncludingOnePixelRemainders() {
@@ -80,7 +84,7 @@ class LayoutProjectionTest {
             int cursor=0;
             for (Component c : body.children().get(2*row).children()) {
                 String key = ((TranslatableComponent)c).key();
-                if (key.equals(plate.translationKey())) {
+                if (key.equals(plate.translationKey()) || frame(key,18)) {
                     assertThat(c.clickEvent()).isNull();
                     cursor += plate.advance4();
                 } else if (click.containsKey(key)) {

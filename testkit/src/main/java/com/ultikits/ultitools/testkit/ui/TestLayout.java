@@ -1,10 +1,14 @@
 package com.ultikits.ultitools.testkit.ui;
 
+import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Layout;
 import com.ultikits.ultitools.ui.UiIntent;
 import com.ultikits.ultitools.ui.dialog.LayoutFallback;
+import com.ultikits.ultitools.ui.dialog.layout.LayoutFonts;
 import com.ultikits.ultitools.ui.layout.*;
 import java.util.*;
+import java.util.function.Function;
+import net.kyori.adventure.text.Component;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
@@ -64,6 +68,14 @@ public final class TestLayout<A> {
             if (targets.get(i).clickable()) { ids.add(hits.get(i).actionId()); }
         }
         return Set.copyOf(ids);
+    }
+
+    /** Create a viewer for {@link #record} and {@link #plainPages} with the built-in dialog font metrics.
+     * Supply a resolver for the same locale, for example {@code text -> messages.render(text, locale)}.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public static BuildScope scope(Layout<?> layout, Locale locale, Function<Text, Component> resolve) {
+        return new BuildScope(layout.theme(), Layout.CONTENT_WIDTH, locale, LayoutFonts.INSTANCE, resolve);
     }
 
     /** Uses the supplied text measure and locale. Layout errors propagate to the test.

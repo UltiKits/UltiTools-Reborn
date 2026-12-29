@@ -64,7 +64,39 @@ public record LayoutHits(Map<Hit,List<Rect>> regions, Map<String,Integer> action
                 }
             }
         }
-        return split(grid);
+        var regions = split(grid);
+        // If a spare row is unavailable, extend a short first strip only through empty cells.
+        if (drawing.height()+9>CONTENT_HEIGHT) {
+            regions.replaceAll((hit, parts) -> parts.stream().map(r -> extend(grid,r)).toList());
+            omitShortDismissStrip(hits, regions);
+        }
+        return regions;
+    }
+
+    // LayoutEngine emits the outside action immediately before the popup's actionless, hintless blocker.
+    // Drop the strip after occlusion so no underlying target can reclaim those pixels.
+    private static void omitShortDismissStrip(List<Hit> hits, Map<Hit,List<Rect>> regions) {
+        for (int i=1; i<hits.size(); i++) {
+            var blocker = hits.get(i);
+            if (blocker.actionId()!=null || blocker.hint()!=null) continue;
+            regions.computeIfPresent(hits.get(i-1), (_, parts) -> {
+                var kept = parts.stream()
+                        .filter(r -> r.y()!=0 || r.height()!=blocker.rect().y() || !tooShort(r)).toList();
+                return kept.isEmpty() ? null : kept;
+            });
+        }
+    }
+
+    private static boolean tooShort(Rect r) {
+        return r.y()+Integer.highestOneBit(r.height()) < 7;
+    }
+
+    private static Rect extend(Hit[][] grid, Rect r) {
+        if (!tooShort(r)) return r;
+        for (int y=r.y()+r.height(); y<r.y()+8; y++) {
+            for (int x=r.x(); x<r.x()+r.width(); x++) if (grid[y][x]!=null) return r;
+        }
+        return new Rect(r.x(),r.y(),r.width(),8);
     }
 
     // The client paints an eight-pixel object one pixel above the start of its text row.
@@ -74,7 +106,7 @@ public record LayoutHits(Map<Hit,List<Rect>> regions, Map<String,Integer> action
         int base = 0;
         int height = drawing.height();
         for (var parts : regions.values()) for (var r : parts) {
-            if (r.y()+Integer.highestOneBit(r.height()) < 7) base = 9;
+            if (tooShort(r)) base = 9;
             height = Math.max(height,r.y()+r.height());
         }
         int[] costs = new int[9];
