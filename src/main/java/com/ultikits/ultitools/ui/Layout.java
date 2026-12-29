@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.ui;
 
 import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.layout.FormPage;
 import com.ultikits.ultitools.ui.layout.Node;
 import com.ultikits.ultitools.ui.layout.Theme;
 import java.time.Duration;
@@ -22,7 +23,7 @@ import org.jetbrains.annotations.Nullable;
 @ApiStatus.Experimental
 public record Layout<A>(Text title, Node<A> root, @Nullable Node<A> footer, Theme theme,
                         Appearance appearance, @Nullable UiIntent<? extends A> fallback,
-                        @Nullable String backgroundImage, Duration fadeIn) implements UiIntent<A> {
+                        @Nullable String backgroundImage, Duration fadeIn, boolean contentFill) implements UiIntent<A> {
     /** Width of the content area in interface pixels.
      * @since 7.15.0 */
     @ApiStatus.Experimental
@@ -31,6 +32,14 @@ public record Layout<A>(Text title, Node<A> root, @Nullable Node<A> footer, Them
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public static final int CONTENT_HEIGHT = 162;
+
+    /** Creates a layout with the default content plate.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public Layout(Text title, Node<A> root, @Nullable Node<A> footer, Theme theme, Appearance appearance,
+                  @Nullable UiIntent<? extends A> fallback, @Nullable String backgroundImage, Duration fadeIn) {
+        this(title, root, footer, theme, appearance, fallback, backgroundImage, fadeIn, true);
+    }
 
     /** @since 7.15.0 */
     @ApiStatus.Experimental
@@ -42,6 +51,11 @@ public record Layout<A>(Text title, Node<A> root, @Nullable Node<A> footer, Them
         Objects.requireNonNull(fadeIn, "fadeIn");
         if (fadeIn.isNegative() || fadeIn.compareTo(Duration.ofMillis(400)) > 0) {
             throw new IllegalArgumentException("fadeIn must be between 0 and 400 ms");
+        }
+        if (!contentFill) {
+            if (root instanceof FormPage<?>) throw new IllegalArgumentException("FormPage requires contentFill(true)");
+            // The fade uses an opaque copy of the plate color.
+            fadeIn = Duration.ZERO;
         }
     }
 
@@ -65,6 +79,7 @@ public record Layout<A>(Text title, Node<A> root, @Nullable Node<A> footer, Them
         private Appearance appearance = Appearance.PANEL;
         private UiIntent<? extends A> fallback;
         private String backgroundImage;
+        private boolean contentFill = true;
         private Duration fadeIn = Duration.ofMillis(300);
 
         private Builder(Text title) { this.title = title; }
@@ -92,9 +107,22 @@ public record Layout<A>(Text title, Node<A> root, @Nullable Node<A> footer, Them
          * @since 7.15.0 */
         @ApiStatus.Experimental
         public Builder<A> backgroundImage(String id) { backgroundImage = id; return this; }
+        /** Draw the content plate, including the panel border. Defaults to true.
+         * Disable it to see a background image through gaps in either appearance.
+         * FULL still paints the screen in the theme background color behind the image.
+         * The native one-pixel focus outline outside the content stays masked in that color.
+         * Disabling the plate also disables its fade. A {@link FormPage} needs the plate
+         * behind its native fields and is rejected at build time if this is false.
+         * <pre>{@code
+         * var page = Layout.<String>builder(Text.plain("Bay")).appearance(Layout.Appearance.FULL)
+         *     .backgroundImage("bay").contentFill(false).root(Node.text(Text.plain("Port"))).build();
+         * }</pre>
+         * @since 7.15.0 */
+        @ApiStatus.Experimental
+        public Builder<A> contentFill(boolean value) { contentFill = value; return this; }
         /** Defaults to 300 ms. Zero disables the fade. The maximum is 400 ms.
          * Fades on first open or when the layout title changes within the session.
-         * Consecutive layouts with equal titles, FULL layouts and pages over 17 lines appear immediately.
+         * Consecutive layouts with equal titles, FULL layouts, layouts without a plate and pages over 17 lines appear immediately.
          * @since 7.15.0 */
         @ApiStatus.Experimental
         public Builder<A> fadeIn(Duration value) { fadeIn = Objects.requireNonNull(value, "fadeIn"); return this; }
@@ -102,7 +130,7 @@ public record Layout<A>(Text title, Node<A> root, @Nullable Node<A> footer, Them
         @ApiStatus.Experimental
         public Layout<A> build() {
             if (root == null) { throw new IllegalStateException("Layout requires a root"); }
-            return new Layout<>(title, root, footer, theme, appearance, fallback, backgroundImage, fadeIn);
+            return new Layout<>(title, root, footer, theme, appearance, fallback, backgroundImage, fadeIn, contentFill);
         }
     }
 }

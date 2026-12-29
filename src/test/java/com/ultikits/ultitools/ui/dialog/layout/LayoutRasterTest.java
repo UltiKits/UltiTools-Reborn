@@ -123,7 +123,8 @@ class LayoutRasterTest {
         rectangle(page,10,6,1,height,PAPER);
         rectangle(page,309,6,1,height,PAPER);
         for (int row=0; row<rows; row++) {
-            int center = row==0 ? 136 : 146;
+            var start = (TranslatableComponent)body.children().get(2*row).children().getFirst();
+            int center = start.key().equals(sprites.move4(136*4).getFirst().translationKey()) ? 136 : 146;
             int x = (160-center)*4;
             for (var child : body.children().get(2*row).children()) {
                 int color = child.color()==null ? PAPER : child.color().value();
@@ -511,6 +512,19 @@ class LayoutRasterTest {
             }
         }
         assertEquals(160*4,cursor);
+    }
+
+    @Test void noPlateCoversOnlyTheNativeFocusOutlineAtEveryHeight() {
+        for (var mode : Layout.Appearance.values()) {
+            var model = Layout.<Integer>builder(layout.title()).root(layout.root()).appearance(mode).contentFill(false).build();
+            for (int n=mode==Layout.Appearance.FULL ? 18 : 2; n<=18; n++) {
+                var image = render(List.of(),n,model);
+                for (int y=0; y<9*n+8; y++) for (int x=0; x<320; x++) {
+                    boolean rim = x>=10 && x<=309 && (x==10 || x==309 || y==0 || y==9*n+7);
+                    assertEquals(rim ? model.theme().background() : 0,image.getRGB(x,y+6)&0xffffff);
+                }
+            }
+        }
     }
 
     @Test void fullKeepsTheSquareFocusCover() {

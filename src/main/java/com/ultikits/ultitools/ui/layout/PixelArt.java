@@ -8,22 +8,28 @@ import java.util.List;
 import java.util.Objects;
 import org.jetbrains.annotations.ApiStatus;
 
-/** A rectangular RGB image of up to 32 by 32 cells. The most frequent color covers the
- * background. Equal horizontal runs on consecutive rows share a box. Every two-color
- * image fits the 513-box limit. Supply the encoded information as the plain alternative.
+/** An image of up to 32 by 32 cells. Equal horizontal runs on consecutive rows share
+ * a box. Fully opaque images use the most frequent color as a base. With any transparent
+ * cell, only visible runs are drawn. Every opaque two-color image fits the 513-box limit.
+ * Supply the encoded information as the plain alternative.
  * <pre>{@code
- * var art = new PixelArt<String>(new int[][]{{0, 0xffffff}, {0xffffff, 0}},
+ * var art = new PixelArt<String>(new int[][]{{0, PixelArt.TRANSPARENT}, {PixelArt.TRANSPARENT, 0}},
  *     4, Text.plain("Black diagonal"));
  * }</pre>
  * @since 7.15.0 */
 @ApiStatus.Experimental
 public final class PixelArt<A> implements UiComponent<A> {
+    /** Leave this cell unpainted while retaining its space in the image.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public static final int TRANSPARENT = -1;
+
     private static final int LIMIT = 513;
     private final Node<A> image;
     private final Text alternative;
 
-    /** Rows run top to bottom. Each cell is a 24-bit RGB value and occupies a square
-     * of the given side length in pixels. Rejects images requiring more than 513 boxes.
+    /** Rows run top to bottom. Each cell is a 24-bit RGB value or {@link #TRANSPARENT}
+     * and occupies a square of the given side length in pixels. Rejects images requiring more than 513 boxes.
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public PixelArt(int[][] rows, int side, Text alternative) {
@@ -38,7 +44,8 @@ public final class PixelArt<A> implements UiComponent<A> {
         int background = background(rows, width);
         List<Tile> tiles = tiles(rows, background);
         if (tiles.size() > LIMIT) {
-            throw new IllegalArgumentException("PixelArt requires " + tiles.size() + " boxes, limit " + LIMIT);
+            throw new IllegalArgumentException("PixelArt requires " + tiles.size() + " boxes, limit " + LIMIT
+                    + ". Reduce the grid size or use longer runs of the same color.");
         }
         var canvas = Canvas.<A>builder(width * side, rows.length * side);
         for (Tile tile : tiles) {
@@ -56,7 +63,9 @@ public final class PixelArt<A> implements UiComponent<A> {
         for (int[] row : rows) {
             if (row.length != width) { throw new IllegalArgumentException("Uneven PixelArt rows"); }
             for (int color : row) {
-                if ((color & 0xff000000) != 0) { throw new IllegalArgumentException("Expected 24-bit RGB"); }
+                if (color != TRANSPARENT && (color & 0xff000000) != 0) {
+                    throw new IllegalArgumentException("Expected 24-bit RGB or PixelArt.TRANSPARENT");
+                }
                 int count = counts.merge(color, 1, Integer::sum);
                 if (count > best) {
                     best = count;
@@ -64,7 +73,7 @@ public final class PixelArt<A> implements UiComponent<A> {
                 }
             }
         }
-        return background;
+        return counts.containsKey(TRANSPARENT) ? TRANSPARENT : background;
     }
 
     private record Run(int x, int width, int color) {}
@@ -72,7 +81,9 @@ public final class PixelArt<A> implements UiComponent<A> {
 
     private static List<Tile> tiles(int[][] rows, int background) {
         var result = new ArrayList<Tile>();
-        result.add(new Tile(new Run(0, rows[0].length, background), 0, rows.length));
+        if (background != TRANSPARENT) {
+            result.add(new Tile(new Run(0, rows[0].length, background), 0, rows.length));
+        }
         var previous = new HashMap<Run, Integer>();
         for (int y = 0; y < rows.length; y++) {
             var current = new HashMap<Run, Integer>();
