@@ -1026,6 +1026,10 @@ the open state and handles selection and dismissal. Without the pack an open men
 lists its options inline with a close action. Existing pages and server settings
 need no changes.
 
+As of 7.15.0, module authors and external plugin developers can opt into experimental
+`Table`, `ProgressBar`, `StepBar` and `BarChart` layout components. Plain dialogs retain
+values, selection and row actions. Existing pages and operator settings need no changes.
+
 As of 7.15.0, upgrading from 7.14.1 can add a resource pack prompt when players join
 the world. Once a non-form framework dialog has opened, the server remembers that use in
 `dialog-used` and offers the optional pack once per subsequent eligible connection. If Paper
