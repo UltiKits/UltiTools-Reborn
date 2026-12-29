@@ -1031,6 +1031,16 @@ framework replacement, timeout or owner unload. As with single dialogs, it canno
 plugin calling `Player.showDialog` directly. A late result may cover that dialog and a timeout
 may dismiss it.
 
+As of 7.15.0, module authors and external plugin developers can opt into experimental
+`FormPage` for one column of single-line text, toggles, sliders and single choices. The header and
+validation message share space with the inputs. A page holds up to three labeled text
+fields. Construction reports the first field that exceeds the height limit. Without a
+compatible pack or when rendering exceeds the layout limits, the original form opens
+unless a fallback was supplied for the initial display. If a retry cannot be drawn, the original
+form retains the submitted values and validation error. Hover Submit for the full text of shortened labels. Only submission sends field values. Header navigation
+requires `allowDiscardOnNavigation()` because it loses unsaved edits. Use the original
+`Form` for instructions needed without the pack. Existing forms and server settings need no changes.
+
 As of 7.15.0, module authors and external plugin developers can opt into server-side
 validation with `Form.Builder.required`, `range` and `check` (one field or the whole response).
 Previously authors had to validate and reopen the form themselves. A standalone form without

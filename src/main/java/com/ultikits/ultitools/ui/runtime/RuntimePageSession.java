@@ -6,6 +6,7 @@ import com.ultikits.ultitools.text.internal.Refusals;
 import com.ultikits.ultitools.ui.Ack;
 import com.ultikits.ultitools.ui.Form;
 import com.ultikits.ultitools.ui.Layout;
+import com.ultikits.ultitools.ui.layout.FormPage;
 import com.ultikits.ultitools.ui.FormResponse;
 import com.ultikits.ultitools.ui.CloseCause;
 import com.ultikits.ultitools.ui.CloseReason;
@@ -95,15 +96,23 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
 
     private <V> void frame(UiIntent<V> content, Consumer<? super V> accepted, Retry retry) {
         if (!active()) { return; }
-        var prepared = content instanceof Layout<V> layout ? dialogs.prepare(this, layout, labels) : null;
+        var prepared = content instanceof Layout<V> layout ? dialogs.prepare(this, layout, labels, retry) : null;
         if (!active()) { return; }
-        if (prepared != null && prepared.drawing() == null && prepared.layout().fallback() != null) {
+        var root = content instanceof Layout<V> layout && layout.root() instanceof FormPage<V> form ? form : null;
+        boolean unsupported = root != null && !dialogs.supports(root.form(), viewer);
+        // Retry values belong to the original fields, never to an alternative intent.
+        if (retry == null && prepared != null && (prepared.drawing() == null || unsupported)
+                && prepared.layout().fallback() != null) {
             var alternative = prepared.layout().fallback();
             if (alternative instanceof Layout<?>) throw new IllegalArgumentException("Expected an ordinary layout fallback");
-            frame(alternative, accepted, retry);
+            frame(alternative, accepted, null);
             return;
         }
-        if (prepared == null && !dialogs.supports(content, viewer)) {
+        if (root != null && prepared.drawing() == null) {
+            root.plain((form, submit) -> frame(form, submit, retry), accepted);
+            return;
+        }
+        if (unsupported || (prepared == null && !dialogs.supports(content, viewer))) {
             requestClose(CloseReason.UNSUPPORTED);
             return;
         }
@@ -120,28 +129,35 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
         if (prepared == null) dialogs.page(this, content, exit, answer, callbacks(), retry, labels);
         else if (prepared.drawing() == null) LayoutFallback.show(dialogs, this, prepared.layout(), exit, answer,
                 callbacks(), retry, prepared.scope(), labels);
+        else if (root != null) dialogs.layout(this, prepared, exit, answer, callbacks(),
+                values -> dispatch(() -> runIfCurrent(current, () -> validate(root.form(), values,
+                        next -> frame(content, accepted, next), () -> accepted.accept(root.submit(values))))));
         else dialogs.layout(this, prepared, exit, answer, callbacks());
         if (isOpen()) { later(idle, () -> requestClose(CloseReason.TIMED_OUT)); }
     }
 
     private <V> void validateAnswer(UiIntent<V> content, Consumer<? super V> accepted, V answer) {
         if (content instanceof Form form && answer instanceof FormResponse response) {
-            Text error;
-            try { error = form.firstError(response); }
-            catch (Throwable failure) {
-                UiRuntime.rethrowFatal(failure);
-                var diagnostic = new IllegalStateException(failure.getClass().getName());
-                diagnostic.setStackTrace(failure.getStackTrace());
-                fail(diagnostic);
-                return;
-            }
-            if (!active()) { return; }
-            if (error != null) {
-                frame(content, accepted, new Retry(response, error));
-                return;
-            }
+            validate(form, response, next -> frame(content, accepted, next), () -> accepted.accept(answer));
+        } else accepted.accept(answer);
+    }
+
+    private void validate(Form form, FormResponse response, Consumer<Retry> retry, Runnable valid) {
+        Text error;
+        try { error = form.firstError(response); }
+        catch (Throwable failure) {
+            UiRuntime.rethrowFatal(failure);
+            var diagnostic = new IllegalStateException(failure.getClass().getName());
+            diagnostic.setStackTrace(failure.getStackTrace());
+            fail(diagnostic);
+            return;
         }
-        accepted.accept(answer);
+        if (!active()) { return; }
+        if (error != null) {
+            retry.accept(new Retry(response, error));
+            return;
+        }
+        valid.run();
     }
 
     private long now() {

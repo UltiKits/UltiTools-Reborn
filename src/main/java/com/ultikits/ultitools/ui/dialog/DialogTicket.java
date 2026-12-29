@@ -29,7 +29,12 @@ public final class DialogTicket {
     private volatile LayoutHits hits;
     private boolean layout;
 
-    void layout(LayoutHits targets) {
+    private boolean formPage;
+
+    void layout(LayoutHits targets) { layout(targets, false); }
+
+    void layout(LayoutHits targets, boolean formPage) {
+        this.formPage = formPage;
         layout = true;
         hits = targets;
     }
@@ -120,9 +125,10 @@ public final class DialogTicket {
             LayoutHits targets = hits;
             boolean stable = false;
             if (layout) {
-                if (!showing.get() || targets == null || !(role instanceof ButtonRole.Pick pick)
-                        || !targets.tokens().containsKey(pick.index())) return;
-                stable = targets.stable().contains(pick.index());
+                if (!showing.get() || targets == null) return;
+                if (role instanceof ButtonRole.Pick pick && targets.tokens().containsKey(pick.index())) {
+                    stable = targets.stable().contains(pick.index());
+                } else if (!formPage || !(role instanceof ButtonRole.Submit)) return;
             }
             if (!stable && transitionClock != null && (!showing.get() || transitionClock.getAsLong() - shownAt < TRANSITION_NANOS)) {
                 return;

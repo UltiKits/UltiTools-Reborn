@@ -9,6 +9,7 @@ import com.ultikits.ultitools.ui.CloseCause;
 import com.ultikits.ultitools.ui.CloseReason;
 import com.ultikits.ultitools.ui.Confirm;
 import com.ultikits.ultitools.ui.Form;
+import com.ultikits.ultitools.ui.FormResponse;
 import com.ultikits.ultitools.ui.Grid;
 import com.ultikits.ultitools.ui.GridSession;
 import com.ultikits.ultitools.ui.Layout;
@@ -191,6 +192,16 @@ public final class DialogBackend implements UiBackend {
     /** Preflight before any send. An absent drawing asks the session to choose its ordinary intent.
      * @since 7.15.0 */
     public <A> Prepared<A> prepare(UiSession<?> session, Layout<A> layout, UiPage.Labels labels) {
+        return prepare(session, layout, labels, null);
+    }
+
+    /** @since 7.15.0 */
+    public <A> Prepared<A> prepare(UiSession<?> session, Layout<A> layout, UiPage.Labels labels, DialogMapper.Retry retry) {
+        var root = layout.root() instanceof FormPage<A> form ? form : null;
+        if (root != null && retry != null) {
+            layout = new Layout<>(layout.title(), root.withError(retry.error()), layout.footer(), layout.theme(),
+                    layout.appearance(), layout.fallback(), layout.backgroundImage(), layout.fadeIn());
+        }
         Player viewer = session.viewer();
         boolean capture = presenter instanceof DialogPresenter.Capture;
         TextMeasure measure = LayoutFonts.INSTANCE;
@@ -202,16 +213,27 @@ public final class DialogBackend implements UiBackend {
         if (capture || presenter instanceof PanelDelivery delivery && delivery.ready(viewer)) {
             String owner = ownerNames.apply(session);
             try {
-                var drawing = Drawing.layout(layout, scope.locale(), measure, resolve);
+                Drawing<A> drawing;
+                try {
+                    drawing = Drawing.layout(layout, scope.locale(), measure, resolve);
+                } catch (IllegalArgumentException failure) {
+                    if (root == null) throw failure;
+                    String reason = failure.getMessage() == null ? failure.getClass().getName() : failure.getMessage();
+                    report(owner, "form", "Form layout unavailable. " + reason);
+                    return new Prepared<>(layout, scope, null, null, null, null);
+                }
+                if (root != null) root.checkDrawing(drawing);
                 var prior = layouts.get(viewer.getUniqueId());
                 int rows = layout.appearance() == Layout.Appearance.FULL ? 18 : Math.max(1,(drawing.height()+8)/9);
                 var hits = LayoutHits.of(drawing, rows, prior != null && prior.session == session ? prior.hits : null);
                 var model = mapper.page(Notice.builder(layout.title()).build(), viewer, true, null, labels);
-                if (capture) return new Prepared<>(layout, scope, drawing, hits, model, null);
+                if (capture && root == null) return new Prepared<>(layout, scope, drawing, hits, model, null);
                 try {
                     var renderer = new LayoutRenderer(LayoutFonts.INSTANCE, LayoutSprites.INSTANCE);
                     var page = renderer.compile(layout, drawing, hits, scope, model.buttons().getFirst().label(),
                             message -> report(owner, message.startsWith("Icon") ? "alignment" : "large", message));
+                    if (root != null) model = FormPageInputs.packed(mapper.page(root.form(), viewer, false, retry, labels),
+                            page, model.buttons().getFirst(), layout.theme());
                     return new Prepared<>(layout, scope, drawing, hits, model, page);
                 } catch (RuntimeException | LinkageError failure) {
                     if (failure instanceof LayoutRenderer.Failure known) {
@@ -239,15 +261,29 @@ public final class DialogBackend implements UiBackend {
     /** @since 7.15.0 */
     public <A> void layout(UiSession<?> session, Prepared<A> frame, AtomicReference<Runnable> exit,
                            Consumer<? super A> answer, BackendCallbacks<?> callbacks) {
+        layout(session, frame, exit, answer, callbacks, null);
+    }
+
+    /** @since 7.15.0 */
+    public <A> void layout(UiSession<?> session, Prepared<A> frame, AtomicReference<Runnable> exit,
+                           Consumer<? super A> answer, BackendCallbacks<?> callbacks, Consumer<FormResponse> submit) {
         Player viewer = session.viewer();
         LongSupplier clock = viewer.getServer() instanceof DialogPresenter.TestServer test ? test::dialogNanos : nanoTime;
         var ticket = new DialogTicket(viewer.getUniqueId(), ownerNames.apply(session), logger, exit,
-                (role, response) -> answer.accept(frame.drawing.actions().get(((ButtonRole.Pick) role).index())),
+                (role, response) -> {
+                    if (role instanceof ButtonRole.Pick pick) answer.accept(frame.drawing.actions().get(pick.index()));
+                    else if (submit != null && frame.layout.root() instanceof FormPage<?> root) {
+                        var result = answers.read(root.form(), role, response, ownerNames.apply(session));
+                        if (result.isCompleted()) submit.accept((FormResponse) result.value());
+                        else callbacks.closed(CloseReason.PLAYER);
+                    }
+                },
                 callbacks::interrupted, session.wasShown() ? clock : null);
-        ticket.layout(frame.hits);
+        ticket.layout(frame.hits, submit != null);
         install(session, ticket, callbacks, frame.hits, () -> {
             if (presenter instanceof DialogPresenter.Capture capture)
                 capture.presentLayout(viewer, frame.model, ticket, frame.layout, frame.drawing, frame.scope);
+            else if (submit != null) new PaperDialogPresenter().showFormPage(viewer, frame.model, ticket);
             else new PaperDialogPresenter().showPanel(viewer, frame.page, ticket);
         });
     }
