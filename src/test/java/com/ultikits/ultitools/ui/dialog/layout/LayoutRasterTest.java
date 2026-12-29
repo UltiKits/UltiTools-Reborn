@@ -133,7 +133,7 @@ class LayoutRasterTest {
         for (int i=0; i<w; i++) for (int j=0; j<h; j++) page.setRGB(x+i,y+j,color);
     }
 
-    private void check(List<DrawCommand> commands, int x, int y, int w, int h, int color) {
+    private void assertPixels(List<DrawCommand> commands, int x, int y, int w, int h, int color) {
         var page = render(commands);
         for (int j=y; j<y+h; j++) for (int i=x; i<x+w; i++) {
             int actual = page.getRGB(i+16,j+10)&0xffffff;
@@ -147,27 +147,27 @@ class LayoutRasterTest {
 
     @Test void transparentTallSpriteKeepsItsInkAndBackground() {
         var commands = List.<DrawCommand>of(fill(0,5,30,30,PAPER),new Sprite("badge",new Rect(3,8,24,24),INK));
-        check(commands,15,8,12,24,INK);
-        check(commands,3,8,12,24,PAPER);
+        assertPixels(commands,15,8,12,24,INK);
+        assertPixels(commands,3,8,12,24,PAPER);
     }
 
     @Test void titleKeepsItsBottomRows() {
-        check(List.of(fill(0,2,24,24,PAPER),new Line(List.of(new Run("中",INK,false)),2,12,FontSize.TITLE)),2,12,6,10,INK);
+        assertPixels(List.of(fill(0,2,24,24,PAPER),new Line(List.of(new Run("中",INK,false)),2,12,FontSize.TITLE)),2,12,6,10,INK);
     }
 
     @Test void animationStaysInsideItsPhysicalRow() {
-        check(List.of(fill(0,1,24,16,PAPER),new Sprite("spinner",new Rect(2,4,8,8),INK)),2,0,8,7,INK);
+        assertPixels(List.of(fill(0,1,24,16,PAPER),new Sprite("spinner",new Rect(2,4,8,8),INK)),2,0,8,7,INK);
     }
 
     @Test void secondFriendRowHasEveryBorderPixel() {
-        button(36,100,102,43,PAPER,EDGE);
+        assertButton(36,100,102,43,PAPER,EDGE);
     }
 
     @Test void wearButtonHasEveryFillPixel() {
-        button(14,127,117,86,INK,INK);
+        assertButton(14,127,117,86,INK,INK);
     }
 
-    private void button(int outerY,int outerHeight,int y,int w,int fill,int border) {
+    private void assertButton(int outerY,int outerHeight,int y,int w,int fill,int border) {
         var commands = List.<DrawCommand>of(new Box(new Rect(0,outerY,106,outerHeight),PAPER,EDGE,3,false),
                 new Box(new Rect(10,y,w,14),fill,border,3,false));
         var page = render(commands);
@@ -182,8 +182,8 @@ class LayoutRasterTest {
     @Test void badgeCoversTheUpperCornerOfTheHeadEvenAboveTheRowOrigin() {
         var commands = List.<DrawCommand>of(fill(0,0,30,32,EDGE),
                 new Icon(UiIcon.head(UUID.randomUUID()),3,8,8),fill(8,8,4,4,INK));
-        check(commands,3,8,5,8,PAPER);
-        check(commands,8,8,4,4,INK);
+        assertPixels(commands,3,8,5,8,PAPER);
+        assertPixels(commands,8,8,4,4,INK);
     }
 
     @Test void quantityOverAnItemAndStandaloneItemOnTheLastRow() {
@@ -192,9 +192,9 @@ class LayoutRasterTest {
             var stone = UiIcon.item(Material.STONE);
             var commands = List.<DrawCommand>of(fill(0,0,32,162,EDGE),new Icon(stone,2,1,16),
                     new Line(List.of(new Run("2",INK,false)),10,4,FontSize.BODY),new Icon(stone,2,145,16));
-            check(commands,2,1,8,16,PAPER);
-            check(commands,10,4,3,8,INK);
-            check(commands,2,145,16,16,PAPER);
+            assertPixels(commands,2,1,8,16,PAPER);
+            assertPixels(commands,10,4,3,8,INK);
+            assertPixels(commands,2,145,16,16,PAPER);
         } finally {
             MockBukkit.unmock();
         }
@@ -204,8 +204,8 @@ class LayoutRasterTest {
         var commands = List.<DrawCommand>of(fill(0,0,48,48,EDGE),fill(1,2,40,40,PAPER),
                 new Sprite("badge",new Rect(3,8,24,24),INK),
                 new Line(List.of(new Run("中",EDGE,false)),16,19,FontSize.BODY));
-        check(commands,16,19,6,8,EDGE);
-        check(commands,15,27,12,5,INK);
+        assertPixels(commands,16,19,6,8,EDGE);
+        assertPixels(commands,15,27,12,5,INK);
     }
 
     @Test void popupAndDialogCoverUnderlyingContentUpToTheRoundedCorners() {
@@ -215,9 +215,9 @@ class LayoutRasterTest {
                     new Line(List.of(new Run("中",INK,false)),25,28,FontSize.BODY),
                     new Icon(UiIcon.head(UUID.randomUUID()),30,35,8),
                     new Box(new Rect(4,10,64,height),EDGE,null,3,true));
-            check(commands,5,10,62,height,EDGE);
-            check(commands,4,11,64,height-2,EDGE);
-            check(commands,4,10,1,1,INK);
+            assertPixels(commands,5,10,62,height,EDGE);
+            assertPixels(commands,4,11,64,height-2,EDGE);
+            assertPixels(commands,4,10,1,1,INK);
         }
     }
 
@@ -226,8 +226,8 @@ class LayoutRasterTest {
                 new Box(new Rect(0,0,180,162),EDGE,null,0,true),
                 fill(0,138,128,16,PAPER),fill(0,123,128,16,PAPER),
                 new Sprite("solid/128x128",new Rect(0,0,128,128),INK));
-        check(commands,0,0,128,128,INK);
-        check(commands,1,162,180,1,0x324059);
+        assertPixels(commands,0,0,128,128,INK);
+        assertPixels(commands,1,162,180,1,0x324059);
     }
 
     @Test void randomNestedBoxesAndTallForeground() {
