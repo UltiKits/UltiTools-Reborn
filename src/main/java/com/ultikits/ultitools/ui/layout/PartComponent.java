@@ -190,7 +190,7 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
             var base = defaults.toBuilder();
             if (formSlot && part == ButtonPart.BODY) base.radius(0);
             var style = Objects.requireNonNull(scope.theme().partStyle(part, base, state));
-            if (formSlot && part == ButtonPart.BODY) style.width(scope.width()).height(20);
+            if (formSlot && part == ButtonPart.BODY) style.width(scope.width()).height(15);
             var change = styles.get(part);
             if (change == null) return style.build();
             var before = graphic ? style.build() : null;

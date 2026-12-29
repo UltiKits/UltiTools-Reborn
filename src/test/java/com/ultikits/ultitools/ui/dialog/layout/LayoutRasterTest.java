@@ -331,6 +331,45 @@ class LayoutRasterTest {
         }
     }
 
+    @Test void automaticFieldColorsStayReadable() {
+        var ordinary = com.ultikits.ultitools.ui.dialog.panel.PanelTheme.read(Map.of(),s -> fail(s)).formTheme();
+        var themes = List.of(ordinary,Theme.LIGHT,Theme.DARK,
+                Theme.LIGHT.toBuilder().text(0xfffaf8).background(0xffeeee).accent(0xffffff).build(),
+                Theme.DARK.toBuilder().text(0x161616).background(0x111111).accent(0).build(),
+                Theme.LIGHT.toBuilder().text(0x00ff00).accent(0xffff00).build());
+        for (var theme : themes) for (int width : List.of(110,178,266)) {
+            var text = TextInput.builder("note",layout.title()).build();
+            var slider = SliderInput.builder("qty",layout.title(),1,10).build();
+            var form = Form.builder(layout.title()).input(text).input(slider).build();
+            var panel = FormPage.of(form,r -> 1).theme(theme).style(slider,FormPart.TRACK,(s,_) -> s.width(width)).build();
+            var local = BuildScope.of(theme,288,Locale.ENGLISH,LayoutFonts.INSTANCE,scope.resolve());
+            var drawing = Drawing.layout(panel,local.locale(),local.measure(),local.resolve());
+            var page = new LayoutRenderer(LayoutFonts.INSTANCE,sprites).compile(panel,drawing,
+                    LayoutHits.of(drawing,2,null),local,Component.text("Leave"),s -> fail(s));
+            var image = raster(page.body(),2);
+            int digits = image.getRGB(width == 110 ? 266 : 160,95)&0xffffff;
+            assertContrast(0xffffff,digits);
+            int[] inks = {0x132238,0,0x0c443a,0x552041,0xffffff,0xd5e8ff,0xb8fada,0xffe1b8};
+            int band = ((FormPage<?>)panel.root()).band(theme);
+            assertContrast(inks[band/4],image.getRGB(160,65)&0xffffff);
+        }
+    }
+
+    private static void assertContrast(int foreground, int background) {
+        double a = luminance(foreground), b = luminance(background);
+        double ratio = (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+        assertTrue(ratio>=4.5,"#%06x on #%06x: %.2f".formatted(foreground,background,ratio));
+    }
+
+    private static double luminance(int color) {
+        return .2126*linear(color>>16)+.7152*linear(color>>8)+.0722*linear(color);
+    }
+
+    private static double linear(int channel) {
+        double value = (channel&255)/255.0;
+        return value<=.04045 ? value/12.92 : Math.pow((value+.055)/1.055,2.4);
+    }
+
     @Test void multilineCountDoesNotEraseSliderValue() {
         for (int lines : List.of(3,5)) for (int width : List.of(106,194,282)) {
             var note = TextInput.builder("note",layout.title()).maxLines(lines).build();
@@ -376,7 +415,7 @@ class LayoutRasterTest {
         var skin = new ControlSkin(local.theme());
         skin.face();
         paintSubmit(image,skin.finish().append(renderer.control(face(278,20),local)),0,scale);
-        paintSubmit(image,renderer.control(Node.target(layout.title(), 2, face(278,20)),local,new ArrayList<>()),30,scale);
+        paintSubmit(image,renderer.control(Node.target(layout.title(), 2, face(278,15)),local,new ArrayList<>()),30,scale);
         return image;
     }
 
@@ -402,7 +441,7 @@ class LayoutRasterTest {
             var image = customFace(scale,face(108,15));
             checkFace(image,scale,106,85,108,15,scope.theme().background());
             checkFace(image,scale,106,145,108,20,scope.theme().border());
-            checkFace(image,scale,21,36,278,20,scope.theme().border());
+            checkFace(image,scale,21,36,278,15,scope.theme().border());
             checkFace(image,scale,21,6,278,20,scope.theme().background());
             for (int x=10*scale;x<310*scale;x++) for (int y=100*scale;y<105*scale;y++)
                 assertEquals(y<104*scale ? scope.theme().background() : scope.theme().border(),image.getRGB(x,y)&0xffffff);
@@ -427,6 +466,66 @@ class LayoutRasterTest {
         assertEquals(first,height*scale-1-last,scale,"vertical padding at "+top+" scale "+scale);
     }
 
+    @Test void belowRowsKeepFourEdgesAndCenteredLabels() {
+        var local = BuildScope.of(Theme.LIGHT,288,Locale.ENGLISH,LayoutFonts.INSTANCE,t -> Component.text("Save"));
+        var form = Form.builder(layout.title()).input(TextInput.builder("note",layout.title()).build()).build();
+        for (int count : List.of(2,1,10)) for (boolean enabled : List.of(true,false)) {
+            var builder = FormPage.of(form,r -> 1);
+            for (int i=0;i<count;i++) builder.below("add"+i,Controls.button(layout.title(),enabled ? 2 : null));
+            var panel = builder.build();
+            var drawing = Drawing.layout(panel,local.locale(),local.measure(),local.resolve());
+            var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,sprites);
+            renderer.compile(panel,drawing,LayoutHits.of(drawing,2,null),local,Component.text("Leave"),s -> fail(s));
+            var pixels = new BufferedImage(320,22*count+12,BufferedImage.TYPE_INT_RGB);
+            var actions = new ArrayList<Integer>();
+            int row = 0;
+            for (var node : ((FormPage<Integer>)panel.root()).controls().values()) {
+                paintSubmit(pixels,renderer.control(node,local,actions),22*row++);
+            }
+            assertEquals(enabled ? count : 0,actions.size());
+            for (int i=0;i<count;i++) checkBelow(pixels,6+22*i,local.theme());
+        }
+    }
+
+    private void checkBelow(BufferedImage pixels, int top, Theme theme) {
+        int first = 15, last = -1;
+        for (int y=0;y<15;y++) for (int x=21;x<=298;x++) {
+            int color = pixels.getRGB(x,top+y)&0xffffff;
+            if (x==21 || x==298 || y==0 || y==14) assertEquals(theme.border(),color,"edge "+x+","+y);
+            else if (color!=theme.surface()) {
+                first = Math.min(first,y);
+                last = y;
+            }
+        }
+        assertTrue(last-first>=5,"visible label "+first+".."+last);
+        assertEquals(first,14-last,1);
+    }
+
+    @Test void belowToggleCentersTheCaptionInTheVisibleSlot() {
+        var local = BuildScope.of(Theme.LIGHT,288,Locale.ENGLISH,LayoutFonts.INSTANCE,t -> Component.text("Save"));
+        var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,sprites);
+        var pixels = new BufferedImage(320,40,BufferedImage.TYPE_INT_RGB);
+        paintSubmit(pixels,renderer.control(Controls.toggle(layout.title(),true,on -> 2),local,new ArrayList<>()),0);
+        int first = 15, last = -1;
+        for (int y=0;y<15;y++) for (int x=45;x<298;x++) {
+            if ((pixels.getRGB(x,y+6)&0xffffff) == local.theme().text()) {
+                first = Math.min(first,y);
+                last = y;
+            }
+        }
+        assertTrue(last-first>=5,"visible label "+first+".."+last);
+        assertEquals(first,14-last,1);
+    }
+
+    @Test void oversizedBelowReportsKeyAndSlot() {
+        var form = Form.builder(layout.title()).input(TextInput.builder("note",layout.title()).build()).build();
+        var panel = FormPage.of(form,r -> 1).below("tooTall",Node.space(278,16)).build();
+        var drawing = Drawing.layout(panel,scope.locale(),scope.measure(),scope.resolve());
+        var failure = assertThrows(IllegalArgumentException.class, () ->
+                com.ultikits.ultitools.ui.dialog.DialogBackend.checkFormLayout(panel,drawing,scope));
+        assertTrue(failure.getMessage().contains("tooTall") && failure.getMessage().contains("278 by 15"),failure.getMessage());
+    }
+
     @Test void simpleBelowButtonUsesWholeSlot() {
         var field = TextInput.builder("note",layout.title()).build();
         var form = Form.builder(layout.title()).input(field).build();
@@ -435,14 +534,14 @@ class LayoutRasterTest {
         var button = new LayoutRenderer(LayoutFonts.INSTANCE,sprites).control(root.controls().get("add"),scope,new ArrayList<>());
         var pixels = new BufferedImage(320,40,BufferedImage.TYPE_INT_RGB);
         paintSubmit(pixels,button,0);
-        for (int x : new int[]{21,298}) for (int y : new int[]{6,25})
+        for (int x : new int[]{21,298}) for (int y : new int[]{6,20})
             assertEquals(panel.theme().border(),pixels.getRGB(x,y)&0xffffff);
-        var slot = Node.<Integer>stack(288,20,List.of(Node.at(5,0,
-                Node.box(Style.builder().width(278).height(20).build(),root.controls().get("add")))));
-        var drawing = Drawing.record(slot,scope,20);
-        assertTrue(drawing.commands().stream().anyMatch(c -> c instanceof Box b && b.border() != null && b.rect().equals(new Rect(5,0,278,20)) && b.topLeftRadius() == 0));
+        var slot = Node.<Integer>stack(288,15,List.of(Node.at(5,0,
+                Node.box(Style.builder().width(278).height(15).build(),root.controls().get("add")))));
+        var drawing = Drawing.record(slot,scope,15);
+        assertTrue(drawing.commands().stream().anyMatch(c -> c instanceof Box b && b.border() != null && b.rect().equals(new Rect(5,0,278,15)) && b.topLeftRadius() == 0));
         assertEquals(List.of(2),drawing.actions());
-        assertEquals(new Rect(5,0,278,20),((Box)drawing.commands().stream().filter(Box.class::isInstance).findFirst().orElseThrow()).rect());
+        assertEquals(new Rect(5,0,278,15),((Box)drawing.commands().stream().filter(Box.class::isInstance).findFirst().orElseThrow()).rect());
         var line = (Line)drawing.commands().stream().filter(Line.class::isInstance).findFirst().orElseThrow();
         assertEquals(144,line.x()+LayoutFonts.INSTANCE.width("X",FontSize.BODY,false)/2,1);
     }

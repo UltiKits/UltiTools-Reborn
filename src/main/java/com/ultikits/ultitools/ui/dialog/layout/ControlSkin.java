@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.ui.dialog.layout;
 
+import com.ultikits.ultitools.ui.dialog.panel.PanelTheme;
 import com.ultikits.ultitools.ui.layout.FormPage;
 import com.ultikits.ultitools.ui.layout.Theme;
 import java.util.*;
@@ -17,7 +18,9 @@ public final class ControlSkin {
     private final Theme theme;
 
     static int valueBackground(Theme theme) {
-        return theme.text() == Theme.DARK.text() ? 0x243651 : theme.text();
+        // The client supplies white digits independently of the caption color.
+        int background = pigment(theme.text());
+        return PanelTheme.contrast(0xffffff, background) >= 4.5 ? background : 0x243651;
     }
 
     public ControlSkin(Theme theme) { this.theme = theme; }
