@@ -2,7 +2,7 @@ package com.ultikits.ultitools.ui.layout;
 
 import org.jetbrains.annotations.ApiStatus;
 
-/** Height in interface pixels.
+/** Height in interface pixels. Future releases may add values. Include a {@code default} branch in switches.
  * @since 7.15.0 */
 @ApiStatus.Experimental
 public enum FontSize {

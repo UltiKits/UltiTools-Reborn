@@ -15,14 +15,25 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class LayoutExamplesTest {
-    record Invite(String friend) {}
+    sealed interface Action permits Invite {}
+    record Invite(String friend) implements Action {}
+
+    @Test void subtypeListsComposeIntoSealedActionPages() {
+        var buttons = List.of("Sam", "Alex").stream().map(n -> Node.button(Text.plain(n), new Invite(n))).toList();
+        Node<Action> column = Node.column(4, buttons);
+        Node<Action> row = Node.row(4, buttons);
+        Node<Action> grid = Node.grid(2, 4, buttons);
+        for (var flow : List.of(column, row, grid)) {
+            assertEquals(buttons, assertInstanceOf(Node.Flow.class, flow).children());
+        }
+    }
 
     @Test
     void plainComponentsAndCrossAxisDefaults() {
         Node<String> label = Node.text(Text.plain("Name"));
         UiComponent<String> component = scope -> label;
         var scope = new BuildScope(Theme.LIGHT, Layout.CONTENT_WIDTH, Locale.ENGLISH,
-                (line, size, bold) -> line.length(), text -> "Name");
+                (runs, size) -> 4, text -> ((Text.Literal) text).component());
         assertSame(label, component.buildPlain(scope));
         assertEquals(Node.Alignment.CENTER, assertInstanceOf(Node.Flow.class, Node.row(0, label)).crossAxis());
         assertEquals(Node.Alignment.START, assertInstanceOf(Node.Flow.class, Node.column(0, label)).crossAxis());
@@ -56,9 +67,8 @@ class LayoutExamplesTest {
         var outer = new Card<>(4, inner);
         Layout<Invite> page = Layout.<Invite>builder(Text.plain("Team")).root(outer).build();
         var scope = new BuildScope(Theme.LIGHT, Layout.CONTENT_WIDTH, Locale.ENGLISH,
-                (line, size, bold) -> line.codePointCount(0, line.length()) * 6,
-                text -> net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
-                        .serialize(((Text.Literal) text).component()));
+                (runs, size) -> runs.stream().mapToInt(r -> r.text().length() * 6).sum(),
+                text -> ((Text.Literal) text).component());
         assertSame(outer, page.root());
         assertSame(inner, assertInstanceOf(Node.Box.class, outer.build(scope)).child());
         assertSame(inner.content(), assertInstanceOf(Node.Box.class, inner.build(scope)).child());
