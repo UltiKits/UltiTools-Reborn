@@ -37,7 +37,7 @@ find "$out" -type f | while IFS= read -r file; do
 done
 ```
 
-There are 70 generated files. The two fonts and 48 item font definitions are raw
+There are 71 generated files. The two fonts and 48 item font definitions are raw
 DEFLATE streams followed by little-endian CRC32 and uncompressed length. The pack
 writer moves those fields into ZIP headers. All other entries are stored verbatim.
 `LayoutPackTest` verifies the unpacked fonts, metrics, bitmap cell bounds and item
@@ -58,6 +58,12 @@ released digests when bumping the content version.
 - `items.txt` lists the 1,984 nonempty static 16 by 16 textures selected from
   `panel-sprites.properties` with their measured advances. Each font references at
   most 128 textures. Draw items last because resource overrides can change widths.
+- Each 26.3 bitmap provider allocates a code point map with 4,352 page references
+  plus two 256-entry arrays. Budget about 19 KiB per provider with four-byte
+  references, before pixel storage. The 1,984 item textures cost 1,984 providers
+  per vertical position. To change the positions, set `ITEM_SHIFTS` in `fonts.py`
+  to `(4,)`, `(2, 6)` or `(1, 4, 7)` and regenerate the assets in a clean directory.
+  The server reads `item-shifts.txt` for both lookup and pack assembly.
 - Register contributions in `LayoutAssets.register`. Atlas IDs are in row-major
   order, with empty strings for skipped cells. Each bitmap cell must fit the
   client's 256 by 256 glyph texture. Each plate half covers 150 pixels and advances

@@ -99,7 +99,7 @@ public final class LayoutFonts implements TextMeasure {
         for (String name : List.of("OFL.txt","UNICODE.txt")) files.put(ROOT+name,asset(name));
         var compressed = new TreeSet<String>();
         var names = new ArrayList<>(List.of("main.ttf","extra.ttf"));
-        for (int i=0; i<batches(); i++) for (int dy : List.of(1,4,7)) names.add("i"+i+"_"+dy+".json");
+        for (int i=0; i<batches(); i++) for (String dy : ITEM_SHIFTS) names.add("i"+i+"_"+dy+".json");
         for (String name : names) {
             String path = ROOT+"font/"+BASE+name;
             files.put(path,asset(name+".deflate"));

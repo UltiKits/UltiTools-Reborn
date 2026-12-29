@@ -164,8 +164,10 @@ items.sort()
 assert len(items) == len(set(item[0] for item in items)) < 6400
 print("Eligible icons", len(items))
 (dest / "items.txt").write_bytes("".join(f"{name} {width}\n" for name, _, width in items).encode())
+ITEM_SHIFTS = (1, 4, 7)
+(dest / "item-shifts.txt").write_bytes((" ".join(map(str, ITEM_SHIFTS)) + "\n").encode())
 for start in range(0, len(items), 128):
-    for offset in (1, 4, 7):
+    for offset in ITEM_SHIFTS:
         providers = [dict(type="bitmap", file="minecraft:"+file, height=16,
                           ascent=7-offset, chars=[chr(0xe000+i)])
                      for i, (_, file, _) in enumerate(items[start:start+128], start)]
