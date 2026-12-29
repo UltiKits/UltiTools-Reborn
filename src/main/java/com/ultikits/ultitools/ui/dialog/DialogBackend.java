@@ -108,7 +108,7 @@ public final class DialogBackend implements UiBackend {
     }
 
     private void nativeForm(String owner, String reason) {
-        if (reported.add(owner+"/native/"+reason)) logger.fine("Using native form for "+owner+" due to "+reason);
+        if (reported.add(new Warning(owner, "native/" + reason))) logger.fine("Using native form for "+owner+" due to "+reason);
     }
 
     private static Layout<FormResponse> simpleLayout(Form form, DialogModel plain, BuildScope scope, boolean error) {

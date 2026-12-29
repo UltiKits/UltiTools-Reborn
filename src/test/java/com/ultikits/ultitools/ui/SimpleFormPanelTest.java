@@ -5,7 +5,7 @@ import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.dialog.*;
 import com.ultikits.ultitools.ui.dialog.panel.PanelDelivery;
 import com.ultikits.ultitools.ui.layout.Theme;
-import com.ultikits.ultitools.ui.layout.Node;
+import com.ultikits.ultitools.ui.layout.Controls;
 import com.ultikits.ultitools.ui.layout.FormPart;
 import net.kyori.adventure.text.format.TextDecoration;
 import io.papermc.paper.dialog.DialogResponseView;
@@ -115,7 +115,7 @@ class SimpleFormPanelTest {
     }
 
     @Test void inheritsPageColorsWhenThePackLoadsBetweenViews() {
-        var first = Layout.<FormResponse>builder(title).root(Node.button(title,mock(FormResponse.class)))
+        var first = Layout.<FormResponse>builder(title).root(Controls.button(title,mock(FormResponse.class)))
                 .theme(Theme.LIGHT).build();
         var form = Form.builder(title).input(note).build();
         when(delivery.ready(viewer)).thenReturn(false);
