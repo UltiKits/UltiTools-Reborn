@@ -1,7 +1,11 @@
 package com.ultikits.ultitools.manager;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.context.PluginCodeSource;
+import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.item.ItemRenderer;
+import com.ultikits.ultitools.ui.dialog.panel.ImageRegistry;
+import com.ultikits.ultitools.ui.layout.DialogImages;
 import com.ultikits.ultitools.listeners.UiDialogInterruptListener;
 import com.ultikits.ultitools.listeners.UiQuitListener;
 import com.ultikits.ultitools.scheduling.Scheduler;
@@ -32,6 +36,7 @@ import org.jetbrains.annotations.ApiStatus;
 @ApiStatus.Internal
 public final class UiManager implements AutoCloseable {
     private final UiRuntime runtime;
+    private final ImageRegistry images = new ImageRegistry();
     private final ChestListener chestListener;
     private final UiQuitListener quitListener;
     private final UiDialogInterruptListener interruptListener;
@@ -70,6 +75,11 @@ public final class UiManager implements AutoCloseable {
         return services.computeIfAbsent(ownerToken, token -> runtime.service(name, holds));
     }
 
+    void bindImages(Object owner, String name, PluginCodeSource source, SimpleContainer context, Plugin framework) {
+        context.registerType(DialogImages.class, images.bind(services.get(owner), PlayerHoldManager.ownerId(owner, name),
+                source, () -> framework.getDataFolder().toPath(), message -> framework.getLogger().warning(message)));
+    }
+
     /** Ends a copy's sessions before its tasks, storage or unload hook can be retired. */
     public void unload(UltiToolsPlugin plugin) {
         unload((Object) plugin);
@@ -77,7 +87,10 @@ public final class UiManager implements AutoCloseable {
 
     void unload(Object ownerToken) {
         UiService service = services.remove(ownerToken);
-        if (service != null) { runtime.unload(service); }
+        if (service != null) {
+            images.remove(service);
+            runtime.unload(service);
+        }
     }
 
     /** Installs event routing before any module can display a screen. */
@@ -99,6 +112,7 @@ public final class UiManager implements AutoCloseable {
             HandlerList.unregisterAll(chestListener);
             HandlerList.unregisterAll(quitListener);
             HandlerList.unregisterAll(interruptListener);
+            images.clear();
             services.clear();
         }
     }

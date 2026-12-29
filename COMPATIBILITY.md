@@ -933,6 +933,12 @@ code changes. Keep handling write refusals and I/O errors. A plugin's own file o
 
 ### User interfaces and messages (7.15)
 
+As of 7.15.0, module authors and connected JavaPlugin authors can opt into dialog images.
+Put static PNGs in your JAR under `dialog-images/` or `dialog-images/background/` and call
+`DialogImages.generate()` once on the server thread at startup. Upload the logged ZIP unchanged
+and switch to `offer(httpsUrl, sha1)`. A missing or mismatched download leaves only local assets.
+Earlier versions had no image registration. Existing plugins and server owners need no changes.
+
 As of 7.15.0, module authors and external plugin developers can compose a dialog page
 with the experimental `Layout` and record its commands and typed actions with `Drawing`.
 Earlier versions had no pixel layout API. The content area is 288 by 162 pixels. A panel

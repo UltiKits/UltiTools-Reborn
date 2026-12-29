@@ -37,6 +37,7 @@ import com.ultikits.ultitools.ui.SlotContainer;
 import com.ultikits.ultitools.ui.StoreAnswer;
 import com.ultikits.ultitools.ui.UiResult;
 import com.ultikits.ultitools.ui.UiService;
+import com.ultikits.ultitools.ui.layout.DialogImages;
 import com.ultikits.ultitools.ui.UiSession;
 import com.ultikits.ultitools.ui.container.UiUnloadTestAccess;
 import com.ultikits.ultitools.ui.dialog.DialogPresenter;
@@ -164,6 +165,7 @@ class PluginUiLifecycleTest {
     void externalConstructorGetsItsOwnSchedulerInsteadOfTheRoots() {
         var plugin = connectExternal(HostServicesPlugin.class);
         try {
+            assertThat(UltiToolsAPI.getBeanRegistry(plugin).getBean(DialogImages.class)).isNotNull();
             assertThat(plugin.probe.scheduler).isNotSameAs(parent.getBean(Scheduler.class));
             assertThat(plugin.probe.scheduler.owner()).isEqualTo(plugin.getName());
         } finally {
@@ -493,6 +495,7 @@ class PluginUiLifecycleTest {
     void realAssemblyInjectsBeforePostConstructIntoModuleAndScannedBean() throws Exception {
         UltiToolsPlugin module = load(null, false);
         UiService service = injected(module);
+        assertThat(module.getBeanRegistry().getBean(DialogImages.class)).isNotNull();
         assertThat(service.owner()).isEqualTo("UiWiring");
         assertThat(ui.serviceFor(module)).isSameAs(service);
         Object bean = module.getContext().getBean(module.getClass().getClassLoader().loadClass(UiWiringBean.class.getName()));

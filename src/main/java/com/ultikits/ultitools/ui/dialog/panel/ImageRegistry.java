@@ -1,0 +1,95 @@
+package com.ultikits.ultitools.ui.dialog.panel;
+
+import com.ultikits.ultitools.context.PluginCodeSource;
+import com.ultikits.ultitools.ui.layout.DialogImages;
+import java.io.IOException;
+import java.net.URI;
+import java.nio.file.Path;
+import java.util.*;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+import org.jetbrains.annotations.ApiStatus;
+
+/** Server-thread registry, scoped to one UI manager. A service instance identifies one attachment. */
+@ApiStatus.Internal
+public final class ImageRegistry {
+    final Map<Object, Entry> entries = new IdentityHashMap<>();
+
+    public DialogImages bind(Object owner, String key, PluginCodeSource source, Supplier<Path> directory,
+                             Consumer<String> log) {
+        var entry = new Entry(key, log);
+        entries.put(owner, entry);
+        Thread server = Thread.currentThread();
+        return new DialogImages() {
+            private boolean called;
+
+            @Override public void generate() { register(null, null, false); }
+            @Override public void offer(String url, String sha1) { register(url, sha1, true); }
+
+            private void register(String url, String sha1, boolean publish) {
+                if (Thread.currentThread() != server) throw new IllegalStateException("Use the server thread");
+                if (called || entries.get(owner) != entry) return;
+                called = true;
+                try {
+                    ImagePack pack = ImagePack.generate(key, source);
+                    pack.write(directory.get().resolve("dialog-images"));
+                    entry.load(pack, url, sha1, publish);
+                } catch (ImagePack.Invalid invalid) {
+                    entry.once(invalid.getMessage());
+                } catch (IOException | RuntimeException | LinkageError failure) {
+                    entry.once("Check PNG files and output permissions (" + failure.getClass().getSimpleName() + ")");
+                }
+            }
+        };
+    }
+
+    public void remove(Object owner) { entries.remove(owner); }
+    public void clear() { entries.clear(); }
+
+    static final class Entry {
+        final String key;
+        final Consumer<String> log;
+        final Set<String> warnings = new HashSet<>();
+        String namespace, hash;
+        int bytes;
+        URI uri;
+        UUID id;
+        Map<String, ImagePack.Size> sizes = Map.of();
+
+        Entry(String key, Consumer<String> log) { this.key = key; this.log = log; }
+
+        void once(String reason) {
+            if (warnings.add(reason)) log.accept("Dialog images for " + key + ": " + reason);
+        }
+
+        void load(ImagePack pack, String address, String sha1, boolean publish) {
+            namespace = pack.namespace();
+            hash = pack.zip().sha1();
+            bytes = pack.zip().bytes().length;
+            sizes = pack.sizes();
+            id = UUID.nameUUIDFromBytes(namespace.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            String result = "Local only. Upload this ZIP or merge its assets.";
+            if (publish) {
+                URI candidate = https(address);
+                if (candidate == null) result = "Local only. Supply a public HTTPS URL.";
+                else if (!hash.equalsIgnoreCase(sha1)) result = "Local only. Check SHA-1.";
+                else {
+                    uri = candidate;
+                    result = "Registered.";
+                }
+            }
+            once(result + " dialog-images/" + pack.file() + " (" + bytes + " B, SHA-1 " + hash + ", " + namespace + ")");
+        }
+
+        private static URI https(String address) {
+            if (address == null || address.length() > 2048) return null;
+            try {
+                URI url = URI.create(address);
+                if ("https".equalsIgnoreCase(url.getScheme()) && url.getHost() != null && url.getUserInfo() == null
+                        && url.getPort() != 0 && url.getPort() <= 65535 && !url.getRawAuthority().endsWith(":")
+                        && url.getFragment() == null && url.toASCIIString().length() <= 2048) return URI.create(url.toASCIIString());
+            } catch (IllegalArgumentException ignored) { /* The exception may contain the address. */ }
+            return null;
+        }
+    }
+}
