@@ -33,6 +33,14 @@ import org.jetbrains.annotations.ApiStatus;
  * respawns and inventory opens interrupt only after the first page appears. Paper cannot report another plugin directly calling {@code Player.showDialog}.
  * A later result may cover that dialog and a timeout may dismiss it.
  *
+ * <p>For example, a counter can keep the same target across updates:
+ * <pre>{@code
+ * var add = Text.plain("Add");
+ * UiPage.of(0).<Integer>view(n -> Layout.<Integer>builder(Text.plain("Count " + n))
+ *     .root(new Node.Target<>(add, 1, null, "add", Node.text(add))).build())
+ *     .on((n, step) -> UiPage.next(n + step)).show(ui, viewer);
+ * }</pre>
+ *
  * @param <S> state
  * @param <A> answer shared by the views
  * @since 7.15.0

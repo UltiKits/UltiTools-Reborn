@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.ui.dialog.layout;
 
+import java.util.*;
 import net.kyori.adventure.text.*;
 import net.kyori.adventure.text.format.*;
 import com.ultikits.ultitools.ui.dialog.layout.LayoutSprites.Tile;
@@ -12,6 +13,26 @@ final class LayoutRow {
     private final boolean header;
     private int cursor, peak;
     private float replay;
+    String kind = "Hit";
+    private final List<String> kinds = new ArrayList<>();
+
+    private void append(Component value) {
+        row.append(value);
+        kinds.add(kind);
+    }
+
+    // Measure a single child in the real wrapper, then add the other JSON values and commas.
+    long account(Map<String,Long> totals, Map<Component,Integer> sizes) {
+        var built = row.build();
+        var children = built.children();
+        long bytes = LayoutRenderer.bytes(built.children(List.of(children.getFirst())));
+        for (int i=0; i<children.size(); i++) {
+            long size = sizes.computeIfAbsent(children.get(i), LayoutRenderer::bytes);
+            totals.merge(kinds.get(i),size,Long::sum);
+            if (i>0) bytes += size+1;
+        }
+        return bytes;
+    }
 
     LayoutRow(LayoutSprites sprites, int start, boolean header) {
         this.sprites = sprites;
@@ -36,7 +57,7 @@ final class LayoutRow {
     private void move(int dx) {
         int expected = cursor + dx;
         if (dx != 0) for (Tile tile : sprites.move4(dx)) {
-            row.append(glyph(tile));
+            append(glyph(tile));
             step(tile.advance4());
         }
         if (cursor != expected) throw new IllegalStateException("Layout move drift");
@@ -44,7 +65,7 @@ final class LayoutRow {
 
     void put(int offset, Component glyph, int advance, int... steps) {
         move(offset);
-        row.append(glyph);
+        append(glyph);
         if (steps.length == 0) step(advance);
         else for (int dx : steps) step(dx);
         move(-offset-advance);
@@ -61,6 +82,7 @@ final class LayoutRow {
     }
 
     Component finish() {
+        kind = "spacing";
         move(width-origin);
         if (cursor != width) throw new IllegalStateException("Unbalanced layout row");
         return row.build();
