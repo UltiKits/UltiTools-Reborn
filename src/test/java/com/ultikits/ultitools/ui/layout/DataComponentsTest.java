@@ -93,6 +93,35 @@ class DataComponentsTest {
                 .map(DrawCommand.Line.class::cast).toList();
     }
 
+    @Test void lightRowColors() {
+        assertRowColors(Theme.LIGHT);
+    }
+
+    @Test void darkRowColors() {
+        assertRowColors(Theme.DARK);
+    }
+
+    private void assertRowColors(Theme theme) {
+        var table = new Table<String>(List.of(Table.Column.fixed(NAME, 40)), List.of(
+                new Table.Row<>(NAME, List.of(NAME), "a", true),
+                new Table.Row<>(NAME, List.of(NAME), "b", false),
+                new Table.Row<>(NAME, List.of(NAME), null, false),
+                new Table.Row<>(NAME, List.of(NAME), null, true)), LONG);
+        var s = scope(40);
+        var drawing = Drawing.record(table, new BuildScope(theme, 40, s.locale(), s.measure(), s.resolve()), 64);
+        var boxes = drawing.commands().stream().filter(DrawCommand.Box.class::isInstance)
+                .map(DrawCommand.Box.class::cast).toList();
+        assertEquals(List.of(theme.border(), theme.accent(), theme.surface(), theme.surface(), theme.surface()),
+                boxes.stream().map(DrawCommand.Box::fill).toList());
+        var runs = lines(drawing).stream().map(line -> line.runs().getFirst()).toList();
+        assertEquals(List.of(theme.text(), theme.surface(), theme.text(), theme.muted(), theme.muted()),
+                runs.stream().map(DrawCommand.Run::color).toList());
+        assertTrue(runs.get(1).bold());
+        assertTrue(runs.getLast().bold());
+        assertNull(boxes.get(3).border());
+        assertEquals(theme.accent(), boxes.getLast().border());
+    }
+
     @Test void alignedRowsAndNamedSelection() {
         var cells = List.of(NAME, Text.plain("3"), LONG);
         var table = table(List.of(new Table.Row<>(NAME, cells, "pick", true),
@@ -118,7 +147,7 @@ class DataComponentsTest {
         }
         assertEquals("姓名", content(labels.getFirst()));
         assertEquals("Cou…", content(labels.get(1)));
-        assertEquals(THEME.accent(), labels.get(3).runs().getFirst().color());
+        assertEquals(THEME.surface(), labels.get(3).runs().getFirst().color());
         assertEquals(List.of("pick"), drawing.actions());
         var hit = drawing.commands().stream().filter(DrawCommand.Hit.class::isInstance)
                 .map(DrawCommand.Hit.class::cast).filter(h -> h.actionId() != null).findFirst().orElseThrow();

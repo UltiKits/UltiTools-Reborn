@@ -93,19 +93,25 @@ public record Table<A>(List<Column> columns, List<Row<A>> rows, Text empty) impl
         int[] widths = widths(scope.width());
         Theme t = scope.theme();
         List<Node<A>> body = new ArrayList<>();
-        body.add(line(scope, columns.stream().map(Column::header).toList(), widths, t.border(), t.text(), true));
+        body.add(line(scope, columns.stream().map(Column::header).toList(), widths, t.border(), t.text(), true, null));
         for (Row<A> row : rows) {
-            int ink = row.action == null ? t.muted() : row.selected ? t.accent() : t.text();
-            body.add(row.wrap(line(scope, row.cells, widths, row.selected ? t.background() : t.surface(), ink, row.selected)));
+            boolean enabled = row.action != null;
+            int fill = enabled && row.selected ? t.accent() : t.surface();
+            int ink = !enabled ? t.muted() : row.selected ? t.surface() : t.text();
+            Integer border = !enabled && row.selected ? t.accent() : null;
+            body.add(row.wrap(line(scope, row.cells, widths, fill, ink, row.selected, border)));
         }
         if (rows.isEmpty()) body.add(new Node.Label<>(scope.singleLine(empty), FontSize.BODY, t.muted(), false, Node.Overflow.ELLIPSIS));
         return Node.column(1, body);
     }
 
-    private Node<A> line(BuildScope scope, List<Text> cells, int[] widths, int fill, int ink, boolean bold) {
+    private Node<A> line(BuildScope scope, List<Text> cells, int[] widths, int fill, int ink,
+                         boolean bold, @Nullable Integer border) {
         List<Node<A>> nodes = new ArrayList<>();
         for (int i = 0; i < widths.length; i++) {
-            nodes.add(Node.box(Style.builder().width(widths[i]).padding(2).fill(fill).build(),
+            var style = Style.builder().width(widths[i]).padding(2).fill(fill);
+            if (border != null) style.border(border);
+            nodes.add(Node.box(style.build(),
                     new Node.Label<>(scope.singleLine(cells.get(i)), FontSize.BODY, ink, bold, Node.Overflow.ELLIPSIS)));
         }
         return Node.row(0, nodes);
