@@ -25,7 +25,8 @@ public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.
 
     /** @since 7.15.0 */
     @ApiStatus.Experimental
-    record Flow<A>(Direction direction, int columns, int gap, List<Node<A>> children) implements Node<A> {
+    record Flow<A>(Direction direction, int columns, int gap, Alignment crossAxis, List<Node<A>> children)
+            implements Node<A> {
         /** @since 7.15.0 */
         @ApiStatus.Experimental
         public Flow { children = List.copyOf(children); }
@@ -40,7 +41,7 @@ public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.
     /** @since 7.15.0 */
     @ApiStatus.Experimental
     static <A> Node<A> row(int gap, List<? extends Node<A>> children) {
-        return new Flow<>(Direction.ROW, 1, gap, List.copyOf(children));
+        return new Flow<>(Direction.ROW, 1, gap, Alignment.CENTER, List.copyOf(children));
     }
     /** @since 7.15.0 */
     @ApiStatus.Experimental
@@ -51,7 +52,7 @@ public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.
     /** @since 7.15.0 */
     @ApiStatus.Experimental
     static <A> Node<A> column(int gap, List<? extends Node<A>> children) {
-        return new Flow<>(Direction.COLUMN, 1, gap, List.copyOf(children));
+        return new Flow<>(Direction.COLUMN, 1, gap, Alignment.START, List.copyOf(children));
     }
     /** @since 7.15.0 */
     @ApiStatus.Experimental
@@ -62,7 +63,7 @@ public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.
     /** @since 7.15.0 */
     @ApiStatus.Experimental
     static <A> Node<A> grid(int columns, int gap, List<? extends Node<A>> children) {
-        return new Flow<>(Direction.GRID, columns, gap, List.copyOf(children));
+        return new Flow<>(Direction.GRID, columns, gap, Alignment.START, List.copyOf(children));
     }
     /** Shares remaining space on the parent flow's main axis in proportion to weight.
      * @since 7.15.0 */

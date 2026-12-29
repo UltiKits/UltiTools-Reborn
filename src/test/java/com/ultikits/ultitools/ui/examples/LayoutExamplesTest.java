@@ -18,6 +18,17 @@ class LayoutExamplesTest {
     record Invite(String friend) {}
 
     @Test
+    void plainComponentsAndCrossAxisDefaults() {
+        Node<String> label = Node.text(Text.plain("Name"));
+        UiComponent<String> component = scope -> label;
+        var scope = new BuildScope(Theme.LIGHT, Layout.CONTENT_WIDTH, Locale.ENGLISH,
+                (line, size, bold) -> line.length(), text -> "Name");
+        assertSame(label, component.buildPlain(scope));
+        assertEquals(Node.Alignment.CENTER, assertInstanceOf(Node.Flow.class, Node.row(0, label)).crossAxis());
+        assertEquals(Node.Alignment.START, assertInstanceOf(Node.Flow.class, Node.column(0, label)).crossAxis());
+    }
+
+    @Test
     void friendsPage() {
         UiPage<List<String>, Invite> page = UiPage.of(List.of("Alex", "Sam"))
                 .view(names -> Layout.<Invite>builder(Text.plain("Friends"))
