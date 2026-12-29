@@ -46,6 +46,12 @@ ui:
   page: "Page"
   switch_on: "On"
   switch_off: "Off"
+  date_picker:
+    today: "Today"
+    selected: "Selected"
+    unavailable: "Unavailable"
+    previous_month: "Previous month"
+    next_month: "Next month"
   ok: "OK"
   "yes": "Yes"
   "no": "No"
