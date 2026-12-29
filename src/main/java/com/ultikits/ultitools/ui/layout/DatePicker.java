@@ -21,28 +21,76 @@ import org.jetbrains.annotations.Nullable;
  * must be pure and return non-null actions.
  * <pre>{@code
  * LocalDate today = LocalDate.of(2024, 9, 1);
- * Node<String> dates = new DatePicker<>(today, today, null, DayOfWeek.MONDAY,
- *     today, today.plusMonths(2), Set.of(today.plusDays(2)),
- *     d -> "pick " + d, d -> "browse " + d);
+ * Node<String> dates = DatePicker.builder(today, d -> "pick " + d, d -> "browse " + d)
+ *     .today(today).min(today).max(today.plusMonths(2)).disabled(Set.of(today.plusDays(2))).build();
  * }</pre>
  * @since 7.15.0
  */
 @ApiStatus.Experimental
-public record DatePicker<A>(LocalDate cursor, LocalDate today, @Nullable LocalDate selected,
-                            DayOfWeek weekStart, LocalDate min, LocalDate max, Set<LocalDate> disabled,
-                            Function<LocalDate, A> pick, Function<LocalDate, A> browse) implements UiComponent<A> {
+public final class DatePicker<A> implements UiComponent<A> {
     private static final int PITCH = 15;
     private static final int HEADER = 30;
+    private final LocalDate cursor, today, selected, min, max;
+    private final DayOfWeek weekStart;
+    private final Set<LocalDate> disabled;
+    private final Function<LocalDate, A> pick, browse;
 
-    /** The cursor must be within the bounds but may be disabled.
+    /** Defaults to Monday, all dates enabled, no today marker and no selection.
      * @since 7.15.0 */
     @ApiStatus.Experimental
-    public DatePicker {
-        Objects.requireNonNull(today, "today");
-        Objects.requireNonNull(weekStart, "weekStart");
-        Objects.requireNonNull(pick, "pick");
-        Objects.requireNonNull(browse, "browse");
-        disabled = Set.copyOf(disabled);
+    public static <A> Builder<A> builder(LocalDate cursor, Function<LocalDate, A> pick, Function<LocalDate, A> browse) {
+        return new Builder<>(cursor, pick, browse);
+    }
+
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental
+    public static final class Builder<A> {
+        private final LocalDate cursor;
+        private final Function<LocalDate, A> pick, browse;
+        private LocalDate today, selected, min = LocalDate.MIN, max = LocalDate.MAX;
+        private DayOfWeek weekStart = DayOfWeek.MONDAY;
+        private Set<LocalDate> disabled = Set.of();
+
+        private Builder(LocalDate cursor, Function<LocalDate, A> pick, Function<LocalDate, A> browse) {
+            this.cursor = Objects.requireNonNull(cursor);
+            this.pick = Objects.requireNonNull(pick);
+            this.browse = Objects.requireNonNull(browse);
+        }
+
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental
+        public Builder<A> today(@Nullable LocalDate value) { today = value; return this; }
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental
+        public Builder<A> selected(@Nullable LocalDate value) { selected = value; return this; }
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental
+        public Builder<A> min(LocalDate value) { min = Objects.requireNonNull(value); return this; }
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental
+        public Builder<A> max(LocalDate value) { max = Objects.requireNonNull(value); return this; }
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental
+        public Builder<A> weekStart(DayOfWeek value) { weekStart = Objects.requireNonNull(value); return this; }
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental
+        public Builder<A> disabled(Set<LocalDate> value) { disabled = Objects.requireNonNull(value); return this; }
+        /** The cursor must be within the bounds but may be disabled.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental
+        public DatePicker<A> build() { return new DatePicker<>(this); }
+    }
+
+    private DatePicker(Builder<A> b) {
+        cursor = b.cursor;
+        today = b.today;
+        selected = b.selected;
+        min = b.min;
+        max = b.max;
+        weekStart = b.weekStart;
+        pick = b.pick;
+        browse = b.browse;
+        disabled = Set.copyOf(b.disabled);
         if (cursor.isBefore(min) || cursor.isAfter(max)) {
             throw new IllegalArgumentException("DatePicker cursor outside range");
         }

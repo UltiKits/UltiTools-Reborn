@@ -18,14 +18,15 @@ class DatePickerTest {
     }
 
     private static DatePicker<String> picker(LocalDate cursor, DayOfWeek start) {
-        return new DatePicker<>(cursor, FIRST, FIRST.plusDays(1), start, FIRST.minusYears(1),
-                FIRST.plusMonths(1), Set.of(FIRST.plusDays(2)), d -> "pick " + d, d -> "move " + d);
+        return DatePicker.builder(cursor, d -> "pick " + d, d -> "move " + d).weekStart(start)
+                .today(FIRST).selected(FIRST.plusDays(1)).min(FIRST.minusYears(1))
+                .max(FIRST.plusMonths(1)).disabled(Set.of(FIRST.plusDays(2))).build();
     }
 
     @Test void leapDayAndMonthBounds() {
         var leap = LocalDate.of(2024, 2, 29);
-        var picker = new DatePicker<>(leap, leap, null, DayOfWeek.SUNDAY, leap.minusDays(2), leap,
-                Set.of(leap.minusDays(1)), LocalDate::toString, d -> "move");
+        var picker = DatePicker.builder(leap, LocalDate::toString, d -> "move").weekStart(DayOfWeek.SUNDAY)
+                .min(leap.minusDays(2)).max(leap).disabled(Set.of(leap.minusDays(1))).build();
         assertEquals(List.of("2024-02-27", "2024-02-29"), actions(picker.build(EN)));
         assertEquals(List.of("2024-02-27", "2024-02-29"), actions(picker.buildPlain(EN)));
     }
@@ -144,8 +145,7 @@ class DatePickerTest {
     @Test void narrowCalendarWithLongYearStaysInside() {
         var scope = new BuildScope(Theme.DARK, 112, Locale.ENGLISH, EN.measure(), EN.resolve());
         var date = LocalDate.of(999999999, 9, 1);
-        var picker = new DatePicker<>(date, date, null, DayOfWeek.SUNDAY, date, LocalDate.MAX,
-                Set.of(), LocalDate::toString, LocalDate::toString);
+        var picker = DatePicker.builder(date, LocalDate::toString, LocalDate::toString).min(date).build();
         var drawing = Drawing.record(picker, scope, 120);
         inside(drawing, 112, 120);
         assertTrue(drawing.actions().contains("+999999999-09-30"));
