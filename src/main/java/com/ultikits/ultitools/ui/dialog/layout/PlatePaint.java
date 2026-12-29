@@ -15,6 +15,19 @@ final class PlatePaint {
     private final int origin;
     private final LayoutRow row;
 
+    static void submitSides(LayoutRenderer renderer, LayoutRow row, int edge, int fill) {
+        for (int side : new int[]{-1,1}) {
+            int x = side == -1 ? -154 : 153;
+            renderer.band(row,x,x+1,-6,16,edge);
+            renderer.band(row,side == -1 ? -153 : 54,side == -1 ? -54 : 153,-6,16,fill);
+            x = side == -1 ? -153 : 152;
+            renderer.band(row,x,x+1,10,2,edge);
+            x = side == -1 ? -152 : 150;
+            renderer.band(row,x,x+2,10,2,fill);
+            renderer.band(row,x,x+2,12,1,edge);
+        }
+    }
+
     PlatePaint(LayoutRenderer renderer, Style style, Theme theme, int height, int start, int stop, int origin, LayoutRow row) {
         this.renderer = renderer;
         this.style = style;

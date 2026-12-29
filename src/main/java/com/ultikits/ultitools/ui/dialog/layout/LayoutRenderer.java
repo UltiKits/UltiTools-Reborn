@@ -341,9 +341,28 @@ public final class LayoutRenderer {
             if (extraRows > 0) actionPlate = style;
             new PlatePaint(this,style,theme,total,end-20,end-5,end-14,row).paint();
         }
-        if (standard) submitSides(row,edge,fill);
+        if (standard) PlatePaint.submitSides(this,row,edge,fill);
         Node<?> custom = root.face(scope.withSize(108,15),-1,FormPart.SUBMIT,-1,
                 Node.<A>text(root.form().submit()).overflow(Node.Overflow.ELLIPSIS));
+        submitFace(row,scope,custom,fill);
+        submitBottom(row,layout,height,standard,theme);
+        if (custom == null)
+            centered(row,scope.resolve().apply(root.form().submit()),scope,FontSize.BODY,96,theme.surface(),-2);
+        return row.finish();
+    }
+
+    private void submitBottom(LayoutRow row, Layout<?> layout, int height, boolean standard, Theme theme) {
+        if (layout.contentFill() && !standard) {
+            int end = height+38;
+            var style = layout.parts().style(theme,LayoutPart.PLATE,layout.partState());
+            new PlatePaint(this,style,theme,end+22*extraRows,end-5,extraRows==0 ? end+4 : end,end-14,row).paint();
+        } else if (standard) {
+            band(row,-150,150,9,4,layout.controlTheme().background());
+            band(row,-150,150,13,1,layout.controlTheme().border());
+        }
+    }
+
+    private void submitFace(LayoutRow row, BuildScope scope, Node<?> custom, int fill) {
         if (custom != null) {
             band(row,-54,54,-6,16,fill);
             // Rows -6 through 8 belong to the face. Padding begins at row 9.
@@ -353,32 +372,7 @@ public final class LayoutRenderer {
             row.put(0,face(face,scope,108,15,FormPart.SUBMIT),0);
         } else {
             var tile = sprites.tile("leave/0",0);
-            row.paint(-2*tile.width(),tile,TextColor.color(theme.accent()));
-        }
-        if (layout.contentFill() && !standard) {
-            int end = height+38;
-            var style = layout.parts().style(theme,LayoutPart.PLATE,layout.partState());
-            new PlatePaint(this,style,theme,end+22*extraRows,end-5,extraRows==0 ? end+4 : end,end-14,row).paint();
-        }
-        if (standard) {
-            band(row,-150,150,9,4,fill);
-            band(row,-150,150,13,1,edge);
-        }
-        if (custom == null)
-            centered(row,scope.resolve().apply(root.form().submit()),scope,FontSize.BODY,96,theme.surface(),-2);
-        return row.finish();
-    }
-
-    private void submitSides(LayoutRow row, int edge, int fill) {
-        for (int side : new int[]{-1,1}) {
-            int x = side == -1 ? -154 : 153;
-            band(row,x,x+1,-6,16,edge);
-            band(row,side == -1 ? -153 : 54,side == -1 ? -54 : 153,-6,16,fill);
-            x = side == -1 ? -153 : 152;
-            band(row,x,x+1,10,2,edge);
-            x = side == -1 ? -152 : 150;
-            band(row,x,x+2,10,2,fill);
-            band(row,x,x+2,12,1,edge);
+            row.paint(-2*tile.width(),tile,TextColor.color(scope.theme().accent()));
         }
     }
 

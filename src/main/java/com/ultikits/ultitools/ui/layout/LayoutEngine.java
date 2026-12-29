@@ -424,6 +424,10 @@ final class LayoutEngine<A> {
         if (weights != 0) {
             main += distribute(nodes, parts, row, limit - main, weights, w, h, path);
         }
+        return alignChildren(flow, parts, row, main);
+    }
+
+    private Tile alignChildren(Node.Flow<A> flow, Tile[] parts, boolean row, int main) {
         int cross = 0;
         boolean alignLines = false;
         for (Tile part : parts) {

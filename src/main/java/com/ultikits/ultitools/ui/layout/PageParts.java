@@ -125,9 +125,9 @@ public final class PageParts<A, P extends Enum<P> & Part<S>, S> {
         return key == LayoutPart.LEAVE || key == FormPart.SUBMIT;
     }
 
-    public Node<A> button(BuildScope scope, P part, S state, Style style, Node<A> content, Text name) {
+    public Node<A> button(BuildScope scope, P part, S state, Style style, Node<A> original, Text name) {
         var theme = scope.theme();
-        var original = content;
+        var content = original;
         var control = buttonState(name);
         if (theme.has(ButtonPart.LABEL)) {
             var type = theme.partStyle(ButtonPart.LABEL,Style.builder(),control).build();

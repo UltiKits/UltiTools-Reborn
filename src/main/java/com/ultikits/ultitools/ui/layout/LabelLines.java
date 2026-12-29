@@ -9,6 +9,9 @@ import org.jetbrains.annotations.Nullable;
 import static com.ultikits.ultitools.ui.layout.LayoutChecks.fit;
 
 record LabelLines(Node.Label<?> label, BuildScope scope, String path, int limit, int height, StyledText text, @Nullable Integer maxLines) {
+    // Pixel limits alone never stop a string of zero-width characters.
+    private static final int MAX_CLUSTERS = 1024;
+
     record Line(List<DrawCommand.Run> runs, int width, @Nullable Component original) {}
 
     private List<DrawCommand.Run> runs(int start, int end, boolean ellipsis) {
@@ -94,9 +97,6 @@ record LabelLines(Node.Label<?> label, BuildScope scope, String path, int limit,
         return previous > start && (type == Character.OTHER_PUNCTUATION || type == Character.END_PUNCTUATION)
                 ? previous : end;
     }
-
-    // Pixel limits alone never stop a string of zero-width characters.
-    private static final int MAX_CLUSTERS = 1024;
 
     private int prefix(BreakIterator chars, int offset, int start, boolean ellipsis) {
         var cursor = scope.measure().cursor(label.size());

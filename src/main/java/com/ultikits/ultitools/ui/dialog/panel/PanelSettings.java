@@ -37,6 +37,11 @@ record PanelSettings(String mode, @Nullable String url, PanelTheme theme, boolea
                 warn.accept("Invalid " + key + ". Using off.");
                 return new Pack("off", null);
             }
+            return resolve(config, version, controls, warn, mode);
+        }
+
+        private static Pack resolve(ConfigurationSection config, String version, boolean controls,
+                                    Consumer<String> warn, String mode) {
             String urlKey = controls ? "dialog-panel.controls-url" : "dialog-panel.url";
             String official = controls ? ControlDelivery.URL : RELEASE + PanelPack.FILE_NAME;
             String address = config.getString(urlKey, "");

@@ -9,6 +9,7 @@ import com.ultikits.ultitools.ui.layout.*;
 import java.util.*;
 import java.util.function.Function;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 
@@ -25,6 +26,8 @@ final class WindowParts {
     private final LayoutPart.State page;
     private final BuildScope scope;
     private final Style plate;
+
+    private int headingWidth;
 
     WindowParts(PanelLayout panel, DialogModel model, BuildScope viewer, boolean form) {
         this.panel = panel;
@@ -70,14 +73,18 @@ final class WindowParts {
         int half = flat ? (headingWidth+1)/2 : 128;
         int offset = half + 15 - PanelPack.WIDTH/2 + 1;
         var result = Component.text().append(panel.space(offset));
+        appendPlate(result);
+        result.append(panel.space(-offset));
+        if (!flat) result.append(panel.space(half));
+        return result.append(heading).append(panel.space(flat ? headingWidth%2 : half)).build();
+    }
+
+    private void appendPlate(TextComponent.Builder result) {
         if (plate.fill()!=null) result.append(panel.decoration("sheet","panel").color(TextColor.color(plate.fill())));
         if (plate.border()!=null && plate.borderWidth()>0)
             result.append(panel.decoration("frame","border").color(TextColor.color(plate.border())));
         if (!plate.equals(Style.builder().fill(plate.fill()).border(plate.border()).build()))
             result.append(panel.space(162),renderer.windowPlate(plate,scope.theme()),panel.space(-162));
-        result.append(panel.space(-offset));
-        if (!flat) result.append(panel.space(half));
-        return result.append(heading).append(panel.space(flat ? headingWidth%2 : half)).build();
     }
 
     private Node<Void> withIcon(UiIcon icon, Node<Void> content) {
@@ -102,18 +109,27 @@ final class WindowParts {
         var row = Node.align(START,CENTER,Node.row(5,stripe,Node.fill(content)));
         var face = BUTTON.node(local,ButtonPart.BODY,state,frame,row);
         if (leave) face = PAGE.node(local,LayoutPart.LEAVE,page,Style.builder().build(),face);
-        boolean flat = face instanceof Node.Box<Void> box && box.child()==row && box.style().equals(frame)
-                && simpleLabel(text) && frame.fill()!=null && frame.equals(buttonStyle(width,frame.textColor(),frame.fill()).build());
+        boolean flat = flatButton(face,row,frame,text,width);
         var value = slot(face,width,flat ? commands -> flatRow(commands,cols) : null);
-        if (!leave || plate.border()==null || plate.borderWidth()==0) return value;
+        return leave ? footer(value) : value;
+    }
+
+    private Component footer(Component value) {
+        if (plate.border()==null || plate.borderWidth()==0) return value;
         return panel.decoration("footer","border").color(TextColor.color(plate.border())).append(value);
+    }
+
+    private static boolean flatButton(Node<Void> face, Node<Void> row, Style frame, Node<Void> text, int width) {
+        return face instanceof Node.Box<Void> box && box.child()==row && box.style().equals(frame)
+                && simpleLabel(text) && frame.fill()!=null && frame.equals(buttonStyle(width,frame.textColor(),frame.fill()).build());
     }
 
     private static Style.Builder buttonStyle(int width, Integer ink, int fill) {
         return Style.builder().width(width).height(20).paddingLeft(1).paddingRight(8).textColor(ink).fill(fill);
     }
 
-    private static boolean simpleLabel(Node<Void> node) {
+    private static boolean simpleLabel(Node<Void> content) {
+        var node = content;
         if (node instanceof Node.Box<Void> box && box.style().equals(Style.builder().textColor(box.style().textColor())
                 .bold(box.style().bold()).build())) node = box.child();
         return node instanceof Node.Label<Void> label && (label.size()==null || label.size()==FontSize.BODY);
@@ -124,8 +140,6 @@ final class WindowParts {
         if (!renderer.takeClippedLabels().isEmpty()) throw new IllegalArgumentException("window part does not fit");
         return result;
     }
-
-    private int headingWidth;
 
     /** Encode measured commands with the native font and the pack's fixed-size button tiles. */
     private Component flatRow(List<DrawCommand> commands, int cols) {

@@ -130,13 +130,14 @@ public final class FormPage<A> implements UiComponent<A> {
         Style style = faceStyle(index,part,state);
         var source = local != null && local.renders(part) ? local : parts;
         if (part == FormPart.SUBMIT) return source.button(scope,part,state,style,content,form.submit());
+        return source.node(scope,part,state,style,faceContent(scope,index,part,state,style,content));
+    }
+
+    private Node<A> faceContent(BuildScope scope, int index, FormPart part, State state, Style style, Node<A> content) {
         if (part == FormPart.TOGGLE && scope.theme().styles(TogglePart.class))
-            content = themedToggle(scope,index,state,content);
-        if (part == FormPart.CHOICE || part == FormPart.TOGGLE)
-            return source.node(scope,part,state,style,content);
-        var body = part == FormPart.LABEL ? content : Node.align(
-                Objects.requireNonNullElse(style.textAlign(),Node.Alignment.CENTER),Node.Alignment.CENTER,content);
-        return source.node(scope,part,state,style,body);
+            return themedToggle(scope,index,state,content);
+        if (part == FormPart.CHOICE || part == FormPart.TOGGLE || part == FormPart.LABEL) return content;
+        return Node.align(Objects.requireNonNullElse(style.textAlign(),Node.Alignment.CENTER),Node.Alignment.CENTER,content);
     }
 
     private static State optionState(FormInput<?> field, int option) {

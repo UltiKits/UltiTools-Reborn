@@ -22,11 +22,12 @@ import org.jetbrains.annotations.ApiStatus;
  */
 @ApiStatus.Experimental
 public final class TestDialogs {
+    private final Map<UUID, Frame> frames = new ConcurrentHashMap<>();
+
     /** @since 7.15.0 */
     @ApiStatus.Internal @ApiStatus.Experimental
     public TestDialogs() {}
 
-    private final Map<UUID, Frame> frames = new ConcurrentHashMap<>();
     private record Frame(DialogTicket ticket, UiIntent<?> content, DialogModel model, TestLayout<?> layout, String title, boolean noTitle) {}
     private static String plain(Component text) { return PlainTextComponentSerializer.plainText().serialize(text); }
 
@@ -169,12 +170,13 @@ public final class TestDialogs {
             wire.put(input.key(), field instanceof ChoiceInput<?> choice
                     ? Integer.toString(index(choice.options(), value)) : value);
         }
-        frame.ticket.accept(role, new DialogResponseView() {
+        var response = new DialogResponseView() {
             @Override public BinaryTagHolder payload() { throw new UnsupportedOperationException(); }
             @Override public String getText(String key) { return (String) wire.get(key); }
             @Override public Boolean getBoolean(String key) { return (Boolean) wire.get(key); }
             @Override public Float getFloat(String key) { return ((Double) wire.get(key)).floatValue(); }
-        }, player);
+        };
+        frame.ticket.accept(role, response, player);
     }
 
     /** Immutable semantic snapshot.

@@ -13,11 +13,12 @@ import org.jetbrains.annotations.ApiStatus;
 @ApiStatus.Internal
 public final class ControlSkin {
     private static final String FONT = LayoutSprites.BASE + "fc";
+    private final LayoutRow row = new LayoutRow(LayoutSprites.INSTANCE, 0, false);
+    private final Theme theme;
+
     static int valueBackground(Theme theme) {
         return theme.text() == Theme.DARK.text() ? 0x243651 : theme.text();
     }
-    private final LayoutRow row = new LayoutRow(LayoutSprites.INSTANCE, 0, false);
-    private final Theme theme;
 
     public ControlSkin(Theme theme) { this.theme = theme; }
 

@@ -178,7 +178,7 @@ class PanelDeliveryTest {
 
     private void assertPage(PanelDelivery panels) {
         var viewer = player();
-        when(viewer.locale()).thenReturn(java.util.Locale.US);
+        when(viewer.locale()).thenReturn(Locale.US);
         var session = mock(UiSession.class);
         when(session.viewer()).thenReturn(viewer);
         var messages = mock(Messages.class);

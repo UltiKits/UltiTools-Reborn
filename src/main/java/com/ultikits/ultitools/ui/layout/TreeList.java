@@ -23,12 +23,6 @@ import org.jetbrains.annotations.Nullable;
  * @since 7.15.0 */
 @ApiStatus.Experimental
 public final class TreeList<A> extends DataComponent<A, TreeListPart, TreeList.Entry<?>, TreeList<A>> {
-    // Entries are immutable and only produce actions.
-    @SuppressWarnings("unchecked")
-    private static <A> List<Entry<A>> snapshot(List<? extends Entry<? extends A>> entries) {
-        return (List<Entry<A>>) (List<?>) List.copyOf(entries);
-    }
-
     private final List<Entry<A>> roots;
     private final int rowsPerPage;
     private final List<Row<A>> rows;
@@ -36,6 +30,12 @@ public final class TreeList<A> extends DataComponent<A, TreeListPart, TreeList.E
     private final String selected;
     private final int page;
     private final int pageCount;
+
+    // Entries are immutable and only produce actions.
+    @SuppressWarnings("unchecked")
+    private static <A> List<Entry<A>> snapshot(List<? extends Entry<? extends A>> entries) {
+        return (List<Entry<A>>) (List<?>) List.copyOf(entries);
+    }
 
     /** IDs must be unique throughout the tree. A null action disables this row.
      * @since 7.15.0 */
