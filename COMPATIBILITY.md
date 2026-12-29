@@ -942,16 +942,27 @@ Earlier versions had no image registration. Existing plugins and server owners n
 
 As of 7.15.0, eligible players who load the framework pack can receive up to eight additional
 image packs (16,000,000 bytes total) in one optional request. This adds a client resource reload.
+Downloads are selected by case-sensitive owner name, ignoring the `module:` or `plugin:` prefix.
+The full key breaks ties. Merged sources use neither download slots nor download bytes.
 Clients connect directly to the download sites chosen by module and connected plugin authors.
 Server owners can block a source with `dialog-panel.images.disabled` or copy its generated
 `assets/uti_…` directory into their own pack and list it in `dialog-panel.images.merged`.
-Use the exact logged key, such as `module:Harbor` or `plugin:Harbor`. Disabled wins.
+Copy the exact logged key, including spaces and case, e.g. `"module:Star Bay"` or `"plugin:Harbor"`.
+Disabled wins. At the end of startup and on each settings reload, the server warns once per
+unmatched key. A typo leaves the intended source unchanged. Invalid lists disable all images
+and produce a warning on every reload.
 Global merged mode sends nothing. Copy `assets/ultitools` as well and list each merged owner.
 Reload settings and reconnect for new downloads. Both kinds of author can use
 `backgroundImage("bay")` with `dialog-images/background/bay.png`. Backgrounds render
 at triple scale, centered at the top. Keep essential text and controls in the layout.
-A failed pack leaves its placeholder. Discarded companions are retried once after a failure.
-Three distinct consecutive download failures pause that source until restart or a source change.
+A failed pack leaves its placeholder. The same player can try again on reconnect. Failures
+from three distinct players without an intervening success pause downloads for that source
+until restart or a source change. Repeated failures from one player count once.
+
+As of 7.15.0, the client can discard every pending pack when a download fails, including packs sent by
+other plugins at the same time. Active packs stay loaded. UltiTools retries discarded companions
+once when its own image batch reports a failure. If only another plugin's download fails,
+discarded images wait for reconnect. Stagger downloads or merge the assets to avoid overlap.
 
 As of 7.15.0, module authors and external plugin developers can return a `Layout`
 from a `UiPage` view. Earlier versions only offered ordinary dialog pages.

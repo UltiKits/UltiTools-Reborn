@@ -29,6 +29,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerResourcePackStatusEvent;
+import org.bukkit.event.server.ServerLoadEvent;
 import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
@@ -55,6 +56,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     private PanelSettings settings;
     private PanelPresenter panel;
     private boolean used;
+    private boolean started;
     private int downloadFailures;
     private int drawFailures;
 
@@ -93,7 +95,8 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
                     });
             PanelPresenter nextPanel = renderer.apply(next.theme());
             boolean changed = settings == null || !settings.mode().equals(next.mode()) || !Objects.equals(settings.url(), next.url());
-            images.reload(config, next, changed, this::once);
+            images.reload(config, next, changed, warn);
+            if (started) images.checkKeys(warn);
             if (changed) {
                 connections.replaceAll((player, state) -> State.STOPPED);
                 failedDownloads.clear();
@@ -109,8 +112,21 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
         }
     }
 
+    // Owners register during enable, after the initial configuration read.
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void serverLoaded(ServerLoadEvent event) {
+        checkStartupKeys();
+    }
+
+    private void checkStartupKeys() {
+        if (started) return;
+        started = true;
+        images.checkKeys(warn);
+    }
+
     @EventHandler(priority = EventPriority.LOWEST)
     public void join(PlayerJoinEvent event) {
+        checkStartupKeys();
         connections.putIfAbsent(event.getPlayer(), used && canOffer() ? State.CANDIDATE : State.STOPPED);
     }
 

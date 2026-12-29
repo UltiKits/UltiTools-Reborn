@@ -20,6 +20,7 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.event.player.*;
 import org.bukkit.event.player.PlayerResourcePackStatusEvent.Status;
+import org.bukkit.event.server.ServerLoadEvent;
 import org.bukkit.plugin.PluginManager;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
@@ -162,11 +163,11 @@ class ImageDeliveryTest {
         report(old, b.id, SUCCESSFULLY_LOADED);
         assertThat(images.available(p, second)).isNull();
         assertThat(batch(old, 1)).hasSize(2);
-        assertThat(batch(p, 1)).containsExactly(b.id);
+        assertThat(batch(p, 1)).containsExactly(a.id, b.id);
         report(p, b.id, DECLINED);
         report(p, b.id, SUCCESSFULLY_LOADED);
         assertThat(images.available(p, second)).isNull();
-        assertThat(batch(p, 1)).hasSize(1);
+        assertThat(batch(p, 1)).hasSize(2);
     }
 
     @Test void mergedDisabledMalformedAndReload() {
@@ -207,18 +208,107 @@ class ImageDeliveryTest {
         assertThat(images.available(p, first)).isNull();
     }
 
-    @Test void aPausedSourceDoesNotAdmitANinthPackOnAnExistingConnection() throws Exception {
+    @Test void mergedSourcesUseNeitherSlotsNorDownloadBytes() throws Exception {
+        var merged = new LinkedHashMap<Object, ImageRegistry.Entry>();
+        for (int i = 0; i < 9; i++) {
+            Object owner = new Object();
+            var item = register(owner, "module:A" + i);
+            item.bytes = 2_000_000;
+            merged.put(owner, item);
+        }
         for (int i = 0; i < 6; i++) register(new Object(), "plugin:y" + i);
-        Object extra = new Object();
-        var ninth = register(extra, "plugin:z");
-        config.set("dialog-panel.images.merged", List.of(ninth.key));
+        config.set("dialog-panel.images.merged", merged.values().stream().map(e -> e.key).toList());
         panels.reload(config);
         var p = loaded();
-        assertThat(batch(p, 1)).hasSize(8);
-        assertThat(images.available(p, extra)).isNull();
-        for (int i = 0; i < 3; i++) report(loaded(), a.id, FAILED_DOWNLOAD);
-        assertThat(images.available(p, extra)).isNull();
-        assertThat(images.available(loaded(), extra)).isSameAs(ninth);
+        assertThat(batch(p, 1)).hasSize(8).contains(a.id, b.id);
+        merged.forEach((owner, item) -> assertThat(images.available(p, owner)).isSameAs(item));
+        config.set("dialog-panel.mode", "merged");
+        panels.reload(config);
+        var next = join(UUID.randomUUID());
+        merged.forEach((owner, item) -> assertThat(images.available(next, owner)).isSameAs(item));
+        assertThat(warnings).isEmpty();
+    }
+
+    @Test void mergedSourcesStillRequireOneGeneratedPackPerKey() throws Exception {
+        var duplicate = new Object();
+        register(duplicate, a.key);
+        var empty = new Object();
+        images.registry.bind(empty, "plugin:Empty", PluginCodeSource.fromPath(dir), () -> dir, (level, text) -> {});
+        config.set("dialog-panel.images.merged", List.of(a.key, "plugin:Empty"));
+        panels.reload(config);
+        var p = loaded();
+        assertThat(images.available(p, first)).isNull();
+        assertThat(images.available(p, empty)).isNull();
+        assertThat(batch(p, 1)).containsExactly(b.id);
+        images.registry.remove(duplicate);
+        assertThat(images.available(p, first)).isSameAs(a);
+    }
+
+    @Test void exactSpacedNamesCanBeDisabledAndMerged() throws Exception {
+        var owner = new Object();
+        var item = register(owner, "module:Star Bay");
+        config.set("dialog-panel.images.disabled", List.of(item.key));
+        panels.reload(config);
+        assertThat(batch(loaded(), 1)).containsExactly(a.id, b.id);
+        config.set("dialog-panel.images.disabled", List.of());
+        config.set("dialog-panel.images.merged", List.of(item.key));
+        panels.reload(config);
+        var p = loaded();
+        assertThat(batch(p, 1)).containsExactly(a.id, b.id);
+        assertThat(images.available(p, owner)).isSameAs(item);
+        assertThat(warnings).isEmpty();
+    }
+
+    @Test void checkBothListsAfterStartupRegistrationAndOncePerReload() throws Exception {
+        config.set("dialog-panel.images.disabled", List.of("module:harbor", "plugin:Late"));
+        config.set("dialog-panel.images.merged", List.of("module:harbor", "plugin:Other"));
+        panels.reload(config);
+        register(new Object(), "plugin:Late");
+        assertThat(warnings).isEmpty();
+        panels.serverLoaded(mock(ServerLoadEvent.class));
+        assertThat(warnings).hasSize(2);
+        loaded();
+        loaded();
+        assertThat(warnings).hasSize(2).anyMatch(s -> s.contains("module:harbor"))
+                .anyMatch(s -> s.contains("plugin:Other"));
+        warnings.clear();
+        panels.reload(config);
+        assertThat(warnings).hasSize(2);
+    }
+
+    @Test void invalidSettingsAreReportedOnEveryReload() {
+        config.set("dialog-panel.images.disabled", List.of("module:  "));
+        for (int i = 0; i < 2; i++) {
+            warnings.clear();
+            panels.reload(config);
+            assertThat(warnings).singleElement().asString().contains("Invalid dialog-panel.images");
+            verify(loaded(), never()).sendResourcePacks(any(ResourcePackRequest.class));
+        }
+    }
+
+    @Test void repeatedFailuresFromOnePlayerDoNotPauseTheSource() {
+        var id = UUID.randomUUID();
+        for (int i = 0; i < 4; i++) {
+            var p = join(id);
+            report(p, PanelPack.ID, SUCCESSFULLY_LOADED);
+            report(p, a.id, FAILED_DOWNLOAD);
+            report(p, PanelPack.ID, SUCCESSFULLY_LOADED);
+            assertThat(batch(p, 1)).containsExactly(a.id, b.id);
+            panels.quit(new PlayerQuitEvent(p, Component.empty()));
+        }
+        report(loaded(), a.id, FAILED_DOWNLOAD);
+        var third = loaded();
+        assertThat(batch(third, 1)).contains(a.id);
+        report(third, a.id, FAILED_DOWNLOAD);
+        assertThat(batch(loaded(), 1)).containsExactly(b.id);
+    }
+
+    @Test void downloadsSortByNameAcrossBothOwnerKinds() throws Exception {
+        for (int i = 7; i >= 0; i--) register(new Object(), "module:z" + i);
+        var early = register(new Object(), "plugin:A");
+        var ids = batch(loaded(), 1);
+        assertThat(ids).hasSize(8).startsWith(early.id, a.id, b.id);
+        assertThat(batch(loaded(), 1)).isEqualTo(ids);
     }
 
     @Test void sourceRemovalWhileWaitingStillLetsTheOtherOwnerRecover() {

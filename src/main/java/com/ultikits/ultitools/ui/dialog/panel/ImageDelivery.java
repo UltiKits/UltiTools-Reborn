@@ -12,6 +12,8 @@ import org.bukkit.event.player.PlayerResourcePackStatusEvent.Status;
 
 /** One optional batch per connection, after the framework pack has actually loaded. */
 final class ImageDelivery {
+    private static final Comparator<String> OWNER_ORDER = Comparator
+            .comparing((String key) -> key.substring(key.indexOf(':') + 1)).thenComparing(Comparator.naturalOrder());
     final ImageRegistry registry = new ImageRegistry();
     private final Map<Player, Batch> connections = new IdentityHashMap<>();
     private final Map<Entry, Set<UUID>> failures = new IdentityHashMap<>();
@@ -34,6 +36,7 @@ final class ImageDelivery {
             enabled = send || next.mode().equals("merged");
         } catch (IllegalArgumentException invalid) {
             warn.accept("Invalid dialog-panel.images. Use lists of module:Name or plugin:Name. Images disabled.");
+            disabled = merged = Set.of();
             enabled = send = false;
         }
         if (reset || !enabled) clear();
@@ -43,13 +46,26 @@ final class ImageDelivery {
         }
     }
 
+    void checkKeys(Consumer<String> warn) {
+        var unknown = new TreeSet<>(disabled);
+        unknown.addAll(merged);
+        for (var entry : registry.entries.values()) if (entry.namespace != null) unknown.remove(entry.key);
+        for (String key : unknown) {
+            warn.accept("No registered dialog images for " + key + ". Check the exact owner name in dialog-panel.images.");
+        }
+    }
+
     private static Set<String> keys(ConfigurationSection config, String path) {
         Object value = config.get(path);
         if (value == null) return Set.of();
         if (!(value instanceof List<?> list)) throw new IllegalArgumentException();
         var result = new HashSet<String>();
         for (Object item : list) {
-            if (!(item instanceof String key) || !key.matches("(module|plugin):\\S+")) throw new IllegalArgumentException();
+            if (!(item instanceof String key) || !(key.startsWith("module:") || key.startsWith("plugin:")))
+                throw new IllegalArgumentException();
+            String name = key.substring(key.indexOf(':') + 1);
+            if (name.isBlank() || !name.equals(name.strip()) || name.chars().anyMatch(Character::isISOControl))
+                throw new IllegalArgumentException();
             result.add(key);
         }
         return result;
@@ -67,18 +83,16 @@ final class ImageDelivery {
     void clear() { connections.clear(); failures.clear(); }
     void quit(Player p) { connections.remove(p); }
 
-    private boolean eligible(Entry entry, Player p) {
-        if (entry.namespace == null || disabled.contains(entry.key)) return false;
-        if (merged.contains(entry.key)) return true;
-        var failed = failures.getOrDefault(entry, Set.of());
-        return send && entry.uri != null && failed.size() < 3 && !failed.contains(p.getUniqueId());
+    private boolean eligible(Entry entry) {
+        return send && entry.uri != null && !disabled.contains(entry.key) && !merged.contains(entry.key)
+                && failures.getOrDefault(entry, Set.of()).size() < 3;
     }
 
-    private List<Entry> selected(Player p) {
-        var candidates = new TreeMap<String, Entry>();
+    private List<Entry> selected() {
+        var candidates = new TreeMap<String, Entry>(OWNER_ORDER);
         var conflicts = new HashSet<String>();
         for (var entry : registry.entries.values()) {
-            if (eligible(entry, p) && candidates.putIfAbsent(entry.key, entry) != null) conflicts.add(entry.key);
+            if (eligible(entry) && candidates.putIfAbsent(entry.key, entry) != null) conflicts.add(entry.key);
         }
         var chosen = new ArrayList<Entry>();
         int total = 0;
@@ -96,11 +110,17 @@ final class ImageDelivery {
     Entry available(Player p, Object owner) {
         Entry entry = registry.entries.get(owner);
         if (!enabled || entry == null || disabled.contains(entry.key)) return null;
-        var batch = connections.get(p);
         if (merged.contains(entry.key)) {
-            boolean admitted = batch == null ? selected(p).contains(entry) : batch.admitted.contains(entry.id);
-            return admitted ? entry : null;
+            if (entry.namespace == null) return null;
+            for (var other : registry.entries.values()) {
+                if (other != entry && other.namespace != null && other.key.equals(entry.key)) {
+                    entry.once("Multiple active registrations. Images paused.");
+                    return null;
+                }
+            }
+            return entry;
         }
+        var batch = connections.get(p);
         return batch != null && batch.loaded.contains(entry) ? entry : null;
     }
 
@@ -108,9 +128,7 @@ final class ImageDelivery {
         if (!send || !p.isOnline() || connections.containsKey(p)) return;
         var batch = new Batch();
         connections.put(p, batch);
-        var entries = selected(p);
-        entries.forEach(e -> batch.admitted.add(e.id));
-        batch.submit(p, entries);
+        batch.submit(p, selected());
     }
 
     void status(PlayerResourcePackStatusEvent event) {
@@ -119,7 +137,6 @@ final class ImageDelivery {
     }
 
     private final class Batch {
-        final Set<UUID> admitted = new HashSet<>();
         final Map<UUID, Entry> pending = new LinkedHashMap<>();
         final Set<Entry> loaded = new HashSet<>();
         final List<Entry> discarded = new ArrayList<>();
@@ -134,7 +151,7 @@ final class ImageDelivery {
                 var existing = server.getServerResourcePack();
                 if (server.isResourcePackRequired() || !p.isOnline()) return;
                 for (var entry : entries) {
-                    if (merged.contains(entry.key) || !eligible(entry, p)) continue;
+                    if (!eligible(entry)) continue;
                     if (entry.id.equals(PanelPack.ID) || (existing != null && entry.id.equals(existing.getId()))) {
                         entry.once("Image pack ID already in use. Merge this pack instead.");
                     } else pending.put(entry.id, entry);
@@ -159,7 +176,7 @@ final class ImageDelivery {
             recordStatus(p, pending.remove(id), status);
             if (!pending.isEmpty() || !failed || declined || retried || discarded.isEmpty()) return;
             retried = true;
-            discarded.sort(Comparator.comparing(e -> e.key));
+            discarded.sort(Comparator.comparing(e -> e.key, OWNER_ORDER));
             submit(p, discarded);
         }
 
