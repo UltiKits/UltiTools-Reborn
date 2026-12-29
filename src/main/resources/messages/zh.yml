@@ -39,6 +39,13 @@ command:
     entry: "<yellow><usage>"
     entry_described: "<yellow><usage> <gray>- <description>"
 ui:
+  previous_page: "上一页"
+  next_page: "下一页"
+  selected: "已选"
+  unselected: "未选"
+  page: "页"
+  switch_on: "开"
+  switch_off: "关"
   ok: "确定"
   "yes": "是"
   "no": "否"

@@ -988,6 +988,15 @@ Server owners need no new setting. Above 160 KiB of component JSON the server wa
 once per owner. Above 256 KiB or if the drawing cannot be rendered safely, the
 session uses the plain page. An oversized component is still a layout error.
 
+As of 7.15.0, module authors and connected external plugins can opt into experimental
+`ui.layout.Controls` for tabs, pagination, steppers, discrete quantity bars, switches,
+checkboxes and radio choices. Pass the current value from page state and map available
+values to actions. A null action factory disables the whole control. Selected choices
+and steps outside the bounds have no action. Page numbers clamp to the available
+range starting at one, with at least one page. Choice indices start at zero. Radio
+also accepts -1 for no selection. Invalid indices and out-of-range quantities throw
+`IllegalArgumentException`.
+
 As of 7.15.0, module authors and external plugin developers can compose a dialog page
 with the experimental `Layout` and `Node` types. Earlier versions had no pixel layout API.
 The content area is 288 by 162 pixels. A single-line panel title and gap use 14 pixels,
