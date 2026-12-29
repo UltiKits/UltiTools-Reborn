@@ -63,10 +63,10 @@ public final class PaperDialogPresenter implements DialogPresenter {
     private void showNative(Player viewer, DialogModel model, DialogTicket ticket, Component title, boolean packed) {
         DialogBase base = base(title, model.escapeCloses(), ticket)
                 .body(body(model).stream().map(line -> packed ? DialogBody.plainMessage(line, 300) : DialogBody.plainMessage(line)).toList())
-                .inputs(model.inputs().stream().map(field -> input(field, packed)).toList())
+                .inputs(model.inputs().stream().map(field -> input(field, packed, packed && model.kind()==DialogModel.Kind.MULTI_ACTION)).toList())
                 .build();
         if (packed && model.kind() == DialogModel.Kind.MULTI_ACTION) {
-            var type = DialogType.multiAction(List.of(formButton(model.buttons().getFirst(), ticket)))
+            var type = DialogType.multiAction(model.buttons().stream().map(b -> formButton(b, ticket)).toList())
                     .columns(1).exitAction(formButton(model.exit(), ticket)).build();
             viewer.showDialog(Dialog.create(builder -> builder.empty().base(base).type(type)));
             return;
@@ -113,7 +113,7 @@ public final class PaperDialogPresenter implements DialogPresenter {
     }
 
     private static ActionButton formButton(DialogModel.Button button, DialogTicket ticket) {
-        return panelButton(new PanelLayout.Action(button.label(), button.tooltip(), button.role(), 108), ticket);
+        return panelButton(new PanelLayout.Action(button.label(), button.tooltip(), button.role(), button.role() instanceof ButtonRole.Control ? FormPageInputs.WIDTH : 108), ticket);
     }
 
     private static ActionButton panelButton(PanelLayout.Action action, DialogTicket ticket) {
@@ -124,7 +124,7 @@ public final class PaperDialogPresenter implements DialogPresenter {
 
     private static DialogAction click(ButtonRole role, DialogTicket ticket) {
         // Paper counts even ignored clicks. The ticket claims only the first eligible answer.
-        int uses = ticket.guardsAnswers() && !(role instanceof ButtonRole.Cancel) ? ClickCallback.UNLIMITED_USES : 1;
+        int uses = role instanceof ButtonRole.Control || ticket.guardsAnswers() && !(role instanceof ButtonRole.Cancel) ? ClickCallback.UNLIMITED_USES : 1;
         return DialogAction.customClick((response, audience) -> ticket.accept(role, response, audience),
                 ClickCallback.Options.builder().uses(uses).lifetime(Duration.ofHours(12)).build());
     }
@@ -174,7 +174,7 @@ public final class PaperDialogPresenter implements DialogPresenter {
         return builder.build();
     }
 
-    private static DialogInput input(DialogModel.Input input, boolean packed) {
+    private static DialogInput input(DialogModel.Input input, boolean packed, boolean panel) {
         return switch (input) {
             case DialogModel.Text text -> text(text, packed);
             case DialogModel.Toggle toggle -> DialogInput.bool(toggle.key(), toggle.label()).initial(toggle.initial()).build();
@@ -182,13 +182,15 @@ public final class PaperDialogPresenter implements DialogPresenter {
                 var builder = DialogInput.singleOption(single.key(), single.label(), single.options().stream()
                     .map(option -> SingleOptionDialogInput.OptionEntry.create(option.id(),
                             label(option.display(), option.detail()), option.initial())).toList());
+                if (panel) builder.labelVisible(false);
                 if (packed) builder.width(FormPageInputs.WIDTH);
                 yield builder.build();
             }
             case DialogModel.Range range -> {
                 var builder = DialogInput.numberRange(range.key(), range.label(), range.start(), range.end())
                     .step(range.step()).initial(range.initial());
-                if (packed) builder.width(FormPageInputs.WIDTH);
+                if (panel) builder.width(range.panelWidth()).labelFormat("%2$s%1$s");
+                else if (packed) builder.width(FormPageInputs.WIDTH);
                 yield builder.build();
             }
             default -> throw new IllegalArgumentException("Unsupported dialog input");
@@ -198,7 +200,7 @@ public final class PaperDialogPresenter implements DialogPresenter {
     private static TextDialogInput text(DialogModel.Text text, boolean packed) {
         TextDialogInput.Builder builder = DialogInput.text(text.key(), text.label())
                 .initial(text.initial()).maxLength(text.maxLength());
-        if (packed) builder.width(FormPageInputs.WIDTH).labelVisible(true);
+        if (packed) builder.width(text.panelWidth()).labelVisible(true);
         if (text.maxLines() > 1) {
             builder.multiline(TextDialogInput.MultilineOptions.create(text.maxLines(), boxHeight(text)));
         }

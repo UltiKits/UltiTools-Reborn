@@ -12,6 +12,7 @@ final class LayoutPaint {
     private final LayoutRow[] rows;
     private final LayoutSprites sprites;
     private final int shift;
+    private final boolean nativeLabel;
     private final int[][] ceiling = new int[CONTENT_HEIGHT+1][CONTENT_WIDTH+1];
     private final BitSet opaque = new BitSet((CONTENT_WIDTH+1)*(CONTENT_HEIGHT+1));
     private final List<Ink> ink = new ArrayList<>();
@@ -22,6 +23,11 @@ final class LayoutPaint {
     private record Ink(Rect bounds, int row) {}
 
     LayoutPaint(LayoutRow[] rows, LayoutSprites sprites, int shift) {
+        this(rows,sprites,shift,false);
+    }
+
+    LayoutPaint(LayoutRow[] rows, LayoutSprites sprites, int shift, boolean nativeLabel) {
+        this.nativeLabel = nativeLabel;
         this.rows = rows;
         this.sprites = sprites;
         this.shift = shift;
@@ -215,7 +221,7 @@ final class LayoutPaint {
         for (var earlier : ink) if (intersects(earlier.bounds,r)) first = Math.max(first,earlier.row);
         int last = Math.min(rows.length-1,latest(r));
         int row = Math.min(last,Math.max(first,r.y()/9));
-        int dy = r.y()-9*row;
+        int dy = r.y()-(nativeLabel ? 6 : 9*row);
         int w = r.width();
         int h = r.height();
         boolean conflict = first>last || dy < -9;

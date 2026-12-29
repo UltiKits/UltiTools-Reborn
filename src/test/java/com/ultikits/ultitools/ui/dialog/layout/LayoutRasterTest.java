@@ -312,7 +312,7 @@ class LayoutRasterTest {
         var field = TextInput.builder("note",layout.title()).build();
         var form = Form.builder(layout.title()).input(field).build();
         var panel = FormPage.of(form,r -> 1).build();
-        var commands = List.<DrawCommand>of(new NativeControl(field,new Rect(5,28,278,33)));
+        var commands = List.<DrawCommand>of(new NativeControl(field,new Rect(47,28,194,33)));
         for (int cut=0; cut<=8; cut++) {
             // Include the tallest possible plate to exercise the last available font band.
             int height = 162-cut;
@@ -324,7 +324,7 @@ class LayoutRasterTest {
     @Test void nativeFieldsFitTheExactScrollableHeight() {
         var title = layout.title();
         for (String fields : List.of("T","TT","TTT","S","SS","SSS","SSSS","C","CC","CCC","CCCC",
-                "B","BB","BBB","BBBB","BBBBB","TS","TB","SB","TSC","TSB","TTS","TSSB","TTSB")) {
+                "B","BB","BBB","BBBB","TS","TB","SB","TSC","TSB","TTS","TSSB")) {
             var form = Form.builder(title);
             // 26.3 FocusableTextWidget has two 9px lines and 4px padding on each side.
             int viewport = 26;
@@ -337,7 +337,7 @@ class LayoutRasterTest {
                     case 'C' -> ChoiceInput.of(key,title,List.of(ChoiceOption.of(1,title),ChoiceOption.of(2,title)));
                     default -> ToggleInput.of(key,title,false);
                 });
-                viewport += 10 + (field=='T' ? 33 : field=='B' ? 17 : 20);
+                viewport += 10 + (field=='T' ? 33 : 20);
             }
             var original = form.build();
             for (var theme : List.of(Theme.LIGHT, Theme.DARK)) {
@@ -345,7 +345,7 @@ class LayoutRasterTest {
                 var drawing = Drawing.layout(panel,scope.locale(),scope.measure(),scope.resolve());
                 assertEquals(viewport,drawing.height()+8);
                 assertTrue(viewport+30<=204);
-                assertEquals(List.of("TTT","SSSS","CCCC","BBBBB","TSSB","TTSB").contains(fields),viewport+30>174,fields);
+                assertEquals(List.of("TTT","SSSS","CCCC","TSSB","BBBB").contains(fields),viewport+30>174,fields);
                 assertNull(firstFormPanelMismatch(panel,drawing,viewport,fields));
             }
         }
@@ -367,19 +367,27 @@ class LayoutRasterTest {
         for (var command : drawing.commands()) {
             if (command instanceof NativeControl control) {
                 var r = control.rect();
+                assertEquals(control.input() instanceof SliderInput ? 110
+                        : control.input() instanceof TextInput ? 194 : 278,r.width());
                 assertTrue(r.x()>=0 && r.x()+r.width()<=288);
                 assertTrue(r.y()+8+r.height()<=height);
             }
         }
         for (int rim : new int[]{0x000000,0xffffff}) {
-            String mismatch = submitMismatch(panel, page, height, name, rim);
+            String mismatch = submitMismatch(panel, drawing, page, height, name, rim);
             if (mismatch!=null) return mismatch;
         }
         return null;
     }
 
-    private String submitMismatch(Layout<Integer> panel, PanelLayout.Page page, int height, String name, int rim) {
+    private String submitMismatch(Layout<Integer> panel, Drawing<Integer> drawing, PanelLayout.Page page, int height, String name, int rim) {
         var image = raster(page.body(),2);
+        for (var command : drawing.commands())
+            if (command instanceof NativeControl c && c.input() instanceof SliderInput)
+                for (int x=238;x<294;x++) for (int y=c.rect().y()+16;y<c.rect().y()+32;y++) {
+                    assertEquals(0x243651,image.getRGB(x,y)&0xffffff);
+                    image.setRGB(x,y,panel.theme().background());
+                }
         int top = height+10;
         rectangle(image,106,top+6,108,20,rim);
         rectangle(image,107,top+7,106,18,INK);

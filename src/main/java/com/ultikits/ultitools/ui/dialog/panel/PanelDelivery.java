@@ -51,6 +51,9 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     private final DialogPresenter plain;
     private final Function<PanelTheme, PanelPresenter> renderer;
     private final byte[] hash;
+    private final ControlDelivery controls = new ControlDelivery();
+
+    public Runnable controls(Player player, int band) { return controls.open(player, band, this::once); }
     private final PanelMotion motion = new PanelMotion();
     private final Runnable warmup;
     private Thread worker;
@@ -70,6 +73,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
         try {
             var delivery = new PanelDelivery(plugin.getDataFolder().toPath(), plugin.getPluginMeta().getVersion(),
                     plugin.getLogger()::warning, new PaperDialogPresenter(), PanelPresenter::new);
+            delivery.controls.plugin = plugin;
             delivery.reload(plugin.getConfig());
             plugin.getServer().getPluginManager().registerEvents(delivery, plugin);
             return delivery;
@@ -99,6 +103,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     public void reload(ConfigurationSection config) {
         try {
             PanelSettings next = PanelSettings.read(config, version, warn);
+            controls.reload(config);
             // Bukkit drops keys with no value, including unquoted hex colors parsed as comments.
             FrameworkConfigFile.written(marker.resolveSibling("config.yml").toFile(), "dialog-panel", "colors")
                     .keySet().forEach(name -> {
@@ -151,6 +156,10 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     @EventHandler
     public void loaded(PlayerClientLoadedWorldEvent event) {
         Player player = event.getPlayer();
+        if (settings != null && settings.mode().equals("merged") && player.isOnline() && ready(player)) {
+            controls.offer(player, this::once);
+            return;
+        }
         // Paper also fires this on timeout and will not fire it again for the late acknowledgment.
         if (!connections.replace(player, State.CANDIDATE, State.STOPPED) || !canOffer()) return;
         try {
@@ -173,6 +182,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     @EventHandler
     public void status(PlayerResourcePackStatusEvent event) {
         if (!PanelPack.ID.equals(event.getID())) {
+            controls.status(event, images.registry);
             images.status(event);
             return;
         }
@@ -188,6 +198,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
             case SUCCESSFULLY_LOADED -> {
                 if (connections.replace(player, State.WAITING, State.LOADED)) {
                     if (downloadFailures < LIMIT) downloadFailures = 0;
+                    controls.offer(player, this::once);
                     images.offer(player);
                 }
             }
@@ -210,6 +221,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
 
     @EventHandler
     public void quit(PlayerQuitEvent event) {
+        controls.quit(event.getPlayer());
         motion.quit(event.getPlayer());
         images.quit(event.getPlayer());
         connections.remove(event.getPlayer());
@@ -220,17 +232,20 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
 
     @EventHandler
     public void changedWorld(PlayerChangedWorldEvent event) {
+        controls.stop(event.getPlayer());
         motion.stop(event.getPlayer());
     }
 
     @EventHandler
     public void respawn(PlayerRespawnEvent event) {
+        controls.stop(event.getPlayer());
         motion.stop(event.getPlayer());
     }
 
     @Override
     public void show(Player viewer, DialogModel model, DialogTicket ticket) {
         motion.stop(viewer);
+        controls.stop(viewer);
         boolean form = !model.inputs().isEmpty() || model.buttons().stream().anyMatch(b -> b.role() instanceof ButtonRole.Submit);
         if (!tryPanel(viewer, model, ticket)) plain.show(viewer, model, ticket);
         if (!form) markUsed();
@@ -307,6 +322,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     @Override
     public void dismiss(Player viewer) {
         motion.stop(viewer);
+        controls.stop(viewer);
         plain.dismiss(viewer);
     }
 
@@ -325,6 +341,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
             if (interrupted) Thread.currentThread().interrupt();
         }
         motion.enabled(false);
+        controls.clear();
         HandlerList.unregisterAll(this);
         images.clear();
         images.registry.clear();

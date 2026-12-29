@@ -241,6 +241,10 @@ ultipanel:
 # 对话框面板给对话框加上底色和边框。首次打开非表单对话框后，玩家下次进服时可选择下载对话框面板资源包。
 # ZIP: https://github.com/UltiKits/UltiTools-Reborn/releases/download/v7.15.0/ultitools-dialog-panel-2.zip
 dialog-panel:
+  # Optional Java 26.3 shaders. auto skips unverified packs. Use "on" only after checking compatibility.
+  # Use "off" or an empty controls-url for dark controls. Use a public mirror of the identical ZIP.
+  controls: "auto"
+  controls-url: "https://github.com/UltiKits/UltiTools-Reborn/releases/download/v7.15.0/ultitools-dialog-controls-1.zip"
   # github: GitHub release ZIP (skipped on snapshots). custom: mirror the identical ZIP at url.
   # merged: include assets/ultitools in your pack. "off": plain dialogs. Use merged for required packs.
   # github 从发布页下载（快照版跳过），custom 从 url 下载原样 ZIP。

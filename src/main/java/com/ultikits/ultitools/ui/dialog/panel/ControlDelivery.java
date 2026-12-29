@@ -1,0 +1,114 @@
+package com.ultikits.ultitools.ui.dialog.panel;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.function.Consumer;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.entity.Player;
+import org.bukkit.event.player.PlayerResourcePackStatusEvent;
+import org.bukkit.plugin.Plugin;
+
+/** Optional overlay. An unknown server pack can replace only half the shaders. */
+final class ControlDelivery {
+    static final UUID ID = UUID.fromString("1b932d31-dc5a-45c7-82d0-951cd7e11cf4");
+    static final String URL = PanelSettings.RELEASE + "ultitools-dialog-controls-1.zip";
+    private final Map<Player, ControlClock> active = new IdentityHashMap<>();
+    private final Map<Player, UUID> other = new IdentityHashMap<>();
+    private final Map<Player, Boolean> offered = new IdentityHashMap<>();
+    private final Set<UUID> warned = new HashSet<>();
+    private String mode = "auto";
+    private String url;
+    private byte[] hash;
+    Plugin plugin;
+
+    static PanelPack pack() throws IOException {
+        var files = new TreeMap<String,byte[]>();
+        files.put("pack.mcmeta", """
+                {"pack":{"description":"UltiTools dialog controls","min_format":[97,1],"max_format":[97,1]},
+                "overlays":{"entries":[{"directory":"controls","min_format":[97,1],"max_format":[97,1]}]}}
+                """.getBytes(StandardCharsets.UTF_8));
+        for (String name : List.of("gui.vsh","text.vsh","position_tex_color.vsh","position_tex_color.fsh")) {
+            try (var in = ControlDelivery.class.getResourceAsStream("/dialog-assets/controls/" + name)) {
+                if (in == null) throw new IOException("Missing shader " + name);
+                files.put("controls/assets/minecraft/shaders/core/" + name, in.readAllBytes());
+            }
+        }
+        return PanelPack.archive(files);
+    }
+
+    void reload(ConfigurationSection config) {
+        Object value = config.get("dialog-panel.controls", "auto");
+        mode = value instanceof Boolean b ? (b ? "on" : "off") : String.valueOf(value).toLowerCase(Locale.ROOT);
+        url = PanelSettings.mirror(config.getString("dialog-panel.controls-url", URL));
+    }
+
+    private boolean eligible(Player player, Consumer<String> warn) {
+        if (url == null || plugin == null) return false;
+        if ("on".equals(mode)) return true;
+        if (!"auto".equals(mode)) return false;
+        UUID id = other.get(player);
+        if (id == null) return true;
+        if (warned.add(id)) warn.accept("Unknown server pack " + id + ". Using dark controls. "
+                + "Check assets/minecraft/shaders/core/ for text, position_tex_color and gui (including overlays). If absent set dialog-panel.controls to 'on' and reconnect.");
+        return false;
+    }
+
+    void offer(Player player, Consumer<String> warn) {
+        if (plugin == null || url == null || "off".equals(mode)) return;
+        var serverPack = player.getServer().getServerResourcePack();
+        if (serverPack != null) other.put(player, serverPack.getId());
+        if (!eligible(player, warn) || player.getServer().isResourcePackRequired()
+                || ID.equals(other.get(player)) || offered.containsKey(player)) return;
+        try {
+            if (hash == null) hash = HexFormat.of().parseHex(pack().sha1());
+            offered.put(player, false);
+            player.addResourcePack(ID, url, hash.clone(), null, false);
+        } catch (IOException | RuntimeException | LinkageError failure) {
+            offered.remove(player);
+            warn.accept("Cannot offer dialog controls. Using dark controls.");
+        }
+    }
+
+    void status(PlayerResourcePackStatusEvent event, ImageRegistry registry) {
+        Player player = event.getPlayer();
+        UUID id = event.getID();
+        if (ID.equals(id)) {
+            offered.replace(player, event.getStatus() == PlayerResourcePackStatusEvent.Status.SUCCESSFULLY_LOADED);
+        } else if (registry.entries.values().stream().noneMatch(entry -> id.equals(entry.id))) {
+            other.put(player, id);
+        }
+    }
+
+    Runnable open(Player player, int band, Consumer<String> warn) {
+        stop(player);
+        if (Boolean.TRUE.equals(offered.get(player)) && eligible(player, warn)) {
+            try {
+                var clock = new ControlClock(player, band);
+                clock.start(plugin);
+                active.put(player, clock);
+                return () -> { if (active.remove(player, clock)) clock.stop(); };
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+                warn.accept("Cannot signal form colors. Using dark controls.");
+            }
+        }
+        return () -> {};
+    }
+
+    void stop(Player player) {
+        var clock = active.remove(player);
+        if (clock != null) clock.stop();
+    }
+
+    void quit(Player player) {
+        stop(player);
+        offered.remove(player);
+        other.remove(player);
+    }
+
+    void clear() {
+        List.copyOf(active.keySet()).forEach(this::stop);
+        offered.clear();
+        other.clear();
+    }
+}

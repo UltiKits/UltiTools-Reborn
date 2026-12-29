@@ -31,6 +31,34 @@ public final class LayoutRenderer {
     private LayoutRow[] rows;
     private int shift;
     private final boolean animations;
+    private boolean control;
+
+    /** Collapse the visual subtree onto the native option label, keeping its advance zero. */
+    public <A> Component control(Node<A> node, BuildScope scope) {
+        return control(node, scope, null);
+    }
+
+    public <A> Component control(Node<A> node, BuildScope scope, List<A> actions) {
+        var slot = new Node.Stack<A>(288,20,List.of(new Node.At<>(5,0,
+                Node.box(com.ultikits.ultitools.ui.layout.Style.builder().width(278).height(20).build(),node))));
+        var drawing = Drawing.record(slot,scope,20);
+        if (actions != null) {
+            if (drawing.actions().size() != 1) throw new IllegalArgumentException("Expected one action per form button");
+            actions.add(drawing.actions().getFirst());
+        }
+        var local = new LayoutRenderer(fonts,sprites,animations,images);
+        local.control = true;
+        var row = new LayoutRow(sprites,0,false);
+        local.rows = new LayoutRow[]{row,row,row};
+        var paint = new LayoutPaint(local.rows,sprites,0,true);
+        var commands = drawing.commands();
+        for (int i=0; i<commands.size(); i++) {
+            if (actions == null && commands.get(i) instanceof Hit) throw new Failure("control","Nested targets in a native option");
+            local.layer(paint,commands.get(i),commands.subList(i+1,commands.size()),scope,new StringJoiner(", "));
+        }
+        paint.flush();
+        return row.finish();
+    }
 
     public LayoutRenderer(LayoutFonts fonts, LayoutSprites sprites, boolean animations) {
         this(fonts, sprites, animations, null);
@@ -95,6 +123,10 @@ public final class LayoutRenderer {
             band(rows[0],-154,-153,dy,16,layout.theme().border());
             band(rows[0],153,154,dy,16,layout.theme().border());
             band(rows[0],-153,153,dy,16,layout.theme().background());
+            for (var command : drawing.commands()) {
+                if (command instanceof NativeControl c && c.input() instanceof com.ultikits.ultitools.ui.SliderInput)
+                    band(rows[0],78,134,c.rect().y()+6,16,0x243651);
+            }
         }
         var paint = new LayoutPaint(rows,sprites,shift);
         var errors = new StringJoiner(", ");
@@ -207,7 +239,7 @@ public final class LayoutRenderer {
                 var row = rows[center/9];
                 paint.foreground(new Rect(line.x(),line.y()+shift,bounds.width(),bounds.height()),center/9,() -> {
                     row.kind = "Line";
-                    text(row,line,center%9-4);
+                    text(row,line,control ? Math.clamp(center-10,-4,4) : center%9-4);
                 });
             }
             case Sprite s -> sprite(paint,s);

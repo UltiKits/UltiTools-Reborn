@@ -174,7 +174,7 @@ public final class DialogBackend implements UiBackend {
         }
         if (!session.isOpen()) { ticket.invalidate(); return; }
         DialogTicket previous = tickets.put(session, ticket);
-        if (previous != null) retire(session, previous);
+        if (previous != null) { previous.transferTo(ticket); retire(session, previous); }
         if (frame != null) layouts.put(session.viewer().getUniqueId(),
                 new Active(session, ticket, frame.hits, frame.layout.title()));
         ticket.shown();
@@ -189,7 +189,12 @@ public final class DialogBackend implements UiBackend {
     /** @since 7.15.0 */
     @ApiStatus.Internal
     public record Prepared<A>(Layout<A> layout, BuildScope scope, Drawing<A> drawing, LayoutHits hits,
-                              DialogModel model, PanelLayout.Page page) {}
+                              DialogModel model, PanelLayout.Page page, List<A> controls) {
+        public Prepared(Layout<A> layout, BuildScope scope, Drawing<A> drawing, LayoutHits hits,
+                        DialogModel model, PanelLayout.Page page) {
+            this(layout, scope, drawing, hits, model, page, List.of());
+        }
+    }
 
     /** Preflight before any send. An absent drawing asks the session to choose its ordinary intent.
      * @since 7.15.0 */
@@ -200,7 +205,7 @@ public final class DialogBackend implements UiBackend {
     /** @since 7.15.0 */
     public <A> Prepared<A> prepare(UiSession<?> session, Layout<A> layout, UiPage.Labels labels, DialogMapper.Retry retry) {
         var root = layout.root() instanceof FormPage<A> form ? form : null;
-        if (root != null && retry != null) {
+        if (root != null && retry != null && retry.error() != null) {
             layout = new Layout<>(layout.title(), root.withError(retry.error()), layout.footer(), layout.theme(),
                     layout.appearance(), layout.fallback(), layout.backgroundImage(), layout.fadeIn());
         }
@@ -237,9 +242,10 @@ public final class DialogBackend implements UiBackend {
                             presenter instanceof PanelDelivery panels && panels.motion().enabled(), images);
                     var page = renderer.compile(layout, drawing, hits, scope, model.buttons().getFirst().label(),
                             message -> report(owner, message.startsWith("Icon") ? "alignment" : "large", message));
+                    var controls = new ArrayList<A>();
                     if (root != null) model = FormPageInputs.packed(mapper.page(root.form(), viewer, false, retry, labels),
-                            page, model.buttons().getFirst(), layout.theme());
-                    return new Prepared<>(layout, scope, drawing, hits, model, page);
+                            page, model.buttons().getFirst(), layout.theme(), root, scope, renderer, controls);
+                    return new Prepared<>(layout, scope, drawing, hits, model, page, List.copyOf(controls));
                 } catch (RuntimeException | LinkageError failure) {
                     if (failure instanceof LayoutRenderer.Failure known) {
                         report(owner, known.kind(), "Using plain layout. " + known.getMessage());
@@ -272,23 +278,40 @@ public final class DialogBackend implements UiBackend {
     /** @since 7.15.0 */
     public <A> void layout(UiSession<?> session, Prepared<A> frame, AtomicReference<Runnable> exit,
                            Consumer<? super A> answer, BackendCallbacks<?> callbacks, Consumer<FormResponse> submit) {
+        layout(session, frame, exit, answer, callbacks, submit, _ -> {});
+    }
+
+    public <A> void layout(UiSession<?> session, Prepared<A> frame, AtomicReference<Runnable> exit,
+                           Consumer<? super A> answer, BackendCallbacks<?> callbacks, Consumer<FormResponse> submit,
+                           Consumer<FormResponse> retain) {
         Player viewer = session.viewer();
         LongSupplier clock = viewer.getServer() instanceof DialogPresenter.TestServer test ? test::dialogNanos : nanoTime;
         var ticket = new DialogTicket(viewer.getUniqueId(), ownerNames.apply(session), logger, exit,
                 (role, response) -> {
                     if (role instanceof ButtonRole.Pick pick) answer.accept(frame.drawing.actions().get(pick.index()));
                     else if (submit != null && frame.layout.root() instanceof FormPage<?> root) {
-                        var result = answers.read(root.form(), role, response, ownerNames.apply(session));
-                        if (result.isCompleted()) submit.accept((FormResponse) result.value());
+                        var result = answers.read(root.form(), new ButtonRole.Submit(), response, ownerNames.apply(session), frame.layout.appearance()==Layout.Appearance.PANEL);
+                        if (result.isCompleted() && role instanceof ButtonRole.Control button) {
+                            retain.accept((FormResponse) result.value());
+                            answer.accept(frame.controls.get(button.index()));
+                        } else if (result.isCompleted()) submit.accept((FormResponse) result.value());
                         else callbacks.closed(CloseReason.PLAYER);
                     }
                 },
                 callbacks::interrupted, session.wasShown() ? clock : null);
         ticket.layout(frame.hits, submit != null);
+        if (!frame.controls.isEmpty() && frame.layout.root() instanceof FormPage<?> root)
+            ticket.controls(tickets.get(session), root.form().inputs(), frame.model.buttons());
         install(session, ticket, callbacks, frame, () -> {
             if (presenter instanceof DialogPresenter.Capture capture)
                 capture.presentLayout(viewer, frame.model, ticket, frame.layout, frame.drawing, frame.scope);
-            else if (submit != null) new PaperDialogPresenter().showFormPage(viewer, frame.model, ticket);
+            else if (submit != null) {
+                if (presenter instanceof PanelDelivery delivery && frame.layout.appearance() == Layout.Appearance.PANEL
+                        && frame.layout.root() instanceof FormPage<?> root
+                        && frame.model.inputs().stream().anyMatch(i -> i instanceof DialogModel.Text || i instanceof DialogModel.Range))
+                    ticket.releaseOnClose(delivery.controls(viewer, root.band(frame.layout.theme())));
+                new PaperDialogPresenter().showFormPage(viewer, frame.model, ticket);
+            }
             else if (presenter instanceof PanelDelivery delivery) {
                 var prior = layouts.get(viewer.getUniqueId());
                 boolean same = prior != null && prior.session == session && prior.title.equals(frame.layout.title());
