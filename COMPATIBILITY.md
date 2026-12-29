@@ -938,6 +938,15 @@ while keeping panels enabled. The default is true. Module authors and external p
 developers can place `Spinner` and `Skeleton` in a layout with localized text for plain
 dialogs. Existing dialogs require no changes.
 
+As of 7.15.0, module authors and external plugin developers can compose a dialog page
+with the experimental `Layout` and record its commands and typed actions with `Drawing`.
+Earlier versions had no pixel layout API. The content area is 288 by 162 pixels. A panel
+title and any author footer count toward the height. A full-page title is separate.
+Recording an oversized component reports its path and the required and available space.
+Keep a default branch in switches over `UiIntent` to handle new subtypes such as `Layout`.
+Existing inventory interfaces and dialogs need no migration. Server owners need no
+configuration change to record layouts.
+
 As of 7.15.0, upgrading from 7.14.1 can add a resource pack prompt when players join
 the world. Once a non-form framework dialog has opened, the server remembers that use in
 `dialog-used` and offers the optional pack once per subsequent eligible connection. If Paper

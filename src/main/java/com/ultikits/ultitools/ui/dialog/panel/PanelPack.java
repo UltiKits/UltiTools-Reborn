@@ -6,7 +6,9 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.time.LocalDateTime;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import com.ultikits.ultitools.ui.dialog.layout.LayoutFonts;
 import java.util.*;
 import java.util.zip.*;
 import org.jetbrains.annotations.ApiStatus;
@@ -30,11 +32,13 @@ public record PanelPack(byte[] bytes, String sha1) {
         var files = new TreeMap<String, byte[]>();
         var lang = new TreeMap<String, String>();
         addFont(files, lang);
+        var compressed = LayoutFonts.write(files);
+        files.put(ROOT + "lang/en_us.json", new byte[0]);
         LayoutSprites.INSTANCE.write(files, lang);
         files.put(ROOT + "lang/en_us.json", json(lang));
         files.put("pack.mcmeta", json(Map.of("pack", new TreeMap<>(Map.of("description", "UltiTools panels",
                 "min_format", 90, "max_format", 9999)))));
-        return archive(files);
+        return archive(files, compressed);
     }
 
     private static void addFont(Map<String, byte[]> files, Map<String, String> lang) throws IOException {
@@ -70,22 +74,41 @@ public record PanelPack(byte[] bytes, String sha1) {
     }
 
     public static PanelPack archive(Map<String, byte[]> files) throws IOException {
+        return archive(files, Set.of());
+    }
+
+    // ZIP32, UTF-8 names and a fixed DOS date. Copy raw DEFLATE streams without invoking host zlib.
+    private static PanelPack archive(Map<String,byte[]> files, Set<String> compressed) throws IOException {
+        if (files.size() >= 65535) throw new IOException("Too many pack entries");
         var out = new ByteArrayOutputStream();
-        try (var zip = new ZipOutputStream(out)) {
-            for (var file : new TreeMap<>(files).entrySet()) {
-                var entry = new ZipEntry(file.getKey());
-                entry.setTimeLocal(LocalDateTime.of(2000, 1, 1, 0, 0));
-                entry.setMethod(ZipEntry.STORED);
-                byte[] data = file.getValue();
-                entry.setSize(data.length);
+        var directory = new ByteArrayOutputStream();
+        for (var file : new TreeMap<>(files).entrySet()) {
+            byte[] name = file.getKey().getBytes(StandardCharsets.UTF_8), data = file.getValue();
+            if (name.length > 65535) throw new IOException("Pack path too long");
+            boolean raw = compressed.contains(file.getKey());
+            int length = data.length - (raw ? 8 : 0);
+            var header = ByteBuffer.allocate(26).order(ByteOrder.LITTLE_ENDIAN);
+            header.putShort((short)20).putShort((short)0x800).putShort((short)(raw ? 8 : 0)).putInt(0x28210000);
+            if (raw) {
+                header.put(data,length,4).putInt(length).put(data,length+4,4);
+            } else {
                 var crc = new CRC32();
                 crc.update(data);
-                entry.setCrc(crc.getValue());
-                zip.putNextEntry(entry);
-                zip.write(data);
-                zip.closeEntry();
+                header.putInt((int)crc.getValue()).putInt(length).putInt(length);
             }
+            header.putShort((short)name.length).putShort((short)0);
+            directory.write(ByteBuffer.allocate(46).order(ByteOrder.LITTLE_ENDIAN).putInt(0x02014b50)
+                    .putShort((short)20).put(header.array()).position(42).putInt(out.size()).array());
+            directory.write(name);
+            out.write(new byte[]{80,75,3,4});
+            out.write(header.array());
+            out.write(name);
+            out.write(data,0,length);
         }
+        int offset = out.size();
+        directory.writeTo(out);
+        out.write(ByteBuffer.allocate(22).order(ByteOrder.LITTLE_ENDIAN).putInt(0x06054b50).putInt(0)
+                .putShort((short)files.size()).putShort((short)files.size()).putInt(directory.size()).putInt(offset).array());
         byte[] bytes = out.toByteArray();
         try {
             // Minecraft requires SHA-1 for the resource pack identifier. It provides no authentication.

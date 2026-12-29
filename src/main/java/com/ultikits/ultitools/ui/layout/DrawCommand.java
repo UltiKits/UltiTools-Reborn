@@ -18,7 +18,8 @@ public sealed interface DrawCommand {
      * @since 7.15.0 */
     @ApiStatus.Experimental
     record Line(String text, int x, int y, FontSize size, int color, boolean bold) implements DrawCommand {}
-    /** @since 7.15.0 */
+    /** Size specifies the slot. Render a head at 8 pixels centered within that slot.
+     * @since 7.15.0 */
     @ApiStatus.Experimental
     record Icon(UiIcon icon, int x, int y, int size) implements DrawCommand {}
     /** @since 7.15.0 */
@@ -27,7 +28,8 @@ public sealed interface DrawCommand {
     /** @since 7.15.0 */
     @ApiStatus.Experimental
     record Image(String reference, Rect rect) implements DrawCommand {}
-    /** Zero-based index in Drawing.actions(), or null for a hover-only region.
+    /** Zero-based index in Drawing.actions(), or null for a hover region or popup blocker.
+     * Where regions overlap the last painted hit wins, even if its action is null.
      * @since 7.15.0 */
     @ApiStatus.Experimental
     record Hit(Rect rect, @Nullable Integer actionId, Text name, @Nullable Text hint, @Nullable String key)
