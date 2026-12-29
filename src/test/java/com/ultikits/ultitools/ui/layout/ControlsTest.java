@@ -158,8 +158,74 @@ class ControlsTest {
         assertEquals(Text.plain("Off 数量 Count"), assertInstanceOf(Node.Target.class, off).name());
     }
 
+    private static BuildScope width(int w) {
+        return new BuildScope(Theme.LIGHT, w, Locale.ENGLISH, SCOPE.measure(),
+                t -> t instanceof Text.Translated key ? key.key().toString() : SCOPE.resolve().apply(t));
+    }
+
+    private static <T> List<T> commands(Drawing<?> drawing, Class<T> type) {
+        return drawing.commands().stream().filter(type::isInstance).map(type::cast).toList();
+    }
+
+    private static void assertCentered(DrawCommand.Line line, int start, int width) {
+        assertEquals(start + (width - line.text().length() * 6) / 2, line.x());
+    }
+
+    @Test
+    void tabsFillEqualSlotsAndKeepPlainMarker() {
+        var tabs = Controls.tabs(List.of(Text.plain("A"), Text.plain("B")), 0, i -> i);
+        for (int w : List.of(288, 44)) {
+            var drawing = draw(tabs, width(w));
+            var boxes = commands(drawing, DrawCommand.Box.class);
+            var lines = commands(drawing, DrawCommand.Line.class);
+            assertEquals(List.of("A", "B"), lines.stream().map(DrawCommand.Line::text).toList());
+            assertEquals(Theme.LIGHT.accent(), boxes.getFirst().fill());
+            int slot = (w - 4) / 2;
+            for (int i = 0; i < 2; i++) {
+                assertEquals(slot, boxes.get(i).rect().width());
+                assertCentered(lines.get(i), i * (slot + 4), slot);
+            }
+            assertEquals(boxes.getLast().rect(), commands(drawing, DrawCommand.Hit.class).getFirst().rect());
+        }
+        assertEquals("> A", commands(draw(tabs.buildPlain(SCOPE)), DrawCommand.Line.class).getFirst().text());
+    }
+
+    @Test
+    void pagesCenterCounterAndUseArrowsInNarrowSlots() {
+        var pages = Controls.pages(2, 3, i -> i);
+        for (int w : List.of(288, 54, 32)) {
+            var drawing = draw(pages, width(w));
+            var lines = commands(drawing, DrawCommand.Line.class);
+            assertEquals(w == 288 ? List.of("Previous", "2/3", "Next") : List.of("<", "2/3", ">"),
+                    lines.stream().map(DrawCommand.Line::text).toList());
+            assertCentered(lines.get(1), 0, w);
+            assertEquals(commands(drawing, DrawCommand.Box.class).stream().map(DrawCommand.Box::rect).toList(),
+                    commands(drawing, DrawCommand.Hit.class).stream().map(DrawCommand.Hit::rect).toList());
+            assertEquals(List.of(1, 3), drawing.actions());
+        }
+    }
+
+    @Test
+    void buttonsFillAndCenterEvenWhenTruncated() {
+        for (int w : List.of(288, 24)) {
+            for (var button : List.of(Controls.button(NAME, "go"), Controls.primaryButton(NAME, "go"))) {
+                var drawing = draw(button, width(w));
+                var box = commands(drawing, DrawCommand.Box.class).getFirst();
+                assertEquals(w, box.rect().width());
+                assertEquals(box.rect(), commands(drawing, DrawCommand.Hit.class).getFirst().rect());
+                assertCentered(commands(drawing, DrawCommand.Line.class).getFirst(), 0, w);
+                assertEquals(List.of("go"), draw(button.buildPlain(width(w)), width(w)).actions());
+            }
+            assertTrue(draw(Controls.button(NAME, null), width(w)).actions().isEmpty());
+            assertEquals(Theme.LIGHT.accent(), commands(draw(Controls.primaryButton(NAME, "go"), width(w)),
+                    DrawCommand.Box.class).getFirst().fill());
+        }
+    }
+
     private static String translated(String path, boolean zh) {
         return switch (path) {
+            case "ui.previous_page" -> zh ? "上一页" : "Previous";
+            case "ui.next_page" -> zh ? "下一页" : "Next";
             case "ui.page" -> zh ? "页" : "Page";
             case "ui.switch_on" -> zh ? "开" : "On";
             case "ui.selected" -> zh ? "已选" : "Selected";

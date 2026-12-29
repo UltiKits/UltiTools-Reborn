@@ -28,12 +28,34 @@ import org.jetbrains.annotations.Nullable;
  *     Controls.toggle(Text.plain("Music"), true, b -> "music" + b),
  *     Controls.checkbox(Text.plain("Gift"), false, b -> "gift" + b),
  *     Controls.radio(names, 1, i -> "destination" + i));
+ * Node<String> actions = Node.row(4,
+ *     Node.fill(Controls.button(Text.plain("Back"), "back")),
+ *     Node.fill(Controls.primaryButton(Text.plain("Buy"), "buy")));
  * }</pre>
  * @since 7.15.0
  */
 @ApiStatus.Experimental
 public final class Controls {
     private Controls() {}
+
+    /** Full-width button with a centered name. A null action disables it.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public static <A> UiComponent<A> button(Text name, @Nullable A action) {
+        return button(name, action, false);
+    }
+
+    /** Full-width accent button with a centered name. A null action disables it.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public static <A> UiComponent<A> primaryButton(Text name, @Nullable A action) {
+        return button(name, action, true);
+    }
+
+    private static <A> View<A> button(Text name, @Nullable A action, boolean primary) {
+        return (scope, plain) -> link(name, action, action != null,
+                cell(scope, plain, action != null, primary && action != null, name, true));
+    }
 
     /** Horizontal tabs with a zero-based selected index.
      * @throws IllegalArgumentException if the index does not identify a tab
@@ -57,7 +79,30 @@ public final class Controls {
     @ApiStatus.Experimental
     public static <A> UiComponent<A> pages(int page, int total, @Nullable IntFunction<A> action) {
         int last = Math.max(1, total);
-        return adjust(message("page"), Math.clamp(page, 1, last), 1, last, action, true);
+        int current = Math.clamp(page, 1, last);
+        return (View<A>) (scope, plain) -> {
+            String title = translated(scope, message("page"), "Page");
+            Text counter = Text.plain(current + "/" + last);
+            int digits = scope.width(counter, FontSize.BODY, false);
+            int side = (scope.width() - digits - 8) / 2 - (plain ? 0 : 6);
+            Text left = Text.plain(translated(scope, message("previous_page"), "Previous"));
+            Text right = Text.plain(translated(scope, message("next_page"), "Next"));
+            if (side < widest(scope, left, right)) {
+                left = Text.plain("<");
+                right = Text.plain(">");
+            }
+            int arrows = widest(scope, left, right);
+            requireWidth(scope, arrows + (plain ? 0 : 6), "pages");
+            Node<A> prev = step(scope, plain, title, left, action != null && current > 1, current - 1, action, true);
+            Node<A> next = step(scope, plain, title, right, action != null && current < last, current + 1, action, true);
+            Node<A> center = label(counter, action == null ? scope.theme().muted() : scope.theme().text());
+            if (side < arrows) { return Node.column(2, prev, centered(center), next); }
+            return Node.row(4, Node.fill(prev), center, Node.fill(next));
+        };
+    }
+
+    private static int widest(BuildScope scope, Text left, Text right) {
+        return Math.max(scope.width(left, FontSize.BODY, false), scope.width(right, FontSize.BODY, false));
     }
 
     /** Decrease or increase by one within inclusive bounds.
@@ -66,7 +111,23 @@ public final class Controls {
     @ApiStatus.Experimental
     public static <A> UiComponent<A> stepper(Text name, int value, int min, int max,
                                              @Nullable IntFunction<A> action) {
-        return adjust(name, value, min, max, action, false);
+        boolean enabled = action != null;
+        check("stepper", value, min, max);
+        return (View<A>) (scope, plain) -> {
+            String title = resolve(scope, name);
+            String number = Integer.toString(value);
+            Text left = Text.plain("-");
+            Text right = Text.plain("+");
+            Text center = Text.plain(number);
+            requireWidth(scope, 22L + scope.width(left, FontSize.BODY, false)
+                    + scope.width(right, FontSize.BODY, false) + scope.width(center, FontSize.BODY, false),
+                    "stepper");
+            Node<A> row = Node.row(4,
+                    step(scope, plain, title, left, enabled && value > min, value - 1, action, false),
+                    label(center, enabled ? scope.theme().text() : scope.theme().muted()),
+                    step(scope, plain, title, right, enabled && value < max, value + 1, action, false));
+            return Node.column(2, label(name, scope.theme().text()), row);
+        };
     }
 
     /** One numbered segment per integer, including both endpoints. Use a stepper for large ranges.
@@ -88,7 +149,7 @@ public final class Controls {
                 boolean selected = n == value;
                 Text target = Text.plain(title + " " + n);
                 String caption = selected && plain ? "[" + n + "]" : Integer.toString(n);
-                Node<A> cell = cell(scope, plain, enabled, selected, Text.plain(caption));
+                Node<A> cell = cell(scope, plain, enabled, selected, Text.plain(caption), false);
                 if (!plain) {
                     int color = enabled && n <= value ? scope.theme().accent() : scope.theme().border();
                     int segment = (scope.width() + 2) / (int) count - 2;
@@ -131,51 +192,30 @@ public final class Controls {
         boolean enabled = action != null;
         check(radio ? "radio" : "tabs", selected, radio && !names.isEmpty() ? -1 : 0, names.size() - 1);
         return (scope, plain) -> {
-            requireWidth(scope, radio ? 32 : names.size() * 22L - 2, radio ? "radio" : "tabs");
+            requireWidth(scope, radio ? 32 : names.size() * 24L - 4, radio ? "radio" : "tabs");
             List<Node<A>> items = new ArrayList<>();
             for (int i = 0; i < names.size(); i++) {
                 boolean current = i == selected;
                 boolean active = enabled && !current;
                 String title = resolve(scope, names.get(i));
                 Text caption = Text.plain(choicePrefix(scope, radio, current, plain) + title);
-                Node<A> item = cell(scope, plain, enabled, current, caption);
+                Node<A> item = cell(scope, plain, enabled, current, caption, !radio);
                 Node<A> choice = link(caption, active ? action.apply(i) : null, active, item);
                 items.add(radio ? choice : Node.fill(choice));
             }
-            return radio ? Node.column(2, items) : Node.row(2, items);
+            return radio ? Node.column(2, items) : Node.row(4, items);
         };
     }
 
     private static String choicePrefix(BuildScope scope, boolean radio, boolean current, boolean plain) {
-        if (!radio) { return current ? "> " : ""; }
+        if (!radio) { return plain && current ? "> " : ""; }
         if (plain) { return status(scope, current) + " "; }
         return current ? "(*) " : "( ) ";
     }
 
-    private static <A> View<A> adjust(Text name, int value, int min, int max,
-                                      @Nullable IntFunction<A> action, boolean pages) {
-        boolean enabled = action != null;
-        check("stepper", value, min, max);
-        return (scope, plain) -> {
-            String title = pages ? translated(scope, name, "Page") : resolve(scope, name);
-            String number = pages ? value + "/" + max : Integer.toString(value);
-            Text left = Text.plain(pages ? "<" : "-");
-            Text right = Text.plain(pages ? ">" : "+");
-            Text center = Text.plain(number);
-            requireWidth(scope, 22L + scope.width(left, FontSize.BODY, false)
-                    + scope.width(right, FontSize.BODY, false) + scope.width(center, FontSize.BODY, false),
-                    pages ? "pages" : "stepper");
-            Node<A> row = Node.row(4,
-                    step(scope, plain, title, left, enabled && value > min, value - 1, action),
-                    label(center, enabled ? scope.theme().text() : scope.theme().muted()),
-                    step(scope, plain, title, right, enabled && value < max, value + 1, action));
-            return pages ? row : Node.column(2, label(name, scope.theme().text()), row);
-        };
-    }
-
     private static <A> Node<A> step(BuildScope scope, boolean plain, String title, Text symbol,
-                                     boolean active, int destination, IntFunction<A> action) {
-        Node<A> button = cell(scope, plain, active, false, symbol);
+                                     boolean active, int destination, IntFunction<A> action, boolean stretch) {
+        Node<A> button = cell(scope, plain, active, false, symbol, stretch);
         if (!active) { return button; }
         return link(Text.plain(title + " " + destination), action.apply(destination), true, button);
     }
@@ -213,14 +253,20 @@ public final class Controls {
         return Node.box(Style.builder().fill(color).radius(h / 2).build(), new Node.Space<>(w, h));
     }
 
-    private static <A> Node<A> cell(BuildScope scope, boolean plain, boolean enabled, boolean selected, Text text) {
+    private static <A> Node<A> cell(BuildScope scope, boolean plain, boolean enabled, boolean selected, Text text, boolean stretch) {
         Theme theme = scope.theme();
         int ink = enabled ? theme.text() : theme.muted();
-        if (plain) { return label(text, ink); }
+        Node<A> content = label(text, !plain && selected && (enabled || stretch) ? theme.surface() : ink);
+        if (stretch) { content = centered(content); }
+        if (plain) { return content; }
         int edge = selected ? theme.accent() : theme.border();
         return Node.box(Style.builder().padding(3).radius(3).border(edge)
-                .fill(selected && enabled ? theme.accent() : theme.surface()).build(),
-                label(text, selected && enabled ? theme.surface() : ink));
+                .fill(selected && (enabled || stretch) ? theme.accent() : theme.surface()).build(),
+                content);
+    }
+
+    private static <A> Node<A> centered(Node<A> child) {
+        return new Node.Align<>(Node.Alignment.CENTER, Node.Alignment.CENTER, child);
     }
 
     private static <A> Node<A> label(Text text, int color) {
@@ -237,7 +283,7 @@ public final class Controls {
 
     private static String translated(BuildScope scope, Text text, String fallback) {
         String result = scope.resolve().apply(text);
-        return result.isBlank() ? fallback : result;
+        return result.isBlank() || text instanceof Text.Translated t && result.equals(t.key().toString()) ? fallback : result;
     }
 
     private static Text message(String key) {
