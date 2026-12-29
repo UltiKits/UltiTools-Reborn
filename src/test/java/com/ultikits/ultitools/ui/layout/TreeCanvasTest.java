@@ -148,6 +148,58 @@ class TreeCanvasTest {
                 new BuildScope(Theme.LIGHT, 11, Locale.ENGLISH, SCOPE.measure(), SCOPE.resolve()), 9));
     }
 
+    @Test void narrowTreeEllipsizesBilingualLabelsButKeepsFullActionNames() {
+        var narrow = new BuildScope(Theme.LIGHT, 24, Locale.CHINESE, SCOPE.measure(), SCOPE.resolve());
+        for (String label : List.of("目录", "File", "文件".repeat(500), "File".repeat(500))) {
+            var entry = new TreeList.Entry<>("id", Text.plain(label), "open", List.of());
+            var tree = new TreeList<>(List.of(entry), Set.of(), null, 0, 1);
+            var drawing = Drawing.record(tree, narrow, 14);
+            inside(drawing, 24, 14);
+            var hit = assertInstanceOf(DrawCommand.Hit.class, drawing.commands().getFirst());
+            assertEquals(label, narrow.resolve().apply(hit.name()));
+            var line = assertInstanceOf(DrawCommand.Line.class, drawing.commands().getLast());
+            assertEquals(label.length() <= 4 ? label : label.substring(0, 3) + "…", line.text());
+            var plain = (Node.Flow<String>) tree.buildPlain(narrow);
+            var target = (Node.Target<String>) plain.children().getFirst();
+            assertEquals("[0] " + label, narrow.resolve().apply(target.name()));
+        }
+        var tooNarrow = new BuildScope(Theme.LIGHT, 23, Locale.ENGLISH, SCOPE.measure(), SCOPE.resolve());
+        var tree = new TreeList<>(List.of(ROOT), Set.of(), null, 0, 1);
+        assertThrows(IllegalArgumentException.class, () -> Drawing.record(tree, tooNarrow, 14));
+    }
+
+    @Test void positionedAlternativesWrapWithinRemainingSpaceOrRejectOverflow() {
+        for (String label : List.of("图案", "Mark", "图案".repeat(16), "Mark".repeat(8))) {
+            var art = new PixelArt<String>(new int[][]{{0}}, 1, Text.plain(label));
+            var canvas = new CanvasBuilder<String>(26, 68).at(2, 4, art.buildPlain(SCOPE)).build();
+            var drawing = Drawing.record(canvas, SCOPE, 68);
+            inside(drawing, 26, 68);
+            var content = new StringBuilder();
+            for (var command : drawing.commands()) {
+                var line = assertInstanceOf(DrawCommand.Line.class, command);
+                assertEquals(2, line.x());
+                assertTrue(line.y() >= 4);
+                content.append(line.text());
+            }
+            assertEquals(label, content.toString());
+            var tooNarrow = new BuildScope(Theme.LIGHT, 25, Locale.ENGLISH, SCOPE.measure(), SCOPE.resolve());
+            assertThrows(IllegalArgumentException.class, () -> Drawing.record(canvas, tooNarrow, 68));
+        }
+        var overflow = new CanvasBuilder<String>(24, 8).at(0, 0, Node.text(Text.plain("x".repeat(500)))).build();
+        assertThrows(IllegalArgumentException.class, () -> Drawing.record(overflow, SCOPE, 8));
+    }
+
+    @Test void checkerboardDrawsExactly513BoundedBoxes() {
+        int[][] cells = new int[32][32];
+        for (int y = 0; y < 32; y++) {
+            for (int x = 0; x < 32; x++) { cells[y][x] = (x + y) % 2; }
+        }
+        var drawing = Drawing.record(new PixelArt<>(cells, 1, NAME), SCOPE, 32);
+        inside(drawing, 32, 32);
+        assertEquals(513, drawing.commands().size());
+        for (var command : drawing.commands()) { assertInstanceOf(DrawCommand.Box.class, command); }
+    }
+
     private static void inside(Drawing<?> drawing, int width, int height) {
         assertFalse(drawing.commands().isEmpty());
         for (var cmd : drawing.commands()) {
