@@ -705,4 +705,63 @@ class LayoutRasterTest {
                         .getMessage().contains(name)));
     }
 
+
+    @Test void wrappedSectorsPartitionTheDisk() {
+        for (int d : List.of(23,24,48)) {
+            int[][] count = new int[d][d];
+            for (int[] arc : new int[][]{{270,300},{210,17},{227,43}}) {
+                var shape = Shape.sector().size(d).start(arc[0]).sweep(arc[1]).color(INK).build();
+                var page = render(Drawing.record(shape,scope,162).commands());
+                for (int y=0; y<d; y++) for (int x=0; x<d; x++)
+                    if (rgb(page,x,y)==INK) count[y][x]++;
+            }
+            for (int y=0; y<d; y++) for (int x=0; x<d; x++)
+                assertEquals(Math.hypot(x+.5-d/2.0,y+.5-d/2.0)<d/2.0 ? 1 : 0,count[y][x]);
+        }
+    }
+
+    @Test void wrappedRingDoesNotPaintOutsideItsRays() {
+        var arc = Shape.ring().size(24).start(270).sweep(120).color(INK).border(EDGE).build();
+        var page = render(Drawing.record(arc,scope,162).commands());
+        assertEquals(Theme.LIGHT.background(),rgb(page,5,18));
+        assertEquals(INK,rgb(page,5,5));
+    }
+
+    @Test void packedShapesAtBothPageEdges() {
+        var sizes = new HashMap<String,Integer>();
+        for (var b : List.of(Shape.circle().size(4),Shape.circle().size(64),Shape.ring().size(64),
+                Shape.sector().size(64),Shape.spinner(),Shape.shimmer().width(64))) {
+            for (var cmd : Drawing.record(b.build(),scope,162).commands())
+                if (cmd instanceof Sprite s) sizes.put(s.id(),s.rect().width());
+        }
+        for (int n=1; n<=16; n*=2) for (int axis=0; axis<2; axis++) for (int phase=0; phase<2; phase++)
+            for (int delta=-2*n; delta<=2*n; delta++) for (int sign : List.of(-1,1)) {
+                String id = "chart/line/"+axis+"/"+n+"/"+phase+"/"+delta+"/"+sign;
+                if (LayoutSprites.INSTANCE.known(id)) sizes.put(id,n+3);
+            }
+        sizes.forEach((id,d) -> {
+            for (int y : List.of(0,1,2,162-d,161-d,160-d)) {
+                var sprite = new Sprite(id,new Rect(10,y,d,d),INK);
+                var drawing = new Drawing<Integer>(List.of(sprite),List.of(),162);
+                new LayoutRenderer(LayoutFonts.INSTANCE,LayoutSprites.INSTANCE).compile(layout,drawing,
+                        LayoutHits.of(drawing,18,null),scope,Component.text("X"),s -> fail(s));
+            }
+        });
+    }
+
+    @Test void thinLinesPreserveSamplesAndCompressGridRules() {
+        var grid = new ArrayList<DrawCommand>();
+        for (int i=0; i<6; i++) {
+            var line = Shape.polyline().width(280).height(130).point(0,2+i*20).point(279,2+i*20).color(INK).build();
+            grid.addAll(Drawing.record(line,scope,162).commands());
+        }
+        var page = render(grid);
+        assertEquals(6,grid.size());
+        for (int y=0; y<130; y++) for (int x=0; x<288; x++)
+            assertEquals(x<280 && y%20==2 && y<120,rgb(page,x,y)==INK);
+        var slope = Shape.polyline().width(288).height(110).point(287,0).point(0,109).color(INK).build();
+        var image = render(Drawing.record(slope,scope,162).commands());
+        for (int x=0; x<288; x++) for (int y=0; y<110; y++)
+            assertEquals(y==109+Math.round(-109*(x/287.0)),rgb(image,x,y)==INK);
+    }
 }

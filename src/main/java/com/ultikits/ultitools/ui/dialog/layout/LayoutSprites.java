@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.ui.dialog.layout;
 
 import com.google.gson.Gson;
+import com.ultikits.ultitools.ui.layout.Rect;
 import com.ultikits.ultitools.ui.dialog.panel.PanelPack;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -25,6 +26,7 @@ public final class LayoutSprites {
     private final Map<String, Cell> cells = new TreeMap<>();
     private final Map<String, Sheet> sheets = new TreeMap<>();
     private final Map<String, List<String>> runs = new TreeMap<>();
+    private final Map<String, List<Rect>> topMasks = new HashMap<>();
     private final Map<String, Integer> offsets = new HashMap<>();
     private final Map<String, String> glyphs = new TreeMap<>();
     private final Map<String, String> keys = new HashMap<>();
@@ -123,6 +125,8 @@ public final class LayoutSprites {
             throw new IllegalArgumentException(path);
     }
 
+    List<Rect> topMask(String id) { return topMasks.get(id); }
+
     int firstOffset(String id) {
         Cell cell = cells.get(id);
         return cell == null ? 0 : cell.start;
@@ -172,6 +176,15 @@ public final class LayoutSprites {
                 int offset = left.applyAsInt(i);
                 if (offset < 0 || offset + pw*height/ph > size) throw new IllegalArgumentException(path);
                 if (offset != 0) offsets.put(ids.get(i),offset);
+                // Short chart cells cannot use a previous text row at the very top of a full page.
+                if (start > 0 && ids.get(i).startsWith("chart/")) {
+                    var mask = new ArrayList<Rect>();
+                    for (int y=0; y<size; y++) for (int x=0; x<size; x++) {
+                        int pixel = image.getRGB(i%cols*pw+x*pw/size, i/cols*ph+y*ph/size);
+                        if ((pixel >>> 24) >= 128) mask.add(new Rect(x,y,1,1));
+                    }
+                    topMasks.put(ids.get(i), List.copyOf(mask));
+                }
                 int right = rightEdge(image, i%cols*pw, i/cols*ph, pw, ph);
                 add(ids.get(i), new Cell(size,size,offset+Math.round(right*((float)height/ph))+1,start,9));
             }

@@ -115,7 +115,7 @@ public final class Chart<A> implements UiComponent<A> {
         chars.setText(text.substring(0, text.length() - numbers.length() - 1));
         Text best = Text.plain(numbers);
         for (int end = chars.first(); end != BreakIterator.DONE; end = chars.next()) {
-            var candidate = Text.literal(Component.text().append(scope.prefix(full, end))
+            var candidate = Text.literal(Component.text().append(scope.resolve().apply(scope.prefix(full, end)))
                     .append(Component.text("\u2026 " + numbers)).build());
             if (scope.width(candidate, FontSize.SMALL, false) > width) break;
             best = candidate;

@@ -23,7 +23,9 @@ final class ShapeRaster {
             if (r >= outer || r < inner) continue;
             boolean edge = r >= outer - stroke || inner > 0 && r < inner + stroke;
             if (sweep < 360) {
-                double angle = r == 0 ? 0 : (Math.toDegrees(Math.atan2(dx, -dy)) + 360 - start) % 360;
+                // Assign the center to the slice containing north, and normalize before comparing.
+                double bearing = r == 0 ? 0 : Math.toDegrees(Math.atan2(dx, -dy));
+                double angle = (bearing + 720 - start) % 360;
                 if (angle >= sweep) continue;
                 // Distance to the closest bounding ray, capped at the distance to the origin.
                 double delta = Math.min(90, Math.min(angle, sweep - angle));
@@ -33,6 +35,8 @@ final class ShapeRaster {
             if (ink != null) pixels[y][x] = ink + 1;
         }
     }
+
+    void point(int x, int y, int color) { pixels[y][x] = color + 1; }
 
     // Round caps and joins. Shift even widths by half a pixel to center them between samples.
     void stroke(int x0, int y0, int x1, int y1, int thickness, int color) {
@@ -53,6 +57,11 @@ final class ShapeRaster {
     /** Merge horizontal runs of identical ink across consecutive rows. Consumes the mask. */
     <A> Node<A> finish() {
         var layers = new ArrayList<Node.At<A>>();
+        appendTo(layers);
+        return new Node.Stack<>(width, height, layers);
+    }
+
+    <A> void appendTo(java.util.List<Node.At<A>> layers) {
         for (int y = 0; y < height; y++) for (int x = 0; x < width;) {
             int start = x, ink = pixels[y][x++];
             if (ink == 0) continue;
@@ -64,7 +73,6 @@ final class ShapeRaster {
             var style = Style.builder().width(x-start).height(bottom-y).fill(ink-1).build();
             layers.add(new Node.At<>(start, y, Node.box(style, new Node.Space<>(0, 0))));
         }
-        return new Node.Stack<>(width, height, layers);
     }
 
     private static boolean matches(int[] row, int start, int end, int ink) {

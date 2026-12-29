@@ -7,7 +7,7 @@ import net.kyori.adventure.text.Component;
 import org.jetbrains.annotations.ApiStatus;
 
 /** Viewer-specific inputs. Component authors use {@code theme}, {@code locale},
- * {@code resolve}, {@code plain}, {@code singleLine} and both {@code width} methods.
+ * {@code resolve}, {@code plain}, {@code singleLine}, {@code prefix} and both {@code width} methods.
  * The renderer supplies the scope. To prefix a localized name while keeping its colors, use
  * {@code Text.literal(Component.text("> ").append(scope.resolve().apply(name)))}.
  * @since 7.15.0 */
@@ -35,10 +35,10 @@ public record BuildScope(Theme theme, int width, Locale locale, @ApiStatus.Inter
      * Choose a character boundary, for example with {@link java.text.BreakIterator}.
      * @since 7.15.0 */
     @ApiStatus.Experimental
-    public Component prefix(Text text, int end) {
+    public Text prefix(Text text, int end) {
         var styled = StyledText.read(resolve.apply(text));
         java.util.Objects.checkFromToIndex(0, end, styled.text().length());
-        return styled.component(0, end);
+        return Text.literal(styled.component(0, end));
     }
 
     /** Measures one resolved line. Explicit weight on a run overrides the supplied default.

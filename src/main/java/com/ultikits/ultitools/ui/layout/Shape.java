@@ -9,6 +9,8 @@ import org.jetbrains.annotations.Nullable;
 /**
  * Immutable decoration for a layout. Dimensions are in pixels and colors are 0xRRGGBB.
  * Thin arcs and small openings may disappear when rounded to whole pixels.
+ * Use fewer slices for large pies. Pages above 160 KiB trigger a warning and
+ * pages above 256 KiB fall back to a plain dialog.
  * Supply meaningful text in the enclosing component's plain view.
  * <pre>{@code
  * Shape<String> progress = Shape.ring().start(270).sweep(120).color(0x457ADE).build();
@@ -270,13 +272,14 @@ public final class Shape<A> implements UiComponent<A> {
                 range("x", p.x, 0, width-1);
                 range("y", p.y, 0, height-1);
                 if (previous != null) {
-                    if (raster != null) raster.stroke(previous.x, previous.y, p.x, p.y, lineWidth, color);
-                    else if (previous.x <= p.x) connect(layers, previous, p);
-                    else connect(layers, p, previous);
+                    if (lineWidth > 1) raster.stroke(previous.x, previous.y, p.x, p.y, lineWidth, color);
+                    else if (previous.x <= p.x) raster = connect(layers, raster, previous, p);
+                    else raster = connect(layers, raster, p, previous);
                 }
                 previous = p;
             }
-            return raster == null ? new Node.Stack<>(width, height, layers) : raster.finish();
+            if (raster != null) raster.appendTo(layers);
+            return new Node.Stack<>(width, height, layers);
         }
 
         // The smooth segments in chart_atlas.py cover these spacings and rises up to 52.
@@ -290,21 +293,22 @@ public final class Shape<A> implements UiComponent<A> {
             }
         }
 
-        private <A> void connect(List<Node.At<A>> layers, Point from, Point to) {
+        private <A> ShapeRaster connect(List<Node.At<A>> layers, ShapeRaster raster, Point from, Point to) {
             int dx = to.x - from.x, dy = to.y - from.y;
             if (dx < SMOOTH.length && SMOOTH[dx] && Math.abs(dy) <= 52) {
                 int count = layers.size();
-                if (smooth(layers, from.x, from.y, dx, dy)) return;
+                if (smooth(layers, from.x, from.y, dx, dy)) return raster;
                 layers.subList(count, layers.size()).clear();
             }
             // Tight bounds and arbitrary slopes use the nearest pixel on each major-axis step.
             int steps = Math.max(dx, Math.abs(dy));
-            Node<A> pixel = Node.box(Style.builder().fill(color).build(), new Node.Space<>(1, 1));
+            if (raster == null) raster = new ShapeRaster(width, height);
             for (int i = 0; i <= steps; i++) {
                 double fraction = (double) i / Math.max(steps, 1);
-                layers.add(new Node.At<>(from.x + (int) Math.round(dx * fraction),
-                        from.y + (int) Math.round(dy * fraction), pixel));
+                raster.point(from.x + (int) Math.round(dx * fraction),
+                        from.y + (int) Math.round(dy * fraction), color);
             }
+            return raster;
         }
 
         private <A> boolean smooth(List<Node.At<A>> layers, int x, int y, int dx, int dy) {
