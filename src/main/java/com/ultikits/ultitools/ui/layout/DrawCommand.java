@@ -1,0 +1,38 @@
+package com.ultikits.ultitools.ui.layout;
+
+import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.FormInput;
+import com.ultikits.ultitools.ui.UiIcon;
+import org.jetbrains.annotations.ApiStatus;
+import org.jetbrains.annotations.Nullable;
+
+/** One instruction in paint order. Coordinates are relative to the content area's top left.
+ * @since 7.15.0 */
+@ApiStatus.Experimental
+public sealed interface DrawCommand {
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental
+    record Box(Rect rect, @Nullable Integer fill, @Nullable Integer border, int radius, boolean shadow)
+            implements DrawCommand {}
+    /** A single resolved, measured line.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    record Line(String text, int x, int y, FontSize size, int color, boolean bold) implements DrawCommand {}
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental
+    record Icon(UiIcon icon, int x, int y, int size) implements DrawCommand {}
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental
+    record Sprite(String id, Rect rect, int tint) implements DrawCommand {}
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental
+    record Image(String reference, Rect rect) implements DrawCommand {}
+    /** Zero-based index in Drawing.actions(), or null for a hover-only region.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    record Hit(Rect rect, @Nullable Integer actionId, Text name, @Nullable Text hint, @Nullable String key)
+            implements DrawCommand {}
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental
+    record NativeControl(FormInput<?> input, Rect rect) implements DrawCommand {}
+}

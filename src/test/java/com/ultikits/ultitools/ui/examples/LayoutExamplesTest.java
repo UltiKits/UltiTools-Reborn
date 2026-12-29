@@ -1,0 +1,55 @@
+package com.ultikits.ultitools.ui.examples;
+
+import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.Layout;
+import com.ultikits.ultitools.ui.UiPage;
+import com.ultikits.ultitools.ui.layout.BuildScope;
+import com.ultikits.ultitools.ui.layout.Node;
+import com.ultikits.ultitools.ui.layout.Style;
+import com.ultikits.ultitools.ui.layout.Theme;
+import com.ultikits.ultitools.ui.layout.UiComponent;
+import java.util.List;
+import java.util.Locale;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class LayoutExamplesTest {
+    record Invite(String friend) {}
+
+    @Test
+    void friendsPage() {
+        UiPage<List<String>, Invite> page = UiPage.of(List.of("Alex", "Sam"))
+                .view(names -> Layout.<Invite>builder(Text.plain("Friends"))
+                        .root(Node.column(4, names.stream().map(name -> Node.row(6,
+                                Node.fill(Node.text(Text.plain(name))),
+                                Node.button(Text.plain("Invite " + name), new Invite(name)))).toList()))
+                        .theme(Theme.DARK).build())
+                .on((names, invite) -> UiPage.next(names.stream()
+                        .filter(name -> !name.equals(invite.friend())).toList()));
+        var view = assertInstanceOf(Layout.class, page.view(page.initial()));
+        assertEquals(Layout.Appearance.PANEL, view.appearance());
+        assertEquals(List.of("Sam"), page.on(page.initial(), new Invite("Alex"))
+                .toCompletableFuture().join().orElseThrow());
+    }
+
+    record Card<A>(int padding, Node<A> content) implements UiComponent<A> {
+        @Override public Node<A> build(BuildScope scope) {
+            return Node.box(Style.builder().padding(padding).fill(scope.theme().surface()).build(), content);
+        }
+    }
+
+    @Test
+    void nestedCardsPreserveTheActionType() {
+        var inner = new Card<>(2, Node.button(Text.plain("Invite Alex"), new Invite("Alex")));
+        var outer = new Card<>(4, inner);
+        Layout<Invite> page = Layout.<Invite>builder(Text.plain("Team")).root(outer).build();
+        var scope = new BuildScope(Theme.LIGHT, Layout.CONTENT_WIDTH, Locale.ENGLISH,
+                (line, size, bold) -> line.codePointCount(0, line.length()) * 6,
+                text -> net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+                        .serialize(((Text.Literal) text).component()));
+        assertSame(outer, page.root());
+        assertSame(inner, assertInstanceOf(Node.Box.class, outer.build(scope)).child());
+        assertSame(inner.content(), assertInstanceOf(Node.Box.class, inner.build(scope)).child());
+    }
+}

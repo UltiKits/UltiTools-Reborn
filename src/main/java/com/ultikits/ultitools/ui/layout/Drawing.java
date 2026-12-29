@@ -1,0 +1,35 @@
+package com.ultikits.ultitools.ui.layout;
+
+import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.Layout;
+import java.util.List;
+import java.util.Locale;
+import java.util.function.Function;
+import org.jetbrains.annotations.ApiStatus;
+
+/** Recorded canvas. Hit instructions reference actions in this drawing only.
+ * @since 7.15.0 */
+@ApiStatus.Experimental
+public record Drawing<A>(List<DrawCommand> commands, List<A> actions) {
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental
+    public Drawing {
+        commands = List.copyOf(commands);
+        actions = List.copyOf(actions);
+    }
+
+    /** Records a page. Overflow is a build error naming the offending component.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public static <A> Drawing<A> layout(Layout<A> page, Locale locale, TextMeasure measure,
+                                        Function<Text, String> resolve) {
+        throw new UnsupportedOperationException("Page layout is not implemented yet");
+    }
+
+    /** Records just one subtree at the origin within the scope's width and the supplied height.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public static <A> Drawing<A> record(Node<A> node, BuildScope scope, int height) {
+        throw new UnsupportedOperationException("Node layout is not implemented yet");
+    }
+}

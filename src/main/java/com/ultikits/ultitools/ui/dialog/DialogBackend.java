@@ -10,6 +10,7 @@ import com.ultikits.ultitools.ui.Confirm;
 import com.ultikits.ultitools.ui.Form;
 import com.ultikits.ultitools.ui.Grid;
 import com.ultikits.ultitools.ui.GridSession;
+import com.ultikits.ultitools.ui.Layout;
 import com.ultikits.ultitools.ui.Notice;
 import com.ultikits.ultitools.ui.SliderInput;
 import com.ultikits.ultitools.ui.UiBackend;
@@ -75,6 +76,7 @@ public final class DialogBackend implements UiBackend {
             case Form form -> form.inputs().stream().filter(SliderInput.class::isInstance)
                     .map(SliderInput.class::cast).allMatch(DialogBackend::representable);
             case Grid ignored -> false;
+            case Layout<?> ignored -> false;
             default -> false;
         };
     }
