@@ -40,7 +40,7 @@ public record Skeleton<A>(Text label, int width) implements DataComponent<A, Ske
                     UiComponent<A> animation = local -> Shape.shimmer().width(style.width())
                             .color(Objects.requireNonNullElse(style.textColor(), scope.theme().muted())).build();
                     var node = parts.resolvedPart(Piece.SHIMMER, state, true, style, animation);
-                    return parts.arrange(scope, true, java.util.Map.of(Piece.SHIMMER, node), () -> node);
+                    return parts.arrange(scope, state, true, java.util.Map.of(Piece.SHIMMER, node), () -> node);
                 }).build();
     }
 

@@ -114,7 +114,7 @@ class TogglePartsTest {
         assertEquals(40, line.x());
         assertEquals(FontSize.TITLE, line.size());
         assertEquals(new DrawCommand.Run("数量 Count", 42, true), line.runs().getFirst());
-        var left = toggle.layout((scope, p) -> Node.row(1, p.get(TogglePart.LABEL), p.get(TogglePart.TRACK)));
+        var left = toggle.layout(p -> Node.row(1, p.get(TogglePart.LABEL), p.get(TogglePart.TRACK)));
         var moved = Drawing.record(left, SCOPE, 40);
         assertEquals(0, ((DrawCommand.Line) moved.commands().get(1)).x());
         assertEquals(List.of(false), moved.actions());

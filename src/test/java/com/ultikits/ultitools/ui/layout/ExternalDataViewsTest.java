@@ -29,7 +29,7 @@ class ExternalDataViewsTest {
                     var date = LocalDate.of(2024, 2, 29);
                     var series = List.of(new Chart.Entry(x,1,255), new Chart.Entry(x,2,128));
                     return List.of(
-                        Chart.line(series), Chart.pie(series), Chart.ring(series), new Skeleton<>(x), new Spinner<>(x),
+                        Chart.<String>line(series).lineWidth(2), Chart.pie(series), Chart.<String>ring(series).innerDiameter(32), new Skeleton<>(x), new Spinner<>(x),
                         Controls.button(x, "click"), Controls.primaryButton(x, "click"),
                         Controls.tabs(List.of(x,x), 0, Integer::toString),
                         Controls.radio(List.of(x,x), 0, Integer::toString),
@@ -42,7 +42,7 @@ class ExternalDataViewsTest {
                             .style(TogglePart.THUMB, (s, st) -> s.radius(0)),
                         Controls.toggle(x, false, b -> b.toString())
                             .render(TogglePart.THUMB, ctx -> new Node.Icon<>(ctx.state().on() ? sun : moon, 8)),
-                        card, SelectCard.list(List.of(card,card)),
+                        card.layout(c -> c.wrapBody(c.get(SelectCard.Piece.LABEL))), SelectCard.list(List.of(card,card)),
                         PopupMenu.builder(x,List.of(card)).openAction("open").open(true).dismiss(x,"close").build(),
                         DatePicker.builder(date, LocalDate::toString, LocalDate::toString).selected(date).build(),
                         new Table<String>(List.of(Table.Column.weighted(x,1)),

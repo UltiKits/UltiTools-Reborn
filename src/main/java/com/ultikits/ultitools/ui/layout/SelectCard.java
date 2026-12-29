@@ -102,7 +102,7 @@ public final class SelectCard<A> implements DataComponent<A, SelectCard.Piece, T
                 .plain(scope -> Node.column(2, items)).packed((scope, parts) -> {
                     var rows = new ArrayList<Node<A>>();
                     for (var item : items) rows.add(item.targetContent(scope, parts, rows.size(), items.size(), true));
-                    return parts.arrangeItems(scope, rows, () -> Node.column(0, rows));
+                    return parts.arrangeItems(scope, true, rows, () -> Node.column(0, rows));
                 }).build();
     }
 
@@ -118,7 +118,7 @@ public final class SelectCard<A> implements DataComponent<A, SelectCard.Piece, T
     }
 
     ItemState<Text> state(int row) {
-        return ItemState.builder(name).selected(selected).enabled(action != null).row(row).build();
+        return ItemState.builder(name).selected(selected).clickable(true).enabled(action != null).row(row).build();
     }
 
     Node<A> targetContent(BuildScope scope, PartComponent<A, Piece, ItemState<Text>> parts, int index, int count, boolean wrap) {
@@ -152,7 +152,9 @@ public final class SelectCard<A> implements DataComponent<A, SelectCard.Piece, T
         if (leading != null || trailing != null) text = withSides(text, scope, nodes);
         var card = parts.resolvedPart(Piece.CARD, state, state.enabled(), style.toBuilder().margin(0).build(), text);
         nodes.put(Piece.CARD, card);
-        var body = parts.arrange(scope, state.enabled(), nodes, () -> card);
+        var body = parts.arrange(scope, state, state.clickable(), nodes,
+                inner -> parts.resolvedPart(Piece.CARD, state, state.clickable(), style.toBuilder().margin(0).build(), inner),
+                () -> card);
         var result = wrap ? target(body) : body;
         return Node.box(Style.builder().fontSize(FontSize.BODY).marginBottom(style.marginBottom())
                 .marginLeft(style.marginLeft()).marginRight(style.marginRight()).marginTop(style.marginTop()).build(), result);

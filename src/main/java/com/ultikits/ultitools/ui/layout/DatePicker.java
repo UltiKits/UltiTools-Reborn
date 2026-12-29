@@ -205,7 +205,7 @@ public final class DatePicker<A> implements DataComponent<A, DatePicker.Piece, L
         for (int i = 0; i < cursor.lengthOfMonth(); i++) {
             LocalDate date = first.plusDays(i);
             var state = ItemState.builder(date).row((offset + i) / 7).column((offset + i) % 7)
-                    .selected(date.equals(selected)).enabled(enabled(date)).current(date.equals(today)).build();
+                    .selected(date.equals(selected)).clickable(true).enabled(enabled(date)).current(date.equals(today)).build();
             int ink = !state.enabled() ? theme.muted() : state.selected() ? theme.surface() : theme.text();
             var style = defaults(pitch, ink).bold(state.selected());
             if (state.enabled() && state.selected()) style.fill(theme.accent());
@@ -215,9 +215,9 @@ public final class DatePicker<A> implements DataComponent<A, DatePicker.Piece, L
         }
         var names = change == null ? grid(scope, weekdays, 0, pitch)
                 : change.apply(scope, weekdays.stream().map(Cell::node).toList());
-        var dates = parts.arrangeItems(scope, days.stream().map(Cell::node).toList(),
+        var dates = parts.arrangeItems(scope, true, days.stream().map(Cell::node).toList(),
                 () -> grid(scope, days, offset, pitch));
-        return parts.arrange(scope, true, java.util.Map.of(Piece.PREVIOUS, previous.node, Piece.TITLE, title.node,
+        return parts.arrange(scope, ItemState.builder(cursor).build(), true, java.util.Map.of(Piece.PREVIOUS, previous.node, Piece.TITLE, title.node,
                 Piece.NEXT, next.node, Piece.WEEKDAY, names, Piece.DAY, dates),
                 () -> Node.column(0, grid(scope, List.of(previous, title, next), 0, pitch), names, dates));
     }
@@ -266,7 +266,7 @@ public final class DatePicker<A> implements DataComponent<A, DatePicker.Piece, L
         if (active) style.fill(theme.surface()).border(theme.border());
         var date = active ? edge.plusDays(back ? -1 : 1) : edge;
         var arrow = cell(scope, parts, back ? Piece.PREVIOUS : Piece.NEXT,
-                ItemState.builder(date).enabled(active).build(), back ? "<" : ">", style);
+                ItemState.builder(date).clickable(true).enabled(active).build(), back ? "<" : ">", style);
         return active ? arrow.with(target(monthName(scope, back), browse.apply(date), arrow.node)) : arrow;
     }
 

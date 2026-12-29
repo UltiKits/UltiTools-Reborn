@@ -36,8 +36,9 @@ public record Tooltip<A>(Text name, Text hint, Node<A> child) implements DataCom
     }
 
     private Node<A> packed(BuildScope scope, PartComponent<A, Piece, ItemState<Text>> parts) {
-        var content = parts.part(Piece.CONTENT, ItemState.builder(hint).build(), true, Style.builder().build(), child);
-        var body = parts.arrange(scope, true, java.util.Map.of(Piece.CONTENT, content), () -> content);
+        var state = ItemState.builder(hint).build();
+        var content = parts.part(Piece.CONTENT, state, true, Style.builder().build(), child);
+        var body = parts.arrange(scope, state, true, java.util.Map.of(Piece.CONTENT, content), () -> content);
         return new Node.Target<>(name, null, hint, null, body);
     }
 

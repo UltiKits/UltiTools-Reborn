@@ -26,10 +26,31 @@ class DataPartsTest {
     static final StepBar<String> STEP = new StepBar<>(List.of(X,X,X),1);
     static final Tooltip<String> TIP = new Tooltip<>(X,X,Node.text(X));
     static final ProgressBar<String> PROGRESS = new ProgressBar<>(.5);
+    @Test void layoutStateAndErrors() {
+        assertFalse(ItemState.builder(X).enabled(false).clickable(true).build().clickable());
+        var failure = assertThrows(IllegalArgumentException.class, () ->
+                SelectCard.<String>of(X,"go").layout(c -> c.get(SelectCard.Piece.LEADING)).build(S));
+        assertTrue(failure.getMessage().contains("SelectCard.layout"));
+        assertTrue(failure.getMessage().contains("LEADING"));
+        var states = new ArrayList<ItemState<Text>>();
+        Drawing.record(TABLE.style(Table.Piece.HEADER, (b,x) -> { states.add(x); return b; })
+                .style(Table.Piece.CELL, (b,x) -> { states.add(x); return b; })
+                .layout(c -> {
+                    assertEquals(-1,c.state().row());
+                    assertEquals(S.width(),c.scope().width());
+                    return c.get(Table.Piece.ROW);
+                }), S,180);
+        assertTrue(states.getFirst().enabled());
+        assertEquals(List.of(false,true,false), states.stream().map(ItemState::clickable).toList());
+        assertTrue(states.get(1).selected());
+        var nested = SelectCard.<String>of(X,null).layout(c -> c.wrapBody(Node.button(X,"nested")));
+        assertTrue(Drawing.record(nested,S,180).actions().isEmpty());
+    }
+
     @Test void defaults() {
-        var expected = List.of(2075641893, -1619936065, 1647795568, 1987812938, -153125884,
+        var expected = List.of(2075641893, -1619936065, 1647795568, 1987812938,
                 -1112385350, -1135354751, 644335880, 1308835761).iterator();
-        for (var c : List.of(TABLE, DATE, CARD, MENU, TREE, BAR, STEP, TIP, PROGRESS)) {
+        for (var c : List.of(TABLE, DATE, CARD, MENU, BAR, STEP, TIP, PROGRESS)) {
             var d = Drawing.record(c, S, 180);
             assertEquals(expected.next(), d.commands().toString().hashCode(), c.getClass().getSimpleName());
         }
@@ -48,7 +69,7 @@ class DataPartsTest {
         assertEquals(3, states.getLast().column());
         var inner = TABLE.render(Table.Piece.CELL, c -> new Node.Target<>(X,"inner",null,null,Node.text(X)));
         assertEquals(List.of("go","inner"), Drawing.record(inner,S,180).actions());
-        assertEquals(List.of(), Drawing.record(DATE.layout((s,p) -> p.get(DatePicker.Piece.TITLE)), S,180).actions());
+        assertEquals(List.of(), Drawing.record(DATE.layout(p -> p.get(DatePicker.Piece.TITLE)), S,180).actions());
     }
 
     @Test void otherParts() {
@@ -94,13 +115,13 @@ class DataPartsTest {
         assertEquals(List.of("open"), Drawing.record(table.columnLayout((s,n) -> Node.column(2,n))
                 .items((s,n) -> Node.column(3,n)), narrow,180).actions());
         assertEquals(List.of(DAY.toString()), Drawing.record(DATE.items((s,n) -> n.getLast())
-                .layout((s,p) -> p.get(DatePicker.Piece.DAY)),narrow,180).actions());
+                .layout(p -> p.get(DatePicker.Piece.DAY)),narrow,180).actions());
         assertEquals(List.of("go"), Drawing.record(SelectCard.list(List.of(CARD,CARD))
                 .items((s,n) -> n.getLast()),S,180).actions());
         assertEquals(List.of(),Drawing.record(TREE.items((s,n) -> n.getLast()),S,180).actions());
         assertDoesNotThrow(() -> Drawing.record(STEP.items((s,n) -> Node.column(1,n)),narrow,180));
         assertDoesNotThrow(() -> Drawing.record(BAR.items((s,n) -> n.getFirst())
-                .layout((s,p) -> p.get(BarChart.Piece.VALUE)),narrow,180));
+                .layout(p -> p.get(BarChart.Piece.VALUE)),narrow,180));
         var counts = new ArrayList<Integer>();
         Drawing.record(MENU.items((s,n) -> { counts.add(n.size()); return n.getFirst(); }),S,180);
         Drawing.record(Chart.<String>pie(List.of(new Chart.Entry(X,1,3),new Chart.Entry(X,2,4)))
@@ -110,7 +131,7 @@ class DataPartsTest {
 
     @Test void weekdayAndOptionParts() {
         var dates = DATE.weekdayLayout((s,n) -> Node.column(1,n))
-                .layout((s,p) -> p.get(DatePicker.Piece.WEEKDAY));
+                .layout(p -> p.get(DatePicker.Piece.WEEKDAY));
         assertEquals(List.of(), Drawing.record(dates,S,180).actions());
         var menu = PopupMenu.builder(X,List.of(CARD)).openAction("go").dismiss(X,"close").open(true)
                 .optionParts(card -> card.style(SelectCard.Piece.DETAIL,(style,state) -> style.fill(12345))).build();
@@ -127,7 +148,7 @@ class DataPartsTest {
         var line = Chart.<String>line(entries).style(Chart.Piece.PLOT,(b,x) -> b.width(72).height(48).textColor(456));
         assertEquals(48, Drawing.record(line,narrow,180).height());
         var circle = Chart.<String>ring(entries).style(Chart.Piece.PLOT,(b,x) -> b.width(32).height(32))
-                .layout((s,p) -> p.get(Chart.Piece.PLOT));
+                .layout(p -> p.get(Chart.Piece.PLOT));
         var result = Drawing.record(circle,narrow,180);
         assertEquals(32, result.height());
         var hits = result.commands().stream().filter(DrawCommand.Hit.class::isInstance)
@@ -140,6 +161,132 @@ class DataPartsTest {
         var compact = Chart.<String>line(entries).style(Chart.Piece.LABEL,(s,x) -> s.fill(123));
         assertTrue(Drawing.record(compact,narrow,180).commands().stream()
                 .anyMatch(c -> c instanceof DrawCommand.Box b && Objects.equals(b.fill(),123)));
+    }
+
+    @Test void colorAndIdentityKeepGeometry() {
+        unchanged(TABLE.parts(),Table.Piece.CELL,S);
+        unchanged(DATE.parts(),DatePicker.Piece.DAY,S);
+        unchanged(CARD.parts(),SelectCard.Piece.LABEL,S);
+        unchanged(SelectCard.list(List.of(CARD,CARD)),SelectCard.Piece.LABEL,S);
+        unchanged(MENU.parts(),PopupMenu.Piece.LABEL,S);
+        unchanged(STEP.parts(),StepBar.Piece.LABEL,S);
+        unchanged(TIP.parts(),Tooltip.Piece.CONTENT,S);
+        unchanged(BAR.parts(),BarChart.Piece.LABEL,S);
+        unchanged(PROGRESS.parts(),ProgressBar.Piece.FILL,S);
+        unchanged(new Spinner<String>(X).parts(),Spinner.Piece.INDICATOR,S);
+        unchanged(new Skeleton<String>(X).parts(),Skeleton.Piece.SHIMMER,S);
+        var narrow = new BuildScope(S.theme(),75,S.locale(),S.measure(),S.resolve());
+        var data = List.of(new Chart.Entry(X,1,255),new Chart.Entry(X,2,127));
+        for (var chart : List.of(Chart.<String>line(data),Chart.<String>ring(data),Chart.<String>pie(data))) {
+            unchanged(chart.parts(),Chart.Piece.MARKER,S);
+            unchanged(chart.parts(),Chart.Piece.LABEL,narrow);
+        }
+        unchanged(Chart.<String>pie(List.of()).parts(),Chart.Piece.EMPTY,S);
+        unchanged(TREE.parts(),TreeList.Piece.ROW,S);
+    }
+
+    private static <P extends Enum<P> & Part<ItemState<T>>,T> void unchanged(
+            PartComponent<String,P,ItemState<T>> view,P part,BuildScope scope) {
+        var expected = Drawing.record(view,scope,180);
+        assertEquals(expected,Drawing.record(view.style(part,(b,x) -> b),scope,180),part.name());
+        var theme = scope.theme().toBuilder().style(part,(b,x) -> b.textColor(12345)).build();
+        var actual = Drawing.record(view,new BuildScope(theme,scope.width(),scope.locale(),scope.measure(),scope.resolve()),180);
+        assertEquals(expected.actions(),actual.actions());
+        assertEquals(expected.height(),actual.height());
+        assertEquals(geometry(expected),geometry(actual),part.name());
+    }
+
+    private static List<DrawCommand> geometry(Drawing<String> drawing) {
+        return drawing.commands().stream().map(command -> switch (command) {
+            case DrawCommand.Line l -> new DrawCommand.Line(l.runs().stream()
+                    .map(r -> new DrawCommand.Run(r.text(),0,r.bold())).toList(),l.x(),l.y(),l.size());
+            case DrawCommand.Sprite s -> new DrawCommand.Sprite(s.id(),s.rect(),0);
+            default -> command;
+        }).toList();
+    }
+
+    @Test void strokeAndHoleAreImmutableAndKeepHoverInSync() {
+        var data = List.of(new Chart.Entry(X,1,255),new Chart.Entry(X,2,127));
+        var line = Chart.<String>line(data);
+        var ring = Chart.<String>ring(data);
+        var before = Drawing.record(line,S,180);
+        assertNotEquals(before.commands(),Drawing.record(line.lineWidth(3),S,180).commands());
+        assertEquals(before,Drawing.record(line,S,180));
+        assertEquals(before,Drawing.record(line.lineWidth(1),S,180));
+        var defaults = Drawing.record(ring,S,180);
+        var solid = Drawing.record(ring.innerDiameter(0),S,180);
+        assertEquals(defaults,Drawing.record(ring,S,180));
+        assertEquals(defaults,Drawing.record(ring.innerDiameter(38),S,180));
+        assertFalse(centerHit(defaults));
+        assertTrue(centerHit(solid));
+        assertThrows(IllegalArgumentException.class,() -> ring.lineWidth(2));
+        assertThrows(IllegalArgumentException.class,() -> line.innerDiameter(0));
+        assertThrows(IllegalArgumentException.class,() -> line.lineWidth(0));
+        assertThrows(IllegalArgumentException.class,() -> ring.innerDiameter(-1));
+        assertThrows(IllegalArgumentException.class,() -> Drawing.record(ring.innerDiameter(64),S,180));
+    }
+
+    private static boolean centerHit(Drawing<String> drawing) {
+        return drawing.commands().stream().filter(DrawCommand.Hit.class::isInstance)
+                .map(c -> ((DrawCommand.Hit)c).rect()).anyMatch(r -> r.x() <= 32 && r.x()+r.width() > 32
+                        && r.y() <= 32 && r.y()+r.height() > 32);
+    }
+
+    // Prefixes are independently styled now. Compare occupied cells instead of counting text commands.
+    @Test void treePixelsAndHitBoxesMatchOneLineRows() {
+        var label = Text.literal(Component.text("* - ").append(Component.text("X")));
+        Node<String> old = Node.column(0, new Node.Target<>(label,"go",null,"a",
+                Canvas.<String>builder(196,14).at(0,3,new Node.Label<>(label,FontSize.BODY,
+                        S.theme().accent(),true,Node.Overflow.ELLIPSIS)).build()),
+                Canvas.<String>builder(196,14).at(6,3,new Node.Label<>(X,FontSize.BODY,
+                        S.theme().muted(),false,Node.Overflow.ELLIPSIS)).build());
+        var expected = Drawing.record(old,S,180);
+        assertEquals(-153125884,expected.commands().toString().hashCode());
+        var actual = Drawing.record(TREE,S,180);
+        assertEquals(expected.height(),actual.height());
+        assertEquals(expected.actions(),actual.actions());
+        assertEquals(expected.commands().getFirst(),actual.commands().getFirst());
+        assertArrayEquals(treeRaster(expected),treeRaster(actual));
+    }
+
+    private static int[] treeRaster(Drawing<String> d) {
+        var pixels = new int[S.width()*d.height()];
+        for (var c : d.commands()) if (c instanceof DrawCommand.Line line) {
+            int x = line.x();
+            for (var run : line.runs()) for (char ch : run.text().toCharArray()) {
+                int ink = ch == 32 ? 0 : Objects.hash(ch,run.bold(),run.color());
+                for (int y=line.y(); y<line.y()+line.size().pixels(); y++)
+                    Arrays.fill(pixels,y*S.width()+x,y*S.width()+x+6,ink);
+                x += 6;
+            }
+        }
+        return pixels;
+    }
+
+    @Test void treeRoundingCostsAtMostOneCharacterAndPreservesTheFullHint() {
+        var root = new TreeList.Entry<>("a",Text.plain("XXXXXXXXXX"),"go",
+                List.of(new TreeList.Entry<>("b",X,null,List.of())));
+        var tree = new TreeList<>(List.of(root),Set.of("a"),"a",1,1);
+        var name = Text.plain("* - XXXXXXXXXX");
+        for (int w=24; w<=64; w++) {
+            var scope = new BuildScope(S.theme(),w,S.locale(),
+                    com.ultikits.ultitools.ui.dialog.layout.LayoutFonts.INSTANCE,S.resolve());
+            var old = Drawing.record(new Node.Label<>(name,FontSize.BODY,null,true,Node.Overflow.ELLIPSIS),scope,14);
+            var row = Drawing.record(tree.style(TreeList.Piece.LABEL,(b,x) -> b),scope,14);
+            var hit = assertInstanceOf(DrawCommand.Hit.class,row.commands().getFirst());
+            String shown = shown(row), prior = shown(old).replace(" ", "");
+            assertEquals(new Rect(0,0,w,14),hit.rect());
+            if (prior.endsWith("…")) {
+                assertTrue(shown.equals(prior) || shown.equals(prior.substring(0,prior.length()-2)+"…"),"width "+w);
+                assertEquals(scope.plain(name),scope.plain(hit.hint()));
+            } else assertEquals(prior,shown);
+        }
+    }
+
+    private static String shown(Drawing<?> d) {
+        return d.commands().stream().filter(DrawCommand.Line.class::isInstance)
+                .flatMap(c -> ((DrawCommand.Line)c).runs().stream()).map(DrawCommand.Run::text)
+                .collect(java.util.stream.Collectors.joining());
     }
 
     @SafeVarargs

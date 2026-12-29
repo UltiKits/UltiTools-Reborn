@@ -36,10 +36,10 @@ public interface DataComponent<A, P extends Enum<P> & Part<ItemState<T>>, T> ext
         return parts().items(change);
     }
 
-    /** Rearranges the component's parts. Absent parts return null.
+    /** Rearranges the component's parts. Requesting an absent part reports the component and part name.
      * @since 7.15.0 */
     @ApiStatus.Experimental
-    default PartComponent<A,P,ItemState<T>> layout(BiFunction<BuildScope, PartComponent.Parts<A,P>,Node<A>> change) {
+    default PartComponent<A,P,ItemState<T>> layout(Function<PartComponent.LayoutContext<A,P,ItemState<T>>,Node<A>> change) {
         return parts().layout(change);
     }
 

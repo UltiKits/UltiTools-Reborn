@@ -123,7 +123,7 @@ public record Table<A>(List<Column> columns, List<Row<A>> rows, Text empty) impl
         List<Node<A>> body = new ArrayList<>();
         for (int i = 0; i < rows.size(); i++) {
             var row = rows.get(i);
-            var state = ItemState.builder(row.name).row(i).enabled(row.action != null).selected(row.selected).build();
+            var state = ItemState.builder(row.name).row(i).clickable(true).enabled(row.action != null).selected(row.selected).build();
             var style = parts.resolve(scope, Piece.ROW, state,
                     Style.builder().marginBottom(i + 1 < rows.size() ? 1 : 0).build());
             var content = parts.resolvedPart(Piece.ROW, state, state.enabled(), style.toBuilder().margin(0).build(),
@@ -135,7 +135,7 @@ public record Table<A>(List<Column> columns, List<Row<A>> rows, Text empty) impl
                 ? parts.part(Piece.EMPTY, ItemState.builder(empty).build(), true,
                         Style.builder().textColor(scope.theme().muted()).fontSize(FontSize.BODY).bold(false).build(),
                         new Node.Label<>(scope.singleLine(empty), null, null, null, Node.Overflow.ELLIPSIS))
-                : parts.arrangeItems(scope, body, () -> Node.column(0, body));
+                : parts.arrangeItems(scope, true, body, () -> Node.column(0, body));
         var groups = new java.util.EnumMap<Piece, Node<A>>(Piece.class);
         groups.put(Piece.HEADER, header);
         if (rows.isEmpty()) groups.put(Piece.EMPTY, data);
@@ -143,7 +143,7 @@ public record Table<A>(List<Column> columns, List<Row<A>> rows, Text empty) impl
             groups.put(Piece.ROW, data);
             groups.put(Piece.CELL, data);
         }
-        return parts.arrange(scope, true, groups, () -> Node.column(0, header, data));
+        return parts.arrange(scope, ItemState.builder(empty).build(), true, groups, () -> Node.column(0, header, data));
     }
 
     private Node<A> line(BuildScope scope, PartComponent<A, Piece, ItemState<Text>> parts, int[] widths, int index,
@@ -158,7 +158,7 @@ public record Table<A>(List<Column> columns, List<Row<A>> rows, Text empty) impl
         List<Node<A>> nodes = new ArrayList<>();
         for (int i = 0; i < widths.length; i++) {
             Text text = header ? columns.get(i).header : row.cells.get(i);
-            var state = ItemState.builder(text).row(index).column(i).enabled(enabled).selected(selected).build();
+            var state = ItemState.builder(text).row(index).column(i).clickable(!header).enabled(enabled).selected(selected).build();
             var style = Style.builder().width(widths[i]).padding(2).fill(fill).fontSize(FontSize.BODY)
                     .bold(header || selected).textColor(ink).marginBottom(header ? 1 : 0);
             if (!enabled && selected) style.border(t.accent());

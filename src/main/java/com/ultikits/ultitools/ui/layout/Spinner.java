@@ -33,7 +33,7 @@ public record Spinner<A>(Text label) implements DataComponent<A, Spinner.Piece, 
                     UiComponent<A> animation = local -> Shape.spinner()
                             .color(Objects.requireNonNullElse(style.textColor(), scope.theme().accent())).build();
                     var node = parts.resolvedPart(Piece.INDICATOR, state, true, style, animation);
-                    return parts.arrange(scope, true, java.util.Map.of(Piece.INDICATOR, node), () -> node);
+                    return parts.arrange(scope, state, true, java.util.Map.of(Piece.INDICATOR, node), () -> node);
                 }).build();
     }
 

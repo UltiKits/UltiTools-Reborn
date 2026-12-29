@@ -87,7 +87,8 @@ class TreeCanvasTest {
         var column = (Node.Flow<String>) tree.build(SCOPE);
         var target = (Node.Target<String>) column.children().getFirst();
         assertEquals("child", target.key());
-        assertEquals(36, ((Node.Stack<String>) target.child()).layers().getFirst().x());
+        var drawn = Drawing.record(tree, SCOPE, 14);
+        assertEquals(36, assertInstanceOf(DrawCommand.Line.class, drawn.commands().getLast()).x());
         assertThrows(IllegalArgumentException.class, () -> tree.build(
                 new BuildScope(Theme.LIGHT, 23, Locale.ENGLISH, SCOPE.measure(), SCOPE.resolve())));
     }
@@ -139,8 +140,8 @@ class TreeCanvasTest {
         for (var node : List.of(tree.build(SCOPE), tree.buildPlain(SCOPE))) {
             var drawing = Drawing.record(node, SCOPE, 14);
             inside(drawing, 80, 14);
-            var line = assertInstanceOf(DrawCommand.Line.class, drawing.commands().getLast());
-            var runs = line.runs();
+            var runs = drawing.commands().stream().filter(DrawCommand.Line.class::isInstance)
+                    .flatMap(c -> ((DrawCommand.Line)c).runs().stream()).toList();
             assertEquals(3, runs.size());
             assertEquals(new DrawCommand.Run("Red ", 0xff0000, true), runs.get(1));
             assertEquals(new DrawCommand.Run("蓝", 0x0000ff, false), runs.getLast());
@@ -164,11 +165,11 @@ class TreeCanvasTest {
         assertTrue(SCOPE.plain(hits.getLast().name()).contains("文件"));
         var lines = drawing.commands().stream().filter(DrawCommand.Line.class::isInstance)
                 .map(DrawCommand.Line.class::cast).toList();
-        assertEquals(3, lines.size());
-        assertEquals(6, lines.get(1).x());
-        assertEquals(17, lines.get(1).y());
-        assertTrue(lines.get(1).runs().getFirst().bold());
-        assertEquals(Theme.LIGHT.accent(), lines.get(1).runs().getFirst().color());
+        assertEquals(5, lines.size());
+        assertEquals(6, lines.get(2).x());
+        assertEquals(17, lines.get(2).y());
+        assertTrue(lines.get(2).runs().getFirst().bold());
+        assertEquals(Theme.LIGHT.accent(), lines.get(2).runs().getFirst().color());
         assertEquals(Theme.LIGHT.muted(), lines.getLast().runs().getFirst().color());
         assertTrue(lines.getLast().runs().getFirst().text().startsWith("disabled"));
         assertThrows(IllegalArgumentException.class, () -> Drawing.record(tree, SCOPE, 41));

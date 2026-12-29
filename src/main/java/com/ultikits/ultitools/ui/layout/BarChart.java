@@ -57,8 +57,10 @@ public record BarChart<A>(List<Bar> bars) implements DataComponent<A, BarChart.P
             if (!parts.customized(scope, Piece.class) && available < minimum) throw new IllegalArgumentException("BarChart too narrow for label and value");
             var state = ItemState.builder(bar).row(rows.size()).build();
             var nodes = new java.util.EnumMap<Piece, Node<A>>(Piece.class);
-            var label = parts.part(Piece.LABEL, state, true, Style.builder().width(Math.max(minimum, available)).marginRight(4).build(),
-                    new Node.Label<>(scope.singleLine(bar.label), null, null, null, Node.Overflow.ELLIPSIS));
+            var style = parts.resolve(scope, Piece.LABEL, state,
+                    Style.builder().width(Math.max(minimum, available)).marginRight(4).build());
+            var label = parts.resolvedPart(Piece.LABEL, state, true, style.toBuilder().textColor(null).build(),
+                    new Node.Label<>(scope.singleLine(bar.label), null, style.textColor(), null, Node.Overflow.ELLIPSIS));
             var value = parts.part(Piece.VALUE, state, true, Style.builder().build(), Node.text(number));
             nodes.put(Piece.LABEL, label);
             nodes.put(Piece.VALUE, value);
@@ -75,11 +77,11 @@ public record BarChart<A>(List<Bar> bars) implements DataComponent<A, BarChart.P
                 nodes.put(Piece.BAR, fill);
                 layers.add(new Node.At<>(track.marginLeft(), track.marginTop(), fill));
             }
-            rows.add(parts.arrange(scope, true, nodes, () -> Node.column(0, Node.row(0, label, value),
+            rows.add(parts.arrange(scope, state, true, nodes, () -> Node.column(0, Node.row(0, label, value),
                     new Node.Stack<>(track.width() + track.marginLeft() + track.marginRight(),
                             track.height() + track.marginTop() + track.marginBottom(), layers))));
         }
-        return parts.arrangeItems(scope, rows, () -> Node.column(0, rows));
+        return parts.arrangeItems(scope, true, rows, () -> Node.column(0, rows));
     }
 
     /** @since 7.15.0 */

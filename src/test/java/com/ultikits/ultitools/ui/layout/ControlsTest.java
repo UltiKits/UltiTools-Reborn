@@ -68,7 +68,7 @@ class ControlsTest {
         assertEquals("tab1", target.action());
         assertEquals(SCOPE.plain(ITEMS.get(1)), SCOPE.plain(target.name()));
         assertNull(target.hint());
-        assertEquals(tabs.build(SCOPE), tabs.build(SCOPE));
+        assertEquals(draw(tabs), draw(tabs.build(SCOPE)));
     }
 
     private static List<UiComponent<String>> controls(boolean enabled) {
@@ -322,7 +322,7 @@ class ControlsTest {
     }
 
     @Test void arrangedPagesKeepActions() {
-        var pages = Controls.pages(2, 3, i -> i).layout((scope, p) ->
+        var pages = Controls.pages(2, 3, i -> i).layout(p ->
                 Node.column(1, p.get(PagePart.NEXT), p.get(PagePart.PREVIOUS)));
         assertEquals(List.of(3, 1), draw(pages).actions());
     }
@@ -332,7 +332,7 @@ class ControlsTest {
                 (s, st) -> s.margin(4).width(100).minHeight(40));
         assertEquals(new Rect(4, 4, 100, 40), commands(draw(button), DrawCommand.Hit.class).getFirst().rect());
 
-        var custom = button.layout((scope, parts) -> parts.get(ButtonPart.LABEL))
+        var custom = button.layout(parts -> parts.get(ButtonPart.LABEL))
                 .render(ButtonPart.LABEL, ctx -> new Node.Align<>(Node.Alignment.START,
                         Node.Alignment.CENTER, new Node.Space<>(8, 10)));
         var frame = Node.box(Style.builder().minHeight(60).padding(5).build(), custom);
@@ -384,7 +384,7 @@ class ControlsTest {
         var narrow = new BuildScope(Theme.LIGHT, 8, Locale.ENGLISH, SCOPE.measure(), SCOPE.resolve());
         var pages = Controls.pages(2, 3, i -> i);
         assertThrows(IllegalArgumentException.class, () -> pages.build(narrow));
-        assertEquals(List.of(3), draw(pages.layout((s, p) -> p.get(PagePart.NEXT))
+        assertEquals(List.of(3), draw(pages.layout(p -> p.get(PagePart.NEXT))
                 .render(PagePart.NEXT, ctx -> Node.box(Style.builder().fill(42).build(), new Node.Space<>(6, 6))), narrow).actions());
         assertTrue(assertThrows(IllegalArgumentException.class, () -> pages.items((s, nodes) -> Node.row(1, nodes)))
                 .getMessage().contains("pages"));
@@ -394,11 +394,91 @@ class ControlsTest {
         var component = PartComponent.<String, ButtonPart, ControlState>builder("actions").repeated()
                 .packed((scope, parts) -> {
                     List<Node<String>> buttons = List.of(Node.button(NAME, "first"), Node.button(NAME, "second"));
-                    return parts.arrangeItems(scope, buttons, () -> Node.column(1, buttons));
+                    return parts.arrangeItems(scope, true, buttons, () -> Node.column(1, buttons));
                 }).plain(scope -> Node.button(NAME, "plain")).build();
         assertEquals(List.of("first", "second"), draw(component).actions());
         var reordered = component.items((scope, items) -> Node.column(4, items.reversed()));
         assertEquals(List.of("second", "first"), draw(reordered).actions());
         assertEquals(List.of("plain"), draw(reordered.buildPlain(SCOPE)).actions());
+    }
+
+    @Test void defaultDrawingsMatchAll36Snapshots() throws Exception {
+        try (var input = getClass().getResourceAsStream("/control-drawings.txt")) {
+            var expected = new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).lines().toList();
+            assertEquals(36, expected.size());
+            int index = 0;
+            for (boolean enabled : List.of(true, false)) {
+                var list = new java.util.ArrayList<>(controls(enabled));
+                list.add(Controls.button(NAME, enabled ? "go" : null));
+                list.add(Controls.primaryButton(NAME, enabled ? "go" : null));
+                for (var control : list) {
+                    assertEquals(expected.get(index++), draw(control).toString());
+                    assertEquals(expected.get(index++), draw(control.buildPlain(SCOPE)).toString());
+                }
+            }
+        }
+    }
+
+    @Test void identityStylesPreserveDrawings() {
+        var theme = Theme.LIGHT.toBuilder()
+                .style(ButtonPart.BODY, (s, st) -> s).style(CheckboxPart.MARK, (s, st) -> s)
+                .style(TabPart.LABEL, (s, st) -> s).style(RadioPart.MARK, (s, st) -> s)
+                .style(TogglePart.TRACK, (s, st) -> s).style(PagePart.NEXT, (s, st) -> s)
+                .style(StepperPart.VALUE, (s, st) -> s).style(QuantityPart.TRACK, (s, st) -> s).build();
+        var local = new BuildScope(theme, SCOPE.width(), SCOPE.locale(), SCOPE.measure(), SCOPE.resolve());
+        var list = new java.util.ArrayList<>(controls(true));
+        list.add(Controls.button(NAME, "go"));
+        list.add(Controls.primaryButton(NAME, "go"));
+        var style = Style.builder().fontSize(FontSize.TITLE).bold(true).build();
+        for (var c : list) {
+            assertEquals(draw(c), draw(c, local));
+            assertEquals(draw(Node.box(style, c)), draw(Node.box(style, c), local));
+        }
+    }
+
+    @Test void coloredMarksStayCompact() {
+        var check = Controls.checkbox(NAME, false, b -> b);
+        var colored = check.style(CheckboxPart.MARK, (s, st) -> s.textColor(1));
+        assertEquals(commands(draw(Node.row(4, check, check)), DrawCommand.Hit.class),
+                commands(draw(Node.row(4, colored, colored)), DrawCommand.Hit.class));
+    }
+
+    @Test void disabledItemsAndHints() {
+        var button = Controls.<String>button(NAME, null).render(ButtonPart.BODY,
+                ctx -> new Tooltip<>(NAME, NAME, ctx.content()));
+        assertEquals(NAME, commands(draw(button), DrawCommand.Hit.class).getFirst().hint());
+        var tabs = Controls.<String>tabs(SHORT, 0, null).items((s, list) -> Node.button(NAME, "extra"));
+        assertTrue(draw(tabs).actions().isEmpty());
+    }
+
+    @Test void pathsIdentifyControlsAndParts() {
+        var tabs = Controls.tabs(SHORT, 2, i -> i).items((s, nodes) -> Node.row(6, nodes));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> draw(tabs)).getMessage().contains("tabs.BODY"));
+        var toggle = Controls.toggle(NAME, true, b -> b);
+        for (var broken : List.of(toggle.style(TogglePart.TRACK, (s, st) -> s.minWidth(30)),
+                toggle.style(TogglePart.TRACK, (s, st) -> null), toggle.render(TogglePart.TRACK, ctx -> null))) {
+            assertTrue(assertThrows(IllegalArgumentException.class, () -> draw(broken)).getMessage().contains("toggle.TRACK"));
+        }
+    }
+
+    @Test void stateAndBodySurviveRearrangement() {
+        for (boolean enabled : List.of(false, true)) {
+            var radio = Controls.<Integer>radio(SHORT, 1, enabled ? i -> i : null)
+                    .style(RadioPart.BODY, (s, st) -> s.fill(42))
+                    .layout(ctx -> {
+                        assertEquals(enabled, ctx.state().enabled());
+                        assertEquals(enabled && !ctx.state().selected(), ctx.state().clickable());
+                        assertEquals(SCOPE.width(), ctx.scope().width());
+                        return ctx.wrapBody(Node.row(2, ctx.get(RadioPart.LABEL), ctx.get(RadioPart.MARK)));
+                    });
+            var result = draw(radio);
+            assertEquals(enabled ? List.of(0, 2) : List.of(), result.actions());
+            assertEquals(3, commands(result, DrawCommand.Box.class).stream().filter(b -> b.fill() == 42).count());
+        }
+        var pages = Controls.pages(2, 3, i -> i);
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> draw(pages.layout(ctx -> null)))
+                .getMessage().contains("pages.layout"));
+        var bad = pages.layout(ctx -> Node.row(1, ctx.get(PagePart.PREVIOUS), ctx.get(PagePart.NEXT)));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> draw(bad)).getMessage().contains("pages.PREVIOUS"));
     }
 }

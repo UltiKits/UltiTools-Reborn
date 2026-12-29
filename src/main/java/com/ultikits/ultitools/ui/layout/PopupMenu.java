@@ -145,7 +145,7 @@ public final class PopupMenu<A> implements DataComponent<A, PopupMenu.Piece, Tex
             throw new IllegalArgumentException("PopupMenu trigger is too narrow");
         }
         boolean enabled = openAction != null;
-        var state = ItemState.builder(name).enabled(enabled).expanded(open).build();
+        var state = ItemState.builder(name).enabled(enabled).clickable(!open).expanded(open).build();
         var nodes = new java.util.EnumMap<Piece, Node<A>>(Piece.class);
         var symbol = parts.part(Piece.MARKER, state, enabled, Style.builder().textColor(color).fontSize(FontSize.BODY)
                 .bold(false).marginLeft(more ? 0 : 3).build(),
@@ -162,7 +162,7 @@ public final class PopupMenu<A> implements DataComponent<A, PopupMenu.Piece, Tex
         var triggerNode = parts.part(Piece.TRIGGER, state, enabled, Style.builder().width(width).padding(4).radius(3)
                 .border(open ? theme.accent() : theme.border()).fill(theme.surface()).build(), content);
         nodes.put(Piece.TRIGGER, triggerNode);
-        if (!open) return closed(parts.arrange(scope, enabled, nodes, () -> triggerNode));
+        if (!open) return closed(parts.arrange(scope, state, enabled, nodes, () -> triggerNode));
         var items = new java.util.ArrayList<Node<A>>();
         for (var option : options) {
             int i = items.size();
@@ -170,13 +170,13 @@ public final class PopupMenu<A> implements DataComponent<A, PopupMenu.Piece, Tex
             UiComponent<A> view = local -> option.targetContent(local, optionParts.apply(option.parts()), i, options.size(), false);
             items.add(option.target(parts.part(Piece.OPTION, item, item.enabled(), Style.builder().build(), view)));
         }
-        Node<A> list = parts.arrangeItems(scope, items, () -> Node.column(0, items));
+        Node<A> list = parts.arrangeItems(scope, enabled, items, () -> Node.column(0, items));
         UiComponent<A> popup = canvas -> parts.part(Piece.PANEL, state, true, Style.builder().width(Math.min(canvas.width(),
                 Math.max(width, 112))).padding(2).radius(4).shadow(true).fill(theme.surface())
                 .border(theme.border()).build(), list);
         nodes.put(Piece.PANEL, popup);
         nodes.put(Piece.OPTION, list);
-        var anchor = parts.arrange(scope, enabled, nodes, () -> triggerNode);
+        var anchor = parts.arrange(scope, state, enabled, nodes, () -> triggerNode);
         return new Node.Overlay<>(anchor, popup, dismissName, dismissAction);
     }
 

@@ -40,17 +40,17 @@ public record StepBar<A>(List<Text> steps, int current) implements DataComponent
             int width = Math.max(minimum, remaining / (steps.size() - i));
             remaining -= width;
             int color = i < current ? t.success() : i == current ? t.accent() : t.muted();
-            var state = ItemState.builder(steps.get(i)).column(i).current(i == current).selected(i < current).build();
+            var state = ItemState.builder(steps.get(i)).column(i).current(i == current).build();
             var track = parts.part(Piece.TRACK, state, true, Style.builder().fill(color).radius(1)
                     .width(width - 2).height(3).marginBottom(2).build(), new Node.Space<>(0, 0));
             var label = parts.part(Piece.LABEL, state, true, Style.builder().fontSize(FontSize.SMALL)
                     .textColor(color).bold(i == current).build(),
                     new Node.Label<>(scope.singleLine(steps.get(i)), null, null, null, Node.Overflow.ELLIPSIS));
             var step = parts.part(Piece.STEP, state, true, Style.builder().width(width).build(), Node.column(0, track, label));
-            items.add(parts.arrange(scope, true, java.util.Map.of(Piece.TRACK, track, Piece.LABEL, label,
+            items.add(parts.arrange(scope, state, true, java.util.Map.of(Piece.TRACK, track, Piece.LABEL, label,
                     Piece.STEP, step), () -> step));
         }
-        return parts.arrangeItems(scope, items, () -> Node.row(0, items));
+        return parts.arrangeItems(scope, true, items, () -> Node.row(0, items));
     }
 
     /** @since 7.15.0 */

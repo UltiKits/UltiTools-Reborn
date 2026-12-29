@@ -10,7 +10,7 @@ import org.jetbrains.annotations.ApiStatus;
 public final class ItemState<T> {
     private final T data;
     private final int row, column;
-    private final boolean selected, enabled, current, expanded;
+    private final boolean selected, enabled, clickable, current, expanded;
 
     private ItemState(Builder<T> b) {
         data = b.data;
@@ -18,6 +18,7 @@ public final class ItemState<T> {
         column = b.column;
         selected = b.selected;
         enabled = b.enabled;
+        clickable = enabled && b.clickable;
         current = b.current;
         expanded = b.expanded;
     }
@@ -32,6 +33,9 @@ public final class ItemState<T> {
     @ApiStatus.Experimental public boolean selected() { return selected; }
     /** @since 7.15.0 */
     @ApiStatus.Experimental public boolean enabled() { return enabled; }
+    /** Whether this item currently triggers an action. Disabled items never do.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental public boolean clickable() { return clickable; }
     /** Today or the current step.
      * @since 7.15.0 */
     @ApiStatus.Experimental public boolean current() { return current; }
@@ -46,7 +50,7 @@ public final class ItemState<T> {
     public static final class Builder<T> {
         private final T data;
         private int row = -1, column = -1;
-        private boolean selected, enabled = true, current, expanded;
+        private boolean selected, enabled = true, clickable, current, expanded;
         private Builder(T data) { this.data = Objects.requireNonNull(data); }
 
         /** @since 7.15.0 */
@@ -57,6 +61,8 @@ public final class ItemState<T> {
         @ApiStatus.Experimental public Builder<T> selected(boolean v) { selected = v; return this; }
         /** @since 7.15.0 */
         @ApiStatus.Experimental public Builder<T> enabled(boolean v) { enabled = v; return this; }
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public Builder<T> clickable(boolean v) { clickable = v; return this; }
         /** @since 7.15.0 */
         @ApiStatus.Experimental public Builder<T> current(boolean v) { current = v; return this; }
         /** @since 7.15.0 */
