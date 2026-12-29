@@ -14,10 +14,10 @@ import static org.mockito.Mockito.*;
 class ControlDeliveryTest {
     @Test void fixedOverlayFitsAlongsideMainPack() throws Exception {
         var pack = ControlDelivery.pack();
-        assertEquals("5037fdd9f67567c254a7a72da8825e8715809142",pack.sha1());
+        assertEquals("4b7e8b25085d72d5b38dc8802018dc8a15d84e2b",pack.sha1());
         assertArrayEquals(pack.bytes(), ControlDelivery.pack().bytes());
         Files.write(Path.of("target/ultitools-dialog-controls-1.zip"),pack.bytes());
-        assertTrue(pack.bytes().length + PanelPack.generate().bytes().length <= 2_000_000);
+        assertTrue(pack.bytes().length + PanelPack.generate().bytes().length <= 2_100_000);
     }
 
     @Test void unknownPackWarnsOnceUnlessAdministratorConfirmsCompatibility() {

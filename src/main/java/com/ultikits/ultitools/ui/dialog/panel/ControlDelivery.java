@@ -31,7 +31,11 @@ final class ControlDelivery {
         for (String name : List.of("gui.vsh","text.vsh","position_tex_color.vsh","position_tex_color.fsh")) {
             try (var in = ControlDelivery.class.getResourceAsStream("/dialog-assets/controls/" + name)) {
                 if (in == null) throw new IOException("Missing shader " + name);
-                files.put("controls/assets/minecraft/shaders/core/" + name, in.readAllBytes());
+                // Stored ZIP entries. Keep preprocessor line breaks and omit source-only comments.
+                var shader = new String(in.readAllBytes(), StandardCharsets.UTF_8).lines()
+                        .map(String::strip).filter(line -> !line.isEmpty() && !line.startsWith("//"))
+                        .collect(java.util.stream.Collectors.joining("\n","","\n"));
+                files.put("controls/assets/minecraft/shaders/core/" + name, shader.getBytes(StandardCharsets.UTF_8));
             }
         }
         return PanelPack.archive(files);

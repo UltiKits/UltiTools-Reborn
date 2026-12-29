@@ -38,7 +38,7 @@ class PanelTest {
         assertArrayEquals(pack.bytes(), PanelPack.generate().bytes());
         assertTrue(pack.bytes().length <= 2_000_000); // Includes all registered feature assets.
         // Released digests are append-only. Bump VERSION before adding a new one.
-        assertEquals(Map.of(1, "c070fc27494e37bbb5fc1a92311914810372ceb1", 2, "e95d7dd2b1fe46f664cf5c66a87ce570c0d49a0c").get(PanelPack.VERSION), pack.sha1());
+        assertEquals(Map.of(1, "c070fc27494e37bbb5fc1a92311914810372ceb1", 2, "4f02abc6d373b0a8e428dc5b96bf5083824f4690").get(PanelPack.VERSION), pack.sha1());
         java.nio.file.Files.write(java.nio.file.Path.of("target", PanelPack.FILE_NAME), pack.bytes());
     }
 

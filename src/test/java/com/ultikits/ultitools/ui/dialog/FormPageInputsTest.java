@@ -31,6 +31,40 @@ class FormPageInputsTest {
         return FormPageInputs.packed(model, page, leave, Theme.DARK);
     }
 
+    @Test void panelWidthsFacesAndStyledCaptionReachTheNativeDialog() {
+        var title = Text.plain("Title");
+        var note = TextInput.builder("note",title).build();
+        var qty = SliderInput.builder("qty",title,1,10).build();
+        var form = Form.builder(title).input(qty).input(note).build();
+        var label = Component.text("Label",NamedTextColor.RED,TextDecoration.BOLD);
+        var submit = new DialogModel.Button(label,null,new ButtonRole.Submit());
+        var leave = new DialogModel.Button(label,null,new ButtonRole.Cancel());
+        var model = new DialogModel(label,List.of(),List.of(new DialogModel.Range("i0",label,1,10,1,3),
+                new DialogModel.Text("i1",label,"",20,1)),List.of(submit),leave,DialogModel.Kind.MULTI_ACTION,true);
+        var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,LayoutSprites.INSTANCE,false);
+        var scope = new BuildScope(Theme.LIGHT,288,java.util.Locale.ENGLISH,LayoutFonts.INSTANCE,
+                t -> ((Text.Literal)t).component());
+        assertThrows(IllegalArgumentException.class,() -> FormPage.of(form,r -> r).width(note,110));
+        assertThrows(IllegalArgumentException.class,() -> FormPage.of(form,r -> r).width(qty,194));
+        for (int w : List.of(106,194,282)) for (int slider : List.of(110,178,266)) {
+            var layout = FormPage.of(form,r -> 1).width(note,w).width(qty,slider).label(note,Text.literal(label))
+                    .submitFace(Node.text(Text.plain("Go"))).leaveFace(Node.text(Text.plain("Back"))).build();
+            var drawing = com.ultikits.ultitools.ui.layout.Drawing.layout(layout,scope.locale(),LayoutFonts.INSTANCE,scope.resolve());
+            var hits = com.ultikits.ultitools.ui.dialog.layout.LayoutHits.of(drawing,2,null);
+            var page = renderer.compile(layout,drawing,hits,scope,label,s -> fail(s));
+            var result = FormPageInputs.packed(model,page,leave,Theme.LIGHT,(FormPage<Integer>)layout.root(),
+                    scope,renderer,new java.util.ArrayList<>());
+            assertTrue(plain.serialize(result.buttons().getFirst().label()).contains("Go"));
+            assertTrue(plain.serialize(result.exit().label()).contains("Back"));
+            assertEquals(slider,((DialogModel.Range)result.inputs().getFirst()).panelWidth());
+            var field = (DialogModel.Text)result.inputs().getLast();
+            assertEquals(w,field.panelWidth());
+            var run = field.label().children().getLast().children().getFirst();
+            assertEquals(NamedTextColor.RED,run.color());
+            assertEquals(TextDecoration.State.TRUE,run.decoration(TextDecoration.BOLD));
+        }
+    }
+
     @Test void customFacesKeepWireValuesAndLongCaptionsMoveToLeave() {
         var name = Text.plain("Name");
         var gift = ToggleInput.of("gift",name,false);

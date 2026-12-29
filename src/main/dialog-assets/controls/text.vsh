@@ -30,7 +30,7 @@ void main() {
     int band = clamp(int((GameTime+1.0)*32.0),0,31);
     const vec3 ink[8] = vec3[8](vec3(19,34,56),vec3(0),vec3(12,68,58),vec3(85,32,65),
         vec3(255),vec3(213,232,255),vec3(184,250,218),vec3(255,225,184));
-    if (abs(Position.x-center)<=97.0 && Position.y>=33.0 && Position.y<=height-33.0) {
+    if (abs(Position.x-center)<=141.0 && Position.y>=33.0 && Position.y<=height-33.0) {
         if (rgb==ivec3(224)) vertexColor.rgb = ink[band/4]/255.0;
         if (rgb==ivec3(56)) vertexColor.a = 0.0;
     }

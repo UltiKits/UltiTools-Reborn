@@ -12,7 +12,7 @@ import org.jetbrains.annotations.ApiStatus;
  * A slider value changes width, so the next fixed label carries masks for the whole run. */
 @ApiStatus.Internal
 public final class ControlSkin {
-    private static final String FONT = LayoutSprites.BASE + "controls";
+    private static final String FONT = LayoutSprites.BASE + "fc";
     private static final int CELL = 133;
     private final LayoutRow row = new LayoutRow(LayoutSprites.INSTANCE, 0, false);
     private final Theme theme;
@@ -28,13 +28,13 @@ public final class ControlSkin {
         for (int n=0; n<64; n++) {
             String code = Character.toString(0xe000+n);
             chars.append(code);
-            lang.put("ulti2.c"+n,code);
+            lang.put("u2c"+n,code);
         }
         for (int delta : new int[]{30,36,60,66,90,96,126})
-            LayoutSprites.font(files,"controls"+delta,List.of(
+            LayoutSprites.font(files,"fc"+delta,List.of(
                     provider("caps",CELL,delta,chars.substring(0,54)),
                     provider("masks",CELL,delta,chars.substring(54,56)+chars.substring(62))));
-        LayoutSprites.font(files,"controls6",List.of(provider("faces",20,6,chars.substring(56,62))));
+        LayoutSprites.font(files,"fc6",List.of(provider("faces",20,6,chars.substring(56,62))));
     }
 
     private static Map<String,Object> provider(String sheet,int height,int delta,String chars) {
@@ -44,25 +44,34 @@ public final class ControlSkin {
 
     private void mask(int n, int delta, int x, int width, int color) {
         if (width == 0) return;
-        var tile = new LayoutSprites.Tile(Key.key("ultitools",FONT+delta),"ulti2.c"+n,(width+1)*4,width,CELL);
+        var tile = new LayoutSprites.Tile(Key.key("ultitools",FONT+delta),"u2c"+n,(width+1)*4,width,CELL);
         row.paint(x*4,tile,TextColor.color(color));
     }
 
     public void previousText(int delta, int center, FormPage<?> page, int index) {
+        int width = page.width(index);
+        int left = center-width/2;
         int radius = page.radius(index);
         int cut = LayoutPaint.pad(radius,0);
         for (int i=0; i<2; i++) {
-            int x = center-97+176*i;
+            int x = left+(width-9)*i;
             int n = radius*6+i;
             mask(n,delta,x,9-i,page.background(index,theme.accent()));
             mask(n+2,delta,x,9,page.border(index,theme.border()));
             mask(n+4,delta,x,cut == 0 ? 0 : i == 0 ? cut : 9,theme.background());
-            mask(62,delta,center-88+88*i,88,page.background(index,theme.accent()));
-            mask(63,delta,center-88+88*i,88,page.border(index,theme.border()));
+        }
+        for (int x=left+9; x<left+width-9; x+=88) {
+            mask(62,delta,x,88,page.background(index,theme.accent()));
+            mask(63,delta,x,88,page.border(index,theme.border()));
         }
     }
 
-    public void previousSlider(int delta, int center, int track) {
+    public void previousSlider(int delta, int center, int track, int width) {
+        if (width != 110) {
+            for (int x=center-width/2+1; x<center+width/2-1; x+=88)
+                mask(62,delta,x,88,track);
+            return;
+        }
         mask(54,delta,center-55,110,theme.background());
         mask(55,delta,center-55,109,track);
     }

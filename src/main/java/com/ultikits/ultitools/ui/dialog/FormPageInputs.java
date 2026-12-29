@@ -81,38 +81,42 @@ final class FormPageInputs {
 
     private static void cover(ControlSkin skin, FormPage<?> root, int index, boolean text, Theme theme) {
         int delta = text ? 30 : 36;
-        int center = text ? 97 : 0;
+        int center = text ? root.width(index)/2 : 0;
         for (int i=index-1; i>=0; i--, delta+=30) {
             var input = root.form().inputs().get(i);
             if (input instanceof com.ultikits.ultitools.ui.TextInput)
                 skin.previousText(delta,center,root,i);
             if (!(input instanceof com.ultikits.ultitools.ui.SliderInput)) break;
-            skin.previousSlider(delta,center,root.track(i,theme.accent()));
+            skin.previousSlider(delta,center,root.track(i,theme.accent()),root.width(i));
         }
     }
 
     private static int width4(Component label) {
-        return advance(PlainTextComponentSerializer.plainText().serialize(label));
+        return label.children().stream().mapToInt(run -> advance(PlainTextComponentSerializer.plainText().serialize(run),
+                run.hasDecoration(TextDecoration.BOLD))).sum();
     }
 
     private static DialogModel.Input panel(DialogModel.Input field, int index, FormPage<?> root,
                                            BuildScope scope, LayoutRenderer renderer, List<Component> hints) {
         var theme = scope.theme();
-        int width = 194;
-        var label = caption(scope.resolve().apply(root.label(index)),field instanceof DialogModel.Range ? 65
+        int width = root.width(index);
+        boolean wideSlider = field instanceof DialogModel.Range && width != 110;
+        var label = caption(scope.resolve().apply(root.label(index)),wideSlider ? width-80 : field instanceof DialogModel.Range ? 65
                 : field instanceof DialogModel.Text ? width : field instanceof DialogModel.Toggle ? 206 : 152,
-                TextColor.color(theme.text()),hints);
+                wideSlider ? NamedTextColor.WHITE : TextColor.color(theme.text()),hints,true);
         if (field instanceof DialogModel.Text text) {
             var skin = new ControlSkin(theme);
             cover(skin,root,index,true,theme);
             return new DialogModel.Text(text.key(),skin.finish().append(label),text.initial(),text.maxLength(),text.maxLines(),width);
         }
         if (field instanceof DialogModel.Range range) {
+            if (wideSlider) return new DialogModel.Range(range.key(),Component.space().append(label),
+                    range.start(),range.end(),range.step(),range.initial(),width);
             // Vanilla centers value + label. A negative advance centers the value at +106.
             var skin = new ControlSkin(theme);
             skin.text(-250,label,width4(label));
             return new DialogModel.Range(range.key(),skin.finish().append(ControlSkin.move(-212)),
-                    range.start(),range.end(),range.step(),range.initial(),110);
+                    range.start(),range.end(),range.step(),range.initial(),width);
         }
         var options = field instanceof DialogModel.Toggle toggle
                 ? List.of(new DialogModel.Option("false",Component.empty(),!toggle.initial()),
@@ -163,43 +167,58 @@ final class FormPageInputs {
         return GsonComponentSerializer.gson().serialize(component).getBytes(StandardCharsets.UTF_8).length;
     }
 
-    private record Span(String text, TextColor color) {}
+    private record Span(String text, TextColor color, boolean bold) {}
 
     private static Component caption(Component original, int width, TextColor fallback, List<Component> hints) {
+        return caption(original,width,fallback,hints,false);
+    }
+
+    private static Component caption(Component original, int width, TextColor fallback, List<Component> hints, boolean styled) {
         var spans = new ArrayList<Span>();
+        var weights = new ArrayDeque<Boolean>();
+        weights.push(false);
         var colors = new ArrayDeque<TextColor>();
         colors.push(fallback);
         ComponentFlattener.basic().flatten(original, new FlattenerListener() {
-            @Override public void pushStyle(Style style) { colors.push(Objects.requireNonNullElse(style.color(), colors.peek())); }
-            @Override public void popStyle(Style style) { colors.pop(); }
+            @Override public void pushStyle(Style style) {
+                colors.push(Objects.requireNonNullElse(style.color(), colors.peek()));
+                var bold = style.decoration(TextDecoration.BOLD);
+                weights.push(styled && (bold == TextDecoration.State.NOT_SET ? weights.peek() : bold == TextDecoration.State.TRUE));
+            }
+            @Override public void popStyle(Style style) { colors.pop(); weights.pop(); }
             @Override public void component(String text) {
-                spans.add(new Span(text.replace('\n', ' ').replace('\r', ' '), colors.peek()));
+                spans.add(new Span(text.replace('\n', ' ').replace('\r', ' '), colors.peek(),weights.peek()));
             }
         });
         var output = Component.text().shadowColor(ShadowColor.none()).decoration(TextDecoration.BOLD, false);
         int remaining = width * 4;
-        boolean shortened = spans.stream().mapToInt(s -> advance(s.text())).sum() > remaining;
+        boolean shortened = spans.stream().mapToInt(s -> advance(s.text(),s.bold())).sum() > remaining;
         if (shortened) {
             hints.add(original);
-            remaining -= advance("…");
+            remaining -= advance("…",styled);
         }
         for (var span : spans) {
             String text = span.text();
-            if (advance(text) > remaining) {
+            if (advance(text,span.bold()) > remaining) {
                 int end = 0;
                 while (end < text.length()) {
                     int next = text.offsetByCodePoints(end, 1);
-                    remaining -= advance(text.substring(end, next));
+                    remaining -= advance(text.substring(end, next),span.bold());
                     if (remaining < 0) break;
                     end = next;
                 }
                 text = text.substring(0, end) + "…";
-            } else remaining -= advance(text);
+            } else remaining -= advance(text,span.bold());
             for (var run : FONTS.runs(text, FontSize.BODY, false, 0))
-                output.append(Component.text(run.text(), span.color()).font(run.font()));
+                output.append(Component.text(run.text(), span.color()).font(run.font()).decoration(TextDecoration.BOLD,span.bold()));
             if (remaining < 0) break;
         }
         return output.build();
+    }
+
+    private static int advance(String text, boolean bold) {
+        // Native bold adds one logical pixel to each glyph's advance.
+        return advance(text) + (bold ? 4*text.codePointCount(0,text.length()) : 0);
     }
 
     private static int advance(String text) {

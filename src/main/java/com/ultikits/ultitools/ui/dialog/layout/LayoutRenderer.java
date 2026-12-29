@@ -39,8 +39,12 @@ public final class LayoutRenderer {
     }
 
     public <A> Component control(Node<A> node, BuildScope scope, List<A> actions) {
-        var slot = new Node.Stack<A>(288,20,List.of(new Node.At<>(5,0,
-                Node.box(com.ultikits.ultitools.ui.layout.Style.builder().width(278).height(20).build(),node))));
+        return control(node, scope, actions, 278);
+    }
+
+    private <A> Component control(Node<A> node, BuildScope scope, List<A> actions, int width) {
+        var slot = new Node.Stack<A>(288,20,List.of(new Node.At<>((288-width)/2,0,
+                Node.box(com.ultikits.ultitools.ui.layout.Style.builder().width(width).height(20).build(),node))));
         var drawing = Drawing.record(slot,scope,20);
         if (actions != null) {
             if (drawing.actions().size() != 1) throw new IllegalArgumentException("Expected one action per form button");
@@ -124,7 +128,7 @@ public final class LayoutRenderer {
             band(rows[0],153,154,dy,16,layout.theme().border());
             band(rows[0],-153,153,dy,16,layout.theme().background());
             for (var command : drawing.commands()) {
-                if (command instanceof NativeControl c && c.input() instanceof com.ultikits.ultitools.ui.SliderInput)
+                if (command instanceof NativeControl c && c.rect().width() == 110 && c.input() instanceof com.ultikits.ultitools.ui.SliderInput)
                     band(rows[0],78,134,c.rect().y()+6,16,0x243651);
             }
         }
@@ -147,7 +151,8 @@ public final class LayoutRenderer {
         }
         LayoutRow.verify(rows);
         var title = title(layout,scope);
-        leave = leave(leave,scope);
+        leave = panelForm && layout.root() instanceof FormPage<?> root && root.leaveFace() != null
+                ? control(root.leaveFace(),scope,null,108) : leave(leave,scope);
         var message = body.build();
         // Repeated hover text can be much larger than the packet budget. Never expand it as one string.
         var totals = new HashMap<String,Long>();
@@ -166,7 +171,7 @@ public final class LayoutRenderer {
         var action = new PanelLayout.Action(leave,null,new ButtonRole.Cancel(),108);
         if (panelForm) {
             var root = (FormPage<?>)layout.root();
-            var label = submit(scope.resolve().apply(root.form().submit()),scope);
+            var label = submit(root,scope);
             var button = new PanelLayout.Action(label,null,new ButtonRole.Submit(),108);
             return new PanelLayout.Page(title,message,300,List.of(button),action,1,true,false);
         }
@@ -175,7 +180,7 @@ public final class LayoutRenderer {
 
     // The native 108x20 button starts 6px above the label line. Keep the top and side
     // focus rims, cover the bottom 5px with four rows of padding and the final border.
-    private Component submit(Component label, BuildScope scope) {
+    private Component submit(FormPage<?> root, BuildScope scope) {
         var row = new LayoutRow(sprites,0,false);
         var theme = scope.theme();
         int fill = theme.background();
@@ -190,6 +195,9 @@ public final class LayoutRenderer {
             band(row,x,x+2,10,2,fill);
             band(row,x,x+2,12,1,edge);
         }
+        if (root.submitFace() != null)
+            return row.finish().append(control(root.submitFace(),scope,null,108));
+        var label = scope.resolve().apply(root.form().submit());
         var tile = sprites.tile("leave/0",0);
         row.paint(-2*tile.width(),tile,TextColor.color(theme.accent()));
         // The padding hides the native bottom rim. Restore its idle color on the last visible row.

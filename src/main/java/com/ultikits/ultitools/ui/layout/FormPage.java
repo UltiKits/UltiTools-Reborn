@@ -29,7 +29,7 @@ import org.jetbrains.annotations.Nullable;
  * the original form reopens with the submitted values and error.
  * With no header or rules, both appearances fit three labeled text fields (33 pixels each),
  * or four toggles (five in full mode). Both appearances fit four sliders or choices.
- * Native labels retain colors but use regular weight because they cannot overprint bold text.
+ * Panel labels retain colors and bold weight. Full mode uses regular weight.
  * In panel mode hover Leave and in full mode hover Submit for the full text of shortened labels. In panel mode Submit follows the
  * fields inside the panel and Leave stays in the footer. Full mode keeps both in the footer.
  * A panel adds 30 pixels after the fields. At 174 pixels of scroll space, a form without a
@@ -61,6 +61,15 @@ public final class FormPage<A> implements UiComponent<A> {
     private final Map<Integer,List<Node<A>>> faces;
     private final Map<Integer,Text> labels;
     private final Map<Integer,Integer> backgrounds, borders, radii, tracks;
+    private final Map<Integer,Integer> widths;
+    private final Node<A> submitFace, leaveFace;
+
+    @ApiStatus.Internal public Node<A> submitFace() { return submitFace; }
+    @ApiStatus.Internal public Node<A> leaveFace() { return leaveFace; }
+    @ApiStatus.Internal public int width(int index) {
+        return widths.getOrDefault(index, form.inputs().get(index) instanceof SliderInput ? 110 : 194);
+    }
+
     private final Integer ink, thumb;
 
     private static int nearest(int rgb, int[] colors) {
@@ -109,6 +118,9 @@ public final class FormPage<A> implements UiComponent<A> {
         borders = Map.copyOf(builder.borders);
         radii = Map.copyOf(builder.radii);
         tracks = Map.copyOf(builder.tracks);
+        submitFace = builder.submitFace;
+        leaveFace = builder.leaveFace;
+        widths = Map.copyOf(builder.widths);
         ink = builder.ink;
         thumb = builder.thumb;
         mapper = builder.mapper;
@@ -145,6 +157,9 @@ public final class FormPage<A> implements UiComponent<A> {
         borders = source.borders;
         radii = source.radii;
         tracks = source.tracks;
+        submitFace = source.submitFace;
+        leaveFace = source.leaveFace;
+        widths = source.widths;
         ink = source.ink;
         thumb = source.thumb;
         mapper = source.mapper;
@@ -246,14 +261,11 @@ public final class FormPage<A> implements UiComponent<A> {
                     new Node.Label<>(error, FontSize.BODY,
                     scope.theme().danger(), false, Node.Overflow.WRAP))));
         }
-        for (var input : form.inputs()) {
+        for (int i=0; i<form.inputs().size(); i++) {
+            var input = form.inputs().get(i);
             int height = height(input);
             int w = width-10;
-            if (top!=0) {
-
-                if (input instanceof SliderInput) w = 110;
-                if (input instanceof TextInput) w = 194;
-            }
+            if (top != 0 && (input instanceof SliderInput || input instanceof TextInput)) w = width(i);
             layers.add(new Node.At<>((width-w)/2, y, new Node.NativeControl<>(input, w, height)));
             y += height + GAP;
         }
@@ -302,6 +314,44 @@ public final class FormPage<A> implements UiComponent<A> {
         private final Map<Integer,List<Node<A>>> faces = new HashMap<>();
         private final Map<Integer,Text> labels = new HashMap<>();
         private Integer ink, thumb;
+        private Node<A> submitFace, leaveFace;
+        private final Map<Integer,Integer> widths = new HashMap<>();
+
+        /** Replace the panel Submit face in a 108 by 20 slot. Nested actions are unsupported.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental
+        public Builder<A> submitFace(Node<A> face) {
+            submitFace = Objects.requireNonNull(face);
+            return this;
+        }
+
+        /** Replace the panel Leave face in a 108 by 20 slot. Nested actions are unsupported.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental
+        public Builder<A> leaveFace(Node<A> face) {
+            leaveFace = Objects.requireNonNull(face);
+            return this;
+        }
+
+        /** Panel text field width in pixels, 106, 194 (default) or 282.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental
+        public Builder<A> width(TextInput input, int pixels) {
+            if (pixels != 106 && pixels != 194 && pixels != 282)
+                throw new IllegalArgumentException("Text field width must be 106, 194 or 282");
+            widths.put(index(input), pixels);
+            return this;
+        }
+
+        /** Panel slider width in pixels, 110 (default), 178 or 266. Wider tracks contain the caption and value.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental
+        public Builder<A> width(SliderInput input, int pixels) {
+            if (pixels != 110 && pixels != 178 && pixels != 266)
+                throw new IllegalArgumentException("Slider width must be 110, 178 or 266");
+            widths.put(index(input), pixels);
+            return this;
+        }
         private final Map<Integer,Integer> backgrounds = new HashMap<>();
         private final Map<Integer,Integer> borders = new HashMap<>();
         private final Map<Integer,Integer> radii = new HashMap<>();
