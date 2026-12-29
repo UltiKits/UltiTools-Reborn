@@ -27,7 +27,7 @@ class ControlsTest {
             .append(Component.text("B", TextColor.color(0x654321)).decorate(TextDecoration.BOLD)));
 
     private static void assertColors(Node<?> node) {
-        var runs = commands(draw(node), DrawCommand.Line.class).getFirst().runs();
+        var runs = commands(draw(node), DrawCommand.Line.class).stream().flatMap(line -> line.runs().stream()).toList();
         assertTrue(runs.contains(new DrawCommand.Run("A", 0x123456, false)), runs::toString);
         assertTrue(runs.contains(new DrawCommand.Run("B", 0x654321, true)), runs::toString);
     }
@@ -441,6 +441,46 @@ class ControlsTest {
         var colored = check.style(CheckboxPart.MARK, (s, st) -> s.textColor(1));
         assertEquals(commands(draw(Node.row(4, check, check)), DrawCommand.Hit.class),
                 commands(draw(Node.row(4, colored, colored)), DrawCommand.Hit.class));
+    }
+
+    @Test void styledChoicesUseNaturalWidth() {
+        var check = Controls.checkbox(NAME, false, b -> b);
+        var radio = Controls.radio(List.of(NAME), -1, i -> i);
+        int width = (4 + SCOPE.plain(NAME).length()) * 6;
+        assertAll(
+                () -> assertPair(check.style(CheckboxPart.MARK, (s, st) -> s.bold(true)), width),
+                () -> assertPair(check.style(CheckboxPart.LABEL, (s, st) -> s.bold(true)), width),
+                () -> assertPair(check.style(CheckboxPart.LABEL, (s, st) -> s.padding(2)), width + 4),
+                () -> assertPair(radio.style(RadioPart.MARK, (s, st) -> s.bold(true)), width + 6),
+                () -> assertPair(radio.style(RadioPart.LABEL, (s, st) -> s.bold(true)), width + 6),
+                () -> assertPair(radio.style(RadioPart.MARK, (s, st) -> s.padding(2)), width + 10),
+                () -> assertPair(check.render(CheckboxPart.MARK, ctx -> new Node.Space<>(10, 8)), width - 14),
+                () -> assertPair(radio.render(RadioPart.LABEL, ctx -> new Node.Space<>(20, 8)), 50));
+    }
+
+    private static <A> void assertPair(Node<A> control, int width) {
+        var hits = commands(draw(Node.row(4, control, control)), DrawCommand.Hit.class);
+        assertEquals(List.of(width, width), hits.stream().map(hit -> hit.rect().width()).toList());
+        assertEquals(width + 4, hits.getLast().rect().x());
+    }
+
+    @Test void styledChoicesEllipsizeOnlyTheCaptionAndKeepItsHint() {
+        var title = ITEMS.getLast();
+        for (var control : List.of(Controls.checkbox(title, false, b -> 1)
+                        .style(CheckboxPart.MARK, (s, st) -> s.bold(true)),
+                Controls.radio(List.of(title), -1, i -> i).style(RadioPart.LABEL, (s, st) -> s.padding(2)))) {
+            var drawing = draw(control);
+            var lines = commands(drawing, DrawCommand.Line.class);
+            assertEquals(2, lines.size());
+            assertTrue(content(lines.getLast()).endsWith("…"));
+            assertEquals(SCOPE.plain(title), SCOPE.plain(commands(drawing, DrawCommand.Hit.class).getFirst().hint()));
+        }
+    }
+
+    @Test void minimumRadioWidthStillFitsAnEllipsis() {
+        var drawing = draw(Controls.radio(List.of(NAME), -1, i -> i), width(32));
+        assertEquals("…", content(commands(drawing, DrawCommand.Line.class).getLast()));
+        assertEquals(SCOPE.plain(NAME), SCOPE.plain(commands(drawing, DrawCommand.Hit.class).getFirst().hint()));
     }
 
     @Test void disabledItemsAndHints() {

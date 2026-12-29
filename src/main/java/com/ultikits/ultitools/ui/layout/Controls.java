@@ -96,28 +96,19 @@ public final class Controls {
         Theme theme = scope.theme();
         boolean highlighted = selected && (enabled || mark == null);
         int ink = cellInk(theme, enabled, highlighted);
-        var text = caption(p, label, st, st.name(), ink);
         Map<P, Node<A>> nodes = new java.util.HashMap<>();
+        var text = caption(p, label, st, st.name(), ink);
         nodes.put(label, text);
         Node<A> content = centered(text);
         if (mark != null) {
-            nodes.put(mark, caption(p, mark, st, Text.plain(prefix), ink));
-            var base = Style.builder().textColor(ink).build();
-            var marker = p.resolve(scope, mark, st, base);
-            var title = p.resolve(scope, label, st, base);
-            // A single line preserves natural width, rich text and ellipsis across the two runs.
-            if (!p.replaced(mark) && !p.replaced(label) && marker.textColor() != null
-                    && marker.toBuilder().textColor(ink).build().equals(base)
-                    && title.toBuilder().textColor(ink).build().equals(base)) {
-                Text combined = Objects.equals(marker.textColor(), title.textColor()) ? prefix(scope, prefix, st.name())
-                        : Text.literal(Component.empty().append(Component.text(prefix,
-                                net.kyori.adventure.text.format.TextColor.color(marker.textColor())))
-                                .append(scope.resolve().apply(st.name())));
-                content = p.resolvedPart(label, st, st.clickable(), title,
-                        new Node.Label<>(combined, null, null, null, Node.Overflow.ELLIPSIS));
-            } else {
-                content = Node.row(0, nodes.get(mark), Node.fill(text));
-            }
+            // At the minimum radio width the separator can crowd out the ellipsis.
+            UiComponent<A> marker = local -> {
+                int needed = local.width(Text.plain(prefix + "…"), FontSize.BODY, false);
+                var symbol = Text.plain(needed > local.width() ? prefix.stripTrailing() : prefix);
+                return new Node.Label<>(symbol, null, null, null, Node.Overflow.ELLIPSIS);
+            };
+            nodes.put(mark, p.part(mark, st, st.clickable(), Style.builder().textColor(ink).build(), marker));
+            content = Node.row(0, nodes.get(mark), Node.flexible(text));
         }
         Function<Node<A>, Node<A>> wrap = child -> body == null ? child :
                 p.part(body, st, st.clickable(), surface(theme, selected, highlighted).build(), child);
@@ -241,7 +232,6 @@ public final class Controls {
                 Node<A> cell;
                 if (plain) cell = cell(scope, true, enabled, selected, Text.plain(caption), false);
                 else {
-                    int segment = (scope.width() + 2) / (int) count - 2;
                     var st = ControlState.builder(title).enabled(enabled).clickable(active).index(i).value(n).selected(selected).build();
                     var number = caption(p, QuantityPart.NUMBER, st, Text.plain(caption), cellInk(theme, enabled, enabled && selected));
                     var button = p.part(QuantityPart.CELL, st, active, surface(theme, selected, enabled && selected).build(), number);
@@ -249,7 +239,7 @@ public final class Controls {
                     var markStyle = Style.builder().height(selected ? 4 : 2).radius(selected ? 2 : 1)
                             .marginTop(selected ? 0 : 1).marginBottom(selected ? 0 : 1).fill(color).build();
                     UiComponent<A> mark = local -> p.part(QuantityPart.TRACK, st, active,
-                            markStyle.toBuilder().width(p.rearranged() || segment <= 0 ? local.width() : segment).build(), new Node.Space<>(0, 0));
+                            markStyle.toBuilder().width(local.width()).build(), new Node.Space<>(0, 0));
                     numbers.add(Node.fill(link(target, click, active, number)));
                     tracks.add(Node.fill(link(target, click, active, mark)));
                     cell = Node.column(1, button, mark);

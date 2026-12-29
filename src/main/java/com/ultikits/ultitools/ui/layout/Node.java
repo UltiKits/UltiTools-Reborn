@@ -19,7 +19,7 @@ import org.jetbrains.annotations.Nullable;
  * }</pre>
  * @since 7.15.0 */
 @ApiStatus.Experimental
-public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.Space, Node.Align,
+public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.Flexible, Node.Space, Node.Align,
         Node.Box, Node.Label, Node.Icon, Node.Target, Node.Stack, Node.Sprite, Node.Image, Node.NativeControl,
         Node.Overlay {
     /** Future releases may add values. Include a {@code default} branch in switches.
@@ -116,6 +116,24 @@ public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.
     /** @since 7.15.0 */
     @ApiStatus.Experimental
     static <A> Node<A> fill(Node<A> child) { return new Fill<>(1, child); }
+    /** A direct row or column child measured after fixed children. It shares remaining space
+     * with fills and other flexible children by weight, using only its measured size.
+     * Unused space stays free. A child that expands to its limit uses the whole share.
+     * Example: {@code Node.row(2, mark, Node.flexible(caption))}.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    record Flexible<A>(int weight, Node<A> child) implements Node<A> {
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental
+        public Flexible {
+            LayoutChecks.positive(weight, "weight");
+            Objects.requireNonNull(child, "child");
+        }
+    }
+    /** Measures a child within one share of the remaining width or height.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    static <A> Node<A> flexible(Node<A> child) { return new Flexible<>(1, child); }
     /** Reserves the given width and height without painting.
      * @since 7.15.0 */
     @ApiStatus.Experimental
