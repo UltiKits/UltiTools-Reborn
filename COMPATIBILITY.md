@@ -1331,8 +1331,8 @@ A single-line text field, slider, toggle and choice need 189 pixels. Scroll 15 p
 the whole Submit button at a logical screen height of 240. Validation reopens the dialog
 at the top. The vanilla protocol carries no scroll position.
 Each extra button below Submit adds 22 pixels including the two-pixel gap.
-The plate ends after the last button. Keep important content out of the bottom five
-pixels of its 278 by 20 slot, used for padding and border. These buttons also return edits in native forms.
+The plate ends after the last button. Each button has a 278 by 15 visible slot
+and a 278 by 20 native click area. These buttons also return edits in native forms.
 Submit, Leave and additional buttons inherit `ButtonPart` before slot sizing.
 Switches inherit `TogglePart`. More specific page and field overrides take precedence.
 

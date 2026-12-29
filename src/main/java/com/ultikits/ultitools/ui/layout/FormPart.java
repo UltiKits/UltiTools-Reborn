@@ -13,7 +13,12 @@ import org.jetbrains.annotations.Nullable;
  * @since 7.15.0 */
 @ApiStatus.Experimental
 public enum FormPart implements Part<FormPart.State> {
-    SUBMIT, INPUT, TRACK, THUMB, TOGGLE, CHOICE, LABEL;
+    SUBMIT,
+    /** Native text color is shared across inputs. Choose a fill with enough contrast for that color. */
+    INPUT,
+    /** Native slider digits cannot be recolored independently. Choose a contrasting fill for wide tracks. */
+    TRACK,
+    THUMB, TOGGLE, CHOICE, LABEL;
 
     /** Option index starts at zero. Other slots use -1. SUBMIT has no field.
      * @since 7.15.0 */

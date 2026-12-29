@@ -465,7 +465,7 @@ public final class FormPage<A> implements UiComponent<A> {
          * Adds a single-action component as one native button below the panel inputs and Submit.
          * For example {@code builder.below("add", Controls.button(Text.plain("+"), "add"))}.
          * A disabled button retains its row on the panel and becomes text without the pack.
-         * The component must fit the 278 by 20 slot. Keep content above the final five pixels reserved for plate padding and border on the last button.
+         * The visible slot is 278 by 15 pixels. The native click area remains 278 by 20 pixels.
          * Keep the same unique key and position for rapid clicks on the same operation.
          * Reuse the same {@link Form} instance to retain edits and queued clicks.
          * Build a fresh form for each record, even when sharing field constants. Only Submit validates the form.

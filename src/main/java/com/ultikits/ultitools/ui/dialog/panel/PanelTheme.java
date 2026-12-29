@@ -103,6 +103,13 @@ public record PanelTheme(Map<String, TextColor> colors, Theme components) {
         }
     }
 
+    /** Contrast of two opaque sRGB colors.
+     * @since 7.15.0 */
+    @ApiStatus.Internal
+    public static double contrast(int foreground, int background) {
+        return contrast(TextColor.color(foreground), TextColor.color(background), false);
+    }
+
     private static double contrast(TextColor foreground, TextColor background, boolean translucent) {
         double level = luminance(foreground);
         double low = luminance(translucent ? TextColor.lerp(228f/255, TextColor.color(0), background) : background);

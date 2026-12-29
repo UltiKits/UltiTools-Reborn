@@ -71,16 +71,17 @@ public final class LayoutRenderer {
     }
 
     public <A> Component control(Node<A> node, BuildScope scope, List<A> actions) {
-        var face = control(node, scope, actions, 278, 20, actions != null);
-        if (actions == null || actionPlate == null) return face;
+        if (actions == null) return control(node, scope, null, 278, 20, false);
+        var face = control(Node.align(Node.Alignment.START, Node.Alignment.CENTER, node), scope, actions, 278, 15, true);
+        if (actionPlate == null) return face;
         // The grid has 20px buttons with a 2px gap. Anchor each slice to its own label
         // so a long list never exceeds the font's vertical range.
         int remaining = --extraRows;
         var row = new LayoutRow(sprites,0,false);
         int height = 42+22*remaining;
-        new PlatePaint(this,actionPlate,scope.theme(),height,20,remaining==0 ? 37 : 42,28,row).paint();
+        new PlatePaint(this,actionPlate,scope.theme(),height,20,37,28,row).paint();
         row.put(0,face,0);
-        if (remaining == 0) new PlatePaint(this,actionPlate,scope.theme(),height,37,46,28,row).paint();
+        new PlatePaint(this,actionPlate,scope.theme(),height,37,remaining == 0 ? 46 : 42,28,row).paint();
         return row.finish();
     }
 

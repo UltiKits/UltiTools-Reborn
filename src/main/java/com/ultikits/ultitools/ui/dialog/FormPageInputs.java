@@ -47,7 +47,12 @@ final class FormPageInputs {
         buttons.add(submit);
         for (var entry : root.controls().entrySet()) {
             int index = actions.size();
-            var face = renderer.control(entry.getValue(), scope, actions);
+            Component face;
+            try {
+                face = renderer.control(entry.getValue(), scope, actions);
+            } catch (IllegalArgumentException ex) {
+                throw new IllegalArgumentException("below/" + entry.getKey() + " (278 by 15): " + ex.getMessage(), ex);
+            }
             ButtonRole role = actions.size() == index ? new ButtonRole.Disabled() : new ButtonRole.Control(index, entry.getKey());
             buttons.add(new DialogModel.Button(face, null, role));
         }
