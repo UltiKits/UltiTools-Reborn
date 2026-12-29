@@ -74,6 +74,36 @@ class DrawingTest {
                 result.commands());
     }
 
+    @Test void targetsUseBoxBoundsWithoutMarginsButSiblingsKeepTheirSpacing() {
+        var style = Style.builder().width(20).height(9).padding(2)
+                .marginLeft(3).marginRight(7).marginTop(4).marginBottom(6).build();
+        var box = Node.box(style, new Node.Space<String>(2, 2));
+        UiComponent<String> component = ignored -> box;
+        var click = new Node.Target<>(NAME, "go", null, "go", box);
+        var hover = new Node.Target<>(NAME, null, NAME, null, component);
+        var result = Drawing.record(Node.row(1, click, hover), scope(61), 30);
+        assertEquals(19, result.height());
+        assertEquals(List.of(new Rect(3, 4, 20, 9), new Rect(34, 4, 20, 9)),
+                hits(result).stream().map(DrawCommand.Hit::rect).toList());
+        assertEquals(List.of("go"), result.actions());
+    }
+
+    @Test void alignmentUsesThePaddedMinimumWithoutForcingTheMaximum() {
+        var style = Style.builder().minHeight(60).maxHeight(90).paddingTop(4).paddingBottom(6).build();
+        UiComponent<String> centered = ignored -> new Node.Align<>(Node.Alignment.START,
+                Node.Alignment.CENTER, target("inner", 8, 10));
+        var content = new Node.Target<>(NAME, "outer", null, null, centered);
+        var drawing = Drawing.record(Node.box(style, content), scope(20), 100);
+        assertEquals(60, drawing.height());
+        assertEquals(List.of(new Rect(0, 4, 20, 50), new Rect(0, 24, 8, 10)),
+                hits(drawing).stream().map(DrawCommand.Hit::rect).toList());
+
+        var taller = new Node.Align<>(Node.Alignment.START, Node.Alignment.END, target("tall", 8, 70));
+        var wrapped = Drawing.record(Node.box(style, taller), scope(20), 100);
+        assertEquals(80, wrapped.height());
+        assertEquals(new Rect(0, 4, 8, 70), hits(wrapped).getFirst().rect());
+    }
+
     @Test void panelShrinksAroundAlignedContentUnlessGivenVerticalFill() {
         var aligned = new Node.Align<>(Node.Alignment.END, Node.Alignment.CENTER, target("next", 4, 4));
         var builder = Layout.<String>builder(NAME).root(aligned).footer(target("back", 8, 8));

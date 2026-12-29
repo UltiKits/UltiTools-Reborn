@@ -79,12 +79,6 @@ public final class Style {
     /** @since 7.15.0 */
     @ApiStatus.Experimental public Builder toBuilder() { return new Builder(this); }
 
-    /** Returns the top padding when sides differ.
-     * @since 7.15.0 */
-    @ApiStatus.Experimental public int padding() { return paddingTop; }
-    /** Returns the top-left radius when corners differ.
-     * @since 7.15.0 */
-    @ApiStatus.Experimental public int radius() { return topLeftRadius; }
     /** @since 7.15.0 */
     @ApiStatus.Experimental public int width() { return width; }
     /** @since 7.15.0 */
@@ -202,7 +196,9 @@ public final class Style {
             topLeftRadius = topRightRadius = bottomRightRadius = bottomLeftRadius = value;
             return this;
         }
-        /** Interpolates from left to right.
+        /** Interpolates from left to right. In a measured 288 by 162 box with a one-pixel border,
+         * this added about 76 KiB over a solid fill. Prefer solid fills for repeated controls.
+         * Pages above 160 KiB log a warning and above 256 KiB fall back to a plain dialog.
          * @since 7.15.0 */
         @ApiStatus.Experimental public Builder horizontalGradient(int start, int end) {
             fill = start;
@@ -210,7 +206,9 @@ public final class Style {
             horizontalGradient = true;
             return this;
         }
-        /** Interpolates from top to bottom.
+        /** Interpolates from top to bottom. In a measured 288 by 162 box with a one-pixel border,
+         * this added about 66 KiB over a solid fill. Prefer solid fills for repeated controls.
+         * Pages above 160 KiB log a warning and above 256 KiB fall back to a plain dialog.
          * @since 7.15.0 */
         @ApiStatus.Experimental public Builder verticalGradient(int start, int end) {
             fill = start;
