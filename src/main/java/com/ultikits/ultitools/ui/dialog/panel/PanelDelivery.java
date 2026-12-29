@@ -1,12 +1,13 @@
 package com.ultikits.ultitools.ui.dialog.panel;
 
 import com.ultikits.ultitools.FrameworkConfigFile;
-import com.ultikits.ultitools.ui.dialog.ButtonRole;
 import com.ultikits.ultitools.ui.dialog.DialogModel;
 import com.ultikits.ultitools.ui.dialog.DialogPresenter;
 import com.ultikits.ultitools.ui.dialog.DialogTicket;
 import com.ultikits.ultitools.ui.dialog.PaperDialogPresenter;
 import com.ultikits.ultitools.ui.layout.Theme;
+import com.ultikits.ultitools.ui.layout.BuildScope;
+import java.util.function.Supplier;
 import io.papermc.paper.event.player.PlayerClientLoadedWorldEvent;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -273,9 +274,14 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
 
     @Override
     public void show(Player viewer, DialogModel model, DialogTicket ticket) {
+        show(viewer,model,ticket,null);
+    }
+
+    /** Resolve callback text only after this connection has accepted the panel pack. */
+    public void show(Player viewer, DialogModel model, DialogTicket ticket, @Nullable Supplier<BuildScope> scope) {
         stopDecorations(viewer);
-        boolean form = !model.inputs().isEmpty() || model.buttons().stream().anyMatch(b -> b.role() instanceof ButtonRole.Submit);
-        if (!tryPanel(viewer, model, ticket, form)) plain.show(viewer, model, ticket);
+        boolean form = PanelPresenter.isForm(model);
+        if (!tryPanel(viewer, model, ticket, form, scope)) plain.show(viewer, model, ticket);
         if (!form) markUsed();
     }
 
@@ -327,11 +333,13 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
                 || connections.get(viewer) == State.LOADED) && PanelClient.supported(viewer);
     }
 
-    private boolean tryPanel(Player viewer, DialogModel model, DialogTicket ticket, boolean form) {
+    private boolean tryPanel(Player viewer, DialogModel model, DialogTicket ticket, boolean form, @Nullable Supplier<BuildScope> scope) {
         if (!ready(viewer)) return false;
         try {
             // A later replacement can be silent. Versioned decorations disappear on a missing pack.
-            if (panel.tryShow(viewer, model, ticket) != null) {
+            var reason = scope == null ? panel.tryShow(viewer,model,ticket)
+                    : panel.tryShow(viewer,model,ticket,scope.get());
+            if (reason != null) {
                 if (!form) once("Unsupported panel layout. Showing the original plain dialog.");
                 return false;
             }

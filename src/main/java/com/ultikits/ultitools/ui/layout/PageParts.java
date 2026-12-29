@@ -94,6 +94,11 @@ public final class PageParts<A, P extends Enum<P> & Part<S>, S> {
             defaults.width(108).height(key == LayoutPart.LEAVE ? 20 : 15).fill(theme.accent())
                     .textColor(theme.surface()).bold(true).radius(4).border(theme.border()).textAlign(Node.Alignment.CENTER);
         if (key == FormPart.TOGGLE || key == FormPart.CHOICE) defaults.width(278).height(20);
+        return style(theme,part,state,defaults);
+    }
+
+    /** Use the native slot's dimensions and palette as the starting point. */
+    public Style style(Theme theme, P part, S state, Style.Builder defaults) {
         return apply(part,state,theme.partStyle(part,defaults,state));
     }
 
