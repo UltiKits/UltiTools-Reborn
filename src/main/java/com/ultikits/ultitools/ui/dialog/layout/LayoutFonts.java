@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.ui.dialog.layout;
 
+import com.ultikits.ultitools.ui.layout.DrawCommand;
 import com.ultikits.ultitools.ui.layout.FontSize;
 import com.ultikits.ultitools.ui.layout.TextMeasure;
 import static com.ultikits.ultitools.ui.dialog.layout.LayoutSprites.*;
@@ -22,7 +23,23 @@ public final class LayoutFonts implements TextMeasure {
 
     private final byte[] widths = asset("widths.bin");
 
-    @Override public int width(String line, FontSize size, boolean bold) {
+    // Overprint the whole bold span a quarter pixel to the right, regardless of color or font changes.
+    static final int BOLD_OFFSET4 = 1;
+
+    @Override public int width(List<DrawCommand.Run> line, FontSize size) {
+        int advance = 0;
+        boolean bold = false;
+        for (var part : line) {
+            var glyphs = runs(part.text(),size,false,0);
+            if (glyphs.isEmpty()) continue;
+            if (part.bold() && !bold) advance = Math.addExact(advance,BOLD_OFFSET4);
+            bold = part.bold();
+            for (var run : glyphs) advance = Math.addExact(advance,run.advance4());
+        }
+        return Math.ceilDiv(advance,4);
+    }
+
+    public int width(String line, FontSize size, boolean bold) {
         return Math.ceilDiv(runs(line,size,bold,0).stream().mapToInt(Run::advance4).sum(),4);
     }
 
@@ -47,11 +64,9 @@ public final class LayoutFonts implements TextMeasure {
                 plane = 8;
                 width = widths[plane*65536+cp];
             }
-            int extra = 4;
             if (width == 0) {
                 plane = 0;
                 if (type == Character.PRIVATE_USE || cp >= 0x40000 || widths[cp] == 0) cp = 0x25a1;
-                if (widths[cp] < 0) extra = 2; // Unihex bold offset
                 width = 4*Math.abs(widths[cp]);
             }
             if (plane != current && !text.isEmpty()) {
@@ -61,9 +76,9 @@ public final class LayoutFonts implements TextMeasure {
             }
             current = plane;
             text.appendCodePoint(cp);
-            advance += width + (bold ? extra : 0);
+            advance = Math.addExact(advance,width);
         }
-        if (!text.isEmpty()) result.add(run(text,current,advance,dy));
+        if (!text.isEmpty()) result.add(run(text,current,advance + (bold ? BOLD_OFFSET4 : 0),dy));
         return result;
     }
 

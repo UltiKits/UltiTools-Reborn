@@ -1,5 +1,7 @@
 package com.ultikits.ultitools.ui.dialog.layout;
 
+import com.ultikits.ultitools.ui.layout.DrawCommand;
+import java.util.List;
 import com.ultikits.ultitools.ui.layout.FontSize;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
@@ -12,6 +14,19 @@ class LayoutFontsTest {
         assertEquals(115, fonts.runs("A中i W0", FontSize.BODY, false, 0).getFirst().advance4());
     }
 
+    @Test void boldOverprintsOncePerSpanAndColorDoesNotRoundTheAdvance() {
+        var fonts = LayoutFonts.INSTANCE;
+        var plain = new DrawCommand.Run("…",0,false);
+        var bold = new DrawCommand.Run("…",1,true);
+        assertEquals(66,fonts.width(java.util.Collections.nCopies(8,plain),FontSize.BODY));
+        assertEquals(67,fonts.width(java.util.Collections.nCopies(8,bold),FontSize.BODY));
+        assertEquals(116,fonts.runs("A中i W0",FontSize.BODY,true,0).getFirst().advance4());
+        assertEquals(29,fonts.width(List.of(new DrawCommand.Run("A中",0,true),
+                new DrawCommand.Run("i W0",1,true)),FontSize.BODY));
+        assertEquals(30,fonts.width(List.of(new DrawCommand.Run("A",0,true),new DrawCommand.Run("中",1,false),
+                new DrawCommand.Run("i W0",1,true)),FontSize.BODY));
+    }
+
     @Test void fontsAndResiduals() {
         var fonts = LayoutFonts.INSTANCE;
         for (FontSize size : FontSize.values()) for (int d=-4; d<=4; d++) {
@@ -19,10 +34,10 @@ class LayoutFontsTest {
             assertEquals(4,runs.size());
             assertEquals(0,runs.get(0).residualY());
             assertEquals("汐あ",runs.get(1).text());
-            assertEquals(72,runs.get(1).advance4());
+            assertEquals(64,runs.get(1).advance4());
             assertEquals(d%2,runs.get(1).residualY());
             assertEquals(d,runs.get(2).residualY());
-            assertEquals(72,runs.get(2).advance4());
+            assertEquals(68,runs.get(2).advance4());
             assertEquals(runs.getFirst().font(),runs.getLast().font());
             assertEquals(fonts.width("中éЖ汐あ龘😀W",size,true),
                     Math.ceilDiv(runs.stream().mapToInt(LayoutFonts.Run::advance4).sum(),4));
