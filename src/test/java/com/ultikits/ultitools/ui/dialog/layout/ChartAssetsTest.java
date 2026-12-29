@@ -13,19 +13,21 @@ class ChartAssetsTest {
         var sprites = mock(LayoutSprites.class);
         var tiles = new HashSet<String>();
         var runs = new HashSet<String>();
-        doAnswer(call -> {
+        org.mockito.stubbing.Answer<Void> check = call -> {
             String path = call.getArgument(0);
-            int px = call.getArgument(1);
-            int size = call.getArgument(2);
-            List<String> ids = call.getArgument(3);
+            boolean cropped = call.getArguments().length == 7;
+            int px = cropped ? 2 * (int) call.getArgument(3) : call.getArgument(1);
+            int py = cropped ? 2 * (int) call.getArgument(4) : px;
+            int size = call.getArgument(cropped ? 1 : 2);
+            List<String> ids = call.getArgument(cropped ? 2 : 3);
             var image = ImageIO.read(Path.of("src/main/dialog-assets", path).toFile());
-            assertEquals(2 * size, px);
+            assertTrue(px <= 2 * size && py <= 2 * size);
             int columns = image.getWidth() / px;
-            assertEquals(ids.size(), columns * (image.getHeight() / px));
+            assertEquals(ids.size(), columns * (image.getHeight() / py));
             for (int i = 0; i < ids.size(); i++) {
                 if (ids.get(i).isEmpty()) continue;
                 assertTrue(tiles.add(ids.get(i)));
-                assertTrue(hasInk(image, px, i % columns, i / columns), ids.get(i));
+                assertTrue(hasInk(image, px, py, i % columns, i / columns), ids.get(i));
                 if (ids.get(i).startsWith("chart/line/")) {
                     String[] parts = ids.get(i).split("/");
                     boolean vertical = parts[2].equals("1");
@@ -35,7 +37,7 @@ class ChartAssetsTest {
                     int dx = vertical ? delta : length;
                     int dy = vertical ? length * Integer.parseInt(parts[6]) : delta;
                     int x = i % columns * px + 1 + (vertical ? phase : 0);
-                    int y = i / columns * px + 1 + (vertical ? 0 : phase) - Math.min(dy, 0);
+                    int y = i / columns * py + 1 + (vertical ? 0 : phase) - Math.min(dy, 0);
                     for (int k = 0; k < 2; k++) {
                         for (int j = 0; j < 2; j++) {
                             assertEquals(255, image.getRGB(x+k, y+j) >>> 24, ids.get(i));
@@ -45,7 +47,9 @@ class ChartAssetsTest {
                 }
             }
             return null;
-        }).when(sprites).registerAtlas(anyString(), anyInt(), anyInt(), anyList());
+        };
+        doAnswer(check).when(sprites).registerCroppedAtlas(anyString(), anyInt(), anyList(), anyInt(), anyInt(), anyInt(), any());
+        doAnswer(check).when(sprites).registerAtlas(anyString(), anyInt(), anyInt(), anyList());
         doAnswer(call -> {
             List<String> members = call.getArgument(1);
             assertEquals(8, members.size());
@@ -58,10 +62,10 @@ class ChartAssetsTest {
         assertEquals(720, runs.size());
     }
 
-    private boolean hasInk(java.awt.image.BufferedImage image, int px, int column, int row) {
+    private boolean hasInk(java.awt.image.BufferedImage image, int px, int py, int column, int row) {
         for (int x = 0; x < px; x++) {
-            for (int y = 0; y < px; y++) {
-                if (image.getRGB(column * px + x, row * px + y) >>> 24 > 0) return true;
+            for (int y = 0; y < py; y++) {
+                if (image.getRGB(column * px + x, row * py + y) >>> 24 > 0) return true;
             }
         }
         return false;
@@ -80,6 +84,6 @@ class ChartAssetsTest {
         int base = size(new LayoutSprites(s -> {}));
         int charts = size(new LayoutSprites(ChartAssets::register));
         System.out.printf("Chart sprites %d - %d = %d bytes%n", charts, base, charts - base);
-        assertTrue(charts > base && charts - base <= 160_000);
+        assertTrue(charts > base && charts - base <= 146_113);
     }
 }
