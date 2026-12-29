@@ -33,6 +33,21 @@ class TestLayoutTest {
         assertThat(recorded.clickName("Back")).isEqualTo("back");
     }
 
+    @Test void formPreflightIncludesFieldCaptionsAndButtons() {
+        var field = TextInput.builder("id", Text.plain("Name")).build();
+        var form = Form.builder(Text.plain("Edit")).input(field).build();
+        var oversized = FormPage.of(form, _ -> "saved")
+                .render(FormPart.INPUT, _ -> Node.space(500, 10)).build();
+        var invalid = FormPage.of(form, _ -> "saved").below("extra", Node.text(Text.plain("No action"))).build();
+        var valid = FormPage.of(form, _ -> "saved").below("extra", Controls.button(Text.plain("Add"), "add")).build();
+        var viewer = TestLayout.scope(valid, Locale.US, text -> text instanceof Text.Literal literal
+                ? literal.component() : net.kyori.adventure.text.Component.text("Default"));
+        assertThat(TestLayout.record(valid, viewer).lines()).contains("Edit");
+        assertThatThrownBy(() -> TestLayout.record(oversized, viewer))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("LABEL").hasMessageContaining("500");
+        assertThatThrownBy(() -> TestLayout.record(invalid, viewer)).hasMessageContaining("Expected one action per form button");
+    }
+
     @Test void oversizedContentFailsEvenWithAnExplicitFallback() {
         var page = Layout.<String>builder(Text.plain("Title")).root(Node.space(289, 1))
                 .fallback(Choice.<String>builder(Text.plain("Alternative")).option("ok", Text.plain("OK")).build())

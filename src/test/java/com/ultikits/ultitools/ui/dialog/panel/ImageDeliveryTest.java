@@ -197,7 +197,7 @@ class ImageDeliveryTest {
         config.set("dialog-panel.images.disabled", "invalid");
         panels.reload(config);
         assertThat(images.available(p, second)).isNull();
-        config.set("dialog-panel.mode", "github");
+        config.set("dialog-panel.mode", "auto");
         panels.reload(config);
         verify(loaded(), never()).sendResourcePacks(any(ResourcePackRequest.class));
     }

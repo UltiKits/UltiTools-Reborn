@@ -12,7 +12,8 @@ import org.bukkit.plugin.Plugin;
 /** Optional overlay. An unknown server pack can replace only half the shaders. */
 final class ControlDelivery {
     static final UUID ID = UUID.fromString("1b932d31-dc5a-45c7-82d0-951cd7e11cf4");
-    static final String URL = PanelSettings.RELEASE + "ultitools-dialog-controls-1.zip";
+    static final String FILE_NAME = "ultitools-dialog-controls-1.zip";
+    static final String URL = PanelSettings.RELEASE + FILE_NAME;
     private final Map<Player, ControlClock> active = new IdentityHashMap<>();
     private final Map<Player, UUID> other = new IdentityHashMap<>();
     private final Map<Player, Boolean> offered = new IdentityHashMap<>();
@@ -45,16 +46,9 @@ final class ControlDelivery {
 
     void reload(ConfigurationSection config, String version, Consumer<String> warn) {
         warning = warn;
-        Object value = config.get("dialog-panel.controls", "auto");
-        mode = value instanceof Boolean b ? (b ? "on" : "off") : String.valueOf(value).toLowerCase(Locale.ROOT);
-        if (!Set.of("on", "off", "auto").contains(mode)) {
-            warn.accept("Invalid dialog-panel.controls. Use auto, on or off. Using dark controls.");
-            mode = "off";
-        }
-        String address = config.getString("dialog-panel.controls-url", URL);
-        String next = PanelSettings.mirror(address);
-        if (next == null && !address.isEmpty()) warn.accept("Invalid dialog-panel.controls-url. Using dark controls.");
-        if (URL.equals(next) && version.endsWith("-SNAPSHOT")) next = null;
+        var pack = PanelSettings.Pack.read(config, version, true, warn);
+        mode = pack.mode();
+        String next = pack.url();
         if (!Objects.equals(url, next)) {
             failed.clear();
             offered.clear();
@@ -111,7 +105,7 @@ final class ControlDelivery {
     }
 
     boolean ready(Player player, Consumer<String> warn) {
-        return Boolean.TRUE.equals(offered.get(player)) && eligible(player, warn);
+        return "merged".equals(mode) || Boolean.TRUE.equals(offered.get(player)) && eligible(player, warn);
     }
 
     Runnable open(Player player, int band, Consumer<String> warn) {

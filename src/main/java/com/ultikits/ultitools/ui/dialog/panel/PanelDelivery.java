@@ -1,6 +1,8 @@
 package com.ultikits.ultitools.ui.dialog.panel;
 
 import com.ultikits.ultitools.FrameworkConfigFile;
+import com.ultikits.ultitools.text.internal.FrameworkKeys;
+import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.ui.dialog.DialogModel;
 import com.ultikits.ultitools.ui.dialog.DialogPresenter;
 import com.ultikits.ultitools.ui.dialog.DialogTicket;
@@ -50,6 +52,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     private final Path marker;
     private final String version;
     private final Consumer<String> warn;
+    private Runnable announceFirstUse = () -> {};
     private final DialogPresenter plain;
     private final Function<PanelTheme, PanelPresenter> renderer;
     private final byte[] hash;
@@ -83,6 +86,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
         try {
             var delivery = new PanelDelivery(plugin.getDataFolder().toPath(), plugin.getPluginMeta().getVersion(),
                     plugin.getLogger()::warning, new PaperDialogPresenter(), PanelPresenter::new);
+            delivery.announceFirstUse = () -> plugin.getLogger().info(FrameworkMessages.plain(FrameworkKeys.UI_PANEL_FIRST_USE));
             delivery.controls.plugin = plugin;
             delivery.reload(plugin.getConfig());
             plugin.getServer().getPluginManager().registerEvents(delivery, plugin);
@@ -221,7 +225,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
                 downloadFailures++;
                 if (downloadFailures == LIMIT) {
                     warn.accept("Dialog panel downloads failed for three players. Offers paused until restart or a source change. "
-                            + "Change dialog-panel.mode or the custom URL, reload and reconnect.");
+                            + "Change dialog-panel.mode or dialog-panel.url, reload and reconnect.");
                 }
             }
             default -> {
@@ -293,7 +297,9 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
                 Files.createFile(marker);
             } catch (IOException | RuntimeException failure) {
                 once("Cannot save dialog-used. After restart, offers resume after the next non-form dialog.", failure);
+                return;
             }
+            if (canOffer()) announceFirstUse.run();
         }
     }
 

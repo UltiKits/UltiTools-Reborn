@@ -3,6 +3,7 @@ package com.ultikits.ultitools.testkit.ui;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Layout;
 import com.ultikits.ultitools.ui.UiIntent;
+import com.ultikits.ultitools.ui.dialog.DialogBackend;
 import com.ultikits.ultitools.ui.dialog.LayoutFallback;
 import com.ultikits.ultitools.ui.dialog.layout.LayoutFonts;
 import com.ultikits.ultitools.ui.layout.*;
@@ -78,11 +79,14 @@ public final class TestLayout<A> {
         return BuildScope.of(layout.theme(), Layout.contentWidth(), locale, LayoutFonts.INSTANCE, resolve);
     }
 
-    /** Uses the supplied text measure and locale. Layout errors propagate to the test.
+    /** Uses the supplied text measure and locale. Form pages also compile the native fields and buttons
+     * with default navigation labels. Layout and rendering errors propagate to the test.
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public static <A> TestLayout<A> record(Layout<A> layout, BuildScope scope) {
-        return new TestLayout<>(Drawing.layout(layout, scope.locale(), scope.measure(), scope.resolve()), scope);
+        var drawing = Drawing.layout(layout, scope.locale(), scope.measure(), scope.resolve());
+        DialogBackend.checkFormLayout(layout, drawing, scope);
+        return new TestLayout<>(drawing, scope);
     }
 
     /** Inspect ordinary dialog intents with styled Text values without changing the session.
@@ -92,11 +96,16 @@ public final class TestLayout<A> {
         return LayoutFallback.pages(layout, scope);
     }
 
-    /** @since 7.15.0 */
+    /** Text lines in paint order, including the heading when drawn. Native inputs and buttons are separate.
+     * @since 7.15.0 */
     @ApiStatus.Experimental
-    public List<String> lines() {
+    public List<String> lines() { return lines(false); }
+
+    List<String> lines(boolean omitHeading) {
         return drawing.commands().stream().filter(DrawCommand.Line.class::isInstance)
-                .map(command -> ((DrawCommand.Line) command).runs().stream()
+                .map(DrawCommand.Line.class::cast)
+                .filter(line -> !omitHeading || line.y() >= FontSize.TITLE.pixels())
+                .map(line -> line.runs().stream()
                         .map(DrawCommand.Run::text).collect(java.util.stream.Collectors.joining())).toList();
     }
 

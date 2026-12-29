@@ -21,6 +21,7 @@ import com.ultikits.ultitools.ui.UiPage;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Function;
 import net.kyori.adventure.text.Component;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.ApiStatus;
@@ -69,10 +70,7 @@ public final class DialogMapper {
     DialogModel page(UiIntent<?> intent, Player viewer, boolean waiting, @Nullable Retry retry, UiPage.Labels labels) {
         DialogModel.Button cancel = button(labels.cancel(), new ButtonRole.Cancel(), viewer);
         if (intent instanceof Form form) {
-            DialogModel base = form(form, viewer, true, retry);
-            return new DialogModel(base.title(), base.body(), base.inputs(), base.buttons(), cancel,
-                    DialogModel.Kind.MULTI_ACTION, true, base.icon(), base.summary(),
-                    retry == null || retry.error() == null ? base.status() : messages.render(retry.error(), viewer), 1, base.theme());
+            return formFrame(form, viewer, retry, cancel);
         }
         DialogModel content = map(intent, viewer, false);
         DialogModel.Button leave = button(labels.leave(), new ButtonRole.Cancel(), viewer);
@@ -103,16 +101,32 @@ public final class DialogMapper {
         return text == null ? null : messages.render(text, viewer);
     }
 
+    DialogModel standalone(Form form, Player viewer, @Nullable Retry retry) {
+        return formFrame(form, viewer, retry, null);
+    }
+
+    private DialogModel formFrame(Form form, Player viewer, @Nullable Retry retry, @Nullable DialogModel.Button exit) {
+        DialogModel base = form(form, viewer, exit != null, retry);
+        return new DialogModel(base.title(), base.body(), base.inputs(), base.buttons(), exit,
+                exit == null ? base.kind() : DialogModel.Kind.MULTI_ACTION, base.escapeCloses(), base.icon(), base.summary(),
+                retry == null || retry.error() == null ? base.status() : messages.render(retry.error(), viewer), 1, base.theme());
+    }
+
     private DialogModel form(Form form, Player viewer, boolean escapeCloses, @Nullable Retry retry) {
         DialogModel.Button submit = button(form.submit(), new ButtonRole.Submit(), viewer);
         List<DialogModel.Button> buttons = escapeCloses ? List.of(submit) : List.of(submit, cancel(viewer));
         DialogModel.Kind kind = escapeCloses ? DialogModel.Kind.NOTICE : DialogModel.Kind.CONFIRMATION;
+        return model(form, viewer, form.body(), inputs(form, retry, text -> messages.render(text, viewer)),
+                buttons, kind, escapeCloses);
+    }
+
+    static List<DialogModel.Input> inputs(Form form, @Nullable Retry retry, Function<Text, Component> resolve) {
         List<DialogModel.Input> inputs = new ArrayList<>();
         for (int index = 0; index < form.inputs().size(); index++) {
-            inputs.add(input(form.inputs().get(index), DialogModel.inputKey(index), viewer, retry == null ? null : retry.values(),
+            inputs.add(input(form.inputs().get(index), DialogModel.inputKey(index), resolve, retry == null ? null : retry.values(),
                     retry == null || retry.source()==null ? 278 : retry.source().width(index)));
         }
-        return model(form, viewer, form.body(), inputs, buttons, kind, escapeCloses);
+        return inputs;
     }
 
     private DialogModel.Button cancel(Player viewer) {
@@ -135,12 +149,13 @@ public final class DialogMapper {
                         : escapeCloses ? null : cancel(viewer));
     }
 
-    private DialogModel.Input input(FormInput<?> input, String wireKey, Player viewer, @Nullable FormResponse values, int width) {
-        Component label = messages.render(input.label(), viewer);
+    private static DialogModel.Input input(FormInput<?> input, String wireKey, Function<Text, Component> resolve,
+                                           @Nullable FormResponse values, int width) {
+        Component label = resolve.apply(input.label());
         return switch (input) {
             case TextInput text -> new DialogModel.Text(wireKey, label, (values == null ? text.initial() : values.get(text)), text.maxLength(), text.maxLines(),width);
             case ToggleInput toggle -> new DialogModel.Toggle(wireKey, label, (values == null ? toggle.initial() : values.get(toggle)));
-            case ChoiceInput<?> single -> single(single, wireKey, label, viewer, values);
+            case ChoiceInput<?> single -> single(single, wireKey, label, resolve, values);
             case SliderInput range -> new DialogModel.Range(wireKey, label, (float) range.min(), (float) range.max(),
                     (float) range.step(), (float) (values == null ? range.initial() : values.get(range)));
             default -> throw new IllegalArgumentException("Unsupported dialog input");
@@ -148,12 +163,14 @@ public final class DialogMapper {
     }
 
     /** Paper option entries have no tooltip field; form option tooltips are not displayed. */
-    private DialogModel.Single single(ChoiceInput<?> input, String wireKey, Component label, Player viewer, @Nullable FormResponse values) {
+    private static DialogModel.Single single(ChoiceInput<?> input, String wireKey, Component label,
+                                             Function<Text, Component> resolve, @Nullable FormResponse values) {
         List<DialogModel.Option> options = new ArrayList<>();
         for (int index = 0; index < input.options().size(); index++) {
             ChoiceOption<?> option = input.options().get(index);
-            options.add(new DialogModel.Option(Integer.toString(index), messages.render(option.label(), viewer),
-                    option.value().equals((values == null ? input.initial() : values.get(input))), render(option.detail(), viewer)));
+            options.add(new DialogModel.Option(Integer.toString(index), resolve.apply(option.label()),
+                    option.value().equals((values == null ? input.initial() : values.get(input))),
+                    option.detail() == null ? null : resolve.apply(option.detail())));
         }
         return new DialogModel.Single(wireKey, label, options);
     }

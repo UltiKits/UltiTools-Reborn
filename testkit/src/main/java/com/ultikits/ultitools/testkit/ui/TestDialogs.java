@@ -27,7 +27,7 @@ public final class TestDialogs {
     public TestDialogs() {}
 
     private final Map<UUID, Frame> frames = new ConcurrentHashMap<>();
-    private record Frame(DialogTicket ticket, UiIntent<?> content, DialogModel model, TestLayout<?> layout) {}
+    private record Frame(DialogTicket ticket, UiIntent<?> content, DialogModel model, TestLayout<?> layout, String title, boolean noTitle) {}
     private static String plain(Component text) { return PlainTextComponentSerializer.plainText().serialize(text); }
 
     /** @since 7.15.0 */
@@ -35,12 +35,13 @@ public final class TestDialogs {
     public DialogPresenter presenter() {
         return new DialogPresenter.Capture() {
             @Override public void present(Player viewer, DialogModel model, DialogTicket ticket, UiIntent<?> content) {
-                frames.put(viewer.getUniqueId(), new Frame(ticket, content, model, null));
+                frames.put(viewer.getUniqueId(), new Frame(ticket, content, model, null, plain(model.title()), false));
             }
             @Override public void presentLayout(Player viewer, DialogModel model, DialogTicket ticket,
                                                 Layout<?> layout, Drawing<?> drawing, BuildScope scope) {
                 UiIntent<?> content = layout.root() instanceof FormPage<?> page ? page.form() : layout;
-                frames.put(viewer.getUniqueId(), new Frame(ticket, content, model, new TestLayout<>(drawing, scope)));
+                frames.put(viewer.getUniqueId(), new Frame(ticket, content, model, new TestLayout<>(drawing, scope),
+                        scope.plain(layout.title()), layout.noTitle()));
             }
             @Override public void show(Player viewer, DialogModel model, DialogTicket ticket) {
                 throw new IllegalStateException("Missing dialog intent");
@@ -180,12 +181,20 @@ public final class TestDialogs {
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public static final class Shown {
-        private final DialogModel model;
+        final DialogModel model;
+        private final String title;
+        private final List<String> body;
+        private final List<String> buttons;
         private final Map<String, String> labels = new LinkedHashMap<>();
         private final Map<String, Object> values = new LinkedHashMap<>();
 
         private Shown(Frame frame) {
             model = frame.model;
+            title = frame.title;
+            body = frame.layout == null ? PaperDialogPresenter.body(model).stream().map(TestDialogs::plain).toList()
+                    : frame.layout.lines(!frame.noTitle);
+            buttons = TestDialogs.buttons(model).map(button -> frame.layout == null
+                    ? label(button) : plain(drawnText(button.label()))).toList();
             if (!(frame.content instanceof Form form)) { return; }
             Map<FormInput<?>, Object> displayed = new IdentityHashMap<>();
             for (int i = 0; i < model.inputs().size(); i++) {
@@ -206,17 +215,26 @@ public final class TestDialogs {
             FormResponse snapped = FormResponse.of(form, displayed);
             for (var field : form.inputs()) { values.put(field.key(), snapped.get(field)); }
         }
+        // LayoutRenderer paints a bold span twice using the same component instance. Distinct
+        // spans with equal text must survive, including adjacent repeated words.
+        private static Component drawnText(Component component) {
+            if (component.children().isEmpty()) return component;
+            Set<Component> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+            return component.children(component.children().stream().filter(seen::add).map(Shown::drawnText).toList());
+        }
+
         /** @since 7.15.0 */
-        @ApiStatus.Experimental public String title() { return plain(model.title()); }
-        /** Includes status and summary before the body.
+        @ApiStatus.Experimental public String title() { return title; }
+        /** Includes status and summary before the body. Drawn pages return text lines without the heading.
+         * Use {@code dialogs.layout(player).orElseThrow().lines()} for all drawn lines, including the heading.
          * @since 7.15.0 */
         @ApiStatus.Experimental public List<String> body() {
-            return PaperDialogPresenter.body(model).stream().map(TestDialogs::plain).toList();
+            return body;
         }
         /** Includes the exit button, if present.
          * @since 7.15.0 */
         @ApiStatus.Experimental public List<String> buttons() {
-            return TestDialogs.buttons(model).map(TestDialogs::label).toList();
+            return buttons;
         }
         /** @since 7.15.0 */
         @ApiStatus.Experimental public Map<String, String> labels() { return Collections.unmodifiableMap(labels); }

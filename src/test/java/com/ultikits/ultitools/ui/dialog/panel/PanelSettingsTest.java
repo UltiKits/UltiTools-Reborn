@@ -7,6 +7,19 @@ import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class PanelSettingsTest {
+    @Test void modeIgnoresUnusedUrlsAndRejectsUnknownNames() throws Exception {
+        for (String value : java.util.List.of("off", "\"off\"", "merged", "custom", "github", "oops", "on")) {
+            var config = new YamlConfiguration();
+            config.loadFromString("dialog-panel:\n  mode: " + value + "\n  url: bad url");
+            var warnings = new java.util.ArrayList<String>();
+            var settings = PanelSettings.read(config, "7.15.0", warnings::add);
+            assertThat(settings.url()).isNull();
+            assertThat(settings.mode()).isEqualTo(value.equals("merged") ? "merged" : "off");
+            if (value.contains("off") || value.equals("merged")) assertThat(warnings).isEmpty();
+            else assertThat(warnings).singleElement().asString().contains("dialog-panel.mode");
+        }
+    }
+
     @Test void quotedAnimationFlagsWarnAndUseTheDefault() throws Exception {
         for (var flag : java.util.List.of("false", "off")) {
             var config = new YamlConfiguration();
@@ -23,7 +36,10 @@ class PanelSettingsTest {
         defaults.loadFromString(example);
         PanelTheme.read(java.util.Map.of(), ignored -> { }).colors().forEach((key, color) ->
                 assertThat(example).contains(String.format(java.util.Locale.ROOT, "# %s #%06X ", key, color.value())));
-        assertThat(defaults.getString("dialog-panel.mode")).isEqualTo("github");
+        assertThat(defaults.getString("dialog-panel.mode")).isEqualTo("auto");
+        assertThat(defaults.getString("dialog-panel.controls")).isEqualTo("auto");
+        assertThat(defaults.getString("dialog-panel.controls-url")).isEmpty();
+        assertThat(defaults.saveToString()).doesNotContain("/releases/download/v");
         assertThat(defaults.getString("dialog-panel.url")).isEmpty();
         assertThat(defaults.isConfigurationSection("dialog-panel.colors")).isTrue();
     }
@@ -56,7 +72,7 @@ class PanelSettingsTest {
     void invalidOverridesAreLocalAndTheAddressStaysOutOfWarnings() {
         var config = new YamlConfiguration();
         var messages = new java.util.ArrayList<String>();
-        config.set("dialog-panel.mode", "custom");
+        config.set("dialog-panel.mode", "auto");
         config.set("dialog-panel.url", "https://example.org/panel.zip");
         config.set("dialog-panel.colors.primary", "#225533");
         config.set("dialog-panel.colors.secondary", 44);
@@ -65,7 +81,7 @@ class PanelSettingsTest {
         assertThat(settings.theme().colors().get("primary").value()).isEqualTo(0x225533);
         assertThat(settings.theme().colors().get("secondary").value()).isEqualTo(0xa8b4c6);
         assertThat(messages).anyMatch(m -> m.contains("secondary"));
-        for (String bad : java.util.List.of("file:///test", "https://invalid path", "https://private@example.org/", "")) {
+        for (String bad : java.util.List.of("file:///test", "https://invalid path", "https://private@example.org/")) {
             config.set("dialog-panel.url", bad);
             assertThat(PanelSettings.read(config, "7.15.0", messages::add).url()).isNull();
         }

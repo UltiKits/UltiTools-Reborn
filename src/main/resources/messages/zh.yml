@@ -39,6 +39,7 @@ command:
     entry: "<yellow><usage>"
     entry_described: "<yellow><usage> <gray>- <description>"
 ui:
+  panel_first_use: "从现在起，玩家进服时可选择下载对话框资源包。已在线的玩家需要重新进服才能收到提示。"
   previous_page: "上一页"
   next_page: "下一页"
   selected: "已选"

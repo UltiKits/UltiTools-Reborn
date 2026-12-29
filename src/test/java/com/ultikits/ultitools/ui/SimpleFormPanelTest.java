@@ -95,6 +95,18 @@ class SimpleFormPanelTest {
 
     private String body() { return GsonComponentSerializer.gson().serialize(shown.body().getFirst()); }
 
+    @Test void prefilledMultilineUsesTheSamePanelAndCancelPolicyAsShortForms() {
+        var field = TextInput.builder("note", Text.plain("Note")).initial("Hello").maxLines(3).build();
+        var session = open(Form.builder(title).input(field).build());
+        assertThat(packed).isTrue();
+        assertThat(shown.escapeCloses()).isFalse();
+        assertThat(shown.buttons()).extracting(DialogModel.Button::role).containsExactly(new ButtonRole.Submit());
+        assertThat(shown.exit().role()).isEqualTo(new ButtonRole.Cancel());
+        assertThat(((DialogModel.Text) shown.inputs().getFirst()).initial()).isEqualTo("Hello");
+        submit("Saved");
+        assertThat(session.result().toCompletableFuture().getNow(null).value().get(field)).isEqualTo("Saved");
+    }
+
     @Test void standaloneKeepsFieldKeysDefaultsAndAnswers() {
         var form = Form.builder(title).input(note).input(gift).icon(UiIcon.head(new UUID(42,24)))
                 .status(Text.plain("Ready")).summary(Text.plain("Recipient")).addBody(Text.plain("Message")).build();
