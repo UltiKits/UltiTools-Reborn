@@ -147,15 +147,52 @@ class LayoutRendererTest {
     }
 
     @Test void topDismissStripNeverStealsClicksFromAnAdjacentPopup() {
-        for (int y=0; y<=9; y++) {
-            var menu = new Node.Box<Integer>(Style.builder().fill(0xffffff).width(60).height(90).build(),
-                    new Node.Target<>(TITLE,1,null,null,new Node.Space<>(50,20)));
-            var root = Node.<Integer>column(0,new Node.Space<>(1,76+y),
-                    new Node.Overlay<>(Node.text(TITLE),menu,TITLE,9),Node.fill(new Node.Space<>(1,1)));
-            var drawing = Drawing.layout(Layout.<Integer>builder(TITLE).root(root).build(),scope.locale(),fonts,scope.resolve());
-            if (y>0 && y<8) assertThatThrownBy(() -> body(drawing)).isInstanceOf(LayoutRenderer.Failure.class)
+        var menu = new Node.Box<Integer>(Style.builder().fill(0xffffff).width(60).height(90).build(),
+                Node.column(0, new Node.Target<>(TITLE,1,null,"first",new Node.Space<>(50,20)),
+                        new Node.Target<>(TITLE,2,null,"second",new Node.Space<>(50,20))));
+        var back = new Node.At<>(0,0,new Node.Target<>(TITLE,3,null,"back",new Node.Space<>(50,20)));
+        for (int height : List.of(154,162)) for (int y=0; y<=9; y++) {
+            var popup = new Node.At<>(0,76+y,new Node.Overlay<>(Node.text(TITLE),menu,TITLE,9));
+            var open = panel(height,List.of(back,popup));
+            var hits = LayoutHits.of(open,18,null);
+            var sent = wire(open,hits);
+            assertThat(hits.positions()).containsOnlyKeys("first","second");
+            assertThat(hits.positions().get("first")).containsExactly(new Rect(0,y,50,20));
+            assertThat(hits.positions().get("second")).containsExactly(new Rect(0,y+20,50,20));
+            assertThat(hits.actions().values()).extracting(open.actions()::get).containsExactlyInAnyOrder(9,1,2);
+            for (int id : hits.actions().values()) assertThat(sent).contains(hits.tokens().get(id));
+            var outside = hits.regions().entrySet().stream().filter(e -> open.actions().get(e.getKey().actionId())==9)
+                    .findFirst().orElseThrow().getValue();
+            assertThat(outside).contains(new Rect(60,y,228,90),new Rect(0,y+90,288,height-y-90));
+            assertThat(outside).hasSize(y<8 ? 2 : 3);
+            if (y>=8) assertThat(outside).contains(new Rect(0,0,288,y));
+
+            var closed = panel(height,List.of(back));
+            var restored = LayoutHits.of(closed,18,hits);
+            assertThat(restored.positions().get("back")).containsExactly(new Rect(0,14,50,20));
+            assertThat(wire(closed,restored)).contains(restored.tokens().get(0));
+        }
+    }
+
+    private Drawing<Integer> panel(int height, List<Node.At<Integer>> layers) {
+        var root = new Node.Stack<>(288,height-14,layers);
+        var drawing = Drawing.layout(Layout.<Integer>builder(TITLE).root(root).build(),scope.locale(),fonts,scope.resolve());
+        assertThat(drawing.height()).isEqualTo(height);
+        return drawing;
+    }
+
+    private String wire(Drawing<Integer> drawing, LayoutHits hits) {
+        var layout = Layout.<Integer>builder(TITLE).root(Node.text(TITLE)).build();
+        return GsonComponentSerializer.gson().serialize(renderer.compile(layout,drawing,hits,scope,
+                Component.text("Leave"),s -> fail(s)).body());
+    }
+
+    @Test void shortAuthoredTargetsStillReportBlockedExtension() {
+        for (int height : List.of(154,162)) for (int h=1; h<=7; h++) {
+            var drawing = new Drawing<>(List.of(LayoutHitsTest.hit(0,0,22,h,0,"back"),
+                    LayoutHitsTest.hit(0,h,22,12,1,"next")),List.of(1,2),height);
+            assertThatThrownBy(() -> body(drawing)).isInstanceOf(LayoutRenderer.Failure.class)
                     .hasMessageContaining("top").hasMessageContaining("8");
-            else body(drawing);
         }
     }
 }
