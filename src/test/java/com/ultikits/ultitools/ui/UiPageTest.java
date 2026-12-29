@@ -106,6 +106,24 @@ class UiPageTest implements DialogPresenter {
         return result.result().toCompletableFuture();
     }
 
+    @Test void customizedWaitingScreenRetainsEscape() {
+        var page = UiPage.of(1).view(i -> Choice.<Integer>builder(Text.plain("Start"))
+                .option(7, Text.plain("Go")).build()).onAsync((i, answer) -> pending);
+        var session = page.labels(new UiPage.Labels(Text.plain("Back"), Text.plain("Quit"),
+                Text.plain("Busy"), Text.plain("Later"), Text.plain("Failed"))).show(ui, player);
+        assertThat(page.labels()).isEqualTo(UiPage.Labels.DEFAULT);
+        tick();
+        assertThat(models.getLast().exit().label()).isEqualTo(Component.text("Back"));
+        click(new ButtonRole.Pick(0));
+        fixture.advanceTicks(24);
+        assertThat(models.getLast().title()).isEqualTo(Component.text("Busy"));
+        var button = models.getLast().buttons().getFirst();
+        assertThat(button.label()).isEqualTo(Component.text("Quit"));
+        click(button.role());
+        tick();
+        assertThat(session.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Closed<>(CloseReason.PLAYER));
+    }
+
     @Test void callerCanCloseAPendingAction() {
         UiSession<Ack> session = UiPage.of(1).view(n -> Notice.builder(Text.plain("Open")).build())
                 .onAsync((n, ack) -> pending).show(ui, player);
@@ -642,5 +660,21 @@ class UiPageTest implements DialogPresenter {
         tick();
         assertThat(actions).isOne();
         assertThat(notice.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Completed<>(Ack.ACK));
+    }
+
+    @Test void plainLayoutUsesButtonAndExit() {
+        var layout = Layout.<Integer>builder(Text.plain("Title"))
+                .root(com.ultikits.ultitools.ui.layout.Node.button(Text.plain("Go"), 7)).build();
+        var session = UiPage.of(1).view(n -> layout).on((n, value) -> {
+            actions = value;
+            return UiPage.end();
+        }).show(ui, player);
+        tick();
+        assertThat(models).hasSize(1);
+        assertThat(models.getFirst().exit().role()).isInstanceOf(ButtonRole.Cancel.class);
+        click(models.getFirst().buttons().getFirst().role());
+        tick();
+        assertThat(actions).isEqualTo(7);
+        assertThat(session.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Completed<>(Ack.ACK));
     }
 }

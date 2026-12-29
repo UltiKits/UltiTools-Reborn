@@ -12,7 +12,7 @@ import org.jetbrains.annotations.ApiStatus;
  * @since 7.15.0 */
 @ApiStatus.Internal
 public final class PanelMotion {
-    static final Key GROUP = Key.key("ultitools", "ui/layout/veil");
+    public static final Key GROUP = Key.key("ultitools", "ui/layout/veil");
     private final Map<Player, Object> owners = new IdentityHashMap<>();
     private boolean enabled = true;
 

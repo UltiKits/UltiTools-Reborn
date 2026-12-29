@@ -45,6 +45,8 @@ ui:
   submit: "Submit"
   cancel: "Cancel"
   leave: "Leave"
+  next: "Next page"
+  previous: "Previous page"
   processing: "Processing…"
   pending: "Still processing. Please check the result later."
   error: "Something went wrong. Please contact an administrator."

@@ -5,6 +5,7 @@ import com.ultikits.ultitools.ui.UiBackend.BackendCallbacks;
 import com.ultikits.ultitools.ui.UiIntent;
 import com.ultikits.ultitools.ui.UiResult;
 import com.ultikits.ultitools.ui.UiSession;
+import com.ultikits.ultitools.ui.dialog.layout.LayoutHits;
 import io.papermc.paper.dialog.DialogResponseView;
 import java.time.Duration;
 import java.util.UUID;
@@ -25,6 +26,13 @@ public final class DialogTicket {
     private static final long TRANSITION_NANOS = Duration.ofMillis(300).toNanos();
     private final @Nullable LongSupplier transitionClock;
     private long shownAt;
+    private volatile LayoutHits hits;
+    private boolean layout;
+
+    void layout(LayoutHits targets) {
+        layout = true;
+        hits = targets;
+    }
     private final UUID viewerId;
     private final String ownerName;
     private final Logger logger;
@@ -109,7 +117,14 @@ public final class DialogTicket {
             if (leave != null) { leave.run(); }
         } else if (exit != null) {
             if (current == null) { return; }
-            if (transitionClock != null && (!showing.get() || transitionClock.getAsLong() - shownAt < TRANSITION_NANOS)) {
+            LayoutHits targets = hits;
+            boolean stable = false;
+            if (layout) {
+                if (!showing.get() || targets == null || !(role instanceof ButtonRole.Pick pick)
+                        || !targets.tokens().containsKey(pick.index())) return;
+                stable = targets.stable().contains(pick.index());
+            }
+            if (!stable && transitionClock != null && (!showing.get() || transitionClock.getAsLong() - shownAt < TRANSITION_NANOS)) {
                 return;
             }
             if (claimed.compareAndSet(false, true)) { current.answer().accept(role, response); }
@@ -129,8 +144,16 @@ public final class DialogTicket {
     private record Callbacks(BiConsumer<ButtonRole, @Nullable DialogResponseView> answer,
                              Consumer<CloseCause> interruption) { }
 
+    private Runnable release;
+    void releaseOnClose(Runnable callback) { release = callback; }
+
     /** Drops all references to the intent and callbacks, returning whether a screen still needs dismissal. */
     boolean invalidate() {
+        if (release != null) {
+            release.run();
+            release = null;
+        }
+        hits = null;
         handler.set(null);
         return showing.getAndSet(false);
     }

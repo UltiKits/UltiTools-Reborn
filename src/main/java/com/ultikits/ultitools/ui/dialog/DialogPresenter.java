@@ -1,5 +1,8 @@
 package com.ultikits.ultitools.ui.dialog;
 
+import com.ultikits.ultitools.ui.Layout;
+import com.ultikits.ultitools.ui.layout.BuildScope;
+import com.ultikits.ultitools.ui.layout.Drawing;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.ApiStatus;
 
@@ -25,6 +28,14 @@ public interface DialogPresenter {
         @ApiStatus.Experimental
         void present(Player viewer, DialogModel model, DialogTicket ticket,
                          com.ultikits.ultitools.ui.UiIntent<?> content);
+
+        /** Capture the actual drawing and its resolver for viewer-localized hit names and hints.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental
+        default void presentLayout(Player viewer, DialogModel model, DialogTicket ticket,
+                                   Layout<?> layout, Drawing<?> drawing, BuildScope scope) {
+            present(viewer, model, ticket, layout);
+        }
     }
     /** Shows the model, retaining only the invalidatable ticket in button callbacks. */
     void show(Player viewer, DialogModel model, DialogTicket ticket);

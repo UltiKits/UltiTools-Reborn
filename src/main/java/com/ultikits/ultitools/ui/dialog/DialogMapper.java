@@ -17,6 +17,7 @@ import com.ultikits.ultitools.ui.SliderInput;
 import com.ultikits.ultitools.ui.TextInput;
 import com.ultikits.ultitools.ui.ToggleInput;
 import com.ultikits.ultitools.ui.UiIntent;
+import com.ultikits.ultitools.ui.UiPage;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -60,20 +61,25 @@ public final class DialogMapper {
 
     // A native notice or confirmation would reuse Ack or No for Escape.
     DialogModel page(UiIntent<?> intent, Player viewer, boolean waiting, @Nullable Retry retry) {
+        return page(intent, viewer, waiting, retry, UiPage.Labels.DEFAULT);
+    }
+
+    DialogModel page(UiIntent<?> intent, Player viewer, boolean waiting, @Nullable Retry retry, UiPage.Labels labels) {
+        DialogModel.Button cancel = button(labels.cancel(), new ButtonRole.Cancel(), viewer);
         if (intent instanceof Form form) {
             DialogModel base = form(form, viewer, true, retry);
-            return new DialogModel(base.title(), base.body(), base.inputs(), base.buttons(), cancel(viewer),
+            return new DialogModel(base.title(), base.body(), base.inputs(), base.buttons(), cancel,
                     DialogModel.Kind.MULTI_ACTION, true, base.icon(), base.summary(),
                     retry == null ? base.status() : messages.render(retry.error(), viewer), 1);
         }
         DialogModel content = map(intent, viewer, false);
-        DialogModel.Button leave = button(Text.of(MessageKey.of("ultitools", "ui.leave")), new ButtonRole.Cancel(), viewer);
+        DialogModel.Button leave = button(labels.leave(), new ButtonRole.Cancel(), viewer);
         if (waiting) {
             return new DialogModel(content.title(), List.of(), List.of(), List.of(leave), null,
                     DialogModel.Kind.NOTICE, true);
         }
         return new DialogModel(content.title(), content.body(), content.inputs(), content.buttons(),
-                intent instanceof Choice<?> ? content.exit() : leave, DialogModel.Kind.MULTI_ACTION, true,
+                intent instanceof Choice<?> choice ? (choice.cancel() == null ? cancel : content.exit()) : leave, DialogModel.Kind.MULTI_ACTION, true,
                 content.icon(), content.summary(), content.status(), intent instanceof Confirm ? 2 : content.columns());
     }
 
