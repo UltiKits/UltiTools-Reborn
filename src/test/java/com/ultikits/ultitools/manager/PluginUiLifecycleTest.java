@@ -32,7 +32,7 @@ import com.ultikits.ultitools.ui.UiPage;
 import com.ultikits.ultitools.ui.dialog.ButtonRole;
 import com.ultikits.ultitools.ui.dialog.DialogModel;
 import com.ultikits.ultitools.ui.dialog.DialogTicket;
-import com.ultikits.ultitools.ui.layout.Node;
+import com.ultikits.ultitools.ui.layout.Controls;
 import com.ultikits.ultitools.ui.layout.Theme;
 import com.ultikits.ultitools.ui.BindingMode;
 import com.ultikits.ultitools.ui.CloseReason;
@@ -262,7 +262,7 @@ class PluginUiLifecycleTest {
         doAnswer(call -> { models.add(call.getArgument(1)); ticket.set(call.getArgument(2)); return null; })
                 .when(capture).present(any(),any(),any(),any());
         var title = Text.plain("Visit");
-        var layout = Layout.<Boolean>builder(title).root(Node.button(title,true)).build();
+        var layout = Layout.<Boolean>builder(title).root(Controls.button(title,true)).build();
         var session = service.show(viewer,layout);
         clock.advanceTicks(2);
         assertThat(session.wasShown()).isTrue();

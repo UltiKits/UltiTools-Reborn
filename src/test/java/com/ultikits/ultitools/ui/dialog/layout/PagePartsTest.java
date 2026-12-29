@@ -42,7 +42,7 @@ class PagePartsTest {
     @Test void bothAppearancesAllowMultilineAndButtons() {
         var fields = Form.builder(title).input(TextInput.builder("t",title).maxLines(3).build()).build();
         for (var mode : Layout.Appearance.values()) {
-            var page = FormPage.of(fields,r -> "save").appearance(mode).below("next",Node.button(title,"next")).build();
+            var page = FormPage.of(fields,r -> "save").appearance(mode).below("next",Controls.button(title,"next")).build();
             assertFalse(render(page).isEmpty());
         }
     }

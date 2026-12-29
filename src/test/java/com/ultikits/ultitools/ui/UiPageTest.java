@@ -669,7 +669,7 @@ class UiPageTest implements DialogPresenter {
 
     @Test void themeSurvivesWaitingAndAnExplicitDialogUntilAnotherLayout() {
         var title = Text.plain("Visit");
-        var page = Layout.<Boolean>builder(title).root(Node.button(title, true)).theme(Theme.DARK).build();
+        var page = Layout.<Boolean>builder(title).root(Controls.button(title, true)).theme(Theme.DARK).build();
         UiPage.of(0).<Boolean>view(n -> switch (n) {
             case 0 -> page;
             case 1 -> Confirm.builder(title).theme(Theme.LIGHT).build();
@@ -690,7 +690,7 @@ class UiPageTest implements DialogPresenter {
     }
 
     @Test void directLayoutCompletesWithOnePlainAction() {
-        var layout = Layout.<Integer>builder(Text.plain("Visit")).root(Node.button(Text.plain("Go"), 7)).build();
+        var layout = Layout.<Integer>builder(Text.plain("Visit")).root(Controls.button(Text.plain("Go"), 7)).build();
         var session = ui.show(player, layout);
         tick();
         assertThat(session.wasShown()).isTrue();
