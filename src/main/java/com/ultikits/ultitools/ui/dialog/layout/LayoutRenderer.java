@@ -67,16 +67,7 @@ public final class LayoutRenderer {
             var event = style.build();
             for (var r : area) clicks(r.x(),r.y()+shift,r.width(),r.height(),event);
         });
-        rows[0].kind = "plate";
-        var plate = sprites.tile("plate/"+count,0);
-        for (int x : new int[]{-150,0})
-            rows[0].put(x*4,glyph(plate).color(TextColor.color(layout.theme().background())),plate.advance4());
-        if (layout.appearance()==Layout.Appearance.PANEL) {
-            for (int x : new int[]{-150,0}) {
-                var edge = sprites.tile((x<0 ? "left/" : "right/")+count,0);
-                rows[0].put(x*4,glyph(edge).color(TextColor.color(layout.theme().border())),edge.advance4());
-            }
-        }
+        plate(rows[0],layout,count);
         var paint = new LayoutPaint(rows,sprites,shift);
         var errors = new StringJoiner(", ");
         var commands = drawing.commands();
@@ -112,6 +103,24 @@ public final class LayoutRenderer {
         }
         var action = new PanelLayout.Action(leave,null,new ButtonRole.Cancel(),108);
         return new PanelLayout.Page(title,message,300,List.of(action),null,1,true,true);
+    }
+
+    void plate(LayoutRow row, Layout<?> layout, int count) {
+        row.kind = "plate";
+        // The 300px focus rectangle fits inside the 308px panel even on its shortest scanline.
+        // Overlap the rounded halves by 8px so their inner cutouts never expose the center.
+        boolean panel = layout.appearance()==Layout.Appearance.PANEL;
+        var plate = sprites.tile(panel ? "plate/"+count : "full/plate",0);
+        int half = panel ? 154 : 150;
+        int[] offsets = {-half,half-plate.width()};
+        for (int x : offsets)
+            row.put(x*4,glyph(plate).color(TextColor.color(layout.theme().background())),plate.advance4());
+        if (panel) {
+            for (int x : offsets) {
+                var edge = sprites.tile((x == -half ? "left/" : "right/")+count,0);
+                row.put(x*4,glyph(edge).color(TextColor.color(layout.theme().border())),edge.advance4());
+            }
+        }
     }
 
     private void layer(LayoutPaint paint, DrawCommand command, List<DrawCommand> later, BuildScope scope, StringJoiner errors) {

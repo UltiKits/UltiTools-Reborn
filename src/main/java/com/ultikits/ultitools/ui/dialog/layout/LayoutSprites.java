@@ -73,11 +73,12 @@ public final class LayoutSprites {
             String id = "plate/"+i;
             images.put(id+".png",asset(id+".png"));
             var halves = List.of(id,"left/"+i,"right/"+i);
-            for (String half : halves) add(half,new Cell(150,9*i+8,151,0,1));
+            for (String half : halves) add(half,new Cell(158,9*i+8,159,0,1));
             sheets.put(id,new Sheet(id+".png",9*i+8,11,1,3,halves));
         }
         // Cover the stone interior while retaining the native one-pixel focus rim.
         rectangle("leave/0",106,18,53,9,18,12,1);
+        rectangle("full/plate",150,170,15,17,170,11,1);
         for (String line : new String(asset("items.txt"), StandardCharsets.UTF_8).lines().toList()) {
             String[] parts = line.split(" ");
             items.put("item16/"+parts[0],new Item(items.size(),Integer.parseInt(parts[1])));
