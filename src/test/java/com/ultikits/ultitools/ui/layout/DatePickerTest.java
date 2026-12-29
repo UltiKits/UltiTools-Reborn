@@ -72,7 +72,38 @@ class DatePickerTest {
                 .root(picker(FIRST, DayOfWeek.MONDAY)).footer(Node.button(Text.plain("Done"), "done")).build();
         var drawing = Drawing.layout(page, EN.locale(), EN.measure(), EN.resolve());
         assertTrue(drawing.actions().containsAll(List.of("pick 2024-09-30", "done")));
+        assertEquals(14 + 120 + 4 + 16, drawing.height());
+        assertEquals(119, hit(drawing, "pick 2024-09-30").rect().y());
+        assertEquals(138, hit(drawing, "done").rect().y());
         inside(drawing, 288, 162);
+    }
+
+    private static DrawCommand.Hit hit(Drawing<String> drawing, String action) {
+        return drawing.commands().stream().filter(DrawCommand.Hit.class::isInstance)
+                .map(DrawCommand.Hit.class::cast)
+                .filter(h -> action.equals(drawing.actions().get(h.actionId()))).findFirst().orElseThrow();
+    }
+
+    @Test void minimumWidthKeepsLocalizedLabelsAndAllThirtyDates() {
+        for (Locale locale : List.of(Locale.CHINA, Locale.ENGLISH)) {
+            boolean zh = locale.equals(Locale.CHINA);
+            var scope = new BuildScope(Theme.DARK, 112, locale, EN.measure(), EN.resolve());
+            var drawing = Drawing.record(picker(FIRST, DayOfWeek.MONDAY), scope, 120);
+            assertEquals(120, drawing.height());
+            inside(drawing, 112, 120);
+            var labels = drawing.commands().stream().filter(DrawCommand.Line.class::isInstance)
+                    .map(DrawCommand.Line.class::cast).map(DrawCommand.Line::text).toList();
+            assertTrue(labels.contains(zh ? "2024年9月" : "9/2024"));
+            assertTrue(labels.containsAll(zh ? List.of("一", "二", "三", "四", "五", "六", "日")
+                    : List.of("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")));
+            for (int n = 1; n <= 30; n++) assertTrue(labels.contains(Integer.toString(n)));
+            assertEquals(zh ? "上月" : "Previous month", read(hit(drawing, "move 2024-08-31").name()));
+            assertEquals(zh ? "下月" : "Next month", read(hit(drawing, "move 2024-10-01").name()));
+            assertEquals(zh ? "2024-09-01 日 今天" : "2024-09-01 Su Today",
+                    read(hit(drawing, "pick 2024-09-01").name()));
+            assertEquals(zh ? "2024-09-02 一 已选" : "2024-09-02 Mo Selected",
+                    read(hit(drawing, "pick 2024-09-02").name()));
+        }
     }
 
     @Test void datesStayCenteredUnderWeekdaysAcrossAllRows() {

@@ -129,9 +129,9 @@ public record DatePicker<A>(LocalDate cursor, LocalDate today, @Nullable LocalDa
 
     private Node<A> monthButton(Theme theme, int pitch, LocalDate edge, boolean back, boolean zh) {
         boolean active = back ? edge.isAfter(min) : edge.isBefore(max);
-        Node<A> arrow = cell(pitch, back ? "<" : ">", active ? theme.accent() : theme.muted(),
-                true, active ? theme.surface() : null, active ? theme.border() : null);
-        if (!active) return arrow;
+        String symbol = back ? "<" : ">";
+        if (!active) return cell(pitch, symbol, theme.muted(), true, null, null);
+        Node<A> arrow = cell(pitch, symbol, theme.accent(), true, theme.surface(), theme.border());
         String name = back ? (zh ? "上月" : "Previous month") : (zh ? "下月" : "Next month");
         return target(name, browse.apply(edge.plusDays(back ? -1 : 1)), arrow);
     }
