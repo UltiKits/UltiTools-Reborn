@@ -9,7 +9,7 @@ import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Snapshot of a drawing. For example, {@code TestLayout.record(page, scope).clickKey("save")}
+ * Snapshot of a drawing. Lines, names, hints and blocker names are plain text without styling. For example, {@code TestLayout.record(page, scope).clickKey("save")}
  * returns the action for an assertion without running page code. Use TestDialogs for live sessions.
  * @since 7.15.0
  */
@@ -34,9 +34,11 @@ public final class TestLayout<A> {
         hits = drawing.commands().stream().filter(DrawCommand.Hit.class::isInstance)
                 .map(DrawCommand.Hit.class::cast).toList();
         var result = new ArrayList<Target>();
-        var owner = new String[Layout.CONTENT_HEIGHT][Layout.CONTENT_WIDTH];
+        int width = hits.stream().mapToInt(h -> h.rect().x() + h.rect().width()).max().orElse(0);
+        int height = hits.stream().mapToInt(h -> h.rect().y() + h.rect().height()).max().orElse(0);
+        var owner = new String[height][width];
         for (var hit : hits.reversed()) {
-            String name = scope.resolve().apply(hit.name());
+            String name = scope.plain(hit.name());
             var blockers = new LinkedHashSet<String>();
             Rect r = hit.rect();
             boolean visible = false;
@@ -48,16 +50,10 @@ public final class TestLayout<A> {
                     } else { blockers.add(owner[y][x]); }
                 }
             }
-            result.add(new Target(name, hit.key(), hit.hint() == null ? null : scope.resolve().apply(hit.hint()),
+            result.add(new Target(name, hit.key(), hit.hint() == null ? null : scope.plain(hit.hint()),
                     visible && hit.actionId() != null, visible ? List.of() : List.copyOf(blockers)));
         }
         targets = List.copyOf(result.reversed());
-    }
-
-    /** @since 7.15.0 */
-    @ApiStatus.Experimental
-    public static <A> TestLayout<A> from(Drawing<A> drawing, BuildScope scope) {
-        return new TestLayout<>(drawing, scope);
     }
 
     /** @since 7.15.0 */
@@ -77,7 +73,7 @@ public final class TestLayout<A> {
         return new TestLayout<>(Drawing.layout(layout, scope.locale(), scope.measure(), scope.resolve()), scope);
     }
 
-    /** Inspect ordinary dialog intents without changing the session.
+    /** Inspect ordinary dialog intents with styled Text values without changing the session.
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public static List<UiIntent<?>> plainPages(Layout<?> layout, BuildScope scope) {
@@ -88,7 +84,8 @@ public final class TestLayout<A> {
     @ApiStatus.Experimental
     public List<String> lines() {
         return drawing.commands().stream().filter(DrawCommand.Line.class::isInstance)
-                .map(command -> ((DrawCommand.Line) command).text()).toList();
+                .map(command -> ((DrawCommand.Line) command).runs().stream()
+                        .map(DrawCommand.Run::text).collect(java.util.stream.Collectors.joining())).toList();
     }
 
     /** @since 7.15.0 */
