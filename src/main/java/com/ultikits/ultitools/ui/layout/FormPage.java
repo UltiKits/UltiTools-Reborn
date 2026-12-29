@@ -319,7 +319,7 @@ public final class FormPage<A> implements UiComponent<A> {
          */
         @ApiStatus.Experimental
         public Builder<A> below(String key, Node<A> node) {
-            if (node instanceof Node.Target<A> target && target.child() instanceof DefaultButton<A> button)
+            if (node instanceof Node.Target<A> target && target.child() instanceof Button<A> button)
                 node = new Node.Target<>(target.name(),target.action(),target.hint(),target.key(),
                         new Node.Align<>(Node.Alignment.CENTER,Node.Alignment.CENTER,Node.text(button.name())));
             if (key.isBlank() || controls.putIfAbsent(key, Objects.requireNonNull(node)) != null)
