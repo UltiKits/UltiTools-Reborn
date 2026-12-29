@@ -45,6 +45,8 @@ ui:
   submit: "提交"
   cancel: "取消"
   leave: "离开"
+  next: "下一页"
+  previous: "上一页"
   processing: "处理中…"
   pending: "还没处理完，请稍后再查看结果"
   error: "操作出错了，请联系管理员"
