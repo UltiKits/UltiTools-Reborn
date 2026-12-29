@@ -1117,7 +1117,7 @@ compatible pack or when rendering exceeds the layout limits, the original form o
 unless a fallback was supplied for the initial display. If a retry cannot be drawn, the original
 form retains the submitted values and validation error. Hover Leave in panel mode or Submit in full mode for shortened labels.
 Only Submit validates the form. Each single-action panel button added with `below(key, node)`
-returns current edits. Keep its key, position and fields stable across redraws. Click the field
+returns current edits. Reuse the same `Form` instance across redraws and keep button keys and positions stable. Build a new form for each record, even with shared fields. Click the field
 again to type. Long text scrolls to the end and edits made after the click may be lost. Header navigation
 requires `allowDiscardOnNavigation()` because it loses unsaved edits. Use the original
 `Form` for instructions needed without the pack. Existing forms and server settings need no changes.
@@ -1139,7 +1139,7 @@ slider handle colors per panel. Without it, native fields retain their dark base
 `dialog-panel.controls` defaults to `auto`, which avoids offering the pack when another
 server pack is known. Check that pack and its overlays for text, position_tex_color and gui
 shaders in `assets/minecraft/shaders/core/` before using `"on"`. Local or unreported packs
-are invisible to the server. Use `controls-url` for an identical mirror or an empty string to
+are invisible to the server. A later pack that replaces only `position_tex_color.vsh` may break shader linking because the fragment stage needs matching geometry and palette outputs. Snapshots skip the default release URL. After three distinct player download failures, offers pause until restart or a URL change. Use `controls-url` for an identical mirror or an empty string to
 disable the offer. A temporary viewer-specific game-time offset may cause short animations
 to jump. Extreme network delay can change the selected colors.
 

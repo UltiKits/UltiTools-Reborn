@@ -35,6 +35,9 @@ final class ControlClock extends ChannelOutboundHandlerAdapter {
     private long last;
     private long offset;
     private boolean closed;
+    private boolean shown;
+    private volatile boolean replaced;
+    private Object original;
 
     // gcd(131072, 24000) = 64. Each 64-tick window has exactly one representative
     // in the 375 possible phases. 191 + 254 + 300 delayed client ticks < 750.
@@ -84,6 +87,7 @@ final class ControlClock extends ChannelOutboundHandlerAdapter {
         channel.eventLoop().execute(() -> {
             if (!channel.isActive() || channel.pipeline().context("encoder") == null) return;
             channel.pipeline().addAfter("encoder", "ultitools_form_clock", this);
+            original = first;
             offset = initial;
             channel.writeAndFlush(first);
         });
@@ -91,6 +95,10 @@ final class ControlClock extends ChannelOutboundHandlerAdapter {
 
     private void refresh() {
         if (closed) return;
+        if (replaced) {
+            stop();
+            return;
+        }
         try {
             var full = snapshot();
             long now = (long) packets.time.invoke(full);
@@ -99,6 +107,7 @@ final class ControlClock extends ChannelOutboundHandlerAdapter {
             last = now;
             channel.eventLoop().execute(() -> {
                 if (channel.pipeline().context(this) == null) return;
+                original = full;
                 offset = next;
                 channel.writeAndFlush(full);
             });
@@ -109,7 +118,16 @@ final class ControlClock extends ChannelOutboundHandlerAdapter {
 
     @Override public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) {
         try {
-            msg = packets.translate(msg,offset);
+            String name = msg.getClass().getName();
+            boolean show = name.equals("net.minecraft.network.protocol.common.ClientboundShowDialogPacket");
+            if ((show && shown) || name.equals("net.minecraft.network.protocol.common.ClientboundClearDialogPacket")) {
+                replaced = true;
+                ctx.write(original);
+                ctx.pipeline().remove(this);
+            } else {
+                if (show) shown = true;
+                msg = packets.translate(msg,offset);
+            }
         } catch (ReflectiveOperationException | RuntimeException failure) {
             ctx.pipeline().remove(this);
         }

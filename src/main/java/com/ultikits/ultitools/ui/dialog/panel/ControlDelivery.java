@@ -17,6 +17,8 @@ final class ControlDelivery {
     private final Map<Player, UUID> other = new IdentityHashMap<>();
     private final Map<Player, Boolean> offered = new IdentityHashMap<>();
     private final Set<UUID> warned = new HashSet<>();
+    private final Set<UUID> failed = new HashSet<>();
+    private Consumer<String> warning;
     private String mode = "auto";
     private String url;
     private byte[] hash;
@@ -41,10 +43,23 @@ final class ControlDelivery {
         return PanelPack.archive(files);
     }
 
-    void reload(ConfigurationSection config) {
+    void reload(ConfigurationSection config, String version, Consumer<String> warn) {
+        warning = warn;
         Object value = config.get("dialog-panel.controls", "auto");
         mode = value instanceof Boolean b ? (b ? "on" : "off") : String.valueOf(value).toLowerCase(Locale.ROOT);
-        url = PanelSettings.mirror(config.getString("dialog-panel.controls-url", URL));
+        if (!Set.of("on", "off", "auto").contains(mode)) {
+            warn.accept("Invalid dialog-panel.controls. Use auto, on or off. Using dark controls.");
+            mode = "off";
+        }
+        String address = config.getString("dialog-panel.controls-url", URL);
+        String next = PanelSettings.mirror(address);
+        if (next == null && !address.isEmpty()) warn.accept("Invalid dialog-panel.controls-url. Using dark controls.");
+        if (URL.equals(next) && version.endsWith("-SNAPSHOT")) next = null;
+        if (!Objects.equals(url, next)) {
+            failed.clear();
+            offered.clear();
+        }
+        url = next;
     }
 
     private boolean eligible(Player player, Consumer<String> warn) {
@@ -60,6 +75,7 @@ final class ControlDelivery {
 
     void offer(Player player, Consumer<String> warn) {
         if (plugin == null || url == null || "off".equals(mode)) return;
+        if (failed.size() >= 3 || failed.contains(player.getUniqueId())) return;
         var serverPack = player.getServer().getServerResourcePack();
         if (serverPack != null) other.put(player, serverPack.getId());
         if (!eligible(player, warn) || player.getServer().isResourcePackRequired()
@@ -78,7 +94,13 @@ final class ControlDelivery {
         Player player = event.getPlayer();
         UUID id = event.getID();
         if (ID.equals(id)) {
-            offered.replace(player, event.getStatus() == PlayerResourcePackStatusEvent.Status.SUCCESSFULLY_LOADED);
+            if (!offered.containsKey(player)) return;
+            var status = event.getStatus();
+            offered.put(player, status == PlayerResourcePackStatusEvent.Status.SUCCESSFULLY_LOADED);
+            if (status == PlayerResourcePackStatusEvent.Status.FAILED_DOWNLOAD && failed.size() < 3
+                    && failed.add(player.getUniqueId()) && failed.size() == 3) {
+                warning.accept("Dialog controls downloads failed for three players. Offers paused until restart or a URL change.");
+            }
         } else if (registry.entries.values().stream().noneMatch(entry -> id.equals(entry.id))) {
             other.put(player, id);
         }

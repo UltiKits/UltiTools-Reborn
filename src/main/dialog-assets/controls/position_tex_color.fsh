@@ -4,6 +4,7 @@ layout(std140) uniform DynamicTransforms { mat4 ModelViewMat; mat4 TextureMat; v
 uniform sampler2D Sampler0;
 layout(location=0) in vec2 texCoord0;
 layout(location=1) in vec4 vertexColor;
+// Requires the matching vertex shader. Replacing only that stage can break program linking.
 layout(location=2) in vec4 bounds;
 layout(location=3) in float handleTop;
 layout(location=4) flat in int band;

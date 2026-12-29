@@ -1,7 +1,7 @@
 package com.ultikits.ultitools.ui.dialog;
 
 import com.ultikits.ultitools.ui.CloseCause;
-import com.ultikits.ultitools.ui.FormInput;
+import com.ultikits.ultitools.ui.Form;
 import com.ultikits.ultitools.ui.UiBackend.BackendCallbacks;
 import com.ultikits.ultitools.ui.UiIntent;
 import com.ultikits.ultitools.ui.UiResult;
@@ -45,12 +45,12 @@ public final class DialogTicket {
     private boolean acceptingControls = true;
     private final Set<Object> stableControls = new HashSet<>();
     private long sequence;
-    private List<FormInput<?>> fields;
+    private Form form;
     private final Map<ButtonRole.Control,Object> identities = new HashMap<>();
 
-    void controls(DialogTicket old, List<FormInput<?>> inputs, List<DialogModel.Button> buttons) {
-        fields = inputs;
-        boolean reuse = old != null && old.acceptingControls && old.mailbox != null && inputs.equals(old.fields);
+    void controls(DialogTicket old, Form current, List<DialogModel.Button> buttons) {
+        form = current;
+        boolean reuse = old != null && old.acceptingControls && old.mailbox != null && current == old.form;
         mailbox = reuse ? old.mailbox : new Mailbox();
         sequence = reuse ? old.sequence + 1 : 1;
         for (var button : buttons) if (button.role() instanceof ButtonRole.Control role) {
@@ -224,7 +224,7 @@ public final class DialogTicket {
             release.run();
             release = null;
         }
-        fields = null;
+        form = null;
         if (mailbox != null && mailbox.active == this) {
             mailbox.active = null;
             mailbox.latest = null;

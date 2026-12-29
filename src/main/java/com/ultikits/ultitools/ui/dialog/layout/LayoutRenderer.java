@@ -47,7 +47,7 @@ public final class LayoutRenderer {
                 Node.box(com.ultikits.ultitools.ui.layout.Style.builder().width(width).height(20).build(),node))));
         var drawing = Drawing.record(slot,scope,20);
         if (actions != null) {
-            if (drawing.actions().size() != 1) throw new IllegalArgumentException("Expected one action per form button");
+            if (drawing.actions().size() != 1) throw new Failure("control", "Expected one action per form button");
             actions.add(drawing.actions().getFirst());
         }
         var local = new LayoutRenderer(fonts,sprites,animations,images);
