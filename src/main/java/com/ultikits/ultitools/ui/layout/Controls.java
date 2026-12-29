@@ -37,6 +37,14 @@ import org.jetbrains.annotations.Nullable;
  */
 @ApiStatus.Experimental
 public final class Controls {
+    private static final Text PAGE = Text.of(MessageKey.of("ultitools", "ui.page"));
+    private static final Text PREVIOUS_PAGE = Text.of(MessageKey.of("ultitools", "ui.previous_page"));
+    private static final Text NEXT_PAGE = Text.of(MessageKey.of("ultitools", "ui.next_page"));
+    private static final Text SWITCH_ON = Text.of(MessageKey.of("ultitools", "ui.switch_on"));
+    private static final Text SWITCH_OFF = Text.of(MessageKey.of("ultitools", "ui.switch_off"));
+    private static final Text SELECTED = Text.of(MessageKey.of("ultitools", "ui.selected"));
+    private static final Text UNSELECTED = Text.of(MessageKey.of("ultitools", "ui.unselected"));
+
     private Controls() {}
 
     /** Full-width button with a centered name. A null action disables it.
@@ -85,12 +93,12 @@ public final class Controls {
         int last = Math.max(1, total);
         int current = Math.clamp(page, 1, last);
         return (View<A>) (scope, plain) -> {
-            Text title = translated(scope, message("page"), "Page");
+            Text title = translated(scope, PAGE, "Page");
             Text counter = Text.plain(current + "/" + last);
             int digits = scope.width(counter, FontSize.BODY, false);
             int side = (scope.width() - digits - 8) / 2 - (plain ? 0 : 6);
-            Text left = translated(scope, message("previous_page"), "Previous");
-            Text right = translated(scope, message("next_page"), "Next");
+            Text left = translated(scope, PREVIOUS_PAGE, "Previous");
+            Text right = translated(scope, NEXT_PAGE, "Next");
             if (side < widest(scope, left, right)) {
                 left = Text.plain("<");
                 right = Text.plain(">");
@@ -232,7 +240,7 @@ public final class Controls {
     }
 
     private static String binaryState(BuildScope scope, boolean toggle, boolean value, boolean plain) {
-        if (toggle) { return scope.plain(translated(scope, message(value ? "switch_on" : "switch_off"), value ? "On" : "Off")); }
+        if (toggle) { return scope.plain(translated(scope, value ? SWITCH_ON : SWITCH_OFF, value ? "On" : "Off")); }
         if (plain) { return status(scope, value); }
         return value ? "[x]" : "[ ]";
     }
@@ -294,17 +302,13 @@ public final class Controls {
     }
 
     private static String status(BuildScope scope, boolean selected) {
-        return scope.plain(translated(scope, message(selected ? "selected" : "unselected"), selected ? "Selected" : "Unselected"));
+        return scope.plain(translated(scope, selected ? SELECTED : UNSELECTED, selected ? "Selected" : "Unselected"));
     }
 
     private static Text translated(BuildScope scope, Text text, String fallback) {
         String result = scope.plain(text);
         return result.isBlank() || text instanceof Text.Translated t && result.equals(t.key().toString())
                 ? Text.plain(fallback) : scope.singleLine(text);
-    }
-
-    private static Text message(String key) {
-        return Text.of(MessageKey.of("ultitools", "ui." + key));
     }
 
     private static Text numbered(BuildScope scope, Text title, int number) {
