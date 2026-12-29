@@ -95,7 +95,7 @@ public final class DatePicker<A> extends DataComponent<A, DatePickerPart, LocalD
         /** @since 7.15.0 */
         @ApiStatus.Experimental
         public Builder<A> disabled(Set<LocalDate> value) { disabled = Objects.requireNonNull(value); return this; }
-        /** The cursor must be within the bounds but may be disabled.
+        /** The cursor clamps to the bounds and may be disabled.
          * @since 7.15.0 */
         @ApiStatus.Experimental
         public DatePicker<A> build() { return new DatePicker<>(this); }
@@ -123,7 +123,6 @@ public final class DatePicker<A> extends DataComponent<A, DatePickerPart, LocalD
     private DatePicker(Builder<A> b) {
         key = b.key;
         hint = b.hint;
-        cursor = b.cursor;
         today = b.today;
         selected = b.selected;
         min = b.min;
@@ -132,9 +131,8 @@ public final class DatePicker<A> extends DataComponent<A, DatePickerPart, LocalD
         pick = b.pick;
         browse = b.browse;
         disabled = Set.copyOf(b.disabled);
-        if (cursor.isBefore(min) || cursor.isAfter(max)) {
-            throw new IllegalArgumentException("DatePicker cursor outside range");
-        }
+        if (min.isAfter(max)) throw new IllegalArgumentException("DatePicker minimum exceeds maximum");
+        cursor = b.cursor.isBefore(min) ? min : b.cursor.isAfter(max) ? max : b.cursor;
     }
 
     private int column(LocalDate date) {

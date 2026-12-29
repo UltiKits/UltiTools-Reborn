@@ -51,7 +51,7 @@ class ExternalDataViewsTest {
                         TreeList.of(List.of(TreeList.Entry.of("a",x,"open",List.of())),Set.of(),"a",1,5),
                         StepBar.of(List.of(x,x),1), ProgressBar.of(.75),
                         BarChart.of(List.of(BarChart.Bar.of(x,3))),
-                        Tooltip.of(x,x,Node.text(x)), new PixelArt<>(new int[][]{{1}},2,x));
+                        Tooltip.of(x,x,Node.text(x)), PixelArt.of(new int[][]{{1}},2,x));
                 }
             }
             """;

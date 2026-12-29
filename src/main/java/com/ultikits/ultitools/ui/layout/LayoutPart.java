@@ -5,6 +5,7 @@ import org.jetbrains.annotations.ApiStatus;
 
 /** Page slots. PLATE radii are limited to 0..7 to cover the native focus outline.
  * Example: {@code builder.style(LayoutPart.TITLE, (s, title) -> s.bold(false))}.
+ * Include a {@code default} branch in switches to handle future parts.
  * @since 7.15.0 */
 @ApiStatus.Experimental
 public enum LayoutPart implements Part<LayoutPart.State> {

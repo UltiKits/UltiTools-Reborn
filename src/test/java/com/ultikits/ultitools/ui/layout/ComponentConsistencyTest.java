@@ -84,16 +84,14 @@ class ComponentConsistencyTest {
         assertEquals(FontSize.SMALL,line.size());
     }
 
-    @Test void narrowTabsRejectIdentityEditsAndThemes() {
+    @Test void crowdedTabsWrapWithIdentityEditsAndThemes() {
         var tabs = Controls.tabs(java.util.Collections.nCopies(14,X),0,i -> "go");
         var themed = S.theme().toBuilder().style(TabPart.LABEL,(b,x) -> b).build();
         var scope = BuildScope.of(themed,S.width(),S.locale(),S.measure(),S.resolve());
-        var error = assertThrows(IllegalArgumentException.class,() -> draw(tabs));
-        assertTrue(error.getMessage().contains("items("));
-        assertEquals(error.getMessage(),assertThrows(IllegalArgumentException.class,
-                () -> draw(tabs.style(TabPart.LABEL,(b,x) -> b.bold(false)))).getMessage());
-        assertEquals(error.getMessage(),assertThrows(IllegalArgumentException.class,
-                () -> Drawing.record(tabs,scope,180)).getMessage());
+        var wrapped = draw(tabs);
+        assertEquals(13, wrapped.actions().size());
+        assertEquals(wrapped, draw(tabs.style(TabPart.LABEL,(b,x) -> b.bold(false))));
+        assertEquals(wrapped, Drawing.record(tabs,scope,180));
     }
 
     @Test void impossibleOverridesExplainWhatToUse() {

@@ -204,10 +204,7 @@ public final class TreeList<A> extends DataComponent<A, TreeListPart, TreeList.E
             var entry = row.entry();
             boolean chosen = entry.id().equals(selected);
             String marker = entry.children().isEmpty() ? "" : expanded.contains(entry.id()) ? "- " : "+ ";
-            Text label = scope.singleLine(entry.label());
-            if (scope.plain(label).isBlank()) {
-                throw new IllegalArgumentException("Empty TreeList label: " + entry.id());
-            }
+            Text label = DataLabels.name(scope, scope.singleLine(entry.label()));
             Text name = rowName(scope, plain, row.depth(), chosen, marker, label);
             if (plain) {
                 nodes.add(target(entry, name, entry.hint, Node.text(name)));
@@ -295,14 +292,6 @@ public final class TreeList<A> extends DataComponent<A, TreeListPart, TreeList.E
     }
 
     private Text shorten(BuildScope scope, Text label, FontSize font, boolean bold, int width) {
-        var boundaries = java.text.BreakIterator.getCharacterInstance(scope.locale());
-        boundaries.setText(scope.plain(label));
-        Text best = Text.plain("…");
-        for (int i = boundaries.next(); i != java.text.BreakIterator.DONE; i = boundaries.next()) {
-            var candidate = Text.literal(scope.resolve().apply(scope.prefix(label, i)).append(Component.text("…")).compact());
-            if (scope.width(candidate, font, bold) > width) break;
-            best = candidate;
-        }
-        return best;
+        return DataLabels.shorten(scope, label, scope.plain(label).length(), font, bold, width, "…", Text.plain("…"));
     }
 }

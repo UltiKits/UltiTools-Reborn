@@ -49,8 +49,8 @@ class DataComponentsTest {
         assertEquals(0, ProgressBar.pixels(0, 101));
         assertEquals(1, ProgressBar.pixels(Double.MIN_VALUE, 101));
         assertEquals(101, ProgressBar.pixels(1, 101));
-        assertThrows(IllegalArgumentException.class, () -> ProgressBar.of(Double.NaN));
-        assertThrows(IllegalArgumentException.class, () -> ProgressBar.of(1.1));
+        assertEquals(0, ProgressBar.of(Double.NaN).fraction());
+        assertEquals(1, ProgressBar.of(1.1).fraction());
     }
 
     @Test void exactAllocation() {
@@ -67,9 +67,24 @@ class DataComponentsTest {
     }
 
     @Test void chartLimits() {
-        assertThrows(IllegalArgumentException.class, () -> BarChart.Bar.of(NAME, -1));
-        assertThrows(IllegalArgumentException.class, () -> BarChart.of(List.of()));
-        assertThrows(IllegalArgumentException.class, () -> StepBar.of(List.of(NAME), 1));
+        assertEquals(0, BarChart.Bar.of(NAME, -1).value());
+        assertEquals(0, StepBar.of(List.of(NAME), 1).current());
+        assertEquals(0, StepBar.of(List.of(NAME), -1).current());
+    }
+
+    @Test void emptyInputsHavePackedAndPlainContent() {
+        assertAll(
+                () -> assertEmpty(BarChart.of(List.of())),
+                () -> assertEmpty(StepBar.of(List.of(), 1)),
+                () -> assertEmpty(ProgressBar.of(Double.NaN)),
+                () -> assertEmpty(Controls.tabs(List.of(), -1, i -> fail())),
+                () -> assertEmpty(Controls.radio(List.of(), -1, i -> fail())),
+                () -> assertEmpty(PopupMenu.<String>builder(NAME, List.of()).dismiss(NAME, "exit").build()));
+    }
+
+    private void assertEmpty(UiComponent<?> component) {
+        assertEquals("—", content(lines(draw(component, 100, 30)).getFirst()));
+        assertEquals("—", literal(component.buildPlain(scope(100))));
     }
 
     private Drawing<?> draw(Node<?> node, int width, int height) {
@@ -192,9 +207,9 @@ class DataComponentsTest {
 
     @Test void narrowLayoutsRejectOrKeepOnePixel() {
         assertThrows(IllegalArgumentException.class, () -> draw(table(List.of()), 48, 21));
-        assertThrows(IllegalArgumentException.class, () -> draw(StepBar.of(List.of(NAME, COUNT), 0), 15, 12));
+        assertEquals(2, ((Node.Flow<?>) StepBar.of(List.of(NAME, COUNT), 0).build(scope(15))).children().size());
         var chart = BarChart.of(List.of(BarChart.Bar.of(NAME, 1)));
-        assertThrows(IllegalArgumentException.class, () -> draw(chart, 16, 16));
+        assertEquals("姓名: 1", literal(((Node.Flow<?>) chart.build(scope(16))).children().getFirst()));
         assertEquals(List.of(1), fills(ProgressBar.of(Double.MIN_VALUE), 1));
         assertThrows(IllegalArgumentException.class, () -> draw(ProgressBar.of(1), 0, 6));
     }
@@ -217,8 +232,8 @@ class DataComponentsTest {
         var target = (Node.Target<?>) ((Node.Flow<?>) table.buildPlain(s)).children().getLast();
         assertEquals("pick", target.action());
         assertEquals("* 姓名 | Count | " + "超长".repeat(100), literal(target.child()));
-        assertThrows(IllegalArgumentException.class, () -> chart.build(scope(10)));
-        assertThrows(IllegalArgumentException.class, () -> step.build(scope(10)));
+        assertInstanceOf(Node.Flow.class, chart.build(scope(10)));
+        assertInstanceOf(Node.Flow.class, step.build(scope(10)));
         assertThrows(IllegalArgumentException.class, () -> ProgressBar.of(1).build(scope(0)));
     }
 
@@ -263,7 +278,7 @@ class DataComponentsTest {
         assertEquals("…", content(lines(Drawing.record(steps, fontScope(8), 12)).getFirst()));
         var chart = BarChart.of(List.of(BarChart.Bar.of(LONG, 1)));
         assertEquals("…", content(lines(Drawing.record(chart, fontScope(18), 16)).getFirst()));
-        assertThrows(IllegalArgumentException.class, () -> chart.build(fontScope(17)));
+        assertInstanceOf(Node.Flow.class, chart.build(fontScope(17)));
     }
 
     @Test void lineBreaksStayInsideOneRow() {

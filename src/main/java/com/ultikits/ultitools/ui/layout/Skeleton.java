@@ -80,6 +80,6 @@ public final class Skeleton<A> extends DataComponent<A, SkeletonPart, Text, Skel
 
     @Override
     protected Node<A> defaultPlain(BuildScope scope) {
-        return Node.text(label);
+        return Node.text(DataLabels.name(scope, label));
     }
 }

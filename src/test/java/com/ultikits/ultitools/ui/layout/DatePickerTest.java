@@ -145,7 +145,10 @@ class DatePickerTest {
     }
 
     @Test void rangeAndWidthAreChecked() {
-        assertThrows(IllegalArgumentException.class, () -> picker(FIRST.plusMonths(2), DayOfWeek.SUNDAY));
+        assertEquals(actions(picker(FIRST.plusMonths(1), DayOfWeek.SUNDAY).build(EN)),
+                actions(picker(FIRST.plusMonths(2), DayOfWeek.SUNDAY).build(EN)));
+        assertThrows(IllegalArgumentException.class, () -> DatePicker.builder(FIRST, null, null)
+                .min(FIRST).max(FIRST.minusDays(1)).build());
         var tiny = BuildScope.of(Theme.DARK, 111, Locale.CHINA, EN.measure(), EN.resolve());
         var dates = picker(FIRST, DayOfWeek.SUNDAY);
         assertThrows(IllegalArgumentException.class, () -> dates.build(tiny));

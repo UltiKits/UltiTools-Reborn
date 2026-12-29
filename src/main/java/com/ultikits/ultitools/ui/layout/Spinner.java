@@ -58,6 +58,6 @@ public final class Spinner<A> extends DataComponent<A, SpinnerPart, Text, Spinne
 
     @Override
     protected Node<A> defaultPlain(BuildScope scope) {
-        return Node.text(label);
+        return Node.text(DataLabels.name(scope, label));
     }
 }

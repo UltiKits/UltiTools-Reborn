@@ -98,12 +98,25 @@ class ControlsTest {
     }
 
     @Test
+    void staleValuesKeepOnlyValidActions() {
+        assertEquals(List.of(0, 1), draw(Controls.tabs(ITEMS, -1, n -> n)).actions());
+        assertEquals(List.of(0, 1), draw(Controls.radio(ITEMS, 2, n -> n)).actions());
+        assertEquals(List.of(9), draw(Controls.stepper(NAME, 11, 0, 10, n -> n)).actions());
+        assertEquals(List.of(1, 2), draw(Controls.quantityBar(NAME, -1, 0, 2, n -> n)).actions());
+        assertEquals(List.of(-1, 1), draw(Controls.quantityBar(NAME, 0, Integer.MIN_VALUE, Integer.MAX_VALUE, n -> n)).actions());
+    }
+
+    @Test
+    void crowdedTabsKeepAllTargets() {
+        var tabs = Controls.tabs(java.util.Collections.nCopies(13, NAME), 42, n -> n);
+        assertEquals(13, ((Node.Flow<?>) tabs.build(SCOPE)).children().size());
+        assertEquals(13, ((Node.Flow<?>) tabs.buildPlain(SCOPE)).children().size());
+    }
+
+    @Test
     void invalidRangesAndImpossibleWidthsFailBeforeBuildingTargets() {
-        var error = assertThrows(IllegalArgumentException.class, () -> Controls.tabs(ITEMS, -1, n -> n));
-        assertEquals("tabs value -1 outside [0, 1]", error.getMessage());
-        assertThrows(IllegalArgumentException.class, () -> Controls.radio(ITEMS, 2, n -> n));
-        assertThrows(IllegalArgumentException.class, () -> Controls.quantityBar(NAME, 0,
-                Integer.MIN_VALUE, Integer.MAX_VALUE, n -> fail()).build(SCOPE));
+        assertThrows(IllegalArgumentException.class, () -> Controls.quantityBar(NAME, 0, 2, 1, null));
+        assertThrows(IllegalArgumentException.class, () -> Controls.stepper(NAME, 0, 2, 1, null));
         var narrow = BuildScope.of(Theme.DARK, 4, Locale.CHINA, SCOPE.measure(), SCOPE.resolve());
         for (var c : controls(true)) {
             assertThrows(IllegalArgumentException.class, () -> Drawing.record(c, narrow, Layout.contentHeight()));
@@ -294,12 +307,27 @@ class ControlsTest {
         return drawing;
     }
 
+    @Test void blankNamesKeepActionsAndVisibleLabels() {
+        for (var blank : List.of(Text.plain(""), Text.plain(" "), Text.plain("\u3000"))) {
+            for (var view : List.of(Controls.button(blank, "go"), SelectCard.of(blank, "go"),
+                    PopupMenu.builder(blank, List.of(SelectCard.of(NAME,"pick"))).openAction("go").dismiss(NAME,"exit").build())) {
+                for (var node : List.of(view.build(SCOPE), view.buildPlain(SCOPE))) {
+                    var drawing = draw(node);
+                    assertEquals(List.of("go"), drawing.actions());
+                    assertEquals("—", content(commands(drawing, DrawCommand.Line.class).getFirst()));
+                }
+            }
+        }
+    }
+
     @Test void everyPartAcceptsStyleAndReplacement() {
         exercise(Controls.button(NAME, "go"), ButtonPart.values());
         exercise(Controls.button(NAME, "go", com.ultikits.ultitools.ui.Tone.PRIMARY), ButtonPart.values());
         exercise(Controls.checkbox(NAME, true, b -> b), CheckboxPart.values());
-        exercise(Controls.tabs(ITEMS, 1, i -> i), TabPart.values());
-        exercise(Controls.radio(ITEMS, 1, i -> i), RadioPart.values());
+        exercise(Controls.tabs(ITEMS, 1, i -> i), new TabPart[]{TabPart.BODY, TabPart.LABEL});
+        exercise(Controls.tabs(List.of(), -1, i -> i), new TabPart[]{TabPart.EMPTY});
+        exercise(Controls.radio(ITEMS, 1, i -> i), new RadioPart[]{RadioPart.BODY, RadioPart.MARK, RadioPart.LABEL});
+        exercise(Controls.radio(List.of(), -1, i -> i), new RadioPart[]{RadioPart.EMPTY});
         exercise(Controls.pages(2, 3, i -> i), PagePart.values());
         exercise(Controls.stepper(NAME, 2, 1, 3, i -> i), StepperPart.values());
         exercise(Controls.quantityBar(NAME, 2, 1, 3, i -> i), QuantityPart.values());

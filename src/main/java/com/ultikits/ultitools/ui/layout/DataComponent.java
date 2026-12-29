@@ -12,6 +12,7 @@ import org.jetbrains.annotations.ApiStatus;
 @ApiStatus.Experimental
 public abstract class DataComponent<A, P extends Enum<P> & Part<ItemState<T>>, T, C extends UiComponent<A>>
         implements UiComponent<A> {
+    /** Pass this chain to the copy constructor when changing data or configuration. */
     protected final Edits<A, P, T> edits;
 
     /** Applies the same edits to a newly configured instance, or to an item in a collection. */
@@ -19,12 +20,17 @@ public abstract class DataComponent<A, P extends Enum<P> & Part<ItemState<T>>, T
     protected interface Edits<A, P extends Enum<P> & Part<ItemState<T>>, T>
             extends UnaryOperator<PartComponent<A, P, ItemState<T>>> {}
 
+    /** Starts a view with no instance overrides. */
     protected DataComponent() { this(parts -> parts); }
 
+    /** Restores the supplied chain without applying it until parts are requested. */
     protected DataComponent(Edits<A, P, T> edits) { this.edits = edits; }
 
+    /** Return an immutable copy retaining all configuration and passing edits to super. */
     protected abstract C copy(Edits<A, P, T> edits);
+    /** Build unedited parts. Register defaultPlain as the plain builder and supply a packed builder. */
     protected abstract PartComponent<A, P, ItemState<T>> defaults();
+    /** Build the text alternative with the same actions. Do not call buildPlain recursively. */
     protected abstract Node<A> defaultPlain(BuildScope scope);
 
     private C edit(Edits<A, P, T> change) {

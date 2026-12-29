@@ -144,12 +144,16 @@ class DataPartsTest {
 
     @Test void otherParts() {
         check(CARD, SelectCardPart.values());
-        check(MENU, PopupMenuPart.values());
-        check(STEP, StepBarPart.values());
-        check(PROGRESS, ProgressBarPart.values());
+        check(MENU, PopupMenuPart.TRIGGER, PopupMenuPart.LABEL, PopupMenuPart.MARKER, PopupMenuPart.PANEL, PopupMenuPart.OPTION);
+        check(PopupMenu.<String>builder(X,List.of()).dismiss(X,"exit").build(), PopupMenuPart.EMPTY);
+        check(STEP, StepBarPart.TRACK, StepBarPart.LABEL, StepBarPart.STEP);
+        check(StepBar.<String>of(List.of(),0), StepBarPart.EMPTY);
+        check(PROGRESS, ProgressBarPart.TRACK, ProgressBarPart.FILL);
+        check(ProgressBar.<String>of(Double.NaN), ProgressBarPart.EMPTY);
         check(TIP, TooltipPart.values());
         check(TREE, TreeListPart.values());
-        check(BAR, BarChartPart.values());
+        check(BAR, BarChartPart.LABEL, BarChartPart.VALUE, BarChartPart.TRACK, BarChartPart.BAR);
+        check(BarChart.<String>of(List.of()), BarChartPart.EMPTY);
     }
 
     @Test void chartParts() {

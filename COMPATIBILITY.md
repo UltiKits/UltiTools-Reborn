@@ -1064,8 +1064,9 @@ for clients without the panel pack.
 As of 7.15.0, module authors and connected external plugin developers can opt into
 `Chart.line`, `Chart.pie` and `Chart.ring` in a layout. Existing pages are unchanged.
 Operators need no migration. Without the optional panel pack or with too little
-width, charts list the values as text. Lines accept 0 to 30 points. Pies and rings
-accept up to 16 entries. Combine smaller slices into "Other" for longer lists.
+width, charts list the values as text. Lines plot up to 30 points. Pies and rings
+plot up to 16 entries. Longer series list every value. Non-finite values become
+zero, as do negative slices. Line charts retain negative values.
 Circular charts round boundaries to whole
 degrees and sample hover areas in eight-unit bands. Hover over legend entries for exact values
 at boundaries or for slices too small to draw.
@@ -1114,7 +1115,15 @@ need no changes.
 
 As of 7.15.0, module authors and external plugin developers can opt into experimental
 `Table`, `ProgressBar`, `StepBar` and `BarChart` layout components. Plain dialogs retain
-values, selection and row actions. Existing pages and operator settings need no changes.
+values, selection and row actions. Empty bar charts, step lists, tabs, radio groups,
+menus and non-finite progress (including 0/0) display a dash. Customize the
+`EMPTY` part for the panel and use `plain` for a text alternative. A finite
+zero still shows an empty track and 0%. Blank component names use a dash.
+Negative counts become zero. Progress, current steps, date cursors and numeric
+controls clamp to their bounds. Reversed bounds remain invalid. An invalid tab
+or radio index (including -1) leaves every choice unselected. Crowded tabs wrap,
+and quantity ranges too large for a row use decrement and increment actions.
+Existing pages and operator settings need no changes.
 
 As of 7.15.0, upgrading from 7.14.1 can add a resource pack prompt when players join
 the world. Once a non-form framework dialog has opened, the server remembers that use in

@@ -9,6 +9,7 @@ import org.jetbrains.annotations.Nullable;
  * INPUT and TRACK renderers wrap the caption, leaving the native editor or slider interactive.
  * LABEL content has a ten-pixel line. SUBMIT uses 108 by 15 pixels and options use 278 by 20.
  * INPUT textColor (nearest of eight) and THUMB fill (nearest of four) apply to the whole page.
+ * Include a {@code default} branch in switches to handle future parts.
  * @since 7.15.0 */
 @ApiStatus.Experimental
 public enum FormPart implements Part<FormPart.State> {

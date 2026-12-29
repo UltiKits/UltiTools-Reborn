@@ -64,8 +64,25 @@ class TreeCanvasTest {
         assertThrows(IllegalArgumentException.class, () -> TreeList.Entry.of(" ", NAME, "pick", List.of()));
         var blank = TreeList.Entry.of("blank", Text.plain(" "), "pick", List.of());
         var tree = TreeList.of(List.of(blank), Set.of(), null, 1, 1);
-        assertThrows(IllegalArgumentException.class, () -> tree.build(SCOPE));
-        assertThrows(IllegalArgumentException.class, () -> tree.buildPlain(SCOPE));
+        assertEquals(List.of("pick"), Drawing.record(tree, SCOPE, 180).actions());
+        assertEquals(List.of("pick"), Drawing.record(tree.buildPlain(SCOPE), SCOPE, 180).actions());
+    }
+
+    @Test void measuredTreeTextGrowsLinearly() {
+        var units = new java.util.concurrent.atomic.AtomicInteger();
+        var narrow = BuildScope.of(Theme.DARK, 40, SCOPE.locale(), (runs, size) -> {
+            int width = 0;
+            for (var run : runs) {
+                units.addAndGet(run.text().length());
+                width += run.text().replace("\u200b","").length() * 5;
+            }
+            return width;
+        }, SCOPE.resolve());
+        var label = Text.plain("\u200b".repeat(512) + "Long enough to clip");
+        var row = TreeList.Entry.of("key", label, "pick", List.of());
+        var tree = TreeList.of(List.of(row), Set.of(), null, 1, 1);
+        assertNotNull(tree.build(narrow));
+        assertTrue(units.get() < 512 * 10, units::toString);
     }
 
     @Test void canvasSnapshots() {

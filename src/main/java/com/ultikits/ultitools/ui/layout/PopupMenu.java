@@ -41,7 +41,7 @@ public final class PopupMenu<A> extends DataComponent<A, PopupMenuPart, Text, Po
     @ApiStatus.Experimental
     public enum Trigger { DROPDOWN, MORE }
 
-    /** Starts a closed dropdown with a readable trigger name and nonempty choices in display order.
+    /** Starts a closed dropdown with a readable trigger name and choices in display order.
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public static <A> Builder<A> builder(Text name, List<SelectCard<A>> options) {
@@ -123,8 +123,8 @@ public final class PopupMenu<A> extends DataComponent<A, PopupMenuPart, Text, Po
         options = builder.options;
         hint = builder.hint;
         key = builder.key;
-        if (options.isEmpty() || (open && openAction == null)) {
-            throw new IllegalArgumentException("PopupMenu requires options and an enabled trigger when open");
+        if (open && openAction == null && !options.isEmpty()) {
+            throw new IllegalArgumentException("PopupMenu requires an enabled trigger when open");
         }
     }
 
@@ -137,6 +137,7 @@ public final class PopupMenu<A> extends DataComponent<A, PopupMenuPart, Text, Po
     }
 
     private Node<A> packed(BuildScope scope, PartComponent<A, PopupMenuPart, ItemState<Text>> parts) {
+        if (options.isEmpty()) return DataLabels.empty(scope, parts, PopupMenuPart.EMPTY, ItemState.builder(name).build());
         Theme theme = scope.theme();
         int color = triggerColor(theme);
         boolean more = trigger == Trigger.MORE;
@@ -160,13 +161,13 @@ public final class PopupMenu<A> extends DataComponent<A, PopupMenuPart, Text, Po
         if (!more) {
             var value = parts.part(PopupMenuPart.LABEL, state, enabled, PartComponent.inherit(Style.builder().textColor(color)
                     .fontSize(FontSize.BODY).bold(false), frame).build(),
-                    Node.<A>text(name).overflow(Node.Overflow.ELLIPSIS));
+                    Node.<A>text(DataLabels.name(scope, name)).overflow(Node.Overflow.ELLIPSIS));
             nodes.put(PopupMenuPart.LABEL, value);
             content = Node.row(0, Node.fill(value), symbol);
         }
         var triggerNode = parts.resolvedPart(PopupMenuPart.TRIGGER, state, enabled, frame, content);
         nodes.put(PopupMenuPart.TRIGGER, triggerNode);
-        if (!open) return closed(parts.arrange(scope, state, enabled, nodes, () -> triggerNode));
+        if (!open) return closed(scope, parts.arrange(scope, state, enabled, nodes, () -> triggerNode));
         Function<BuildScope, Style> panel = canvas -> parts.resolve(canvas, PopupMenuPart.PANEL, state,
                 Style.builder().width(Math.min(canvas.width(), Math.max(width, 112))).padding(2).radius(4)
                         .shadow(true).fill(theme.surface()).border(theme.border()).build());
@@ -179,7 +180,7 @@ public final class PopupMenu<A> extends DataComponent<A, PopupMenuPart, Text, Po
         nodes.put(PopupMenuPart.PANEL, popup);
         nodes.put(PopupMenuPart.OPTION, list);
         var anchor = parts.arrange(scope, state, enabled, nodes, () -> triggerNode);
-        return Node.overlay(anchor, popup, dismissName, dismissAction);
+        return Node.overlay(anchor, popup, DataLabels.name(scope, dismissName), dismissAction);
     }
 
     private Node<A> options(BuildScope scope, PartComponent<A, PopupMenuPart, ItemState<Text>> parts,
@@ -194,7 +195,7 @@ public final class PopupMenu<A> extends DataComponent<A, PopupMenuPart, Text, Po
                 UiComponent<A> view = slot -> option.targetContent(slot, option.parts(), i, false, optionStyle);
                 return parts.resolvedPart(PopupMenuPart.OPTION, item, true, optionStyle, view);
             };
-            items.add(option.target(row));
+            items.add(option.target(scope, row));
         }
         return parts.arrangeItems(scope, enabled, items, () -> Node.column(2, items));
     }
@@ -206,8 +207,9 @@ public final class PopupMenu<A> extends DataComponent<A, PopupMenuPart, Text, Po
     @Override
     @ApiStatus.Experimental
     protected Node<A> defaultPlain(BuildScope scope) {
+        if (options.isEmpty()) return Node.text(DataLabels.EMPTY);
         return open ? Node.column(2, Node.column(2, options), Controls.button(dismissName, dismissAction).buildPlain(scope))
-                : closed(Node.text(name));
+                : closed(scope, Node.text(DataLabels.name(scope, name)));
     }
 
     private Text triggerMarker() {
@@ -217,8 +219,8 @@ public final class PopupMenu<A> extends DataComponent<A, PopupMenuPart, Text, Po
         return Text.plain(open ? "\u25b2" : "\u25bc");
     }
 
-    private Node<A> closed(Node<A> content) {
+    private Node<A> closed(BuildScope scope, Node<A> content) {
         return openAction == null && hint == null ? content :
-                openAction == null ? Node.hover(name, hint, content).key(key) : Node.target(name, openAction, content).hint(hint).key(key);
+                openAction == null ? Node.hover(DataLabels.name(scope, name), hint, content).key(key) : Node.target(DataLabels.name(scope, name), openAction, content).hint(hint).key(key);
     }
 }

@@ -116,11 +116,6 @@ class ChartTest {
         for (boolean ring : List.of(true, false)) {
             var data = Collections.nCopies(16, entry(1));
             Drawing.record(ring ? Chart.ring(data) : Chart.pie(data), SCOPE, 148);
-            var more = Collections.nCopies(17, entry(1));
-            var error = assertThrows(IllegalArgumentException.class, () -> {
-                if (ring) Chart.ring(more); else Chart.pie(more);
-            });
-            assertTrue(error.getMessage().contains("17") && error.getMessage().contains("16"));
         }
     }
 
@@ -176,13 +171,20 @@ class ChartTest {
         }
     }
 
-    @Test void rejectsInvalidData() {
-        assertThrows(IllegalArgumentException.class, () -> entry(Double.NaN));
-        assertThrows(IllegalArgumentException.class, () -> Chart.pie(List.of(entry(-1))));
-        assertTrue(assertThrows(IllegalArgumentException.class, () -> Chart.ring(List.of(entry(1), entry(-3))))
-                .getMessage().contains("2: -3"));
+    @Test void oversizedSeriesListEveryValue() {
+        assertEquals(31, ((Node.Flow<?>) Chart.line(Collections.nCopies(31, entry(1))).build(SCOPE)).children().size());
+        assertEquals(17, ((Node.Flow<?>) Chart.pie(Collections.nCopies(17, entry(1))).build(SCOPE)).children().size());
+        assertEquals(17, ((Node.Flow<?>) Chart.ring(Collections.nCopies(17, entry(1))).build(SCOPE)).children().size());
+    }
+
+    @Test void normalizesDataButRejectsInvalidColors() {
+        assertEquals(0, entry(Double.NaN).value());
+        assertEquals(0, entry(Double.POSITIVE_INFINITY).value());
+        var negative = Chart.Entry.of(Text.plain("loss"), -1, 0);
+        var plain = (Node.Flow<?>) Chart.pie(List.of(negative)).buildPlain(SCOPE);
+        assertTrue(SCOPE.plain(((Node.Label<?>) plain.children().getFirst()).text()).startsWith("loss 0"));
+        assertEquals(-1, negative.value());
         assertTrue(assertThrows(IllegalArgumentException.class, () -> Chart.Entry.of(Text.plain("bad"), 1, 0xff112233))
                 .getMessage().contains("ff112233"));
-        assertThrows(IllegalArgumentException.class, () -> Chart.line(java.util.Collections.nCopies(31, entry(0))));
     }
 }
