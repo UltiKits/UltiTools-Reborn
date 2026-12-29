@@ -32,11 +32,13 @@ public record PanelPack(byte[] bytes, String sha1) {
         var files = new TreeMap<String, byte[]>();
         var lang = new TreeMap<String, String>();
         addFont(files, lang);
+        var compressed = LayoutFonts.write(files);
+        files.put(ROOT + "lang/en_us.json", new byte[0]);
         LayoutSprites.INSTANCE.write(files, lang);
         files.put(ROOT + "lang/en_us.json", json(lang));
         files.put("pack.mcmeta", json(Map.of("pack", new TreeMap<>(Map.of("description", "UltiTools panels",
                 "min_format", 90, "max_format", 9999)))));
-        return archive(files, LayoutFonts.write(files));
+        return archive(files, compressed);
     }
 
     private static void addFont(Map<String, byte[]> files, Map<String, String> lang) throws IOException {
