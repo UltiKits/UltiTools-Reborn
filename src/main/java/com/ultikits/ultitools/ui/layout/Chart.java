@@ -1,0 +1,243 @@
+package com.ultikits.ultitools.ui.layout;
+
+import com.ultikits.ultitools.text.Text;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.text.BreakIterator;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Objects;
+import net.kyori.adventure.text.Component;
+import org.jetbrains.annotations.ApiStatus;
+
+/**
+ * Immutable data chart for a layout. Module authors and connected external plugins use the same nodes.
+ * <pre>{@code
+ * var data = List.of(new Chart.Entry(Text.plain("Mon"), 12, 0x00877B),
+ *                    new Chart.Entry(Text.plain("Tue"), 31, 0xF2A326));
+ * Layout<Void> page = Layout.<Void>builder(Text.plain("Online")).root(Chart.line(data)).build();
+ * }</pre>
+ * Circular charts round cumulative angles to degrees. Hover regions approximate curves in
+ * horizontal bands. Legend hints retain the exact values even for slices that round to zero.
+ * @since 7.15.0
+ */
+@ApiStatus.Experimental
+public final class Chart<A> implements UiComponent<A> {
+    /** A finite value with a label and a 24-bit RGB marker or slice color.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public record Entry(Text label, double value, int color) {
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental
+        public Entry {
+            Objects.requireNonNull(label, "label");
+            if (!Double.isFinite(value)) {
+                throw new IllegalArgumentException("Expected finite value for " + label + ", got " + value);
+            }
+            if ((color >>> 24) != 0) {
+                throw new IllegalArgumentException("Expected 24-bit RGB for " + label + ", got 0x" + Integer.toHexString(color));
+            }
+        }
+        private BigDecimal number() { return BigDecimal.valueOf(value); }
+    }
+
+    private enum Kind { LINE, PIE, RING }
+    private final Kind kind;
+    private final List<Entry> data;
+    private final BigDecimal total;
+
+    private Chart(Kind kind, List<Entry> entries) {
+        this.kind = kind;
+        data = List.copyOf(entries);
+        int limit = kind == Kind.LINE ? 30 : 16;
+        if (data.size() > limit) {
+            throw new IllegalArgumentException(kind + " accepts at most " + limit + " entries, got " + data.size());
+        }
+        for (int i = 0; kind != Kind.LINE && i < data.size(); i++) {
+            if (data.get(i).value < 0) {
+                throw new IllegalArgumentException("Negative slice at entry " + (i+1) + ": " + data.get(i).value);
+            }
+        }
+        total = data.stream().map(Entry::number).reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    /** 0 to 30 equally spaced points. The theme accent connects the markers.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public static <A> Chart<A> line(List<Entry> data) { return new Chart<>(Kind.LINE, data); }
+
+    /** Up to 16 nonnegative slices, clockwise from the top. A zero total displays just the values.
+     * Combine smaller slices into an "Other" entry if necessary.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public static <A> Chart<A> pie(List<Entry> data) { return new Chart<>(Kind.PIE, data); }
+
+    /** Like {@link #pie}, with an open center and the same 16-entry limit.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public static <A> Chart<A> ring(List<Entry> data) { return new Chart<>(Kind.RING, data); }
+
+    private String figures(Entry entry) {
+        String text = entry.number().stripTrailingZeros().toPlainString();
+        if (kind == Kind.LINE || total.signum() == 0) return text;
+        var percent = entry.number().movePointRight(2);
+        if (entry.value > 0 && percent.movePointRight(2).compareTo(total) < 0) return text + " (<0.01%)";
+        return text + " (" + percent.divide(total, 2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() + "%)";
+    }
+
+    private Text detail(BuildScope scope, Entry entry) {
+        Component label = scope.resolve().apply(scope.singleLine(entry.label));
+        return Text.literal(Component.text().append(label).append(Component.text(" " + figures(entry))).build().compact());
+    }
+
+    private Node<A> caption(BuildScope scope, Entry entry, int width, boolean legend) {
+        Text full = detail(scope, entry);
+        Text visible = full;
+        boolean clipped = scope.width(full, FontSize.SMALL, false) > width;
+        if (clipped) {
+            String numbers = figures(entry);
+            if (scope.width(Text.plain(numbers), FontSize.SMALL, false) <= width) {
+                visible = shorten(scope, full, numbers, width);
+            }
+        }
+        Node<A> child = small(visible);
+        if (legend) child = Node.row(3, dot(entry), Node.fill(child));
+        // When even the figures overflow, the engine supplies the original styled line on hover.
+        if (visible != full || (legend && !clipped)) return hover(full, child);
+        return child;
+    }
+
+    private Text shorten(BuildScope scope, Text full, String numbers, int width) {
+        var styled = StyledText.read(scope.resolve().apply(full));
+        var chars = BreakIterator.getCharacterInstance(scope.locale());
+        chars.setText(styled.text().substring(0, styled.text().length() - numbers.length() - 1));
+        Text best = Text.plain(numbers);
+        for (int end = chars.first(); end != BreakIterator.DONE; end = chars.next()) {
+            var candidate = Text.literal(Component.text().append(styled.component(0, end))
+                    .append(Component.text("\u2026 " + numbers)).build());
+            if (scope.width(candidate, FontSize.SMALL, false) > width) break;
+            best = candidate;
+        }
+        return best;
+    }
+
+    private Node.Label<A> small(Text text) {
+        return new Node.Label<>(text, FontSize.SMALL, null, false, Node.Overflow.ELLIPSIS);
+    }
+
+    private Node<A> compact(BuildScope scope) {
+        int columns = data.size() > 16 ? 2 : 1;
+        int width = (scope.width() - (columns - 1) * 2) / columns;
+        return Node.grid(columns, 2, data.stream().map(e ->
+                caption(scope, e, width, false)).toList());
+    }
+
+    /** Lists labels, original values and, for nonzero circular charts, percentages.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    @Override public Node<A> buildPlain(BuildScope scope) {
+        if (data.isEmpty()) return Node.text(Text.plain("—"));
+        return Node.column(0, data.stream().map(e -> Node.<A>text(detail(scope, e))).toList());
+    }
+
+    /** Uses the textual view when the plot cannot fit horizontally.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    @Override public Node<A> build(BuildScope scope) {
+        if (data.isEmpty()) return buildPlain(scope);
+        if (scope.width() < (kind == Kind.LINE ? 170 : 96)) return compact(scope);
+        if (kind == Kind.LINE) return plot(scope);
+        return total.signum() == 0 ? compact(scope) : circle(scope);
+    }
+
+    private Node<A> hover(Text hint, Node<A> child) {
+        return new Node.Target<>(hint, null, hint, null, child);
+    }
+
+    private Node<A> dot(Entry entry) { return new Node.Sprite<>("chart/dot", 4, 4, entry.color); }
+
+    private Node<A> plot(BuildScope scope) {
+        var layers = new ArrayList<Node.At<A>>();
+        var points = new ArrayList<Node.At<A>>();
+        var min = data.stream().map(Entry::number).min(BigDecimal::compareTo).orElseThrow();
+        var max = data.stream().map(Entry::number).max(BigDecimal::compareTo).orElseThrow();
+        int lastX = 0;
+        int lastY = 0;
+        for (int i = 0; i < data.size(); i++) {
+            Entry entry = data.get(i);
+            int x = data.size() == 1 ? 76 : 2 + (int) Math.rint(148.0 * i / (data.size()-1));
+            int y = 2 + (min.compareTo(max) == 0 ? 26 : max.subtract(entry.number()).multiply(BigDecimal.valueOf(52))
+                    .divide(max.subtract(min), 0, RoundingMode.HALF_EVEN).intValueExact());
+            if (i > 0) connect(layers, lastX, lastY, x-lastX, y-lastY, scope.theme().accent());
+            points.add(new Node.At<>(x-2, y-2, hover(detail(scope, entry), dot(entry))));
+            lastX = x;
+            lastY = y;
+        }
+        layers.addAll(points);
+        return new Node.Stack<>(170, 74, layers);
+    }
+
+    // Major coordinates are integral. The cell encodes the minor axis in half-pixel steps.
+    private void connect(List<Node.At<A>> layers, int x, int y, int dx, int dy, int color) {
+        boolean vertical = Math.abs(dy) > dx;
+        int major = vertical ? Math.abs(dy) : dx;
+        int minor = vertical ? dx : dy;
+        int sign = vertical && dy < 0 ? -1 : 1;
+        for (int offset = 0, last = 0; offset < major;) {
+            int n = Math.min(16, Integer.highestOneBit(major-offset));
+            int next = (int) Math.rint(2.0 * minor * (offset+n) / major);
+            int low = Math.min(last, next);
+            int left = x - 1 + (vertical ? Math.floorDiv(low, 2) : offset);
+            int top = y - 1 + (vertical ? sign * offset + Math.min(0, sign*n) : Math.floorDiv(low, 2));
+            String id = "chart/line/" + (vertical ? 1 : 0) + "/" + n + "/" + (low & 1) + "/" + (next-last) + "/" + sign;
+            layers.add(new Node.At<>(left, top, new Node.Sprite<>(id, n+3, n+3, color)));
+            offset += n;
+            last = next;
+        }
+    }
+
+    private Node<A> circle(BuildScope scope) {
+        var arcs = new ArrayList<Node.Sprite<A>>();
+        var legend = new ArrayList<Node<A>>();
+        var hints = new Text[360];
+        BigDecimal cumulative = BigDecimal.ZERO;
+        int start = 0;
+        for (Entry entry : data) {
+            cumulative = cumulative.add(entry.number());
+            int end = cumulative.multiply(BigDecimal.valueOf(360)).divide(total, 0, RoundingMode.HALF_EVEN).intValueExact();
+            Text hint = detail(scope, entry);
+            Arrays.fill(hints, start, end, hint);
+            while (start < end) {
+                int n = start % 8 == 0 && end - start >= 8 ? 8 : 1;
+                String id = (kind == Kind.PIE ? "chart/pie/" : "chart/ring/") + start + (n == 1 ? "" : "/" + n);
+                arcs.add(new Node.Sprite<>(id, 64, 64, entry.color));
+                start += n;
+            }
+            legend.add(caption(scope, entry, scope.width() - 77, true));
+        }
+        var layers = new ArrayList<Node.At<A>>();
+        arcs.sort(Comparator.comparingInt(Node.Sprite::tint));
+        arcs.forEach(s -> layers.add(new Node.At<>(0, 0, s)));
+        for (int y = 0; y < 64; y += 8) {
+            int left = 0;
+            Text current = null;
+            for (int x = 0; x <= 64; x++) {
+                Text next = sample(hints, x-31.5, y-28);
+                if (current != next) {
+                    if (current != null) layers.add(new Node.At<>(left, y, hover(current, new Node.Space<>(x-left, 8))));
+                    current = next;
+                    left = x;
+                }
+            }
+        }
+        return Node.row(6, new Node.Stack<>(64, 64, layers), Node.fill(Node.column(2, legend)));
+    }
+
+    private Text sample(Text[] hints, double x, double y) {
+        double radius = Math.hypot(x, y);
+        if (radius >= 32 || (kind == Kind.RING && radius < 19)) return null;
+        return hints[(int) ((Math.toDegrees(Math.atan2(x, -y)) + 360) % 360)];
+    }
+}

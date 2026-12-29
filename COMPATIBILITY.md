@@ -1002,6 +1002,15 @@ As of 7.15.0, module authors and external plugin developers can opt into experim
 settings are unchanged. Supply unique tree IDs, reserve 14 pixels per row and provide
 a plain text alternative for RGB images (up to 32 by 32 cells and 513 merged boxes).
 
+As of 7.15.0, module authors and connected external plugin developers can opt into
+`Chart.line`, `Chart.pie` and `Chart.ring` in a layout. Existing pages are unchanged.
+Operators need no migration. Without the optional panel pack or with too little
+width, charts list the values as text. Lines accept 0 to 30 points. Pies and rings
+accept up to 16 entries. Combine smaller slices into "Other" for longer lists.
+Circular charts round boundaries to whole
+degrees and sample hover areas in eight-unit bands. Hover over legend entries for exact values
+at boundaries or for slices too small to draw.
+
 As of 7.15.0, module authors and external plugin developers can compose a dialog page
 with the experimental `Layout` and `Node` types. Earlier versions had no pixel layout API.
 The content area is 288 by 162 pixels. A single-line panel title and gap use 14 pixels,

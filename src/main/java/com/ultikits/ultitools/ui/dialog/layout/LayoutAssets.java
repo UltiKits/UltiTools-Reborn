@@ -9,5 +9,6 @@ final class LayoutAssets {
 
     static void register(LayoutSprites sprites) {
         MotionAssets.register(sprites);
+        ChartAssets.register(sprites);
     }
 }
