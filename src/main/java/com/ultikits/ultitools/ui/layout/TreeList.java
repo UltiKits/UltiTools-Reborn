@@ -1,0 +1,118 @@
+package com.ultikits.ultitools.ui.layout;
+
+import com.ultikits.ultitools.text.Text;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import org.jetbrains.annotations.ApiStatus;
+import org.jetbrains.annotations.Nullable;
+
+/** A depth-first page of visible entries. Keep expansion, selection and zero-based page in page state.
+ * Reserve 14 pixels per row and use {@link #page()} and {@link #pageCount()} for navigation.
+ * <pre>{@code
+ * var file = new TreeList.Entry<>("a", Text.plain("Notes"), "read", List.of());
+ * var folder = new TreeList.Entry<>("b", Text.plain("Files"), "toggle", List.of(file));
+ * var tree = new TreeList<>(List.of(folder), Set.of("b"), "a", 0, 6);
+ * Node<String> view = tree.page() + 1 < tree.pageCount()
+ *     ? Node.column(2, tree, Node.button(Text.plain("Next"), "next")) : tree;
+ * }</pre>
+ * @since 7.15.0 */
+@ApiStatus.Experimental
+public final class TreeList<A> implements UiComponent<A> {
+    /** IDs must be unique throughout the tree. A null action disables this row.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public record Entry<A>(String id, Text label, @Nullable A action, List<Entry<A>> children) {
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental
+        public Entry {
+            if (id.isBlank()) { throw new IllegalArgumentException("Blank tree ID"); }
+            Objects.requireNonNull(label, "label");
+            children = List.copyOf(children);
+        }
+    }
+
+    private record Row<A>(Entry<A> entry, int depth, boolean visible) {}
+    private final List<Row<A>> rows;
+    private final Set<String> expanded;
+    private final String selected;
+    private final int page;
+    private final int pageCount;
+
+    /** Requests past the end clamp to the last page. An empty tree has one empty page.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public TreeList(List<Entry<A>> roots, Set<String> expanded, @Nullable String selected,
+                    int page, int rowsPerPage) {
+        if (page < 0 || rowsPerPage < 1) { throw new IllegalArgumentException("Invalid TreeList page or size"); }
+        this.expanded = Set.copyOf(expanded);
+        this.selected = selected;
+        var visible = new ArrayList<Row<A>>();
+        var ids = new HashSet<String>();
+        var pending = new ArrayDeque<Row<A>>();
+        for (var root : roots.reversed()) { pending.push(new Row<>(root, 0, true)); }
+        while (!pending.isEmpty()) {
+            var row = pending.pop();
+            var entry = row.entry();
+            if (!ids.add(entry.id())) { throw new IllegalArgumentException("Duplicate tree ID: " + entry.id()); }
+            if (row.visible()) { visible.add(row); }
+            boolean open = row.visible() && this.expanded.contains(entry.id());
+            for (var child : entry.children().reversed()) {
+                pending.push(new Row<>(child, row.depth() + 1, open));
+            }
+        }
+        pageCount = Math.max(1, Math.ceilDiv(visible.size(), rowsPerPage));
+        this.page = Math.min(page, pageCount - 1);
+        int start = this.page * rowsPerPage;
+        rows = List.copyOf(visible.subList(start, start + Math.min(visible.size() - start, rowsPerPage)));
+    }
+
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental
+    public int page() { return page; }
+
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental
+    public int pageCount() { return pageCount; }
+
+    /** Indent stops at six levels and leaves room for at least 24 pixels of text.
+     * @since 7.15.0 */
+    @Override
+    @ApiStatus.Experimental
+    public Node<A> build(BuildScope scope) {
+        if (scope.width() < 24) { throw new IllegalArgumentException("TreeList needs 24 pixels of width"); }
+        return render(scope, false);
+    }
+
+    /** @since 7.15.0 */
+    @Override
+    @ApiStatus.Experimental
+    public Node<A> buildPlain(BuildScope scope) { return render(scope, true); }
+
+    private Node<A> render(BuildScope scope, boolean plain) {
+        var nodes = new ArrayList<Node<A>>();
+        for (var row : rows) {
+            var entry = row.entry();
+            boolean chosen = entry.id().equals(selected);
+            String marker = entry.children().isEmpty() ? "" : expanded.contains(entry.id()) ? "- " : "+ ";
+            String label = scope.resolve().apply(entry.label()).replaceAll("\\R", " ");
+            if (label.isBlank()) { throw new IllegalArgumentException("Empty TreeList label: " + entry.id()); }
+            String prefix = plain ? "[" + row.depth() + "] " : "";
+            Text name = Text.plain(prefix + (chosen ? "* " : "") + marker + label);
+            Node<A> child = plain ? Node.text(name) : styled(scope, row, chosen, name);
+            nodes.add(entry.action() == null ? child : new Node.Target<>(name, entry.action(), null, entry.id(), child));
+        }
+        return Node.column(0, nodes);
+    }
+
+    private Node<A> styled(BuildScope scope, Row<A> row, boolean chosen, Text name) {
+        int indent = Math.min(6 * Math.min(row.depth(), 6), scope.width() - 24);
+        var theme = scope.theme();
+        int color = row.entry().action() == null ? theme.muted() : chosen ? theme.accent() : theme.text();
+        Node<A> line = new Node.Label<>(name, FontSize.BODY, color, chosen, Node.Overflow.ELLIPSIS);
+        return new CanvasBuilder<A>(scope.width(), 14).at(indent, 3, line).build();
+    }
+}

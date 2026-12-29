@@ -933,6 +933,11 @@ code changes. Keep handling write refusals and I/O errors. A plugin's own file o
 
 ### User interfaces and messages (7.15)
 
+As of 7.15.0, module authors and external plugin developers can opt into experimental
+`TreeList`, `CanvasBuilder` and `PixelArt` in dialog layouts. Existing views and operator
+settings are unchanged. Supply unique tree IDs, reserve 14 pixels per row and provide
+a plain text alternative for RGB images (up to 32 by 32 cells and 513 merged boxes).
+
 As of 7.15.0, upgrading from 7.14.1 can add a resource pack prompt when players join
 the world. Once a non-form framework dialog has opened, the server remembers that use in
 `dialog-used` and offers the optional pack once per subsequent eligible connection. If Paper

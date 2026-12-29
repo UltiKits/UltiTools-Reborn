@@ -1,0 +1,165 @@
+package com.ultikits.ultitools.ui.layout;
+
+import com.ultikits.ultitools.text.Text;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import net.kyori.adventure.text.TextComponent;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class TreeCanvasTest {
+    private static final BuildScope SCOPE = new BuildScope(Theme.LIGHT, 80, Locale.ENGLISH,
+            (s, size, bold) -> s.length() * 6, t -> ((TextComponent) ((Text.Literal) t).component()).content());
+    private static final Text NAME = Text.plain("文件");
+    private static final TreeList.Entry<String> LEAF = new TreeList.Entry<>("child", NAME, "pick", List.of());
+    private static final TreeList.Entry<String> ROOT = new TreeList.Entry<>("root", NAME, "toggle", List.of(LEAF));
+
+    @Test void hiddenDuplicatesAreRejected() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new TreeList<>(List.of(ROOT, LEAF), Set.of(), null, 0, 2));
+    }
+
+    @Test void pageClampsAfterCollapseAndNamesNeedNotBeUnique() {
+        var tree = new TreeList<>(List.of(ROOT), Set.of("root"), "child", 1, 1);
+        assertEquals(2, tree.pageCount());
+        assertEquals(1, tree.page());
+        var closed = new TreeList<>(List.of(ROOT), Set.of(), null, 1, 1);
+        assertEquals(0, closed.page());
+        assertEquals(1, closed.pageCount());
+        var plain = (Node.Flow<String>) tree.buildPlain(SCOPE);
+        var target = (Node.Target<String>) plain.children().getFirst();
+        assertEquals("child", target.key());
+        assertEquals("pick", target.action());
+        assertTrue(SCOPE.resolve().apply(target.name()).contains("文件"));
+    }
+
+    @Test void canvasSnapshots() {
+        var builder = new CanvasBuilder<String>(80, 32).at(4, 5, Node.text(NAME));
+        var first = builder.build();
+        assertEquals(2, builder.at(4, 5, Node.text(NAME)).build().layers().size());
+        assertEquals(List.of(new Node.At<>(4, 5, Node.text(NAME))), first.layers());
+    }
+
+    @Test void deepTreeUsesBoundedIndent() {
+        var ids = new HashSet<String>();
+        var entry = LEAF;
+        for (int i = 0; i < 10000; i++) {
+            ids.add("id" + i);
+            entry = new TreeList.Entry<>("id" + i, NAME, "toggle", List.of(entry));
+        }
+        var tree = new TreeList<>(List.of(entry), ids, null, 10000, 1);
+        var column = (Node.Flow<String>) tree.build(SCOPE);
+        var target = (Node.Target<String>) column.children().getFirst();
+        assertEquals("child", target.key());
+        assertEquals(36, ((Node.Stack<String>) target.child()).layers().getFirst().x());
+        assertThrows(IllegalArgumentException.class, () -> tree.build(
+                new BuildScope(Theme.LIGHT, 23, Locale.ENGLISH, SCOPE.measure(), SCOPE.resolve())));
+    }
+
+    @Test void pixelsBoundCostWithoutApproximatingColors() {
+        int[][] cells = new int[32][32];
+        for (int y = 0; y < 32; y++) {
+            for (int x = 0; x < 32; x++) { cells[y][x] = x + 32 * y; }
+        }
+        var error = assertThrows(IllegalArgumentException.class, () -> new PixelArt<>(cells, 1, NAME));
+        assertTrue(error.getMessage().contains("1024"));
+        assertTrue(error.getMessage().contains("513"));
+        for (int y = 0; y < 32; y++) {
+            for (int x = 0; x < 32; x++) { cells[y][x] = (x + y) % 2; }
+        }
+        var art = new PixelArt<>(cells, 1, NAME);
+        cells[0][0] = 77;
+        assertEquals(513, ((Node.Stack<?>) art.build(SCOPE)).layers().size());
+        assertEquals(Node.text(NAME), art.buildPlain(SCOPE));
+        assertThrows(IllegalArgumentException.class, () -> new PixelArt<>(new int[33][1], 1, NAME));
+        assertThrows(IllegalArgumentException.class, () -> new PixelArt<>(new int[1][33], 1, NAME));
+        assertThrows(IllegalArgumentException.class, () -> new PixelArt<>(new int[][]{{1}, {}}, 1, NAME));
+        assertThrows(IllegalArgumentException.class, () -> new PixelArt<>(new int[][]{{-1}}, 1, NAME));
+    }
+
+    @Test void mergesOnlyConsecutiveRunsAndRetainsRgb() {
+        int rgb = 0x9cebac;
+        int[][] cells = {{0, rgb, rgb, 0}, {0, rgb, rgb, 0}, {0, 0, 0, 0}, {0, rgb, rgb, 0}};
+        var art = new PixelArt<>(cells, 2, NAME);
+        cells[0][1] = 0;
+        var stack = (Node.Stack<?>) art.build(SCOPE);
+        assertEquals(3, stack.layers().size());
+        var first = stack.layers().get(1);
+        assertEquals(2, first.x());
+        assertEquals(0, first.y());
+        var style = ((Node.Box<?>) first.child()).style();
+        assertEquals(4, style.width());
+        assertEquals(4, style.height());
+        assertEquals(rgb, style.fill());
+        assertEquals(6, stack.layers().getLast().y());
+    }
+
+    @Test void recordsTreeWithFullHitNamesAndDisabledRows() {
+        var disabled = new TreeList.Entry<String>("other", Text.plain("disabled".repeat(100)), null, List.of());
+        var tree = new TreeList<>(List.of(ROOT, disabled), Set.of("root"), "child", 0, 3);
+        var drawing = Drawing.record(tree, SCOPE, 42);
+        inside(drawing, 80, 42);
+        assertEquals(List.of("toggle", "pick"), drawing.actions());
+        var hits = drawing.commands().stream().filter(DrawCommand.Hit.class::isInstance)
+                .map(DrawCommand.Hit.class::cast).toList();
+        assertEquals(List.of("root", "child"), hits.stream().map(DrawCommand.Hit::key).toList());
+        assertEquals(new Rect(0, 14, 80, 14), hits.getLast().rect());
+        assertTrue(SCOPE.resolve().apply(hits.getLast().name()).contains("文件"));
+        var lines = drawing.commands().stream().filter(DrawCommand.Line.class::isInstance)
+                .map(DrawCommand.Line.class::cast).toList();
+        assertEquals(3, lines.size());
+        assertEquals(6, lines.get(1).x());
+        assertEquals(17, lines.get(1).y());
+        assertTrue(lines.get(1).bold());
+        assertEquals(Theme.LIGHT.accent(), lines.get(1).color());
+        assertEquals(Theme.LIGHT.muted(), lines.getLast().color());
+        assertTrue(lines.getLast().text().startsWith("disabled"));
+        assertThrows(IllegalArgumentException.class, () -> Drawing.record(tree, SCOPE, 41));
+    }
+
+    @Test void recordsOverlappingLayersInInsertionOrder() {
+        var builder = new CanvasBuilder<String>(40, 20);
+        for (String key : List.of("back", "front")) {
+            builder.at(2, 4, new Node.Target<>(NAME, key, null, key, Node.text(NAME)));
+        }
+        var drawing = Drawing.record(builder.build(), SCOPE, 20);
+        inside(drawing, 40, 20);
+        assertEquals(List.of("back", "front"), drawing.actions());
+        var hits = drawing.commands().stream().filter(DrawCommand.Hit.class::isInstance)
+                .map(DrawCommand.Hit.class::cast).toList();
+        assertEquals(List.of("back", "front"), hits.stream().map(DrawCommand.Hit::key).toList());
+        for (var hit : hits) { assertEquals(new Rect(2, 4, 12, 8), hit.rect()); }
+    }
+
+    @Test void recordsMergedPixelRectanglesAtScale() {
+        int[][] cells = {{0, 1, 1, 0}, {0, 1, 1, 0}, {2, 0, 0, 0}};
+        var art = new PixelArt<>(cells, 3, NAME);
+        cells[0][1] = 0;
+        var drawing = Drawing.record(art, SCOPE, 9);
+        inside(drawing, 12, 9);
+        assertEquals(List.of(
+                new DrawCommand.Box(new Rect(0, 0, 12, 9), 0, null, 0, false),
+                new DrawCommand.Box(new Rect(3, 0, 6, 6), 1, null, 0, false),
+                new DrawCommand.Box(new Rect(0, 6, 3, 3), 2, null, 0, false)), drawing.commands());
+        assertThrows(IllegalArgumentException.class, () -> Drawing.record(art,
+                new BuildScope(Theme.LIGHT, 11, Locale.ENGLISH, SCOPE.measure(), SCOPE.resolve()), 9));
+    }
+
+    private static void inside(Drawing<?> drawing, int width, int height) {
+        assertFalse(drawing.commands().isEmpty());
+        for (var cmd : drawing.commands()) {
+            Rect rect = switch (cmd) {
+                case DrawCommand.Line line -> new Rect(line.x(), line.y(),
+                        SCOPE.measure().width(line.text(), line.size(), line.bold()), line.size().pixels());
+                case DrawCommand.Box box -> box.rect();
+                case DrawCommand.Hit hit -> hit.rect();
+                default -> throw new AssertionError(cmd);
+            };
+            assertTrue(rect.x() >= 0 && rect.y() >= 0 && rect.x() + rect.width() <= width
+                    && rect.y() + rect.height() <= height, cmd::toString);
+        }
+    }
+}
