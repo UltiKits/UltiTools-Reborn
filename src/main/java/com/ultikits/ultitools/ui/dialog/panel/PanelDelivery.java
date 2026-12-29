@@ -43,10 +43,6 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     private final Set<UUID> failedDownloads = new HashSet<>();
     private final Set<String> warnings = new HashSet<>();
     final ImageDelivery images = new ImageDelivery();
-    public ImageRegistry imageRegistry() { return images.registry; }
-    public ImageFrame imageFrame(Player player, Object owner) {
-        return new ImageFrame(images.available(player, owner));
-    }
     private final Path marker;
     private final String version;
     private final Consumer<String> warn;
@@ -59,6 +55,11 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     private boolean started;
     private int downloadFailures;
     private int drawFailures;
+
+    public ImageRegistry imageRegistry() { return images.registry; }
+    public ImageFrame imageFrame(Player player, Object owner) {
+        return new ImageFrame(images.available(player, owner));
+    }
 
     public static @Nullable PanelDelivery install(Plugin plugin) {
         try {

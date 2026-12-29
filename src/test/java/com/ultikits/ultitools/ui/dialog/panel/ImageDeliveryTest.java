@@ -348,7 +348,7 @@ class ImageDeliveryTest {
         var p = loaded();
         report(p, a.id, SUCCESSFULLY_LOADED);
         var fonts = LayoutFonts.INSTANCE;
-        var scope = new BuildScope(Theme.LIGHT, 288, Locale.ENGLISH, fonts, text -> "Harbor");
+        var scope = new BuildScope(Theme.LIGHT, 288, Locale.ENGLISH, fonts, text -> Component.text("Harbor"));
         var json = GsonComponentSerializer.gson();
         for (var mode : Layout.Appearance.values()) {
             var page = Layout.<String>builder(Text.plain("Harbor")).appearance(mode).backgroundImage("bay")

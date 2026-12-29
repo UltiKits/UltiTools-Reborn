@@ -37,7 +37,7 @@ find "$out" -type f | while IFS= read -r file; do
 done
 ```
 
-There are 70 generated files. The two fonts and 48 item font definitions are raw
+There are 73 generated files. The two fonts and 48 item font definitions are raw
 DEFLATE streams followed by little-endian CRC32 and uncompressed length. The pack
 writer moves those fields into ZIP headers. All other entries are stored verbatim.
 `LayoutPackTest` verifies the unpacked fonts, metrics, bitmap cell bounds and item
@@ -50,16 +50,46 @@ released digests when bumping the content version.
   Positive bytes represent bitmap widths, negative bytes encode Unihex widths by
   magnitude, and zero means unavailable. Five more planes hold quarter-pixel
   advances from FreeType at 4x resolution for the main face at 7 through 10 pixels
-  and the extra face at 8 pixels. Round once after adding all runs.
-- The main face has 3,794 code points across nine shifts. The extra face adds
-  3,454 GB2312 ideographs and kana across five shifts. Other measured glyphs use
+  and the extra face at 8 pixels. The generator checks that all 3,452 standalone
+  extra glyphs advance by one em at both 8 and 10 pixels. Titles reuse the same
+  coverage map and advance by 40 quarter pixels. Round once after adding all runs.
+- The main face has 3,831 code points across nine shifts. It covers 46 common UI
+  symbols, including both U+2026 and U+22EF on the same ellipsis outline. The
+  generator adds original full-em outlines for U+2714, U+2715 and U+2716, which
+  the source font lacks. These additions share the subset's OFL license.
+  The extra face adds 3,454 GB2312 ideographs and kana, including two combining
+  marks (U+3099 and U+309A) that still require fallback. Titles use 10 pixels at
+  shifts -3, 0 and 3. Other sizes keep the five 8-pixel shifts -4, -2, 0, 2 and 4.
+  Both sets cover offsets -4 through 4 within one pixel. The three additional
+  providers cost an estimated 10 MB of client memory, pending measurement on a
+  live client. Other measured glyphs use
   vanilla at the nearest line. Unknown or private-use characters become U+25A1.
   Right-to-left and combining sequences signal that the renderer needs a fallback.
 - `items.txt` lists the 1,984 nonempty static 16 by 16 textures selected from
   `panel-sprites.properties` with their measured advances. Each font references at
-  most 128 textures. Draw items last because resource overrides can change widths.
+  most 128 textures. Draw items last when nothing
+  overlaps them because resource overrides can change widths.
+- Each 26.3 bitmap provider allocates a code point map with 4,352 page references
+  plus two 256-entry arrays. Budget about 19 KiB per provider with four-byte
+  references, before pixel storage. The 1,984 item textures cost 1,984 providers
+  per vertical position. To change the positions, set `ITEM_SHIFTS` in `fonts.py`
+  to `(4,)`, `(2, 6)` or `(1, 4, 7)` and regenerate the assets in a clean directory.
+  The server reads `item-shifts.txt` for both lookup and pack assembly.
+  A future memory optimization could pair matching solid and click glyphs
+  at widths of two pixels or more in two-cell sheets, saving 508 providers.
 - Register contributions in `LayoutAssets.register`. Atlas IDs are in row-major
   order, with empty strings for skipped cells. Each bitmap cell must fit the
   client's 256 by 256 glyph texture. Each plate half covers 150 pixels and advances
   151. Move back one pixel before its neighbor. Only noninteractive paint glyphs
   have transparent bottom padding. Use two 1 by 64 click strips for a height of 128.
+- The renderer places each fill before the earliest row that overlaps it, while
+  keeping it above any underlying foreground. Short strokes share six providers
+  for the 24 masks in `paint.png`. For a fill displaced by whole rows,
+  `under.png` stores 225 masks in a 15 by 15 grid of 16 by 24 cells. The mask
+  index is `25 * floorMod(dy, 9) + 5 * log2(height) + log2(width)`. The font
+  selects the row distance `floorDiv(dy, 9)` from −1 and 1 through 17.
+- The base v2 ZIP with these masks has SHA-1
+  `4acdae2d214d03934d4505cd1f50798bfd5b3248` and occupies 1,789,405 bytes.
+  Its 7,236 providers include 7,187 bitmap providers. Their decoded RGBA
+  images occupy 13,488,904 bytes, counting each provider's PNG dimensions
+  once, including vanilla textures from the 26.3 client.

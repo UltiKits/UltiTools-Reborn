@@ -63,6 +63,9 @@ Evidence rules:
 
 ## Settled precedents
 
+- Overlapping indivisible graphics in a custom stack → the dialog client draws a higher row first even if the author added it last. Start the foreground graphic on the same row or lower → [Node.Stack](src/main/java/com/ultikits/ultitools/ui/layout/Node.java).
+
+- A missing or damaged texture in a manually merged dialog pack can disable a whole group of graphics → replace the full asset tree as described in [User interfaces and messages](COMPATIBILITY.md#user-interfaces-and-messages-715).
 - The socket accepts an error report before the heartbeat detects a broken connection, or a pre-6.3 credential has not migrated during startup → documented delivery and capture limits → [Panel runtime](COMPATIBILITY.md#panel-runtime).
 
 Each line: trigger → decision → source. Do not report these again unless the PR changes the

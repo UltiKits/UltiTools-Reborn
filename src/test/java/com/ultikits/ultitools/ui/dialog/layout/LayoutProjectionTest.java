@@ -16,7 +16,7 @@ class LayoutProjectionTest {
     private static final Text NAME = Text.plain("label");
     private final LayoutSprites sprites = LayoutSprites.INSTANCE;
     private final Layout<Integer> layout = Layout.<Integer>builder(NAME).root(Node.text(NAME)).build();
-    private final BuildScope scope = new BuildScope(Theme.LIGHT,288,Locale.ENGLISH,LayoutFonts.INSTANCE,t -> "hidden");
+    private final BuildScope scope = new BuildScope(Theme.LIGHT,288,Locale.ENGLISH,LayoutFonts.INSTANCE,t -> Component.text("hidden"));
 
     private PanelLayout.Page compile(Drawing<Integer> drawing, LayoutHits hits) {
         return new LayoutRenderer(LayoutFonts.INSTANCE,sprites)
@@ -50,6 +50,19 @@ class LayoutProjectionTest {
         }
     }
 
+    @Test void bothHalvesOfThePlatePrecedeTheFirstLineOfText() {
+        var line = new DrawCommand.Line(List.of(new DrawCommand.Run("heading",0xffffff,false)),0,0,FontSize.BODY);
+        var drawing = new Drawing<Integer>(List.of(line),List.of(),162);
+        var body = compile(drawing,LayoutHits.of(drawing,18,null)).body();
+        var plate = sprites.tile("plate/18",0).translationKey();
+        var order = new ArrayList<String>();
+        for (var row : body.children()) for (var child : row.children()) {
+            if (child instanceof TranslatableComponent t && t.key().equals(plate)) order.add("plate");
+            if (child instanceof TextComponent t && !t.content().isEmpty()) order.add(t.content());
+        }
+        assertThat(order).containsExactly("plate","plate","heading");
+    }
+
     private boolean covered(BitSet bits) { return bits.nextClearBit(0)==300; }
     private int delta(String key) { return Integer.parseInt(key.substring(key.lastIndexOf('.')+1)); }
 
@@ -61,11 +74,7 @@ class LayoutProjectionTest {
         var body = compile(drawing,hits).body();
         String[][] pixels = new String[162][288];
         var plate = sprites.tile("plate/18",0);
-        var click = new HashMap<String,LayoutSprites.Tile>();
-        for (int h=1; h<=64; h*=2) for(int w=1; w<=128; w*=2) {
-            var tile = sprites.tile("click/"+w+"x"+h,Math.max(0,7-h));
-            click.put(tile.translationKey(),tile);
-        }
+        var click = clicks();
         for (int row=0; row<18; row++) {
             int center = row == 0 ? 136 : 146;
             int cursor=0;
@@ -94,18 +103,28 @@ class LayoutProjectionTest {
             assertThat(row[x]).isEqualTo("{u:\"" + hits.tokens().get(x==0 ? 0 : x<46 ? 1 : 2) + "\"}");
     }
 
+    private Map<String,LayoutSprites.Tile> clicks() {
+        var click = new HashMap<String,LayoutSprites.Tile>();
+        for (int h=1; h<=64; h*=2) for(int w=1; w<=128; w*=2) {
+            var tile = sprites.tile("click/"+w+"x"+h,Math.max(0,7-h));
+            click.put(tile.translationKey(),tile);
+        }
+        return click;
+    }
+
     @Test void reportsTheActualLargestCategoryWithoutEchoingHintsAndDoesNotTruncate() {
         var warnings = new ArrayList<String>();
         var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,sprites);
         var hit = new DrawCommand.Hit(new Rect(0,9,1,1),0,NAME,NAME,"click");
         var drawing = new Drawing<>(List.of(hit),List.of(1),18);
         var hits = LayoutHits.of(drawing,2,null);
-        for (int length : List.of(23000,90000)) {
-            var viewer = new BuildScope(Theme.LIGHT,288,Locale.ENGLISH,LayoutFonts.INSTANCE,t -> "汐".repeat(length));
-            if (length==23000) {
+        for (int length : List.of(23000,55000,90000)) {
+            var viewer = new BuildScope(Theme.LIGHT,288,Locale.ENGLISH,LayoutFonts.INSTANCE,t -> Component.text("汐".repeat(length)));
+            if (length<90000) {
                 var page = renderer.compile(layout,drawing,hits,viewer,Component.text("Leave"),warnings::add);
                 int total = LayoutRenderer.bytes(page.title())+LayoutRenderer.bytes(page.body())+LayoutRenderer.bytes(page.actions().getFirst().label());
-                assertThat(warnings).singleElement().asString().contains(Integer.toString(total),"Hit").doesNotContain("汐");
+                if (length==23000) assertThat(warnings).isEmpty();
+                else assertThat(warnings).singleElement().asString().contains(Integer.toString(total),"Hit","256 KiB","plain").doesNotContain("汐");
             } else assertThatThrownBy(() -> renderer.compile(layout,drawing,hits,viewer,Component.text("Leave"),warnings::add))
                     .isInstanceOf(LayoutRenderer.Failure.class).hasMessageContaining("Hit").hasMessageNotContaining("汐");
         }
@@ -114,11 +133,11 @@ class LayoutProjectionTest {
     @Test void popupOccludesTheEarlierRowsIncludingIconsDeferredToTheEnd() {
         var cover = new Rect(0,18,80,48);
         var drawing = new Drawing<Integer>(List.of(
-                new DrawCommand.Line("behind",1,36,FontSize.BODY,0xffffff,false),
+                new DrawCommand.Line(List.of(new DrawCommand.Run("behind",0xffffff,false)),1,36,FontSize.BODY),
                 new DrawCommand.Icon(com.ultikits.ultitools.ui.UiIcon.head(UUID.randomUUID()),2,42,16),
                 LayoutHitsTest.hit(0,0,288,90,0,null),LayoutHitsTest.hit(0,18,80,48,null,null),
                 new DrawCommand.Box(cover,0x0,null,0,false),
-                new DrawCommand.Line("front",1,36,FontSize.BODY,0xffffff,false)),List.of(1),90);
+                new DrawCommand.Line(List.of(new DrawCommand.Run("front",0xffffff,false)),1,36,FontSize.BODY)),List.of(1),90);
         var body = compile(drawing,LayoutHits.of(drawing,10,null)).body();
         assertThat(body.children().stream().flatMap(c -> c.children().stream()))
                 .noneMatch(ObjectComponent.class::isInstance);

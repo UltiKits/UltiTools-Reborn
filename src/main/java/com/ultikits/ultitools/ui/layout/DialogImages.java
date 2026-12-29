@@ -20,6 +20,9 @@ import org.jetbrains.annotations.ApiStatus;
  * count nine times for vertical alignment, leaving room for at most 222,222 inline pixels
  * before padding or backgrounds. The 512 bitmap provider slots accommodate nine per inline
  * tile (at most 56 such tiles) or one per background tile.
+ * On the vanilla 26.3 client, each bitmap provider costs about 19 KB regardless of image
+ * dimensions. At the limit this is about 10 MB per pack or 80 MB for eight packs,
+ * excluding pixel data and other resources.
  * Gray values are preserved and 16-bit samples use the high byte.
  * @since 7.15.0
  */
