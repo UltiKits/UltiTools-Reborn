@@ -73,7 +73,7 @@ final class LayoutPaint {
     }
 
     // Both paint and occlusion use the same pixel mask. Transpose for a left-to-right gradient.
-    private record Corners(int topLeft, int topRight, int bottomRight, int bottomLeft) {
+    record Corners(int topLeft, int topRight, int bottomRight, int bottomLeft) {
         static Corners of(Box b, boolean transpose) {
             int max = Math.min(b.rect().width(), b.rect().height()) / 2;
             int tr = Math.min(max, b.topRightRadius()), bl = Math.min(max, b.bottomLeftRadius());
@@ -91,11 +91,17 @@ final class LayoutPaint {
         int h = box.height();
         if (top<0 || bottom>=h || bottom<top) return false;
         var c = Corners.of(b,false);
-        return r.x()-box.x() >= Math.max(c.left(top,h), c.left(bottom,h))
-                && box.x()+box.width()-r.x()-r.width() >= Math.max(c.right(top,h), c.right(bottom,h));
+        int left = r.x()-box.x(), right = box.width()-left-r.width();
+        return left>=0 && right>=0 && opaque(c.topLeft,left,top) && opaque(c.topRight,right,top)
+                && opaque(c.bottomLeft,left,h-1-bottom) && opaque(c.bottomRight,right,h-1-bottom);
     }
 
-    private static int blend(int from, int to, int index, int last) {
+    // Test the farthest corner of the cell. Center coverage may be partial at GUI scale > 1.
+    private static boolean opaque(int radius, int x, int y) {
+        return x>=radius || y>=radius || Math.hypot(radius-x,radius-y)<=radius;
+    }
+
+    static int blend(int from, int to, int index, int last) {
         int color = 0;
         for (int shift=0; shift<=16; shift+=8) {
             int a = (from >> shift) & 255, b = (to >> shift) & 255;
@@ -155,7 +161,7 @@ final class LayoutPaint {
     }
 
     // Only shadows can extend outside the page. Preserve the one-pixel right and bottom overhang.
-    private void band(int x,int y,int width,int height,int tint,boolean covers) {
+    void band(int x,int y,int width,int height,int tint,boolean covers) {
         if (!covers) {
             int right = Math.min(x+width,CONTENT_WIDTH+1);
             int bottom = Math.min(y+height,Math.min(CONTENT_HEIGHT,rows.length*9)+1);

@@ -9,6 +9,9 @@ layout(location=2) out vec4 vertexColor;
 layout(location=3) out vec2 texCoord0;
 #ifdef IS_GUI
 #include <minecraft:globals.glsl>
+layout(location=4) out vec2 curveCorner;
+layout(location=5) flat out int curveLow;
+layout(location=6) out vec4 originalInk;
 #elif !defined(IS_SEE_THROUGH)
 #include <minecraft:sample_lightmap.glsl>
 #include <minecraft:fog.glsl>
@@ -23,6 +26,10 @@ void main() {
     texCoord0 = UV0;
     vertexColor = Color;
 #ifdef IS_GUI
+    // FontTexture insets each end by .01 texels, independent of vertex order.
+    curveCorner = step(vec2(0.5), fract(UV0 * 256.0));
+    curveLow = int(round(fract(Position.x) * 4096.0)) & 4095;
+    originalInk = Color;
     if (ProjMat[3][3]!=1.0 || ProjMat[0][0]<=0.0 || !(GameTime<0.0)) return;
     float center = floor(ceil(2.0/ProjMat[0][0]-0.001)*0.5);
     float height = ceil(abs(2.0/ProjMat[1][1])-0.001);

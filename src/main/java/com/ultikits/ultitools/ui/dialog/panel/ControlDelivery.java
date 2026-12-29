@@ -28,7 +28,7 @@ final class ControlDelivery {
                 {"pack":{"description":"UltiTools dialog controls","min_format":[97,1],"max_format":[97,1]},
                 "overlays":{"entries":[{"directory":"controls","min_format":[97,1],"max_format":[97,1]}]}}
                 """.getBytes(StandardCharsets.UTF_8));
-        for (String name : List.of("gui.vsh","text.vsh","position_tex_color.vsh","position_tex_color.fsh")) {
+        for (String name : List.of("gui.vsh","text.vsh","text.fsh","position_tex_color.vsh","position_tex_color.fsh")) {
             try (var in = ControlDelivery.class.getResourceAsStream("/dialog-assets/controls/" + name)) {
                 if (in == null) throw new IOException("Missing shader " + name);
                 // Stored ZIP entries. Keep preprocessor line breaks and omit source-only comments.
@@ -84,9 +84,13 @@ final class ControlDelivery {
         }
     }
 
+    boolean ready(Player player, Consumer<String> warn) {
+        return Boolean.TRUE.equals(offered.get(player)) && eligible(player, warn);
+    }
+
     Runnable open(Player player, int band, Consumer<String> warn) {
         stop(player);
-        if (Boolean.TRUE.equals(offered.get(player)) && eligible(player, warn)) {
+        if (ready(player, warn)) {
             try {
                 var clock = new ControlClock(player, band);
                 clock.start(plugin);

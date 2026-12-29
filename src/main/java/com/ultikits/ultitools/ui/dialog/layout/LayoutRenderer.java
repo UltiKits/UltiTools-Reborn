@@ -58,7 +58,7 @@ public final class LayoutRenderer {
         var commands = drawing.commands();
         for (int i=0; i<commands.size(); i++) {
             if (actions == null && commands.get(i) instanceof Hit) throw new Failure("control","Nested targets in a native option");
-            local.layer(paint,commands.get(i),commands.subList(i+1,commands.size()),scope,new StringJoiner(", "));
+            i += local.layer(paint,commands.get(i),commands.subList(i+1,commands.size()),scope,new StringJoiner(", "));
         }
         paint.flush();
         return row.finish();
@@ -137,7 +137,7 @@ public final class LayoutRenderer {
         var commands = drawing.commands();
         for (int i=0; i<commands.size(); i++) {
             if (form && commands.get(i) instanceof NativeControl) continue;
-            layer(paint,commands.get(i),commands.subList(i+1,commands.size()),scope,errors);
+            i += layer(paint,commands.get(i),commands.subList(i+1,commands.size()),scope,errors);
         }
         paint.flush();
         if (errors.length()>0) warn.accept("Icon alignment: "+errors
@@ -235,12 +235,18 @@ public final class LayoutRenderer {
         }
     }
 
-    private void layer(LayoutPaint paint, DrawCommand command, List<DrawCommand> later, BuildScope scope, StringJoiner errors) {
+    private int layer(LayoutPaint paint, DrawCommand command, List<DrawCommand> later, BuildScope scope, StringJoiner errors) {
         var bounds = bounds(command);
-        if (bounds != null && covered(bounds,later)) return;
+        if (bounds != null && covered(bounds,later)) return 0;
         switch (command) {
             case Hit _ -> { /* Clicks precede the plate. */ }
-            case Box b -> paint.box(b);
+            case Curve c -> { return new CurvePaint(paint,rows,shift,control).shape(c,later); }
+            case Box b -> {
+                if (scope.measure() instanceof TextMeasure.Curves && (b.topLeftRadius()>0 || b.topRightRadius()>0
+                        || b.bottomLeftRadius()>0 || b.bottomRightRadius()>0)) {
+                    new CurvePaint(paint,rows,shift,control).box(b);
+                } else paint.box(b);
+            }
             case Icon icon -> icon(paint,icon,errors);
             case Line line -> {
                 int center = shift+line.y()+line.size().pixels()/2;
@@ -265,12 +271,14 @@ public final class LayoutRenderer {
             }
             case NativeControl _ -> throw new Failure("control","NativeControl needs a form page");
         }
+        return 0;
     }
 
     private Rect bounds(DrawCommand command) {
         return switch (command) {
             case Line l -> new Rect(l.x(),l.y(),fonts.width(l.runs(),l.size()),l.size().pixels());
             case Icon i -> new Rect(i.x(),i.y(),i.size(),i.size());
+            case Curve c -> c.rect();
             case Sprite sprite -> sprite.rect();
             case Image image -> image.rect();
             default -> null;

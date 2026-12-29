@@ -13,6 +13,15 @@ import org.jetbrains.annotations.Nullable;
 @ApiStatus.Experimental
 @ApiStatus.Internal
 public sealed interface DrawCommand {
+    /** Retain geometry before the fallback sprites and pixel runs are expanded. */
+    @ApiStatus.Internal
+    record Curve(Rect rect, Style style, int hole, int start, int sweep, int thickness,
+                 List<Point> points) implements DrawCommand {
+        public Curve { points = List.copyOf(points); }
+    }
+    @ApiStatus.Internal
+    record Point(int x, int y) {}
+
     /** @since 7.15.0 */
     @ApiStatus.Experimental
     @ApiStatus.Internal

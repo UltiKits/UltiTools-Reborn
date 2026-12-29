@@ -53,6 +53,8 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     private final byte[] hash;
     private final ControlDelivery controls = new ControlDelivery();
 
+    public boolean curves(Player player) { return controls.ready(player, this::once); }
+
     public Runnable controls(Player player, int band) { return controls.open(player, band, this::once); }
     private final PanelMotion motion = new PanelMotion();
     private final Runnable warmup;

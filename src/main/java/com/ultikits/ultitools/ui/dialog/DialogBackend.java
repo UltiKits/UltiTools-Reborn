@@ -211,7 +211,8 @@ public final class DialogBackend implements UiBackend {
         }
         Player viewer = session.viewer();
         boolean capture = presenter instanceof DialogPresenter.Capture;
-        TextMeasure measure = LayoutFonts.INSTANCE;
+        TextMeasure measure = presenter instanceof PanelDelivery panels && panels.curves(viewer)
+                ? (TextMeasure.Curves) LayoutFonts.INSTANCE::width : LayoutFonts.INSTANCE;
         var locale = messages instanceof ModuleMessages catalog ? catalog.resolvedLocale(viewer) : viewer.locale();
         Function<Text,Component> resolve = messages instanceof ModuleMessages
                 ? text -> messages.render(text, locale) : text -> messages.render(text, viewer);

@@ -14,7 +14,7 @@ import static org.mockito.Mockito.*;
 class ControlDeliveryTest {
     @Test void fixedOverlayFitsAlongsideMainPack() throws Exception {
         var pack = ControlDelivery.pack();
-        assertEquals("4b7e8b25085d72d5b38dc8802018dc8a15d84e2b",pack.sha1());
+        assertEquals("46a24e22118255919130df4f54231d66afe57a49",pack.sha1());
         assertArrayEquals(pack.bytes(), ControlDelivery.pack().bytes());
         Files.write(Path.of("target/ultitools-dialog-controls-1.zip"),pack.bytes());
         assertTrue(pack.bytes().length + PanelPack.generate().bytes().length <= 2_100_000);
@@ -46,5 +46,13 @@ class ControlDeliveryTest {
         delivery.reload(config);
         delivery.offer(player,warnings::add);
         verify(player).addResourcePack(eq(ControlDelivery.ID),eq(ControlDelivery.URL),any(),isNull(String.class),eq(false));
+        assertFalse(delivery.ready(player,warnings::add));
+        when(event.getID()).thenReturn(ControlDelivery.ID);
+        when(event.getStatus()).thenReturn(PlayerResourcePackStatusEvent.Status.SUCCESSFULLY_LOADED);
+        delivery.status(event,new ImageRegistry());
+        assertTrue(delivery.ready(player,warnings::add));
+        when(event.getStatus()).thenReturn(PlayerResourcePackStatusEvent.Status.DISCARDED);
+        delivery.status(event,new ImageRegistry());
+        assertFalse(delivery.ready(player,warnings::add));
     }
 }

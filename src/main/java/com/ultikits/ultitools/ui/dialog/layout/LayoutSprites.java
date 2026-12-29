@@ -270,6 +270,7 @@ public final class LayoutSprites {
     }
 
     public void write(Map<String,byte[]> files, Map<String,String> lang) {
+        lang.put(PREFIX+"edges","%s");
         for (int i=0; i<items.size(); i++) lang.put(itemKey(i),Character.toString(0xe000+i));
         writeUnder(files,lang);
         ControlSkin.write(files,lang);
