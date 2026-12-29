@@ -106,19 +106,23 @@ public final class TestLayout<A> {
     int actionId(String value, boolean byKey) {
         Objects.requireNonNull(value);
         int found = -1;
+        Target unavailable = null;
         for (int i = 0; i < targets.size(); i++) {
             var target = targets.get(i);
-            if (value.equals(byKey ? target.key() : target.name())) {
-                if (found >= 0) { throw new IllegalArgumentException("Ambiguous layout target: " + value); }
-                found = i;
+            if (!value.equals(byKey ? target.key() : target.name())) { continue; }
+            // The popup mask shares the dismiss action's name.
+            if (!target.clickable()) {
+                unavailable = target;
+                continue;
             }
+            if (found >= 0) { throw new IllegalArgumentException("Ambiguous layout target: " + value); }
+            found = i;
         }
-        if (found < 0) { throw new IllegalArgumentException("Unknown layout target: " + value); }
-        var target = targets.get(found);
-        if (!target.clickable()) {
-            throw new IllegalStateException(value + (target.blockedBy().isEmpty()
-                    ? " is hover-only" : " is covered by " + target.blockedBy()));
+        if (found >= 0) { return hits.get(found).actionId(); }
+        if (unavailable != null) {
+            throw new IllegalStateException(value + (unavailable.blockedBy().isEmpty()
+                    ? " is hover-only" : " is covered by " + unavailable.blockedBy()));
         }
-        return hits.get(found).actionId();
+        throw new IllegalArgumentException("Unknown layout target: " + value);
     }
 }

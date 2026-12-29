@@ -20,7 +20,46 @@ class TestLayoutTest {
             new DrawCommand.Hit(new Rect(20, 0, 20, 10), 1, Text.plain("Partial"), null, "b"),
             new DrawCommand.Hit(new Rect(0, 0, 30, 10), null, Text.plain("Mask"), Text.plain("Hint"), null),
             new DrawCommand.Hit(new Rect(4, 2, 8, 6), 2, Text.plain("顶层"), null, "c")),
-            List.of("zero", "one", "two"));
+            List.of("zero", "one", "two"), 10);
+
+    @Test void realPageRecordsLabelsAndPreservesActionIdentity() {
+        var page = Layout.<String>builder(Text.plain("Title"))
+                .root(Node.column(1, Node.text(Text.plain("详情")), Node.button(Text.plain("Save"), "save")))
+                .footer(Node.button(Text.plain("Back"), "back")).build();
+        var recorded = TestLayout.record(page, scope);
+        assertThat(recorded.lines()).containsExactly("Title", "详情", "Save", "Back");
+        assertThat(recorded.clickName("Save")).isEqualTo("save");
+        assertThat(recorded.clickName("Back")).isEqualTo("back");
+    }
+
+    @Test void oversizedContentFailsEvenWithAnExplicitFallback() {
+        var page = Layout.<String>builder(Text.plain("Title")).root(new Node.Space<>(289, 1))
+                .fallback(Choice.<String>builder(Text.plain("Alternative")).option("ok", Text.plain("OK")).build())
+                .build();
+        assertThatThrownBy(() -> TestLayout.record(page, scope)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Space").hasMessageContaining("289").hasMessageContaining("288");
+    }
+
+    @Test void realOverlayBlocksAnchorAndAllowsDismissalByName() {
+        var overlay = new Node.Overlay<>(Node.button(Text.plain("Open"), "open"),
+                Node.button(Text.plain("Pick"), "pick"), Text.plain("Dismiss"), "dismiss");
+        var page = Layout.<String>builder(Text.plain("Title")).root(overlay).build();
+        var snapshot = TestLayout.record(page, scope);
+        assertThat(snapshot.clickableActionIds()).containsExactlyInAnyOrder(1, 2);
+        assertThatThrownBy(() -> snapshot.clickName("Open")).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Dismiss");
+        assertThat(snapshot.clickName("Pick")).isEqualTo("pick");
+        assertThat(snapshot.clickName("Dismiss")).isEqualTo("dismiss");
+    }
+
+    @Test void twoClickableTargetsWithTheSameNameRemainAmbiguous() {
+        var name = Text.plain("Pick");
+        var page = Layout.<String>builder(Text.plain("Title"))
+                .root(Node.column(1, Node.button(name, "first"), Node.button(name, "second"))).build();
+        var snapshot = TestLayout.record(page, scope);
+        assertThatThrownBy(() -> snapshot.clickName("Pick")).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Ambiguous");
+    }
 
     @Test void laterHitsIncludingHoverRegionsBlockEarlierPixels() {
         var snapshot = TestLayout.from(drawing, scope);
