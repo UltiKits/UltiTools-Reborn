@@ -997,6 +997,11 @@ range starting at one, with at least one page. Choice indices start at zero. Rad
 also accepts -1 for no selection. Invalid indices and out-of-range quantities throw
 `IllegalArgumentException`.
 
+As of 7.15.0, module authors and external plugin developers can opt into experimental
+`TreeList`, `Canvas` and `PixelArt` in dialog layouts. Existing views and operator
+settings are unchanged. Supply unique tree IDs, reserve 14 pixels per row and provide
+a plain text alternative for RGB images (up to 32 by 32 cells and 513 merged boxes).
+
 As of 7.15.0, module authors and external plugin developers can compose a dialog page
 with the experimental `Layout` and `Node` types. Earlier versions had no pixel layout API.
 The content area is 288 by 162 pixels. A single-line panel title and gap use 14 pixels,
