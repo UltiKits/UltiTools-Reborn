@@ -11,7 +11,12 @@ import static org.junit.jupiter.api.Assertions.*;
 class DatePickerTest {
     private static final LocalDate FIRST = LocalDate.of(2024, 9, 1);
     private static final BuildScope EN = new BuildScope(Theme.LIGHT, 288, Locale.ENGLISH,
-            (s, size, bold) -> s.length() * 6, DatePickerTest::read);
+            (runs, size) -> runs.stream().mapToInt(r -> r.text().length() * 6).sum(),
+            t -> ((Text.Literal) t).component());
+
+    private static String content(DrawCommand.Line line) {
+        return line.runs().stream().map(DrawCommand.Run::text).collect(java.util.stream.Collectors.joining());
+    }
 
     private static String read(Text text) {
         return PlainTextComponentSerializer.plainText().serialize(((Text.Literal) text).component());
@@ -82,7 +87,7 @@ class DatePickerTest {
     private static DrawCommand.Hit hit(Drawing<String> drawing, String action) {
         return drawing.commands().stream().filter(DrawCommand.Hit.class::isInstance)
                 .map(DrawCommand.Hit.class::cast)
-                .filter(h -> action.equals(drawing.actions().get(h.actionId()))).findFirst().orElseThrow();
+                .filter(h -> h.actionId() != null && action.equals(drawing.actions().get(h.actionId()))).findFirst().orElseThrow();
     }
 
     @Test void minimumWidthKeepsLocalizedLabelsAndAllThirtyDates() {
@@ -93,7 +98,7 @@ class DatePickerTest {
             assertEquals(120, drawing.height());
             inside(drawing, 112, 120);
             var labels = drawing.commands().stream().filter(DrawCommand.Line.class::isInstance)
-                    .map(DrawCommand.Line.class::cast).map(DrawCommand.Line::text).toList();
+                    .map(DrawCommand.Line.class::cast).map(DatePickerTest::content).toList();
             assertTrue(labels.contains(zh ? "2024年9月" : "9/2024"));
             assertTrue(labels.containsAll(zh ? List.of("一", "二", "三", "四", "五", "六", "日")
                     : List.of("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")));
@@ -119,7 +124,7 @@ class DatePickerTest {
             assertTrue(drawing.actions().containsAll(List.of("move 2024-08-31", "move 2024-10-01")));
             Map<String, DrawCommand.Line> lines = new HashMap<>();
             for (var command : drawing.commands()) {
-                if (command instanceof DrawCommand.Line line) lines.put(line.text(), line);
+                if (command instanceof DrawCommand.Line line) lines.put(content(line), line);
                 if (command instanceof DrawCommand.Hit hit) assertFalse(read(hit.name()).isBlank());
             }
             assertTrue(lines.containsKey(monday ? "September 2024" : "2024年9月"));
@@ -130,7 +135,7 @@ class DatePickerTest {
                 assertEquals(19 + slot % 7 * 41, center(line));
                 assertEquals(33 + slot / 7 * 15, line.y());
             }
-            assertEquals(Theme.LIGHT.muted(), lines.get("3").color());
+            assertEquals(Theme.LIGHT.muted(), lines.get("3").runs().getFirst().color());
             assertTrue(drawing.commands().stream().anyMatch(c -> c instanceof DrawCommand.Box b
                     && Objects.equals(b.border(), Theme.LIGHT.info()) && b.rect().y() == 30));
             assertTrue(drawing.commands().stream().anyMatch(c -> c instanceof DrawCommand.Box b
@@ -139,7 +144,7 @@ class DatePickerTest {
     }
 
     private static int center(DrawCommand.Line line) {
-        return line.x() + line.text().length() * 3;
+        return line.x() + content(line).length() * 3;
     }
 
     @Test void narrowCalendarWithLongYearStaysInside() {
@@ -155,7 +160,7 @@ class DatePickerTest {
         assertFalse(drawing.commands().isEmpty());
         for (var command : drawing.commands()) {
             Rect r = switch (command) {
-                case DrawCommand.Line l -> new Rect(l.x(), l.y(), l.text().length() * 6, l.size().pixels());
+                case DrawCommand.Line l -> new Rect(l.x(), l.y(), content(l).length() * 6, l.size().pixels());
                 case DrawCommand.Box b -> b.rect();
                 case DrawCommand.Hit h -> h.rect();
                 default -> throw new AssertionError(command);
