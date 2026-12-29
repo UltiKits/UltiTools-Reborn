@@ -934,7 +934,7 @@ code changes. Keep handling write refusals and I/O errors. A plugin's own file o
 ### User interfaces and messages (7.15)
 
 As of 7.15.0, module authors and external plugin developers can opt into experimental
-`TreeList`, `CanvasBuilder` and `PixelArt` in dialog layouts. Existing views and operator
+`TreeList`, `Canvas` and `PixelArt` in dialog layouts. Existing views and operator
 settings are unchanged. Supply unique tree IDs, reserve 14 pixels per row and provide
 a plain text alternative for RGB images (up to 32 by 32 cells and 513 merged boxes).
 

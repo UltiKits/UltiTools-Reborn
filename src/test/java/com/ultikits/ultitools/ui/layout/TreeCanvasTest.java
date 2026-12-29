@@ -19,15 +19,15 @@ class TreeCanvasTest {
 
     @Test void hiddenDuplicatesAreRejected() {
         assertThrows(IllegalArgumentException.class,
-                () -> new TreeList<>(List.of(ROOT, LEAF), Set.of(), null, 0, 2));
+                () -> new TreeList<>(List.of(ROOT, LEAF), Set.of(), null, 1, 2));
     }
 
     @Test void pageClampsAfterCollapseAndNamesNeedNotBeUnique() {
-        var tree = new TreeList<>(List.of(ROOT), Set.of("root"), "child", 1, 1);
+        var tree = new TreeList<>(List.of(ROOT), Set.of("root"), "child", 2, 1);
         assertEquals(2, tree.pageCount());
-        assertEquals(1, tree.page());
-        var closed = new TreeList<>(List.of(ROOT), Set.of(), null, 1, 1);
-        assertEquals(0, closed.page());
+        assertEquals(2, tree.page());
+        var closed = new TreeList<>(List.of(ROOT), Set.of(), null, tree.page(), 1);
+        assertEquals(1, closed.page());
         assertEquals(1, closed.pageCount());
         var plain = (Node.Flow<String>) tree.buildPlain(SCOPE);
         var target = (Node.Target<String>) plain.children().getFirst();
@@ -36,10 +36,40 @@ class TreeCanvasTest {
         assertTrue(SCOPE.resolve().apply(target.name()).contains("文件"));
     }
 
+    @Test void pagesStartAtOneAndClampAtBothEnds() {
+        for (int request : new int[]{Integer.MIN_VALUE, 0, 1, 2, Integer.MAX_VALUE}) {
+            var tree = new TreeList<>(List.of(ROOT), Set.of("root"), null, request, 1);
+            assertEquals(request <= 1 ? 1 : 2, tree.page());
+            assertEquals(List.of(request <= 1 ? "toggle" : "pick"), Drawing.record(tree, SCOPE, 14).actions());
+        }
+        var empty = new TreeList<>(List.of(), Set.of(), null, 7, 1);
+        assertEquals(1, empty.page());
+        assertEquals(1, empty.pageCount());
+    }
+
+    @Test void rejectsInvalidDimensionsOriginsAndTreeEntries() {
+        assertThrows(IllegalArgumentException.class, () -> Canvas.builder(0, 1));
+        assertThrows(IllegalArgumentException.class, () -> Canvas.builder(1, 0));
+        var canvas = Canvas.<String>builder(2, 3);
+        for (int[] point : new int[][]{{-1, 0}, {0, -1}, {2, 0}, {0, 3}}) {
+            assertThrows(IllegalArgumentException.class, () -> canvas.at(point[0], point[1], Node.text(NAME)));
+        }
+        assertThrows(IllegalArgumentException.class, () -> new PixelArt<>(new int[1][1], 0, NAME));
+        assertThrows(IllegalArgumentException.class, () -> new PixelArt<>(new int[1][32], 10, NAME));
+        assertThrows(IllegalArgumentException.class, () -> new PixelArt<>(new int[32][1], 6, NAME));
+        assertThrows(IllegalArgumentException.class, () -> new TreeList<>(List.of(ROOT), Set.of(), null, 1, 0));
+        assertThrows(IllegalArgumentException.class, () -> new TreeList.Entry<>(" ", NAME, "pick", List.of()));
+        var blank = new TreeList.Entry<>("blank", Text.plain(" "), "pick", List.of());
+        var tree = new TreeList<>(List.of(blank), Set.of(), null, 1, 1);
+        assertThrows(IllegalArgumentException.class, () -> tree.build(SCOPE));
+        assertThrows(IllegalArgumentException.class, () -> tree.buildPlain(SCOPE));
+    }
+
     @Test void canvasSnapshots() {
-        var builder = new CanvasBuilder<String>(80, 32).at(4, 5, Node.text(NAME));
-        var first = builder.build();
-        assertEquals(2, builder.at(4, 5, Node.text(NAME)).build().layers().size());
+        var builder = Canvas.<String>builder(80, 32).at(4, 5, Node.text(NAME));
+        var first = (Node.Stack<String>) builder.build();
+        var second = (Node.Stack<String>) builder.at(4, 5, Node.text(NAME)).build();
+        assertEquals(2, second.layers().size());
         assertEquals(List.of(new Node.At<>(4, 5, Node.text(NAME))), first.layers());
     }
 
@@ -50,7 +80,7 @@ class TreeCanvasTest {
             ids.add("id" + i);
             entry = new TreeList.Entry<>("id" + i, NAME, "toggle", List.of(entry));
         }
-        var tree = new TreeList<>(List.of(entry), ids, null, 10000, 1);
+        var tree = new TreeList<>(List.of(entry), ids, null, 10001, 1);
         var column = (Node.Flow<String>) tree.build(SCOPE);
         var target = (Node.Target<String>) column.children().getFirst();
         assertEquals("child", target.key());
@@ -99,12 +129,12 @@ class TreeCanvasTest {
 
     @Test void recordsTreeWithFullHitNamesAndDisabledRows() {
         var disabled = new TreeList.Entry<String>("other", Text.plain("disabled".repeat(100)), null, List.of());
-        var tree = new TreeList<>(List.of(ROOT, disabled), Set.of("root"), "child", 0, 3);
+        var tree = new TreeList<>(List.of(ROOT, disabled), Set.of("root"), "child", 1, 3);
         var drawing = Drawing.record(tree, SCOPE, 42);
         inside(drawing, 80, 42);
         assertEquals(List.of("toggle", "pick"), drawing.actions());
         var hits = drawing.commands().stream().filter(DrawCommand.Hit.class::isInstance)
-                .map(DrawCommand.Hit.class::cast).toList();
+                .map(DrawCommand.Hit.class::cast).filter(hit -> hit.actionId() != null).toList();
         assertEquals(List.of("root", "child"), hits.stream().map(DrawCommand.Hit::key).toList());
         assertEquals(new Rect(0, 14, 80, 14), hits.getLast().rect());
         assertTrue(SCOPE.resolve().apply(hits.getLast().name()).contains("文件"));
@@ -121,7 +151,7 @@ class TreeCanvasTest {
     }
 
     @Test void recordsOverlappingLayersInInsertionOrder() {
-        var builder = new CanvasBuilder<String>(40, 20);
+        var builder = Canvas.<String>builder(40, 20);
         for (String key : List.of("back", "front")) {
             builder.at(2, 4, new Node.Target<>(NAME, key, null, key, Node.text(NAME)));
         }
@@ -152,7 +182,7 @@ class TreeCanvasTest {
         var narrow = new BuildScope(Theme.LIGHT, 24, Locale.CHINESE, SCOPE.measure(), SCOPE.resolve());
         for (String label : List.of("目录", "File", "文件".repeat(500), "File".repeat(500))) {
             var entry = new TreeList.Entry<>("id", Text.plain(label), "open", List.of());
-            var tree = new TreeList<>(List.of(entry), Set.of(), null, 0, 1);
+            var tree = new TreeList<>(List.of(entry), Set.of(), null, 1, 1);
             var drawing = Drawing.record(tree, narrow, 14);
             inside(drawing, 24, 14);
             var hit = assertInstanceOf(DrawCommand.Hit.class, drawing.commands().getFirst());
@@ -164,14 +194,14 @@ class TreeCanvasTest {
             assertEquals("[0] " + label, narrow.resolve().apply(target.name()));
         }
         var tooNarrow = new BuildScope(Theme.LIGHT, 23, Locale.ENGLISH, SCOPE.measure(), SCOPE.resolve());
-        var tree = new TreeList<>(List.of(ROOT), Set.of(), null, 0, 1);
+        var tree = new TreeList<>(List.of(ROOT), Set.of(), null, 1, 1);
         assertThrows(IllegalArgumentException.class, () -> Drawing.record(tree, tooNarrow, 14));
     }
 
     @Test void positionedAlternativesWrapWithinRemainingSpaceOrRejectOverflow() {
         for (String label : List.of("图案", "Mark", "图案".repeat(16), "Mark".repeat(8))) {
             var art = new PixelArt<String>(new int[][]{{0}}, 1, Text.plain(label));
-            var canvas = new CanvasBuilder<String>(26, 68).at(2, 4, art.buildPlain(SCOPE)).build();
+            var canvas = Canvas.<String>builder(26, 68).at(2, 4, art.buildPlain(SCOPE)).build();
             var drawing = Drawing.record(canvas, SCOPE, 68);
             inside(drawing, 26, 68);
             var content = new StringBuilder();
@@ -185,7 +215,7 @@ class TreeCanvasTest {
             var tooNarrow = new BuildScope(Theme.LIGHT, 25, Locale.ENGLISH, SCOPE.measure(), SCOPE.resolve());
             assertThrows(IllegalArgumentException.class, () -> Drawing.record(canvas, tooNarrow, 68));
         }
-        var overflow = new CanvasBuilder<String>(24, 8).at(0, 0, Node.text(Text.plain("x".repeat(500)))).build();
+        var overflow = Canvas.<String>builder(24, 8).at(0, 0, Node.text(Text.plain("x".repeat(500)))).build();
         assertThrows(IllegalArgumentException.class, () -> Drawing.record(overflow, SCOPE, 8));
     }
 

@@ -19,7 +19,7 @@ import org.jetbrains.annotations.ApiStatus;
 @ApiStatus.Experimental
 public final class PixelArt<A> implements UiComponent<A> {
     private static final int LIMIT = 513;
-    private final Node.Stack<A> image;
+    private final Node<A> image;
     private final Text alternative;
 
     /** Rows run top to bottom. Each cell is a 24-bit RGB value and occupies a square
@@ -40,7 +40,7 @@ public final class PixelArt<A> implements UiComponent<A> {
         if (tiles.size() > LIMIT) {
             throw new IllegalArgumentException("PixelArt requires " + tiles.size() + " boxes, limit " + LIMIT);
         }
-        var canvas = new CanvasBuilder<A>(width * side, rows.length * side);
+        var canvas = Canvas.<A>builder(width * side, rows.length * side);
         for (Tile tile : tiles) {
             var style = Style.builder().width(tile.run.width * side).height(tile.height * side)
                     .fill(tile.run.color).build();
