@@ -1,0 +1,98 @@
+package com.ultikits.ultitools.ui.dialog.layout;
+
+import com.google.gson.JsonParser;
+import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.dialog.panel.PanelPack;
+import com.ultikits.ultitools.ui.layout.*;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import javax.imageio.ImageIO;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+class MotionAssetsTest {
+    private final BuildScope scope = new BuildScope(Theme.DARK, 288, Locale.ENGLISH, (s, size, bold) -> 4, t -> "x");
+
+    @Test void drawsOneRowOfTintedTilesInsideTheRequestedBounds() {
+        var label = Text.plain("Loading");
+        var row = Node.row(0, new Spinner<>(label), new Skeleton<>(label, 80));
+        var frame = Drawing.record(row, scope, 8);
+        assertEquals(8, frame.height());
+        assertEquals(11, frame.commands().size());
+        assertTrue(frame.actions().isEmpty());
+        for (int i = 0; i < 11; i++) {
+            var tile = assertInstanceOf(DrawCommand.Sprite.class, frame.commands().get(i));
+            assertEquals(new Rect(i * 8, 0, 8, 8), tile.rect());
+            assertEquals(i == 0 ? "motion/spinner" : "motion/bar" + (i - 1) % 8, tile.id());
+            assertEquals(i == 0 ? Theme.DARK.accent() : Theme.DARK.muted(), tile.tint());
+        }
+        for (int width : new int[]{-8, 0, 9, 296}) {
+            assertThrows(IllegalArgumentException.class, () -> new Skeleton<>(label, width));
+        }
+        var narrow = new BuildScope(Theme.LIGHT, 7, scope.locale(), scope.measure(), scope.resolve());
+        assertThrows(IllegalArgumentException.class, () -> Drawing.record(new Spinner<>(label), narrow, 8));
+        assertThrows(IllegalArgumentException.class, () -> Drawing.record(new Skeleton<>(label), narrow, 8));
+    }
+
+    @Test void generatedFramesAndStaticAlternativesShareDimensionsAndClock() throws Exception {
+        var files = new TreeMap<String,byte[]>();
+        LayoutSprites.INSTANCE.write(files, new TreeMap<>());
+        var copy = new TreeMap<String,byte[]>();
+        new LayoutSprites(LayoutAssets::register).write(copy, new TreeMap<>());
+        assertArrayEquals(PanelPack.archive(files).bytes(), PanelPack.archive(copy).bytes());
+        for (int i = -1; i < 8; i++) {
+            String id = "motion/" + (i < 0 ? "spinner" : "bar" + i);
+            for (String key : List.of(id, id + "/static")) {
+                var tile = assertInstanceOf(LayoutSprites.ObjectTile.class, LayoutSprites.INSTANCE.paint(key, 4));
+                assertEquals(32, tile.advance4());
+                assertEquals("minecraft:gui", tile.atlas().asString());
+                assertEquals("ultitools:" + LayoutSprites.BASE + key, tile.sprite().asString());
+            }
+            String path = LayoutSprites.ROOT + "textures/gui/sprites/" + LayoutSprites.BASE
+                    + id;
+            var frames = ImageIO.read(new ByteArrayInputStream(files.get(path + ".png")));
+            var still = ImageIO.read(new ByteArrayInputStream(files.get(path + "/static.png")));
+            assertEquals(16, frames.getWidth());
+            assertEquals(256, frames.getHeight());
+            assertEquals(16, still.getHeight());
+            assertFalse(files.containsKey(path + "/static.png.mcmeta"));
+            assertEquals(1, JsonParser.parseString(new String(files.get(path + ".png.mcmeta"), StandardCharsets.UTF_8))
+                    .getAsJsonObject().getAsJsonObject("animation").get("frametime").getAsInt());
+            var unique = new HashSet<Integer>();
+            for (int f = 0; f < 16; f++) {
+                int[] pixels = frames.getRGB(0, f * 16, 16, 16, null, 0, 16);
+                unique.add(Arrays.hashCode(pixels));
+                if (i >= 0) {
+                    int x = (8 * f + 128 - i * 16) % 128;
+                    if (x < 16) assertTrue((pixels[128 + x] >>> 24) > 150);
+                }
+            }
+            assertTrue(unique.size() > 1);
+        }
+    }
+
+    @Test void veilCoversOnlySupportedRowsAndEndsTransparent() throws Exception {
+        var files = new TreeMap<String,byte[]>();
+        LayoutSprites.INSTANCE.write(files, new TreeMap<>());
+        String root = LayoutSprites.ROOT + "items/" + LayoutSprites.BASE + "veil";
+        for (int n = 1; n <= 17; n++) {
+            var item = JsonParser.parseString(new String(files.get(root + n + ".json"), StandardCharsets.UTF_8)).getAsJsonObject();
+            assertTrue(item.get("oversized_in_gui").getAsBoolean());
+            var entries = item.getAsJsonObject("model").getAsJsonArray("entries");
+            assertEquals(9, entries.size());
+            for (int i = 0; i <= 8; i++) {
+                var entry = entries.get(i).getAsJsonObject();
+                assertEquals(Math.max(0, (i - .5) / 8), entry.get("threshold").getAsDouble());
+                var transform = entry.getAsJsonObject("model").getAsJsonObject("transformation");
+                assertEquals(9 * n / 16.0, transform.getAsJsonArray("scale").get(1).getAsDouble());
+                assertEquals(-143 / 16.0, transform.getAsJsonArray("translation").get(0).getAsDouble());
+            }
+        }
+        assertFalse(files.containsKey(root + "18.json"));
+        for (int i = 0; i <= 8; i++) {
+            var png = files.get(LayoutSprites.ROOT + "textures/item/" + LayoutSprites.BASE + "fade" + i + ".png");
+            assertEquals(Math.round(255.0 * i / 8), ImageIO.read(new ByteArrayInputStream(png)).getRGB(0, 0) >>> 24);
+        }
+    }
+}

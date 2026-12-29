@@ -936,7 +936,10 @@ code changes. Keep handling write refusals and I/O errors. A plugin's own file o
 As of 7.15.0, operators can set `dialog-panel.animations: false` to disable layout motion
 while keeping panels enabled. The default is true. Module authors and external plugin
 developers can place `Spinner` and `Skeleton` in a layout with localized text for plain
-dialogs. Existing dialogs require no changes.
+dialogs. Existing dialogs require no changes. In packed layouts, the 8 px indicators
+snap to a text line (up to 4 px vertically) and continue from the current client frame
+when reopened. Use separate rows for multiple placeholders. Fade-in fits up to 17 body
+lines. At 18 lines it is skipped. Low frame rates can skip the first opaque frame.
 
 As of 7.15.0, module authors and external plugin developers can compose a dialog page
 with the experimental `Layout` and record its commands and typed actions with `Drawing`.
