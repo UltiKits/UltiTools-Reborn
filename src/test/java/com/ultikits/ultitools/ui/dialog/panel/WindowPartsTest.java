@@ -10,6 +10,7 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Path;
 import static org.mockito.Mockito.*;
+import com.ultikits.ultitools.ui.Layout;
 import com.ultikits.ultitools.ui.Tone;
 import com.ultikits.ultitools.ui.dialog.*;
 import com.ultikits.ultitools.ui.layout.*;
@@ -73,6 +74,39 @@ class WindowPartsTest {
         assertThat(json(other.title())).contains("harbor").doesNotContain("town","#123456");
         assertThat(json(other.actions().getFirst().label())).contains("charge","5g","#774411").doesNotContain("pay","#887755");
         if (other.exit()!=null) assertThat(json(other.exit().label())).contains("return").doesNotContain("exit","#321456");
+    }
+
+    @Test void titleWrapperFitsTheTextOnBothPagesAndWindows() {
+        var fill = Style.builder().fill(0x174963).build();
+        var theme = Theme.LIGHT.toBuilder().render(LayoutPart.TITLE,c -> {
+            var wrapped = Node.box(fill,c.content());
+            var commands = Drawing.record(wrapped,c.scope(),c.scope().height()).commands();
+            var box = (DrawCommand.Box)commands.getFirst();
+            var line = (DrawCommand.Line)commands.getLast();
+            assertThat(box.rect().width()).isEqualTo(c.scope().measure().width(line.runs(),line.size()));
+            return wrapped;
+        }).build();
+        var page = Layout.<Void>builder(Text.literal(title)).theme(theme).root(Node.space(1,1)).build();
+        var drawing = Drawing.layout(page,Locale.ROOT,LayoutFonts.INSTANCE,t -> title);
+        assertThat(((DrawCommand.Box)drawing.commands().getFirst()).fill()).isEqualTo(fill.fill());
+        var result = renderer.layout(window(DialogModel.Kind.NOTICE,theme));
+        assertThat(json(result.page().title())).contains("#174963");
+    }
+
+    @ParameterizedTest @EnumSource(value = Node.Alignment.class, names = {"START","CENTER","END"})
+    void alignsTheWrappedTitleButDoesNotAlignItsReplacement(Node.Alignment alignment) {
+        var fill = Style.builder().fill(0x174963).build();
+        var theme = Theme.LIGHT.toBuilder().style(LayoutPart.TITLE,(s,st) -> s.textAlign(alignment)).build();
+        var wrapped = theme.toBuilder().render(LayoutPart.TITLE,c -> Node.box(fill,c.content())).build();
+        var direct = theme.toBuilder().style(LayoutPart.TITLE,(s,st) -> s.textAlign(alignment).fill(fill.fill())).build();
+        assertThat(noticeTitle(wrapped)).isEqualTo(noticeTitle(direct));
+        var replacement = Node.box(fill,Node.<Void>text(Text.plain("New")));
+        assertThat(noticeTitle(theme.toBuilder().render(LayoutPart.TITLE,c -> replacement).build()))
+                .isEqualTo(noticeTitle(Theme.LIGHT.toBuilder().render(LayoutPart.TITLE,c -> replacement).build()));
+    }
+
+    private Component noticeTitle(Theme theme) {
+        return renderer.layout(window(DialogModel.Kind.NOTICE,theme)).page().title();
     }
 
     @Test void replacementUsesTheNativeExitBackingAndPlainNodePosition() {

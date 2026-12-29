@@ -64,12 +64,12 @@ final class WindowParts {
                 Style.builder().bold(true).textColor(color("text")).textAlign(CENTER));
         var local = scope.withSize(256,20);
         var content = withIcon(model.icon(),Node.<Void>text(page.title()).overflow(Node.Overflow.ELLIPSIS));
-        var styled = Node.align(Objects.requireNonNullElse(style.textAlign(),CENTER),CENTER,Node.box(style,content));
+        var styled = Node.box(style,content);
         var rendered = PAGE.node(local,LayoutPart.TITLE,page,Style.builder().build(),styled);
         boolean flat = styled.equals(rendered)
                 && style.equals(Style.builder().bold(style.bold()).textColor(style.textColor()).textAlign(CENTER).build());
-        var centered = Node.align(CENTER,CENTER,rendered);
-        var heading = slot(centered,256,false,flat ? commands -> flatRow(commands,0) : null);
+        var aligned = Node.align(titleAlignment(rendered),CENTER,rendered);
+        var heading = slot(aligned,256,false,flat ? commands -> flatRow(commands,0) : null);
         // The native title is centered together with a 10px gap and a 20px warning button.
         int half = flat ? (headingWidth+1)/2 : 128;
         int offset = half + 15 - PanelPack.WIDTH/2 + 1;
@@ -78,6 +78,16 @@ final class WindowParts {
         result.append(panel.space(-offset));
         if (!flat) result.append(panel.space(half));
         return result.append(heading).append(panel.space(flat ? headingWidth%2 : half)).build();
+    }
+
+    // Align the finished title in its slot so a wrapper measures only the content it paints.
+    private static Node.Alignment titleAlignment(Node<Void> rendered) {
+        var node = rendered;
+        while (node instanceof Node.Box<Void> box) {
+            if (box.style().textAlign()!=null) return box.style().textAlign();
+            node = box.child();
+        }
+        return CENTER;
     }
 
     private void appendPlate(TextComponent.Builder result) {
