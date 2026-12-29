@@ -10,6 +10,7 @@ import java.nio.file.*;
 import java.security.MessageDigest;
 import java.util.*;
 import java.util.zip.*;
+import java.util.logging.Level;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -23,6 +24,7 @@ class ImagePackTest {
         Path png = root.resolve("dialog-images").resolve(name + ".png");
         Files.createDirectories(png.getParent());
         var image = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        // nosemgrep: java.lang.security.audit.crypto.weak-random.weak-random -- deterministic test pixels.
         var pixels = new Random(123).ints(w*h).toArray();
         image.setRGB(0, 0, w, h, pixels, 0, w);
         ImageIO.write(image, "png", png.toFile());
@@ -31,6 +33,54 @@ class ImagePackTest {
 
     ImagePack generate() throws IOException {
         return ImagePack.generate(key, PluginCodeSource.fromPath(root));
+    }
+
+    private static final String GRAY8 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNoAAAAggCBd81ytgAAAABJRU5ErkJggg==";
+
+    private int pixel(String data) throws IOException {
+        var png = Files.createDirectories(root.resolve("dialog-images")).resolve("badge.png");
+        Files.write(png, Base64.getDecoder().decode(data));
+        var pack = generate();
+        try (var zip = new ZipFile(pack.write(root.resolve("out")).toFile())) {
+            var tile = zip.getEntry("assets/" + pack.namespace() + "/textures/font/1.png");
+            return ImageIO.read(zip.getInputStream(tile)).getRGB(0, 0);
+        }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "8,255," + GRAY8,
+            "16,255,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABEAAAAABq7kcWAAAAC0lEQVR4nGNoaAAAAYMBARg1IhUAAAAASUVORK5CYII=",
+            "8,64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGNocAAAAUMAwV/UlQ0AAAAASUVORK5CYII=",
+            "16,64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABEAQAAADljNBBAAAADUlEQVR4nGNoaHBwAAAERQGBHceivwAAAABJRU5ErkJggg=="
+    })
+    void grayscaleMatchesRgb(int depth, int alpha, String data) throws IOException {
+        int rgb = pixel("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNoaGgAAAMEAYFL09IQAAAAAElFTkSuQmCC");
+        assertThat(rgb).isEqualTo(0xff808080);
+        assertThat(pixel(data)).as("%s-bit gray", depth).isEqualTo((alpha << 24) | (rgb & 0xffffff));
+    }
+
+    @Test void rgb16UsesHighBytes() throws IOException {
+        // Channels are 0x00ff, rounded conversion would turn them into 1.
+        assertThat(pixel("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABEAIAAADA54+dAAAADElEQVR4nGNg+A+CAAj+Av5GJ00oAAAAAElFTkSuQmCC"))
+                .isEqualTo(0xff000000);
+    }
+
+    @Test void reportNameAndActualLimit() throws IOException {
+        var path = picture("Badge", 1, 1);
+        assertThatThrownBy(this::generate).hasMessageContainingAll("Badge.png", "[a-z0-9_-]{1,48}");
+        Files.delete(path);
+        picture("background/port", 1025, 8);
+        assertThatThrownBy(this::generate).hasMessageContainingAll("background/port.png", "1025x8", "1024x1024");
+        Files.delete(root.resolve("dialog-images/background/port.png"));
+        for (int i = 0; i < 5; i++) picture("badge" + i, 288, 162);
+        assertThatThrownBy(this::generate).hasMessageContainingAll("badge4.png", "2052864", "2000000");
+    }
+
+    @Test void publishedPackHash() throws IOException {
+        pixel(GRAY8);
+        // Changing this value invalidates the SHA-1 pinned by authors of published packs.
+        assertThat(generate().zip().sha1()).isEqualTo("8a1359bc927171226b34a5f0d2aa0f80a9f57aa6");
     }
 
     @Test void fullBudget() throws Exception {
@@ -60,9 +110,13 @@ class ImagePackTest {
             }
         }
         var zip = first.zip();
+        var link = Files.createSymbolicLink(root.resolve("linked.jar"), jar);
+        assertThat(ImagePack.generate(key, PluginCodeSource.fromPath(link)).zip().bytes()).isEqualTo(zip.bytes());
         assertThat(ImagePack.generate(key, PluginCodeSource.fromPath(jar)).zip().bytes()).isEqualTo(zip.bytes());
         assertThat(ImagePack.generate("plugin:Harbor", PluginCodeSource.fromPath(jar)).zip().sha1()).isNotEqualTo(zip.sha1());
-        assertThat(zip.sha1()).isEqualTo(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-1").digest(zip.bytes())));
+        // Minecraft requires SHA-1 for the pack identifier. This checks the protocol field.
+        var digest = MessageDigest.getInstance("SHA-1"); // nosemgrep
+        assertThat(zip.sha1()).isEqualTo(HexFormat.of().formatHex(digest.digest(zip.bytes())));
         var path = first.write(root.resolve("out"));
         assertThat(Files.readAllBytes(path)).isEqualTo(zip.bytes());
         try (var content = new ZipFile(path.toFile())) {
@@ -84,6 +138,15 @@ class ImagePackTest {
         assertThat(generate().zip().sha1()).isNotEqualTo(zip.sha1());
     }
 
+    @Test void rejectLinkedPngAndOutput() throws IOException {
+        Path badge = picture("badge", 1, 1);
+        var pack = generate();
+        var link = Files.createSymbolicLink(root.resolve("out"), root);
+        assertThatThrownBy(() -> pack.write(link)).hasMessageContaining("Linked output");
+        Files.createSymbolicLink(badge.resolveSibling("link.png"), badge);
+        assertThatThrownBy(this::generate).hasMessageContaining("link.png");
+    }
+
     @Test void rejectInvalidAndOversized() throws IOException {
         assertThatThrownBy(this::generate).isInstanceOf(IOException.class);
         var path = picture("badge", 289, 1);
@@ -94,8 +157,8 @@ class ImagePackTest {
         raw[raw.length-1] ^= 1;
         Files.write(path, raw);
         assertThatThrownBy(this::generate).isInstanceOf(IOException.class);
-        Files.write(path, new byte[2000001]);
-        assertThatThrownBy(this::generate).isInstanceOf(IOException.class);
+        Files.write(path, new byte[2000123]);
+        assertThatThrownBy(this::generate).hasMessageContainingAll("badge.png", "2000123", "2000000");
         Files.writeString(path, "not an image");
         assertThatThrownBy(this::generate).isInstanceOf(IOException.class);
     }
@@ -118,15 +181,18 @@ class ImagePackTest {
         var pack = generate();
         var messages = new ArrayList<String>();
         var registry = new ImageRegistry();
-        Object module = new Object(), plugin = new Object();
+        Object module = new Object();
+        Object plugin = new Object();
         var source = PluginCodeSource.fromPath(root);
-        var api = registry.bind(module, key, source, () -> root, messages::add);
+        var api = registry.bind(module, key, source, () -> root,
+                (level, message) -> { assertThat(level).isEqualTo(Level.INFO); messages.add(message); });
         api.offer("https://example.org/file", pack.zip().sha1().toUpperCase(Locale.ROOT));
         var registered = registry.entries.get(module);
         assertThat(registered.uri.toString()).isEqualTo("https://example.org/file");
         assertThat(registered.sizes.get("badge")).isEqualTo(new ImagePack.Size(4, 3, 1));
         assertThat(messages).singleElement().asString().contains(key, pack.zip().sha1(), pack.file(), pack.namespace());
-        registry.bind(plugin, "plugin:Harbor", source, () -> root, messages::add).generate();
+        registry.bind(plugin, "plugin:Harbor", source, () -> root,
+                (level, message) -> { assertThat(level).isEqualTo(Level.INFO); messages.add(message); }).generate();
         assertThat(registry.entries.get(plugin).uri).isNull();
         assertThat(registry.entries.get(plugin).namespace).isNotEqualTo(registered.namespace);
         assertThat(Files.readAllBytes(root.resolve("dialog-images").resolve(pack.file()))).isEqualTo(pack.zip().bytes());
@@ -146,7 +212,8 @@ class ImagePackTest {
                 "https://example.org/invalid path", "https://example.org/wrong-sha")) {
             var messages = new ArrayList<String>();
             var token = new Object();
-            var api = registry.bind(token, key, PluginCodeSource.fromPath(root), () -> root, messages::add);
+            var api = registry.bind(token, key, PluginCodeSource.fromPath(root), () -> root,
+                    (level, message) -> { assertThat(level).isEqualTo(Level.WARNING); messages.add(message); });
             api.offer(url, url.endsWith("wrong-sha") ? "0".repeat(40) : pack.zip().sha1());
             assertThat(registry.entries.get(token).uri).as(url).isNull();
             assertThat(messages).singleElement().asString().contains(key, pack.zip().sha1()).doesNotContain("example.org");
@@ -159,10 +226,13 @@ class ImagePackTest {
         var registry = new ImageRegistry();
         var messages = new ArrayList<String>();
         var source = PluginCodeSource.fromPath(root);
-        var api = registry.bind(token, key, source, () -> root, messages::add);
+        var api = registry.bind(token, key, source, () -> root,
+                (level, message) -> { assertThat(level).isEqualTo(Level.WARNING); messages.add(message); });
         api.generate();
         api.generate();
-        assertThat(messages).hasSize(1);
+        api.generate();
+        assertThat(messages).hasSize(2);
+        assertThat(messages.getLast()).contains("first call");
         assertThat(registry.entries.get(token).namespace).isNull();
         assertThat(messages.getFirst()).contains(key).doesNotContain(root.toString());
     }

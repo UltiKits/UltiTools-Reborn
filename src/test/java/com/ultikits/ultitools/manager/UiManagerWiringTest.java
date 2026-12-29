@@ -145,6 +145,20 @@ class UiManagerWiringTest {
         service = manager.serviceFor(module);
     }
 
+    @Test void unloadRetiresAnUnusedImageHandle() {
+        var context = new SimpleContainer();
+        var framework = mock(org.bukkit.plugin.Plugin.class);
+        manager.bindImages(module, "alpha", null, context, framework);
+        var handle = context.getBean(com.ultikits.ultitools.ui.layout.DialogImages.class);
+        var registry = ReflectionUtil.getFieldValue(manager, "images");
+        var entries = (java.util.Map<?, ?>) ReflectionUtil.getFieldValue(registry, "entries");
+        assertThat(entries.containsKey(service)).isTrue();
+        manager.unload(module);
+        assertThat(entries).isEmpty();
+        handle.generate();
+        verify(framework, org.mockito.Mockito.never()).getLogger();
+    }
+
     @AfterEach
     void tearDown() {
         try {

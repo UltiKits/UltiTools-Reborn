@@ -937,6 +937,7 @@ As of 7.15.0, module authors and connected JavaPlugin authors can opt into dialo
 Put static PNGs in your JAR under `dialog-images/` or `dialog-images/background/` and call
 `DialogImages.generate()` once on the server thread at startup. Upload the logged ZIP unchanged
 and switch to `offer(httpsUrl, sha1)`. A missing or mismatched download leaves only local assets.
+One invalid PNG prevents generation of the entire pack. See the `DialogImages` Javadoc for names and limits.
 Earlier versions had no image registration. Existing plugins and server owners need no changes.
 
 As of 7.15.0, module authors and external plugin developers can compose a dialog page
