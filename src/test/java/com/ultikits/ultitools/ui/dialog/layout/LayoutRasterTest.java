@@ -3,7 +3,13 @@ package com.ultikits.ultitools.ui.dialog.layout;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.ChoiceInput;
+import com.ultikits.ultitools.ui.ChoiceOption;
+import com.ultikits.ultitools.ui.Form;
 import com.ultikits.ultitools.ui.Layout;
+import com.ultikits.ultitools.ui.SliderInput;
+import com.ultikits.ultitools.ui.TextInput;
+import com.ultikits.ultitools.ui.ToggleInput;
 import com.ultikits.ultitools.ui.UiIcon;
 import org.bukkit.Material;
 import org.mockbukkit.mockbukkit.MockBukkit;
@@ -139,6 +145,7 @@ class LayoutRasterTest {
                     rectangle(page,x/4,row*9+14+Integer.parseInt(parts[1])-size/2,run.advance4()/4,size,color);
                     x += run.advance4();
                 }
+                assertTrue(x-(160-center)*4 <= 292*4, "Line would wrap");
             }
             assertEquals((160+center)*4,x);
         }
@@ -189,6 +196,69 @@ class LayoutRasterTest {
         if (side < cut) return 0;
         if (edge == 0 || side == cut || edge == 1 && side == 3) return theme.border();
         return theme.background();
+    }
+
+    @Test void formBottomMatchesThePanelMaskForEveryRemainder() {
+        var field = TextInput.builder("note",layout.title()).build();
+        var form = Form.builder(layout.title()).input(field).build();
+        var panel = FormPage.of(form,r -> 1).build();
+        var commands = List.<DrawCommand>of(new NativeControl(field,new Rect(5,28,278,33)));
+        for (int cut=0; cut<=8; cut++) {
+            // Include the tallest possible plate to exercise the last available font band.
+            int height = 162-cut;
+            var drawing = new Drawing<Integer>(commands,List.of(),height);
+            checkFormPanel(panel,drawing,height+8,"cut="+cut);
+        }
+    }
+
+    @Test void nativeFieldsFitTheExactScrollableHeight() {
+        var title = layout.title();
+        for (String fields : List.of("T","TT","TTT","S","SS","SSS","SSSS","C","CC","CCC","CCCC",
+                "B","BB","BBB","BBBB","BBBBB","TS","TB","SB","TSC","TSB","TTS","TSSB","TTSB")) {
+            var form = Form.builder(title);
+            // 26.3 FocusableTextWidget has two 9px lines and 4px padding on each side.
+            int viewport = 26;
+            for (int i=0; i<fields.length(); i++) {
+                String key = "f"+i;
+                char field = fields.charAt(i);
+                form.input(switch (field) {
+                    case 'T' -> TextInput.builder(key,title).build();
+                    case 'S' -> SliderInput.builder(key,title,1,10).step(1).build();
+                    case 'C' -> ChoiceInput.of(key,title,List.of(ChoiceOption.of(1,title),ChoiceOption.of(2,title)));
+                    default -> ToggleInput.of(key,title,false);
+                });
+                viewport += 10 + (field=='T' ? 33 : field=='B' ? 17 : 20);
+            }
+            var panel = FormPage.of(form.build(),r -> 1).build();
+            var drawing = Drawing.layout(panel,scope.locale(),scope.measure(),scope.resolve());
+            assertEquals(viewport,drawing.height()+8);
+            checkFormPanel(panel,drawing,viewport,fields);
+        }
+    }
+
+    private void checkFormPanel(Layout<Integer> panel, Drawing<Integer> drawing, int height, String name) {
+        var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,sprites);
+        var hits = LayoutHits.of(drawing,2,null);
+        var rounded = new Drawing<>(drawing.commands(),drawing.actions(),hits.rows()*9);
+        var leave = Component.text("Leave");
+        var before = renderer.compile(panel,rounded,hits,scope,leave,s -> fail(s));
+        var page = renderer.compile(panel,drawing,hits,scope,leave,s -> fail(s));
+        assertEquals(3,page.body().children().size()); // Two lines separated by one newline.
+        int bytes = LayoutRenderer.bytes(page.body());
+        int extra = bytes-LayoutRenderer.bytes(before.body());
+        System.out.printf("Form %s: body=%d extra=%d%n",name,bytes,extra);
+        assertTrue(extra<=30*1024);
+        if (height==hits.rows()*9+8) assertEquals(before.body(),page.body());
+        var image = raster(page.body(),2);
+        var reference = raster(before.body(),2);
+        for (int x=10; x<310; x++) assertEquals(panel.theme().background(),image.getRGB(x,6+25)&0xffffff);
+        for (int y=0; y<=height; y++) for (int x=0; x<320; x++) {
+            int side = Math.min(x,319-x)-6;
+            int expected = y<26 ? reference.getRGB(x,y+6)&0xffffff :
+                    y==height ? 0 : panelPixel(panel.theme(),side,height-1-y);
+            int actual = image.getRGB(x,y+6)&0xffffff;
+            if (expected!=actual) fail(name+" at "+x+","+y+" expected "+expected+" got "+actual);
+        }
     }
 
     @Test void fullKeepsTheSquareFocusCover() {

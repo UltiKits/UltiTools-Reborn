@@ -75,7 +75,13 @@ public final class LayoutRenderer {
             var event = style.build();
             for (var r : area) clicks(r.x(),r.y()+shift,r.width(),r.height(),event);
         });
-        plate(rows[0],layout,hits.rows());
+        if (form && layout.appearance()==Layout.Appearance.PANEL && drawing.height()%9!=0) {
+            // The native scroll container clips at the last field, even between text baselines.
+            plate(rows[0],layout,hits.rows()-1);
+            extendPlate(rows[0],layout.theme(),drawing.height()+8);
+        } else {
+            plate(rows[0],layout,hits.rows());
+        }
         var paint = new LayoutPaint(rows,sprites,shift);
         var errors = new StringJoiner(", ");
         var commands = drawing.commands();
@@ -113,6 +119,32 @@ public final class LayoutRenderer {
         }
         var action = new PanelLayout.Action(leave,null,new ButtonRole.Cancel(),108);
         return new PanelLayout.Page(title,message,300,List.of(action),null,1,true,true);
+    }
+
+    // Match the four stepped corner pixels of the plate masks. Paint the outer silhouette,
+    // then its inset fill. The 16px strips overlap the old rim even at the maximum 8px extension
+    // and keep their starts within the first line's available vertical offsets.
+    private void extendPlate(LayoutRow row, Theme theme, int bottom) {
+        for (int side : new int[]{-1,1}) {
+            strip(row,side,153,1,bottom-4,theme.border());
+            strip(row,side,152,1,bottom-2,theme.border());
+            strip(row,side,150,2,bottom-1,theme.border());
+            strip(row,side,152,1,bottom-4,theme.background());
+            strip(row,side,150,2,bottom-2,theme.background());
+        }
+        for (int left=-150; left<150;) {
+            int width = Integer.highestOneBit(Math.min(16,150-left));
+            strip(row,1,left,width,bottom,theme.border());
+            strip(row,1,left,width,bottom-1,theme.background());
+            left += width;
+        }
+    }
+
+    private void strip(LayoutRow row, int side, int start, int width, int bottom, int color) {
+        // The first text line starts four pixels below the panel top.
+        var tile = sprites.under(width,16,bottom-16-4);
+        int x = side==1 ? start : -start-width;
+        row.put(x*4,glyph(tile).color(TextColor.color(color)),tile.advance4());
     }
 
     void plate(LayoutRow row, Layout<?> layout, int count) {
