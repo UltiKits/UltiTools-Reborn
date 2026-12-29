@@ -6,6 +6,9 @@ import java.util.Objects;
 import org.jetbrains.annotations.ApiStatus;
 
 /** Places nodes from back to front, in pixels from the top left.
+ * The client draws rows from top to bottom, so when two indivisible graphics taller than one row
+ * overlap, the one added last may appear behind the other if it starts higher.
+ * Avoid such overlaps or place the top edge of the foreground graphic at or below that of the background graphic.
  * <pre>{@code
  * var canvas = Canvas.<String>builder(96, 40)
  *     .at(4, 2, Node.text(Text.plain("Info")))
