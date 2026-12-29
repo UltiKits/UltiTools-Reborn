@@ -41,8 +41,7 @@ class FormPageTest {
     @Test void rejectsUnstableHeightsAndNamesOverflowingField() {
         var multi = TextInput.builder("multi", title).maxLines(2).build();
         var bad = Form.builder(title).input(multi).build();
-        assertTrue(assertThrows(IllegalArgumentException.class,
-                () -> FormPage.of(bad, r -> r).appearance(Layout.Appearance.FULL).build()).getMessage().contains(multi.key()));
+        assertEquals(79,draw(FormPage.of(bad,r -> r).appearance(Layout.Appearance.FULL).build()).height());
         var fields = Form.builder(title);
         for (int i = 1; i <= 3; i++) fields.input(TextInput.builder("f" + i, title).build());
         assertEquals(147, draw(FormPage.of(fields.build(), r -> r).build()).height());
@@ -72,7 +71,7 @@ class FormPageTest {
         var page = FormPage.of(mixed, r -> 1).appearance(Layout.Appearance.FULL)
                 .header(Node.text(title), 11).build();
         var rows = controls(draw(page));
-        assertEquals(List.of(28, 71, 101), rows.stream().map(c -> c.rect().y()).toList());
+        assertEquals(List.of(37, 80, 110), rows.stream().map(c -> c.rect().y()).toList());
         for (var row : rows) {
             assertEquals(row.input() == note ? 33 : 20, row.rect().height());
             assertEquals(288, row.rect().x() * 2 + row.rect().width());
@@ -139,7 +138,7 @@ class FormPageTest {
                 Theme.LIGHT, 80, Locale.ENGLISH, scope.measure(), scope.resolve())));
     }
 
-    @Test void toggleKeepsThePlainLabelAndMovesFollowingRowsByTwentySevenPixels() {
+    @Test void toggleKeepsThePlainLabelAndMovesFollowingRowsByThirtyPixels() {
         for (String name : List.of("配送通知".repeat(32), "Delivery notifications ".repeat(32))) {
             var label = Text.plain(name);
             var toggle = ToggleInput.of("notify", label, name.startsWith("配"));
@@ -150,43 +149,38 @@ class FormPageTest {
             assertTrue(drawing.commands().stream().noneMatch(DrawCommand.Hit.class::isInstance));
             var rows = controls(drawing);
             assertSame(toggle, rows.getFirst().input());
-            assertEquals(new Rect(5, 28, 278, 17), rows.getFirst().rect());
-            assertEquals(55, rows.getLast().rect().y());
-            assertEquals(88, drawing.height());
+            assertEquals(new Rect(5, 28, 278, 20), rows.getFirst().rect());
+            assertEquals(58, rows.getLast().rect().y());
+            assertEquals(91, drawing.height());
             assertSame(label, root.form().inputs().getFirst().label());
             assertEquals(!toggle.initial(), root.submit(FormResponse.of(mixed, Map.of(toggle, !toggle.initial(), note, "x"))));
         }
     }
 
-    @Test void fiveTogglesFitAfterTwoBodyLinesButSixDoNot() {
+    @Test void fourTogglesFitInEitherAppearance() {
         var fields = Form.builder(title);
         for (int i = 1; i <= 5; i++) fields.input(ToggleInput.of("t" + i, title, false));
-        var page = FormPage.of(fields.build(), r -> r).appearance(Layout.Appearance.FULL)
-                .header(Node.text(title), 18).build();
-        assertEquals(153, draw(page).height());
-        assertThrows(IllegalArgumentException.class, () -> FormPage.of(fields.build(), r -> r).build());
+        for (var mode : Layout.Appearance.values())
+            assertThrows(IllegalArgumentException.class, () -> FormPage.of(fields.build(),r -> r).appearance(mode).build());
         var four = Form.builder(title);
         for (int i=0; i<4; i++) four.input(ToggleInput.of("b"+i,title,false));
         var panel = draw(FormPage.of(four.build(), r -> r).build());
         assertTrue(controls(panel).stream().allMatch(c -> c.rect().width()==278 && c.rect().height()==20));
         assertEquals(List.of(28, 58, 88, 118), controls(panel).stream().map(c -> c.rect().y()).toList());
-        var exact = draw(FormPage.of(fields.build(), r -> r).appearance(Layout.Appearance.FULL).header(Node.text(title), 27).build());
-        assertEquals(Layout.contentHeight(), exact.height());
-        var six = fields.input(ToggleInput.of("six", title, false)).build();
-        assertTrue(assertThrows(IllegalArgumentException.class, () -> FormPage.of(six, r -> r).appearance(Layout.Appearance.FULL).build())
-                .getMessage().contains("six"));
     }
     @Test void controlStylesAreFrozenAndSurviveRetries() {
-        var builder = FormPage.of(form, r -> r.get(note)).background(note, 0xddeeff)
-                .border(note, 0x112233).radius(note, 6).track(qty, 0x334455)
-                .label(qty, title).textColor(0x132238).thumbColor(0x004236);
+        var builder = FormPage.of(form, r -> r.get(note))
+                .style(note,FormPart.INPUT,(s,_) -> s.fill(0xddeeff).border(0x112233).radius(6))
+                .style(qty,FormPart.TRACK,(s,_) -> s.fill(0x334455))
+                .style(FormPart.INPUT,(s,_) -> s.textColor(0x132238))
+                .style(FormPart.THUMB,(s,_) -> s.fill(0x004236));
         var page = (FormPage<String>) builder.build().root();
-        builder.radius(note, 1);
+        builder.style(note,FormPart.INPUT,(s,_) -> s.radius(1));
         assertEquals(6, page.withError(title).radius(0));
         assertEquals(0x334455, page.track(1, 0));
         assertEquals(1, page.band(Theme.DARK));
-        assertThrows(IllegalArgumentException.class, () -> builder.textColor(0xffffff));
-        assertThrows(IllegalArgumentException.class, () -> builder.radius(note, -1));
-        assertThrows(IllegalArgumentException.class, () -> builder.background(TextInput.builder("x",title).build(), 1));
+        assertThrows(IllegalArgumentException.class, () -> builder.style(note,FormPart.INPUT,(s,_) -> s.textColor(0xffffff)).build());
+        assertThrows(IllegalArgumentException.class, () -> builder.style(note,FormPart.INPUT,(s,_) -> s.radius(-1)).build());
+        assertThrows(IllegalArgumentException.class, () -> builder.style(TextInput.builder("x",title).build(),FormPart.INPUT,(s,_) -> s));
     }
 }

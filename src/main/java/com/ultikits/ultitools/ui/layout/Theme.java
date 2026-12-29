@@ -1,5 +1,7 @@
 package com.ultikits.ultitools.ui.layout;
 
+import java.util.function.Function;
+import com.ultikits.ultitools.ui.layout.PartComponent.RenderContext;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.BiFunction;
@@ -34,6 +36,19 @@ public final class Theme {
 
     private final Map<Enum<?>, BiFunction<Style.Builder, ?, Style.Builder>> styles;
 
+    private final Map<Enum<?>,Function<?,?>> renders;
+
+    boolean renders(Enum<?> key) { return renders.containsKey(key); }
+
+    boolean has(Enum<?> key) { return styles.containsKey(key) || renders.containsKey(key); }
+
+    // Theme replacements cannot create page actions. The supplied content retains the page action type.
+    @SuppressWarnings("unchecked")
+    <A,S> Node<A> replace(Enum<?> key, RenderContext<A,S> ctx) {
+        var render = (Function<RenderContext<A,S>,Node<A>>) renders.get(key);
+        return render == null ? ctx.content() : java.util.Objects.requireNonNull(render.apply(ctx));
+    }
+
     // Only Builder.style writes entries. An enum key fixes exactly one state type.
     @SuppressWarnings("unchecked")
     <S, P extends Enum<P> & Part<S>> Style.Builder partStyle(P key, Style.Builder defaults, S state) {
@@ -42,11 +57,13 @@ public final class Theme {
     }
 
     boolean styles(Class<?> type) {
-        return styles.keySet().stream().anyMatch(key -> key.getDeclaringClass() == type);
+        return styles.keySet().stream().anyMatch(key -> key.getDeclaringClass() == type)
+                || renders.keySet().stream().anyMatch(key -> key.getDeclaringClass() == type);
     }
 
     private Theme(Builder b) {
         styles = Map.copyOf(b.styles);
+        renders = Map.copyOf(b.renders);
         background = b.background;
         surface = b.surface;
         border = b.border;
@@ -98,6 +115,7 @@ public final class Theme {
     /** @since 7.15.0 */
     @ApiStatus.Experimental
     public static final class Builder {
+        private final Map<Enum<?>,Function<?,?>> renders = new HashMap<>();
         private int background = 0xEAF1F7;
         private int surface = 0xFFFFFF;
         private int border = 0xBFD0E3;
@@ -120,10 +138,22 @@ public final class Theme {
             return this;
         }
 
+
+        /** Theme-wide content, overridden by instance renderers. Example:
+         * {@code builder.render(LayoutPart.TITLE, c -> c.content())}.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental
+        public <S,P extends Enum<P> & Part<S>> Builder render(P part, Function<RenderContext<Void,S>,Node<Void>> fn) {
+            PageParts.checkRender(part);
+            renders.put(part, java.util.Objects.requireNonNull(fn));
+            return this;
+        }
+
         private Builder() {}
 
         private Builder(Theme source) {
             styles.putAll(source.styles);
+            renders.putAll(source.renders);
             background = source.background;
             surface = source.surface;
             border = source.border;

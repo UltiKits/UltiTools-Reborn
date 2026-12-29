@@ -152,7 +152,7 @@ public final class DialogBackend implements UiBackend {
         String owner = ownerNames.apply(session);
         DialogTicket ticket = new DialogTicket(viewer.getUniqueId(), owner, logger, exit, (role, response) -> {
             if (waiting) { return; }
-            var result = answers.read(content, role, response, owner,false,true);
+            var result = answers.read(content, role, response, owner,model);
             if (result.isCompleted()) {
                 // As in DialogTicket.report, the decoder validates against this exact typed intent.
                 @SuppressWarnings("unchecked") A value = (A) result.value();
@@ -293,13 +293,13 @@ public final class DialogBackend implements UiBackend {
                 message -> report(owner, message.startsWith("Icon") ? "alignment" : "large", message));
         var controls = new ArrayList<A>();
         if (root != null) model = FormPageInputs.packed(mapper.page(root.form(), viewer, false, retry, labels),
-                page, model.buttons().getFirst(), layout.theme(), root, scope, renderer, controls);
+                page, model.buttons().getFirst(), layout.controlTheme(), root, scope, renderer, controls);
         return new Prepared<>(layout, scope, drawing, hits, model, page, List.copyOf(controls));
     }
 
     private LayoutHits hitMap(UiSession<?> session, Player viewer, Layout<?> layout, Drawing<?> drawing) {
         var prior = layouts.get(viewer.getUniqueId());
-        int rows = layout.appearance() == Layout.Appearance.FULL ? 18 : Math.max(1,(drawing.height()+8)/9);
+        int rows = Math.max(1,(drawing.height()+8)/9);
         return LayoutHits.of(drawing, rows, prior != null && prior.session == session ? prior.hits : null);
     }
 
@@ -328,7 +328,7 @@ public final class DialogBackend implements UiBackend {
                 (role, response) -> {
                     if (role instanceof ButtonRole.Pick pick) answer.accept(frame.drawing.actions().get(pick.index()));
                     else if (submit != null && frame.layout.root() instanceof FormPage<?> root) {
-                        var result = answers.read(root.form(), new ButtonRole.Submit(), response, ownerNames.apply(session), frame.layout.appearance()==Layout.Appearance.PANEL,true);
+                        var result = answers.read(root.form(), new ButtonRole.Submit(), response, ownerNames.apply(session), frame.model);
                         if (result.isCompleted() && role instanceof ButtonRole.Control button) {
                             retain.accept((FormResponse) result.value());
                             answer.accept(frame.controls.get(button.index()));
@@ -348,7 +348,7 @@ public final class DialogBackend implements UiBackend {
         if (presenter instanceof DialogPresenter.Capture capture)
             capture.presentLayout(viewer, frame.model, ticket, frame.layout, frame.drawing, frame.scope);
         else if (form) {
-            if (presenter instanceof PanelDelivery delivery && frame.layout.appearance() == Layout.Appearance.PANEL
+            if (presenter instanceof PanelDelivery delivery
                     && frame.layout.root() instanceof FormPage<?> root
                     && frame.model.inputs().stream().anyMatch(i -> i instanceof DialogModel.Text || i instanceof DialogModel.Range))
                 ticket.releaseOnClose(delivery.controls(viewer, root.band(frame.layout.theme())));
@@ -358,7 +358,7 @@ public final class DialogBackend implements UiBackend {
             var prior = layouts.get(viewer.getUniqueId());
             boolean same = prior != null && prior.session == session && prior.title.equals(frame.layout.title());
             new PaperDialogPresenter().showPanel(viewer, frame.page, ticket, delivery.motion(),
-                    frame.hits.rows(), same ? java.time.Duration.ZERO : frame.layout.fadeIn(), frame.layout.theme().background());
+                    frame.layout.veil(frame.hits.rows()) ? frame.hits.rows() : 0, same ? java.time.Duration.ZERO : frame.layout.fadeIn(), frame.layout.controlTheme().background());
         } else new PaperDialogPresenter().showPanel(viewer, frame.page, ticket);
     }
 
