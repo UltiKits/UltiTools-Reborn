@@ -61,7 +61,7 @@ class ChartAssetsTest {
     private boolean hasInk(java.awt.image.BufferedImage image, int px, int column, int row) {
         for (int x = 0; x < px; x++) {
             for (int y = 0; y < px; y++) {
-                if (image.getRGB(column * px+x, row * px+y) >>> 24 > 0) return true;
+                if (image.getRGB(column * px + x, row * px + y) >>> 24 > 0) return true;
             }
         }
         return false;
