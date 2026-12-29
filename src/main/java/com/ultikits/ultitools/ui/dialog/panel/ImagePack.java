@@ -135,15 +135,19 @@ record ImagePack(PanelPack zip, String file, String namespace, Map<String, Size>
             return buf;
         }
 
+        private static void validateSize(String name, int w, int h, boolean background) throws Invalid {
+            int maxW = background ? 1024 : Layout.CONTENT_WIDTH;
+            int maxH = background ? 1024 : Layout.CONTENT_HEIGHT;
+            if (w < 1 || h < 1 || w > maxW || h > maxH)
+                throw new Invalid(name + ".png is " + w + "x" + h + " (expected 1x1 to " + maxW + "x" + maxH + ")");
+        }
+
         private void image(String name, byte[] data) throws IOException {
             boolean background = name.startsWith("background/");
             var buf = header(name, data);
             int w = buf.getInt(16);
             int h = buf.getInt(20);
-            int maxW = background ? 1024 : Layout.CONTENT_WIDTH;
-            int maxH = background ? 1024 : Layout.CONTENT_HEIGHT;
-            if (w < 1 || h < 1 || w > maxW || h > maxH)
-                throw new Invalid(name + ".png is " + w + "x" + h + " (expected 1x1 to " + maxW + "x" + maxH + ")");
+            validateSize(name, w, h, background);
             pixels += w*h;
             limit(name + ".png", "total pixels", pixels, 450000);
             validateChunks(buf, name + ".png");

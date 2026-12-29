@@ -17,6 +17,8 @@ import org.junit.jupiter.api.io.TempDir;
 import static org.assertj.core.api.Assertions.*;
 
 class ImagePackTest {
+    private static final String GRAY8 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNoAAAAggCBd81ytgAAAABJRU5ErkJggg==";
+
     @TempDir Path root;
     final String key = "module:Harbor";
 
@@ -34,8 +36,6 @@ class ImagePackTest {
     ImagePack generate() throws IOException {
         return ImagePack.generate(key, PluginCodeSource.fromPath(root));
     }
-
-    private static final String GRAY8 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNoAAAAggCBd81ytgAAAABJRU5ErkJggg==";
 
     private int pixel(String data) throws IOException {
         var png = Files.createDirectories(root.resolve("dialog-images")).resolve("badge.png");
