@@ -27,12 +27,11 @@ void main() {
             fragColor = sampleColor*ColorModulator;
             return;
         }
-        if (band<16 && (size==vec2(0,52) || size==vec2(0,96) ||
-                        size==vec2(-41,99) || size==vec2(99,41)))
-            sampleColor.rgb = abs(bounds.y-mid.y)>9.0 ? vec3(0.42+sampleColor.r*0.35) : vec3(1.0);
-        if (abs(mid.x)<0.1 && abs(halfSquared.x-2916.0)<0.5) sampleColor.rgb = vec3(0.72,0.84,0.97);
-        if (size==vec2(0,88) || size==vec2(-33,99) || size==vec2(99,33))
-            sampleColor.rgb = vec3(0.24,0.34,0.46);
+        if (size==vec2(0,52) || size==vec2(0,96) || size==vec2(-41,99) || size==vec2(99,41)) {
+            if (abs(bounds.y-mid.y)<9.0) discard;
+            if (band<16) sampleColor.rgb = vec3(0.42+sampleColor.r*0.35);
+        }
+        if (size==vec2(0,54) || size==vec2(0,88) || size==vec2(-33,99) || size==vec2(99,33)) discard;
         const vec3 thumbs[4] = vec3[4](vec3(16,42,89),vec3(0,66,54),vec3(98,26,52),vec3(53,23,96));
         // The final 8px tile of a centered 208px widget also has its center at +99.
         // Only a handle has a bright interior and a black or white right rim.

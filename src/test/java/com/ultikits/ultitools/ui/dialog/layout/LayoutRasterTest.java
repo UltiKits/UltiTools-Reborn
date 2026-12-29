@@ -308,6 +308,59 @@ class LayoutRasterTest {
         return theme.background();
     }
 
+    @Test void fieldBackingFollowsNativeCoordinates() throws IOException {
+        for (int width : List.of(106,194,282)) {
+            var text = TextInput.builder("note",layout.title()).build();
+            var slider = SliderInput.builder("slider",layout.title(),1,10).build();
+            int track = width == 106 ? 110 : width == 194 ? 178 : 266;
+            var form = Form.builder(layout.title()).input(text).input(slider).build();
+            var panel = FormPage.of(form,r -> 1).width(text,width).width(slider,track)
+                    .background(text,INK).track(slider,EDGE).build();
+            var drawing = Drawing.layout(panel,scope.locale(),scope.measure(),scope.resolve());
+            var page = new LayoutRenderer(LayoutFonts.INSTANCE,sprites).compile(panel,drawing,
+                    LayoutHits.of(drawing,2,null),scope,Component.text("Leave"),s -> fail(s));
+            var image = raster(page.body(),2);
+            for (int x=1-width/2;x<width/2-1;x++) assertEquals(INK,image.getRGB(160+x,65)&0xffffff);
+            for (int x=1-track/2;x<track/2-1;x++) assertEquals(EDGE,image.getRGB(160+x,95)&0xffffff);
+        }
+    }
+
+    @Test void customSubmitKeepsBottomPaddingAndRim() {
+        var field = TextInput.builder("note",layout.title()).build();
+        var form = Form.builder(layout.title()).input(field).build();
+        var face = Node.<Integer>box(Style.builder().width(108).height(20).fill(INK).build(),new Node.Space<>(1,1));
+        var panel = FormPage.of(form,r -> 1).submitFace(face).build();
+        var drawing = Drawing.layout(panel,scope.locale(),scope.measure(),scope.resolve());
+        var page = new LayoutRenderer(LayoutFonts.INSTANCE,sprites).compile(panel,drawing,
+                LayoutHits.of(drawing,2,null),scope,Component.text("Leave"),s -> fail(s));
+        var image = raster(page.body(),2);
+        paintSubmit(image,page.actions().getFirst().label(),79);
+        assertEquals(INK,image.getRGB(160,94)&0xffffff);
+        for (int x=10;x<310;x++) {
+            assertEquals(panel.theme().background(),image.getRGB(x,103)&0xffffff);
+            assertEquals(panel.theme().border(),image.getRGB(x,104)&0xffffff);
+        }
+    }
+
+    @Test void simpleBelowButtonUsesWholeSlot() {
+        var field = TextInput.builder("note",layout.title()).build();
+        var form = Form.builder(layout.title()).input(field).build();
+        var panel = FormPage.of(form,r -> 1).below("add",Node.button(layout.title(),2)).build();
+        var root = (FormPage<Integer>)panel.root();
+        var button = new LayoutRenderer(LayoutFonts.INSTANCE,sprites).control(root.controls().get("add"),scope,new ArrayList<>());
+        var pixels = new BufferedImage(320,40,BufferedImage.TYPE_INT_RGB);
+        paintSubmit(pixels,button,0);
+        for (int x : new int[]{21,298}) for (int y : new int[]{6,25})
+            assertEquals(panel.theme().border(),pixels.getRGB(x,y)&0xffffff);
+        var slot = new Node.Stack<Integer>(288,20,List.of(new Node.At<>(5,0,
+                Node.box(Style.builder().width(278).height(20).build(),root.controls().get("add")))));
+        var drawing = Drawing.record(slot,scope,20);
+        assertEquals(List.of(2),drawing.actions());
+        assertEquals(new Rect(5,0,278,20),((Box)drawing.commands().stream().filter(Box.class::isInstance).findFirst().orElseThrow()).rect());
+        var line = (Line)drawing.commands().stream().filter(Line.class::isInstance).findFirst().orElseThrow();
+        assertEquals(144,line.x()+LayoutFonts.INSTANCE.width("X",FontSize.BODY,false)/2,1);
+    }
+
     @Test void formBottomMatchesThePanelMaskForEveryRemainder() {
         var field = TextInput.builder("note",layout.title()).build();
         var form = Form.builder(layout.title()).input(field).build();
@@ -382,12 +435,21 @@ class LayoutRasterTest {
 
     private String submitMismatch(Layout<Integer> panel, Drawing<Integer> drawing, PanelLayout.Page page, int height, String name, int rim) {
         var image = raster(page.body(),2);
-        for (var command : drawing.commands())
-            if (command instanceof NativeControl c && c.input() instanceof SliderInput)
+        for (var command : drawing.commands()) {
+            if (!(command instanceof NativeControl c)) continue;
+            var r = c.rect();
+            int caption = c.input() instanceof TextInput ? 13 : 0;
+            if (caption>0 || c.input() instanceof SliderInput) {
+                int expected = caption>0 ? panel.theme()==Theme.LIGHT ? PAPER : 0 : 0xb8d6f7;
+                assertEquals(expected,image.getRGB(160,14+r.y()+caption)&0xffffff);
+                rectangle(image,16+r.x(),14+r.y()+caption,r.width(),r.height()-caption,panel.theme().background());
+            }
+            if (c.input() instanceof SliderInput)
                 for (int x=238;x<294;x++) for (int y=c.rect().y()+16;y<c.rect().y()+32;y++) {
                     assertEquals(0x243651,image.getRGB(x,y)&0xffffff);
                     image.setRGB(x,y,panel.theme().background());
                 }
+        }
         int top = height+10;
         rectangle(image,106,top+6,108,20,rim);
         rectangle(image,107,top+7,106,18,INK);
@@ -411,6 +473,7 @@ class LayoutRasterTest {
     private void paintSubmit(BufferedImage image, Component label, int top) {
         int cursor = 160*4;
         for (var child : label.children()) {
+            if (!child.children().isEmpty()) { paintSubmit(image,child,top); continue; }
             if (child instanceof TranslatableComponent t) {
                 var face = fonts.computeIfAbsent(t.font().value(),this::font);
                 for (int cp : translations.get(t.key()).codePoints().toArray()) {

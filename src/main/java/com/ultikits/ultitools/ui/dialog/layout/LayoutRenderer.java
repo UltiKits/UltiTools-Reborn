@@ -1,6 +1,8 @@
 package com.ultikits.ultitools.ui.dialog.layout;
 
 import com.ultikits.ultitools.ui.Layout;
+import com.ultikits.ultitools.ui.TextInput;
+import com.ultikits.ultitools.ui.SliderInput;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.UiIcon;
 import com.ultikits.ultitools.ui.dialog.ButtonRole;
@@ -43,8 +45,10 @@ public final class LayoutRenderer {
     }
 
     private <A> Component control(Node<A> node, BuildScope scope, List<A> actions, int width) {
+        var style = com.ultikits.ultitools.ui.layout.Style.builder().width(width).height(20);
+        if (actions != null) style.fill(scope.theme().surface()).border(scope.theme().border());
         var slot = new Node.Stack<A>(288,20,List.of(new Node.At<>((288-width)/2,0,
-                Node.box(com.ultikits.ultitools.ui.layout.Style.builder().width(width).height(20).build(),node))));
+                Node.box(style.build(),node))));
         var drawing = Drawing.record(slot,scope,20);
         if (actions != null) {
             if (drawing.actions().size() != 1) throw new Failure("control", "Expected one action per form button");
@@ -127,10 +131,10 @@ public final class LayoutRenderer {
             band(rows[0],-154,-153,dy,16,layout.theme().border());
             band(rows[0],153,154,dy,16,layout.theme().border());
             band(rows[0],-153,153,dy,16,layout.theme().background());
-            for (var command : drawing.commands()) {
-                if (command instanceof NativeControl c && c.rect().width() == 110 && c.input() instanceof com.ultikits.ultitools.ui.SliderInput)
-                    band(rows[0],78,134,c.rect().y()+6,16,0x243651);
-            }
+            var root = (FormPage<?>)layout.root();
+            int index = 0;
+            for (var command : drawing.commands())
+                if (command instanceof NativeControl c) backing(rows[0],root,index++,c,layout.theme());
         }
         var paint = new LayoutPaint(rows,sprites,shift);
         var errors = new StringJoiner(", ");
@@ -178,6 +182,25 @@ public final class LayoutRenderer {
         return new PanelLayout.Page(title,message,300,List.of(action),null,1,true,true);
     }
 
+    // The controls shader exposes this part of the scrolling plate. The main pack
+    // alone keeps the opaque native widget and its translucent label overlay.
+    private void backing(LayoutRow row, FormPage<?> root, int index, NativeControl c, Theme theme) {
+        var r = c.rect();
+        int half = r.width()/2;
+        int caption = 0;
+        int color;
+        if (c.input() instanceof TextInput) {
+            caption = 13;
+            color = root.background(index,root.band(theme)<16 ? 0xffffff : 0);
+        } else if (c.input() instanceof SliderInput) {
+            color = root.track(index,half==55 ? 0xb8d6f7 : 0x3d5775);
+            if (half==55) band(row,78,134,r.y()+6,16,0x243651);
+        } else return;
+        int end = r.y()+4+r.height();
+        for (int y=r.y()+4+caption; y<end; y+=16)
+            band(row,-half,half,Math.min(y,end-16),16,ControlSkin.pigment(color));
+    }
+
     // The native 108x20 button starts 6px above the label line. Keep the top and side
     // focus rims, cover the bottom 5px with four rows of padding and the final border.
     private Component submit(FormPage<?> root, BuildScope scope) {
@@ -195,22 +218,25 @@ public final class LayoutRenderer {
             band(row,x,x+2,10,2,fill);
             band(row,x,x+2,12,1,edge);
         }
-        if (root.submitFace() != null)
-            return row.finish().append(control(root.submitFace(),scope,null,108));
-        var label = scope.resolve().apply(root.form().submit());
-        var tile = sprites.tile("leave/0",0);
-        row.paint(-2*tile.width(),tile,TextColor.color(theme.accent()));
+        if (root.submitFace() != null) {
+            row.put(0,control(root.submitFace(),scope,null,108),0);
+        } else {
+            var tile = sprites.tile("leave/0",0);
+            row.paint(-2*tile.width(),tile,TextColor.color(theme.accent()));
+        }
         // The padding hides the native bottom rim. Restore its idle color on the last visible row.
         band(row,-54,54,8,1,0x000000);
         band(row,-150,150,9,4,fill);
         band(row,-150,150,13,1,edge);
-        centered(row,label,scope,FontSize.BODY,96,theme.surface(),-2);
+        if (root.submitFace() == null)
+            centered(row,scope.resolve().apply(root.form().submit()),scope,FontSize.BODY,96,theme.surface(),-2);
         return row.finish();
     }
 
     private void band(LayoutRow row, int left, int right, int dy, int height, int color) {
         for (int x=left; x<right;) {
-            int width = Integer.highestOneBit(Math.min(16,right-x));
+            // Four adjacent 16px tiles share one translation and three negative spaces.
+            int width = dy>=9 && height==16 && right-x>=64 ? 64 : Integer.highestOneBit(Math.min(16,right-x));
             var tile = dy>=0 && dy<9 ? sprites.tile("solid/"+width+"x"+height,dy) : sprites.under(width,height,dy);
             row.paint(x*4,tile,TextColor.color(color));
             x += width;

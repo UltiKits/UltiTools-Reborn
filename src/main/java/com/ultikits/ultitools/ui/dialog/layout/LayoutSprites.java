@@ -289,6 +289,9 @@ public final class LayoutSprites {
 
     // The mask supplies the remainder, the font supplies the signed row distance.
     Tile under(int width, int height, int dy) {
+        if (width==64 && height==16)
+            return new Tile(Key.key("ultitools",BASE+"u"+Math.floorDiv(dy,9)),PREFIX+"strip."+Math.floorMod(dy,9),
+                    65*4,width,height);
         int index = Math.floorMod(dy,9)*25 + Integer.numberOfTrailingZeros(height)*5
                 + Integer.numberOfTrailingZeros(width);
         return new Tile(Key.key("ultitools",BASE+"u"+Math.floorDiv(dy,9)),PREFIX+"u."+index,
@@ -302,6 +305,7 @@ public final class LayoutSprites {
             for (int k=i; k<i+15; k++) {
                 String glyph = Character.toString(0xe000+k);
                 lang.put(PREFIX+"u."+k,glyph);
+                if (k%25==24) lang.put(PREFIX+"strip."+(k/25),(glyph+"\uf800").repeat(3)+glyph);
                 line.append(glyph);
             }
             grid.add(line.toString());
@@ -309,7 +313,8 @@ public final class LayoutSprites {
         for (int band=-1; band<18; band++) {
             if (band==0) continue;
             font(files,"u"+band,List.of(new TreeMap<>(Map.of("type","bitmap","file","ultitools:"+BASE+"under.png",
-                    "height",24,"ascent",7-9*band,"chars",grid))));
+                    "height",24,"ascent",7-9*band,"chars",grid)),
+                    new TreeMap<>(Map.of("type","space","advances",Map.of("\uf800",-1)))));
         }
     }
 
