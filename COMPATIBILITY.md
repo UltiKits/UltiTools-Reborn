@@ -1144,7 +1144,15 @@ after `tooltip`. These fields also participate in equality, hashing and string r
 As of 7.15.0, module authors and external plugin developers can add an experimental
 `DatePicker` to a layout. Supply today explicitly and keep the full browse date in page
 state, separate from the selected date. The plain view shows one week at a time, split
-at month boundaries. Existing dialogs are unchanged. Operators need no configuration.
+at month boundaries. Players can jump by month and, for ranges longer than a year,
+by year. Jumps stop at the configured bounds. Calendar headings use the viewer locale
+and fall back to two-letter English weekdays when localized labels cannot fit distinctly.
+
+Only server operators can override date picker messages in
+`plugins/UltiTools/messages/<locale>.yml`. Under `ui.date_picker`, the keys are
+`today`, `selected`, `unavailable`, `previous_month`, `next_month`, `previous_year` and
+`next_year`. The builder has no per-picker message overrides. Existing dialogs are
+unchanged and no configuration is required.
 
 ### Module loading and components (7.15)
 

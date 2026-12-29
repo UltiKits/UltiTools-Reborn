@@ -52,6 +52,8 @@ ui:
     unavailable: "Unavailable"
     previous_month: "Previous month"
     next_month: "Next month"
+    previous_year: "Previous year"
+    next_year: "Next year"
   ok: "OK"
   "yes": "Yes"
   "no": "No"
