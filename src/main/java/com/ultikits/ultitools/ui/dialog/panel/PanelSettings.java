@@ -8,7 +8,7 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.jetbrains.annotations.Nullable;
 
 /** Read-only snapshot. The release tag follows the asset, independently of the running plugin. */
-record PanelSettings(String mode, @Nullable String url, PanelTheme theme) {
+record PanelSettings(String mode, @Nullable String url, PanelTheme theme, boolean animations) {
     private static final String RELEASE = "https://github.com/UltiKits/UltiTools-Reborn/releases/download/v7.15.0/";
 
     static PanelSettings read(ConfigurationSection config, String version, Consumer<String> warn) {
@@ -38,7 +38,7 @@ record PanelSettings(String mode, @Nullable String url, PanelTheme theme) {
                 mode = "off";
             }
         }
-        return new PanelSettings(mode, url, readTheme(config, warn));
+        return new PanelSettings(mode, url, readTheme(config, warn), config.getBoolean("dialog-panel.animations", true));
     }
 
     private static PanelTheme readTheme(ConfigurationSection config, Consumer<String> warn) {

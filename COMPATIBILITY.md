@@ -933,6 +933,11 @@ code changes. Keep handling write refusals and I/O errors. A plugin's own file o
 
 ### User interfaces and messages (7.15)
 
+As of 7.15.0, operators can set `dialog-panel.animations: false` to disable layout motion
+while keeping panels enabled. The default is true. Module authors and external plugin
+developers can place `Spinner` and `Skeleton` in a layout with localized text for plain
+dialogs. Existing dialogs require no changes.
+
 As of 7.15.0, upgrading from 7.14.1 can add a resource pack prompt when players join
 the world. Once a non-form framework dialog has opened, the server remembers that use in
 `dialog-used` and offers the optional pack once per subsequent eligible connection. If Paper
