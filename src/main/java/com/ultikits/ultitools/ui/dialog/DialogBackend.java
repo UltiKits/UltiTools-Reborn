@@ -219,7 +219,11 @@ public final class DialogBackend implements UiBackend {
                 report(owner, "text", "Using plain layout for unmeasurable text.");
             }
         }
-        return new Prepared<>(layout, scope, null, null, null, null);
+        TextMeasure plain = (line, size, bold) -> {
+            try { return measure.width(line,size,bold); }
+            catch (LayoutFonts.Unmeasurable unsupported) { return line.codePointCount(0,line.length()) * (size.pixels()+1); }
+        };
+        return new Prepared<>(layout,new BuildScope(scope.theme(),scope.width(),scope.locale(),plain,resolve),null,null,null,null);
     }
 
     private void report(String owner, String kind, String message) {

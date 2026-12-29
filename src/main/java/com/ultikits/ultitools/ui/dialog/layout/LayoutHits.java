@@ -38,6 +38,7 @@ public record LayoutHits(Map<Hit,List<Rect>> regions, Map<String,Integer> action
         var regions = split(grid);
         int shift = regions.values().stream().flatMap(List::stream)
                 .anyMatch(r -> r.y()+Integer.highestOneBit(r.height()) < 7) ? 6 : 0;
+        rows = Math.max(2,Math.max(rows,Math.ceilDiv(drawing.height()+shift,9)));
         var actions = new HashMap<String,Integer>();
         var tokens = new HashMap<Integer,String>();
         var positions = new HashMap<String,List<Rect>>();

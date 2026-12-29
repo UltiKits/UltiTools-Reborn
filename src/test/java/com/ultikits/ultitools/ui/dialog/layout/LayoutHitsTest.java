@@ -15,7 +15,7 @@ class LayoutHitsTest {
 
     @Test void nullActionBlocksTheCoveredArea() {
         var drawing = new Drawing<>(List.of(hit(0,0,20,10,0,"a"),hit(20,0,20,10,1,"b"),
-                hit(0,0,30,10,null,null),hit(4,2,8,6,2,"c")), List.of("a","b","c"), 162);
+                hit(0,0,30,10,null,null),hit(4,2,8,6,2,"c")), List.of("a","b","c"), 18);
         var hits = LayoutHits.of(drawing, 2, null);
         assertThat(hits.actions().values()).containsExactlyInAnyOrder(1, 2);
         assertThat(hits.regions().values()).containsExactlyInAnyOrder(List.of(new Rect(30,0,10,10)), List.of(new Rect(4,2,8,6)));
@@ -36,14 +36,14 @@ class LayoutHitsTest {
     }
 
     @Test void onlyUniqueKeysAtIdenticalVisiblePositionsAreStable() {
-        var first = new Drawing<>(List.of(hit(1,2,12,12,0,"plus")), List.of("a"), 162);
+        var first = new Drawing<>(List.of(hit(1,2,12,12,0,"plus")), List.of("a"), 18);
         var prev = LayoutHits.of(first,2,null);
         for (String key : Arrays.asList(null,"","buy","plus")) {
-            var drawing = new Drawing<>(List.of(hit(1,2,12,12,0,key),hit(0,15,5,2,1,"plus")),List.of(0,1), 162);
+            var drawing = new Drawing<>(List.of(hit(1,2,12,12,0,key),hit(0,15,5,2,1,"plus")),List.of(0,1), 18);
             assertThat(LayoutHits.of(drawing,2,prev).stable()).isEmpty();
         }
         assertThat(LayoutHits.of(first,3,prev).stable()).isEmpty();
-        var clipped = new Drawing<>(List.of(first.commands().getFirst(),hit(1,2,1,1,null,null)),List.of(1), 162);
+        var clipped = new Drawing<>(List.of(first.commands().getFirst(),hit(1,2,1,1,null,null)),List.of(1), 18);
         assertThat(LayoutHits.of(clipped,2,prev).stable()).isEmpty();
     }
 }

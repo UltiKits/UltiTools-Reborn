@@ -3,6 +3,7 @@ package com.ultikits.ultitools.testkit.ui;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.*;
 import com.ultikits.ultitools.ui.dialog.*;
+import com.ultikits.ultitools.ui.dialog.layout.LayoutHits;
 import com.ultikits.ultitools.ui.layout.*;
 import java.util.*;
 import net.kyori.adventure.text.TextComponent;
@@ -63,6 +64,8 @@ class TestLayoutTest {
 
     @Test void laterHitsIncludingHoverRegionsBlockEarlierPixels() {
         var snapshot = TestLayout.from(drawing, scope);
+        assertThat(LayoutHits.of(drawing,2,null).actions().values())
+                .containsExactlyInAnyOrderElementsOf(snapshot.clickableActionIds());
         assertThat(snapshot.clickableActionIds()).containsExactlyInAnyOrder(1, 2);
         assertThat(snapshot.lines()).containsExactly("Hello");
         assertThat(snapshot.targets().get(2).hint()).isEqualTo("Hint");

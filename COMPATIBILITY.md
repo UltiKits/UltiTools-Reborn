@@ -933,6 +933,16 @@ code changes. Keep handling write refusals and I/O errors. A plugin's own file o
 
 ### User interfaces and messages (7.15)
 
+As of 7.15.0, module authors and external plugin developers can return a `Layout`
+from a `UiPage` view. Earlier versions only offered ordinary dialog pages.
+With the pack loaded, a panel covers the native focus outline and retains Escape
+and a separate Leave button. Each page accepts one answer. For rapid repeats,
+keep a unique target key and the same visible position across consecutive pages.
+Change the key when the operation changes so the 300 ms guard applies.
+Server owners need no new setting. Above 64 KiB of component JSON the server warns
+once per owner. Above 256 KiB or if the drawing cannot be rendered safely, the
+session uses the plain page. An oversized component is still a layout error.
+
 As of 7.15.0, module authors and external plugin developers can compose a dialog page
 with the experimental `Layout` and record its commands and typed actions with `Drawing`.
 Earlier versions had no pixel layout API. The content area is 288 by 162 pixels. A panel
