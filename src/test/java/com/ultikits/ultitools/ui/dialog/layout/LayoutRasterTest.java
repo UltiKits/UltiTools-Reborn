@@ -325,6 +325,25 @@ class LayoutRasterTest {
         }
     }
 
+    @Test void multilineCountDoesNotEraseSliderValue() {
+        for (int lines : List.of(3,5)) for (int width : List.of(106,194,282)) {
+            var note = TextInput.builder("note",layout.title()).maxLines(lines).build();
+            var qty = SliderInput.builder("qty",layout.title(),1,10).build();
+            var form = Form.builder(layout.title()).input(note).input(qty).build();
+            var panel = FormPage.of(form,r -> 1).width(note,width).build();
+            var drawing = Drawing.layout(panel,scope.locale(),scope.measure(),scope.resolve());
+            var page = new LayoutRenderer(LayoutFonts.INSTANCE,sprites).compile(panel,drawing,
+                    LayoutHits.of(drawing,2,null),scope,Component.text("Leave"),s -> fail(s));
+            var image = raster(page.body(),2);
+            int height = FormPage.boxHeight(lines);
+            var skin = new ControlSkin(panel.theme());
+            skin.previousText(height+46,0,(FormPage<?>)panel.root(),0,height);
+            paintSubmit(image,skin.finish(),55+height+40-6);
+            for (int y=67+height; y<83+height; y++) for (int x=238; x<294; x++)
+                assertEquals(0x243651,image.getRGB(x,y)&0xffffff,lines+" lines width "+width+" at "+x+","+y);
+        }
+    }
+
     @Test void customSubmitKeepsBottomPaddingAndRim() {
         var field = TextInput.builder("note",layout.title()).build();
         var form = Form.builder(layout.title()).input(field).build();

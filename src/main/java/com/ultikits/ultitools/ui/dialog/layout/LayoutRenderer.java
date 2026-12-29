@@ -194,7 +194,11 @@ public final class LayoutRenderer {
             color = root.background(index,root.band(theme)<16 ? 0xffffff : 0);
         } else if (c.input() instanceof SliderInput) {
             color = root.track(index,half==55 ? 0xb8d6f7 : 0x3d5775);
-            if (half==55) band(row,78,134,r.y()+6,16,0x243651);
+            if (half==55) {
+                // The count mask paints the first four rows when it overlaps this box.
+                boolean overlap = ControlSkin.countOverlapsValue(root,index);
+                band(row,78,134,r.y()+(overlap ? 8 : 6),16,ControlSkin.VALUE_BACKGROUND);
+            }
         } else return;
         int end = r.y()+4+r.height();
         for (int y=r.y()+4+caption; y<end; y+=16)
