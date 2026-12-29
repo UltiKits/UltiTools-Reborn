@@ -963,6 +963,11 @@ including the notices. The GitHub and off modes need no configuration changes. M
 authors and external plugin developers need no code changes. Other resource packs can
 alter the widths of item textures. Only items with eligible static textures have a
 16-pixel variant. Player heads use the native 8-pixel sprite.
+As of 7.15.0, module authors and external plugin developers can add experimental
+`PopupMenu`, `SelectCard` and `Tooltip` components to layouts. The page supplies
+the open state and handles selection and dismissal. Without the pack an open menu
+lists its options inline with a close action. Existing pages and server settings
+need no changes.
 
 As of 7.15.0, upgrading from 7.14.1 can add a resource pack prompt when players join
 the world. Once a non-form framework dialog has opened, the server remembers that use in
