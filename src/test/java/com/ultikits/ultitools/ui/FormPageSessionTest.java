@@ -51,6 +51,62 @@ class FormPageSessionTest implements DialogPresenter.Capture {
         assertThat(actions).containsExactly("first\nsecondtrue");
     }
 
+    @ParameterizedTest @ValueSource(booleans={true,false})
+    void draftActionReceivesUnvalidatedEdits(boolean packed) {
+        var service = fixture.service("FormOwner");
+        var messages = mock(Messages.class);
+        when(messages.render(any(Text.class),any(Audience.class))).thenReturn(Component.text("Note"));
+        DialogPresenter plain = new DialogPresenter() {
+            public void show(Player p, DialogModel m, DialogTicket t) { FormPageSessionTest.this.show(p,m,t); }
+            public void dismiss(Player p) { ticket = null; }
+        };
+        fixture.register(ClockedDialogs.create(messages,packed ? this : plain,mock(Logger.class),service.owner(),() -> now));
+        var form = Form.builder(title).input(note).check(note,_ -> false,title).build();
+        var layout = FormPage.of(form,r -> "submit")
+                .below("check",com.ultikits.ultitools.ui.layout.Controls.button(title,"check"),r -> r.get(note)).build();
+        UiPage.of(0).view(_ -> layout).on((_,a) -> { actions.add(a); return UiPage.end(); }).show(service,viewer);
+        fixture.advanceTicks(2);
+        var response = mock(DialogResponseView.class);
+        when(response.getText("i0")).thenReturn("Edited");
+        ticket.accept(frames.getLast().buttons().getLast().role(),response,viewer);
+        fixture.advanceTicks(4);
+        assertThat(actions).containsExactly("Edited");
+    }
+
+    @Test void plainControlsRetainDraftAndHeader() {
+        repeat = true;
+        open(false,false);
+        var model = frames.getLast();
+        assertThat(model.buttons()).hasSize(2);
+        assertThat(model.body()).contains(Component.text("Note"));
+        var response = mock(DialogResponseView.class);
+        when(response.getText("i0")).thenReturn("draft");
+        when(response.getBoolean("i1")).thenReturn(true);
+        ticket.accept(model.buttons().getLast().role(),response,viewer);
+        fixture.advanceTicks(4);
+        assertThat(actions).containsExactly("0");
+        assertThat(((DialogModel.Text) frames.getLast().inputs().getFirst()).initial()).isEqualTo("draft");
+    }
+
+    @Test void redrawWithAnExplicitAlternativeUsesItWhenTheHeaderNoLongerFits() {
+        var service = fixture.service("FormOwner");
+        var messages = mock(Messages.class);
+        when(messages.render(any(Text.class), any(Audience.class))).thenReturn(Component.text("Note"));
+        fixture.register(ClockedDialogs.create(messages, this, mock(Logger.class), service.owner(), () -> now));
+        var form = Form.builder(title).input(note).build();
+        var alternative = Choice.<String>builder(title).option("other",title).build();
+        UiPage.of(0).view(i -> FormPage.of(form,r -> r.get(note))
+                .below("add",com.ultikits.ultitools.ui.layout.Controls.button(title,"add"))
+                .header(Node.space(i == 0 ? 8 : 300,8),8).fallback(alternative).build())
+                .on((i,a) -> UiPage.next(i+1)).show(service,viewer);
+        fixture.advanceTicks(2);
+        var response = mock(DialogResponseView.class);
+        when(response.getText("i0")).thenReturn("draft");
+        ticket.accept(frames.getLast().buttons().getLast().role(),response,viewer);
+        fixture.advanceTicks(4);
+        assertThat(frames.getLast().buttons().getFirst().role()).isInstanceOf(ButtonRole.Pick.class);
+    }
+
     @Test void olderFrameCanRepeatAnActionButCannotOverwriteNewerText() {
         repeat = true;
         open(true,false);
@@ -110,7 +166,7 @@ class FormPageSessionTest implements DialogPresenter.Capture {
         if (full) builder.appearance(Layout.Appearance.FULL);
         if (oversized) builder.header(Node.space(300, 8), 8);
         var session = UiPage.of(0).view(i -> repeat ? FormPage.of(form, r -> r.get(note) + r.get(gift))
-                .below(i < 5 ? "plus" : "different", com.ultikits.ultitools.ui.layout.Controls.toggle(title, i % 2 == 0, _ -> i.toString())).build() : builder.build()).on((i, a) -> {
+                .header(Node.text(title),10).below(i < 5 ? "plus" : "different", com.ultikits.ultitools.ui.layout.Controls.toggle(title, i % 2 == 0, _ -> i.toString())).build() : builder.build()).on((i, a) -> {
             actions.add(a);
             if (repeat && i < 5) return UiPage.next(i+1);
             return UiPage.end();

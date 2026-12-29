@@ -14,17 +14,88 @@ class PagePartsTest {
     private final TextInput note = TextInput.builder("note",title).build();
     private final Form form = Form.builder(title).input(note).input(ToggleInput.of("toggle",title,false)).build();
 
-    private String render(Layout<String> layout) {
+    private com.ultikits.ultitools.ui.dialog.panel.PanelLayout.Page compile(Layout<String> layout) {
         var fonts = LayoutFonts.INSTANCE;
         var scope = BuildScope.of(layout.theme(),288,Locale.ENGLISH,fonts,t -> Component.text("Page"));
         var drawing = Drawing.layout(layout,scope.locale(),fonts,scope.resolve());
         int rows = Math.ceilDiv(drawing.height(),9);
         var page = new LayoutRenderer(fonts,LayoutSprites.INSTANCE).compile(layout,drawing,
-                LayoutHits.of(drawing,rows,null),scope,Component.text("Leave"),m -> fail(m));
+                LayoutHits.of(drawing,rows,null),scope,Component.text("Leave"),m -> assertTrue(m.startsWith("Icon alignment"),m));
+        return page;
+    }
+
+    private String render(Layout<String> layout) {
+        var page = compile(layout);
         var json = GsonComponentSerializer.gson();
         return json.serialize(page.title()) + json.serialize(page.body())
                 + json.serialize(page.actions().getFirst().label())
                 + (page.exit()==null ? "" : json.serialize(page.exit().label()));
+    }
+
+    @Test void sharedButtonRenderersRunBeforeSpecificPageOverrides() {
+        var seen = new java.util.ArrayList<String>();
+        var theme = Theme.LIGHT.toBuilder().style(ButtonPart.BODY,(s,_) -> s.width(200).height(24))
+                .render(ButtonPart.BODY,c -> { seen.add("shared"); return c.content(); }).build();
+        var page = FormPage.of(form,r -> "save").theme(theme)
+                .render(LayoutPart.LEAVE,c -> { seen.add("leave"); return c.content(); })
+                .render(FormPart.SUBMIT,c -> { seen.add("submit"); return c.content(); }).build();
+        assertFalse(render(page).isEmpty());
+        assertEquals(4,seen.size());
+        assertEquals("shared",seen.get(seen.indexOf("submit")-1));
+        assertEquals("shared",seen.get(seen.indexOf("leave")-1));
+    }
+
+    @Test void formIconsDoNotMoveNativeFields() {
+        var icon = UiIcon.head(new java.util.UUID(0,1));
+        assertFalse(render(FormPage.of(form,r -> "save").header(Node.icon(icon,8),12).build()).isEmpty());
+        assertFalse(render(FormPage.of(form,r -> "save").render(LayoutPart.TITLE,
+                c -> Node.row(4,Node.icon(icon,8),c.content())).build()).isEmpty());
+    }
+
+    @Test void unchangedStylesPreserveWireOutput() {
+        var expected = render(FormPage.of(form,r -> "save").build());
+        for (var part : LayoutPart.values()) {
+            var page = FormPage.of(form,r -> "save").style(part,(s,_) -> s).build();
+            assertEquals(expected.length(),render(page).length(),part.name());
+            assertEquals(expected,render(page));
+        }
+        for (var part : java.util.List.of(FormPart.SUBMIT,FormPart.INPUT,FormPart.TOGGLE,FormPart.LABEL))
+            assertEquals(expected,render(FormPage.of(form,r -> "save").style(part,(s,_) -> s).build()),part.name());
+    }
+
+    @Test void plateFillUsesTheSameTilesAsThemeBackground() {
+        var a = FormPage.of(form,r -> "save").theme(Theme.LIGHT.toBuilder().background(123).build()).build();
+        var b = FormPage.of(form,r -> "save").style(LayoutPart.PLATE,(s,_) -> s.fill(123)).build();
+        assertEquals(render(a).length(),render(b).length());
+        assertEquals(render(a),render(b));
+    }
+
+    @Test void blankPlateBudget() {
+        var builder = Layout.<String>builder(title).root(Node.space(0,0));
+        int base = LayoutRenderer.bytes(compile(builder.build()).body());
+        assertEquals(base,LayoutRenderer.bytes(compile(builder.style(LayoutPart.PLATE,(s,_) -> s).build()).body()));
+        int shadow = LayoutRenderer.bytes(compile(builder.style(LayoutPart.PLATE,(s,_) -> s.shadow(true)).build()).body());
+        System.out.printf("Blank plate bytes %d, shadow %d%n",base,shadow);
+        assertTrue(shadow < 132034);
+        assertEquals(0x243651,ControlSkin.valueBackground(Theme.DARK));
+        assertEquals(123,ControlSkin.valueBackground(Theme.LIGHT.toBuilder().text(123).build()));
+    }
+
+    @Test void everyFormStyleLeavesUnrelatedSlotsAlone() {
+        var fields = Form.builder(title).input(note).input(SliderInput.builder("qty",title,1,5).build())
+                .input(ToggleInput.of("gift",title,false)).input(ChoiceInput.of("size",title,
+                        java.util.List.of(new ChoiceOption<>(1,title,null),new ChoiceOption<>(2,title,null)))).build();
+        var original = FormPage.of(fields,r -> "save").build();
+        var base = compile(original);
+        for (var part : FormPart.values()) {
+            assertEquals(render(original),render(FormPage.of(fields,r -> "save").style(part,(s,_) -> s).build()),part.name());
+            var changed = compile(FormPage.of(fields,r -> "save").style(part,(s,_) ->
+                    part == FormPart.LABEL ? s.textColor(123) : s.fill(123)).build());
+            assertEquals(base.exit(),changed.exit(),part.name());
+            assertEquals(base.title(),changed.title(),part.name());
+            if (part != FormPart.SUBMIT) assertEquals(base.actions(),changed.actions(),part.name());
+            if (part != FormPart.INPUT && part != FormPart.TRACK) assertEquals(base.body(),changed.body(),part.name());
+        }
     }
 
     @Test void panelOutput() throws Exception {
@@ -32,7 +103,7 @@ class PagePartsTest {
                 FormPage.of(form,r -> "save").build())) {
             String output = render(layout);
             String expected = layout.root() instanceof FormPage<?>
-                    ? "7077465a48a64196a9da3068dedbefeb0d6bf51cffd09102483438bbf2e61fbf"
+                    ? "5dbe85e05d776b6c6bc17c34f89668b0ace60c40df2f772932e86177ab3dac79"
                     : "c34c7522106633088343aa7773250494df1179954066bb5922d68312b8375943";
             var digest = java.security.MessageDigest.getInstance("SHA-256");
             assertEquals(expected,java.util.HexFormat.of().formatHex(digest.digest(output.getBytes(java.nio.charset.StandardCharsets.UTF_8))));

@@ -36,6 +36,9 @@ public final class LayoutRenderer {
     private final boolean animations;
     private boolean control;
     private long windowBytes;
+    private int controlCenter = 10;
+    private com.ultikits.ultitools.ui.layout.Style actionPlate;
+    private int extraRows;
 
     private final Set<Component> clipped = new LinkedHashSet<>();
 
@@ -69,7 +72,17 @@ public final class LayoutRenderer {
     }
 
     public <A> Component control(Node<A> node, BuildScope scope, List<A> actions) {
-        return control(node, scope, actions, 278, 20, actions != null);
+        var face = control(node, scope, actions, 278, 20, actions != null);
+        if (actions == null || actionPlate == null) return face;
+        // The grid has 20px buttons with a 2px gap. Anchor each slice to its own label
+        // so a long list never exceeds the font's vertical range.
+        int remaining = extraRows-actions.size();
+        var row = new LayoutRow(sprites,0,false);
+        int height = 42+22*remaining;
+        new PlatePaint(this,actionPlate,scope.theme(),height,20,remaining==0 ? 37 : 42,28,row).paint();
+        row.put(0,face,0);
+        if (remaining == 0) new PlatePaint(this,actionPlate,scope.theme(),height,37,46,28,row).paint();
+        return row.finish();
     }
 
     private <A> Component control(Node<A> node, BuildScope scope, List<A> actions, int width, int height, boolean outside) {
@@ -106,6 +119,7 @@ public final class LayoutRenderer {
         }
         var local = new LayoutRenderer(fonts,sprites,animations,images);
         local.control = true;
+        if (height == 10) local.controlCenter = 5;
         var row = new LayoutRow(sprites,0,false);
         local.rows = new LayoutRow[]{row,row,row};
         var paint = new LayoutPaint(local.rows,sprites,0,true);
@@ -153,6 +167,7 @@ public final class LayoutRenderer {
     public PanelLayout.Page compile(Layout<?> layout, Drawing<?> drawing, LayoutHits hits, BuildScope scope,
                                     Component leave, Consumer<String> warn) {
         clipped.clear();
+        actionPlate = null;
         shift = hits.shift();
         boolean form = layout.root() instanceof FormPage<?>;
         int count = rowCount(form, drawing, hits);
@@ -188,10 +203,10 @@ public final class LayoutRenderer {
         var parts = layout.parts();
         if (!parts.custom(scope.theme(),LayoutPart.LEAVE)) return leave(label,scope);
         var text = Text.literal(label);
-        var style = parts.style(scope.theme(),LayoutPart.LEAVE,layout.partState());
-        var face = parts.node(scope.withSize(108,20),LayoutPart.LEAVE,layout.partState(),style,
-                Node.align(Objects.requireNonNullElse(style.textAlign(),Node.Alignment.CENTER),Node.Alignment.CENTER,Node.<A>text(text).overflow(Node.Overflow.ELLIPSIS)));
-        return face(face,scope,108,20,LayoutPart.LEAVE);
+        var style = parts.style(scope.theme(),LayoutPart.LEAVE,layout.partState(),text);
+        var face = parts.button(scope.withSize(108,20),LayoutPart.LEAVE,layout.partState(),style,
+                Node.<A>text(text).overflow(Node.Overflow.ELLIPSIS),text);
+        return face == null ? leave(label,scope) : face(face,scope,108,20,LayoutPart.LEAVE);
     }
 
     /** A native caption has its anchor at the left edge of the slot. */
@@ -229,12 +244,12 @@ public final class LayoutRenderer {
             var event = style.build();
             for (var r : area) clicks(r.x(),r.y()+shift,r.width(),r.height(),event);
         });
-        if (!layout.contentFill()) coverFocusOutline(bottomRow,layout.theme().background());
+        if (!layout.contentFill()) coverFocusOutline(bottomRow,layout.controlTheme().background());
         else if (styled(layout)) {
             var style = layout.parts().style(layout.theme(),LayoutPart.PLATE,layout.partState());
             boolean form = layout.root() instanceof FormPage<?>;
-            int total = form ? height+38 : count*9+8;
-            int stop = form ? total-20 : total+4;
+            int total = form ? height+38+22*((FormPage<?>)layout.root()).controls().size() : count*9+8;
+            int stop = form ? height+18 : total+4;
             int split = form ? stop : Math.min(165,stop);
             new PlatePaint(this,style,layout.theme(),total,-4,split,4,rows[0]).paint();
             if (stop > split)
@@ -247,9 +262,9 @@ public final class LayoutRenderer {
         // The plate can overhang the last field by 0..8px. A 16px strip covers every rim.
         int dy = drawing.height()+8+10-16-4;
         if (layout.contentFill() && !styled(layout)) {
-            band(rows[0],-154,-153,dy,16,layout.theme().border());
-            band(rows[0],153,154,dy,16,layout.theme().border());
-            band(rows[0],-153,153,dy,16,layout.theme().background());
+            band(rows[0],-154,-153,dy,16,layout.controlTheme().border());
+            band(rows[0],153,154,dy,16,layout.controlTheme().border());
+            band(rows[0],-153,153,dy,16,layout.controlTheme().background());
         }
         var root = (FormPage<?>)layout.root();
         int index = 0;
@@ -282,7 +297,7 @@ public final class LayoutRenderer {
         for (var row : rows) bytes += row.account(totals,sizes);
         if (bytes > 160 * 1024) {
             String largest = Collections.max(totals.entrySet(),Map.Entry.comparingByValue()).getKey();
-            String detail = "Layout size " + bytes + " bytes, largest category " + largest;
+            String detail = "Layout size " + bytes + " bytes, largest category " + largest + " (" + totals.get(largest) + " bytes), " + totals;
             if (bytes > 262144) throw new Failure("size",detail);
             warn.accept(detail + ". Above 256 KiB the page falls back to a plain dialog.");
         }
@@ -303,7 +318,7 @@ public final class LayoutRenderer {
             if (half==55) {
                 // The count mask paints the first four rows when it overlaps this box.
                 boolean overlap = ControlSkin.countOverlapsValue(root,index);
-                band(row,78,134,r.y()+(overlap ? 8 : 6),16,ControlSkin.VALUE_BACKGROUND);
+                band(row,78,134,r.y()+(overlap ? 8 : 6),16,ControlSkin.valueBackground(theme));
             }
         } else return;
         int end = r.y()+4+r.height();
@@ -317,12 +332,15 @@ public final class LayoutRenderer {
         var row = new LayoutRow(sprites,0,false);
         var theme = scope.theme();
         int fill = layout.controlTheme().background();
-        int edge = theme.border();
-        boolean standard = layout.contentFill() && !styled(layout);
+        int edge = layout.controlTheme().border();
+        extraRows = root.controls().size();
+        boolean standard = layout.contentFill() && extraRows == 0 && !styled(layout);
         if (layout.contentFill() && !standard) {
             var style = layout.parts().style(theme,LayoutPart.PLATE,layout.partState());
-            int total = height+38;
-            new PlatePaint(this,style,theme,total,total-20,total+4,total-14,row).paint();
+            int end = height+38;
+            int total = end+22*extraRows;
+            if (extraRows > 0) actionPlate = style;
+            new PlatePaint(this,style,theme,total,end-20,end-5,end-14,row).paint();
         }
         if (standard) submitSides(row,edge,fill);
         Node<?> custom = root.face(scope.withSize(108,15),-1,FormPart.SUBMIT,-1,
@@ -337,8 +355,11 @@ public final class LayoutRenderer {
         } else {
             var tile = sprites.tile("leave/0",0);
             row.paint(-2*tile.width(),tile,TextColor.color(theme.accent()));
-            // Restore the native rim only for the default face.
-            band(row,-54,54,8,1,0x000000);
+        }
+        if (layout.contentFill() && !standard) {
+            int end = height+38;
+            var style = layout.parts().style(theme,LayoutPart.PLATE,layout.partState());
+            new PlatePaint(this,style,theme,end+22*extraRows,end-5,extraRows==0 ? end+4 : end,end-14,row).paint();
         }
         if (standard) {
             band(row,-150,150,9,4,fill);
@@ -386,7 +407,10 @@ public final class LayoutRenderer {
     }
 
     private boolean styled(Layout<?> layout) {
-        return layout.parts().custom(layout.theme(),LayoutPart.PLATE);
+        if (!layout.parts().custom(layout.theme(),LayoutPart.PLATE)) return false;
+        var s = layout.parts().style(layout.theme(),LayoutPart.PLATE,layout.partState());
+        return s.shadow() || s.borderWidth()!=1 || s.topLeftRadius()!=7 || s.topRightRadius()!=7
+                || s.bottomLeftRadius()!=7 || s.bottomRightRadius()!=7;
     }
 
     void plate(LayoutRow row, Layout<?> layout, int count) {
@@ -398,11 +422,11 @@ public final class LayoutRenderer {
         int half = panel ? 154 : 150;
         int[] offsets = {-half,half-plate.width()};
         for (int x : offsets)
-            row.put(x*4,glyph(plate).color(TextColor.color(layout.theme().background())),plate.advance4());
+            row.put(x*4,glyph(plate).color(TextColor.color(layout.controlTheme().background())),plate.advance4());
         if (panel) {
             for (int x : offsets) {
                 var edge = sprites.tile((x == -half ? "left/" : "right/")+count,0);
-                row.put(x*4,glyph(edge).color(TextColor.color(layout.theme().border())),edge.advance4());
+                row.put(x*4,glyph(edge).color(TextColor.color(layout.controlTheme().border())),edge.advance4());
             }
         }
     }
@@ -423,7 +447,7 @@ public final class LayoutRenderer {
             case Line line -> {
                 int center = shift+line.y()+line.size().pixels()/2;
                 var row = rows[center/9];
-                int dy = control ? Math.clamp(center-10,-4,4) : center%9-4;
+                int dy = control ? Math.clamp(center-controlCenter,-4,4) : center%9-4;
                 var ink = fonts.inkBounds(line,bounds.width(),control ? 6 : center/9*9,dy);
                 paint.foreground(ink,center/9,() -> {
                     row.kind = "Line";

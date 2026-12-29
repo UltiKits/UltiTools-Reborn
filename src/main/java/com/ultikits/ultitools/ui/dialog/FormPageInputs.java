@@ -2,7 +2,7 @@ package com.ultikits.ultitools.ui.dialog;
 
 import com.ultikits.ultitools.ui.Layout;
 import com.ultikits.ultitools.text.Text;
-import com.ultikits.ultitools.text.MessageKey;
+import com.ultikits.ultitools.ui.layout.PartComponent;
 import com.ultikits.ultitools.ui.layout.FormPart;
 import com.ultikits.ultitools.ui.layout.Node;
 import com.ultikits.ultitools.ui.layout.BuildScope;
@@ -86,7 +86,7 @@ final class FormPageInputs {
             return new DialogModel.Text(text.key(),skin.finish().append(label),text.initial(),text.maxLength(),text.maxLines(),width);
         }
         if (field instanceof DialogModel.Range range) {
-            if (wideSlider) return new DialogModel.Range(range.key(),Component.space().append(label),
+            if (wideSlider) return new DialogModel.Range(range.key(),Component.text("  ").append(label),
                     range.start(),range.end(),range.step(),range.initial(),width);
             // Vanilla centers value + label. A negative advance centers the value at +106.
             var skin = new ControlSkin(theme);
@@ -110,6 +110,18 @@ final class FormPageInputs {
             var part = field instanceof DialogModel.Text ? FormPart.INPUT : FormPart.TRACK;
             var decorated = root.face(scope.withSize(slot,10),index,part,-1,Objects.requireNonNullElse(replacement,original));
             if (decorated != null) replacement = decorated;
+        }
+        // Let vanilla center the value and caption together. A full-width drawn slot
+        // shifts the value under the thumb and would paint bold text in two passes.
+        if (wideSlider && replacement instanceof Node.Box<A> box && box.child() == original) {
+            var style = box.style();
+            var type = com.ultikits.ultitools.ui.layout.Style.builder().textColor(style.textColor()).bold(style.bold());
+            if (style.equals(type.build())) {
+                var text = scope.resolve().apply(name);
+                if (style.textColor() != null) text = text.color(TextColor.color(style.textColor()));
+                if (style.bold() != null) text = text.decoration(TextDecoration.BOLD,style.bold());
+                replacement = Node.text(Text.literal(text));
+            }
         }
         return captionBody(scope,renderer,hints,wideSlider,slot,name,replacement);
     }
@@ -147,17 +159,26 @@ final class FormPageInputs {
             skin.face();
             var part = field instanceof DialogModel.Toggle ? FormPart.TOGGLE : FormPart.CHOICE;
             var display = PaperDialogPresenter.label(option.display(),option.detail());
-            Text text = part == FormPart.TOGGLE ? Text.of(option.id().equals("true")
-                    ? MessageKey.of("ultitools", "ui.toggle_on")
-                    : MessageKey.of("ultitools", "ui.toggle_off")) : Text.literal(display);
-            var face = root.face(scope.withSize(WIDTH,20),index,part,result.size(),
-                    Node.row(4,caption.content(),Node.flexible(Node.<A>text(text).overflow(Node.Overflow.ELLIPSIS))));
-            if (face != null) {
+            var graphic = graphic(caption.content(),part,option.id().equals("true"),display,theme);
+            var face = root.face(scope.withSize(WIDTH,20),index,part,result.size(),graphic);
+            var label = caption.display();
+            int advance = caption.advance();
+            if (face instanceof Node.Box<A> box && box.child() == graphic) {
+                var style = box.style();
+                var frame = Node.<A>box(style,Node.space(0,0));
+                if (!style.equals(com.ultikits.ultitools.ui.layout.Style.builder().width(WIDTH).height(20).build()))
+                    skin.text(0,renderer.option(frame,scope,part),0);
+                var type = PartComponent.inherit(com.ultikits.ultitools.ui.layout.Style.builder(),style).build();
+                if (!type.equals(com.ultikits.ultitools.ui.layout.Style.builder().build())) {
+                    label = renderer.caption(Node.box(type,caption.content()),scope,root.captionWidth(index));
+                    advance = 0;
+                }
+            } else if (face != null) {
                 var content = renderer.option(face,scope,part);
                 result.add(new DialogModel.Option(option.id(),skin.finish().append(content),option.initial()));
                 continue;
             }
-            skin.text(-130,caption.display(),caption.advance());
+            skin.text(-130,label,advance);
             if (field instanceof DialogModel.Toggle) skin.toggle(option.id().equals("true"));
             else {
                 var color = TextColor.color(theme.accent());
@@ -171,12 +192,34 @@ final class FormPageInputs {
         return new DialogModel.Single(field.key(),caption.display(),result);
     }
 
+    private static <A> Node<A> graphic(Node<A> label, FormPart part, boolean on, Component display, Theme theme) {
+        var layers = new ArrayList<Node.At<A>>();
+        layers.add(Node.at(9,6,label));
+        if (part == FormPart.TOGGLE) {
+            var rail = com.ultikits.ultitools.ui.layout.Style.builder().width(34).height(14).radius(7)
+                    .fill(on ? theme.accent() : theme.muted()).build();
+            var knob = com.ultikits.ultitools.ui.layout.Style.builder().width(10).height(10).radius(5)
+                    .fill(theme.surface()).build();
+            layers.add(Node.at(234,3,Node.box(rail,Node.space(0,0))));
+            layers.add(Node.at(on ? 256 : 236,5,Node.box(knob,Node.space(0,0))));
+        } else {
+            layers.add(Node.at(165,6,Node.text(Text.plain("<"))));
+            layers.add(Node.at(263,6,Node.text(Text.plain(">"))));
+            var value = Node.<A>text(Text.literal(display)).overflow(Node.Overflow.ELLIPSIS);
+            layers.add(Node.at(179,6,Node.box(com.ultikits.ultitools.ui.layout.Style.builder().width(76)
+                    .textAlign(Node.Alignment.CENTER).build(),value)));
+        }
+        return Node.stack(WIDTH,20,layers);
+    }
+
     // Include native content that is absent from the canvas renderer's message budget.
     private static void checkSize(List<DialogModel.Input> inputs, PanelLayout.Page page,
                                   List<DialogModel.Button> buttons, DialogModel.Button leave) {
         long size = bytes(page.title()) + bytes(page.body()) + buttons.stream().mapToLong(b -> bytes(b.label())).sum() + bytes(leave.label());
+        long faces = size;
         if (leave.tooltip() != null) size += bytes(leave.tooltip());
         for (var button : buttons) if (button.tooltip() != null) size += bytes(button.tooltip());
+        long tips = size - faces;
         for (var field : inputs) {
             size += bytes(field.label());
             if (field instanceof DialogModel.Text text) size += bytes(Component.text(text.initial()));
@@ -185,7 +228,9 @@ final class FormPageInputs {
                     size += bytes(PaperDialogPresenter.label(option.display(), option.detail()));
             }
         }
-        if (size > 262144) throw new IllegalArgumentException("Form page exceeds 256 KiB");
+        if (size > 262144) throw new IllegalArgumentException("Form page exceeds 256 KiB: body=" + bytes(page.body())
+                + ", title and buttons=" + (faces-bytes(page.body())) + ", tooltips=" + tips
+                + ", fields=" + (size-faces-tips) + " bytes");
     }
 
     private static long bytes(Component component) {

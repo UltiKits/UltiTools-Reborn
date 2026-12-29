@@ -26,9 +26,10 @@ public record LayoutHits(Map<Hit,List<Rect>> regions, Map<String,Integer> action
         var hits = drawing.commands().stream().filter(Hit.class::isInstance).map(Hit.class::cast).toList();
         var counts = new HashMap<String,Integer>();
         var regions = visible(drawing,hits,counts);
-        int shift = alignment(drawing,regions);
+        boolean form = drawing.commands().stream().anyMatch(DrawCommand.NativeControl.class::isInstance);
+        int shift = form ? 0 : alignment(drawing,regions);
         int rows = Math.max(2,Math.max(minimumRows,Math.ceilDiv(drawing.height()+shift,9)));
-        shift = fitTopSprites(drawing,sprites,shift,rows);
+        if (!form) shift = fitTopSprites(drawing,sprites,shift,rows);
         var actions = new HashMap<String,Integer>();
         var tokens = new HashMap<Integer,String>();
         var positions = new HashMap<String,List<Rect>>();

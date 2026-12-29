@@ -2,6 +2,7 @@ package com.ultikits.ultitools.ui.layout;
 
 import com.ultikits.ultitools.ui.layout.PartComponent.RenderContext;
 import java.util.*;
+import com.ultikits.ultitools.text.Text;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import lombok.EqualsAndHashCode;
@@ -44,10 +45,13 @@ public final class PageParts<A, P extends Enum<P> & Part<S>, S> {
 
     /** Attribute inherited callbacks to their part without changing exceptions on explicit layouts. */
     public static Theme simpleFormTheme(Theme theme) {
-        if (!theme.styles(FormPart.class) && !theme.styles(LayoutPart.class)) return theme;
+        if (!theme.styles(FormPart.class) && !theme.styles(LayoutPart.class)
+                && !theme.styles(ButtonPart.class) && !theme.styles(TogglePart.class)) return theme;
         var copy = theme.toBuilder();
         for (var part : FormPart.values()) guard(theme,copy,part);
         for (var part : LayoutPart.values()) guard(theme,copy,part);
+        for (var part : ButtonPart.values()) guard(theme,copy,part);
+        for (var part : TogglePart.values()) guard(theme,copy,part);
         return copy.build();
     }
 
@@ -87,12 +91,22 @@ public final class PageParts<A, P extends Enum<P> & Part<S>, S> {
     }
 
     public Style style(Theme theme, P part, S state) {
+        return style(theme,part,state,Text.plain("Leave"));
+    }
+
+    private static ControlState buttonState(Text text) {
+        return ControlState.builder(text).enabled(true).clickable(true).build();
+    }
+
+    public Style style(Theme theme, P part, S state, Text label) {
         var defaults = Style.builder();
         Enum<?> key = part;
         if (key == LayoutPart.PLATE) defaults.fill(theme.background()).border(theme.border()).radius(7);
-        if (key == LayoutPart.LEAVE || key == FormPart.SUBMIT)
-            defaults.width(108).height(key == LayoutPart.LEAVE ? 20 : 15).fill(theme.accent())
-                    .textColor(theme.surface()).bold(true).radius(4).border(theme.border()).textAlign(Node.Alignment.CENTER);
+        if (button(key)) {
+            defaults = buttonDefaults(theme);
+            defaults = theme.partStyle(ButtonPart.BODY,defaults,buttonState(label))
+                    .width(108).height(key == LayoutPart.LEAVE ? 20 : 15);
+        }
         if (key == FormPart.TOGGLE || key == FormPart.CHOICE) defaults.width(278).height(20);
         return style(theme,part,state,defaults);
     }
@@ -100,6 +114,34 @@ public final class PageParts<A, P extends Enum<P> & Part<S>, S> {
     /** Use the native slot's dimensions and palette as the starting point. */
     public Style style(Theme theme, P part, S state, Style.Builder defaults) {
         return apply(part,state,theme.partStyle(part,defaults,state));
+    }
+
+    private static Style.Builder buttonDefaults(Theme theme) {
+        return Style.builder().fill(theme.accent()).textColor(theme.surface()).bold(true)
+                .radius(4).border(theme.border()).textAlign(Node.Alignment.CENTER);
+    }
+
+    private static boolean button(Enum<?> key) {
+        return key == LayoutPart.LEAVE || key == FormPart.SUBMIT;
+    }
+
+    public Node<A> button(BuildScope scope, P part, S state, Style style, Node<A> content, Text name) {
+        var theme = scope.theme();
+        var original = content;
+        var control = buttonState(name);
+        if (theme.has(ButtonPart.LABEL)) {
+            var type = theme.partStyle(ButtonPart.LABEL,Style.builder(),control).build();
+            var label = type.equals(EMPTY) ? content : Node.box(type,content);
+            content = theme.replace(ButtonPart.LABEL,new RenderContext<>(scope,control,label));
+        }
+        var aligned = Node.align(Objects.requireNonNullElse(style.textAlign(),Node.Alignment.CENTER),
+                Node.Alignment.CENTER,content);
+        var box = Node.box(style,aligned);
+        var body = theme.replace(ButtonPart.BODY,new RenderContext<>(scope,control,box));
+        var result = node(scope,part,state,EMPTY,body);
+        if (content == original && result == box && style.equals(buttonDefaults(theme)
+                .width(108).height((Enum<?>)part == LayoutPart.LEAVE ? 20 : 15).build())) return null;
+        return result;
     }
 
     public Node<A> node(BuildScope scope, P part, S state, Style style, Node<A> content) {
@@ -110,11 +152,13 @@ public final class PageParts<A, P extends Enum<P> & Part<S>, S> {
         return result instanceof Node.Label<A> label ? label.overflow(Node.Overflow.ELLIPSIS) : result;
     }
 
-    public boolean custom(Theme theme, P part) { return has(part) || theme.has(part); }
+    public boolean custom(Theme theme, P part) { return has(part) || theme.has(part)
+            || button(part) && theme.styles(ButtonPart.class)
+            || (Enum<?>)part == FormPart.TOGGLE && theme.styles(TogglePart.class); }
 
     static void require(Enum<?> part, Style actual, Style.Builder supported, String options) {
         if (!actual.equals(supported.build()))
-            throw new IllegalArgumentException(part+" has a fixed native slot. Use only "+options+". Received "+actual);
+            throw new IllegalArgumentException(part+" has a fixed framework slot. Use only "+options+". Received "+actual);
     }
 
     public static void slot(Enum<?> part, Style s, int width, int height) {

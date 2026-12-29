@@ -90,7 +90,7 @@ public final class Layout<A> implements UiIntent<A> {
         if (!noTitle) PageParts.slot(LayoutPart.TITLE,parts.style(theme(),LayoutPart.TITLE,partState()),288,10);
         PageParts.slot(LayoutPart.LEAVE,parts.style(theme(),LayoutPart.LEAVE,partState()),108,20);
         if (root instanceof FormPage<?> && footer != null)
-            throw new IllegalArgumentException("FormPage footer would precede native fields. Use below(key, button) or header");
+            throw new IllegalArgumentException("This version of FormPage has no footer. Use below(key, button)");
         if (noTitle && parts.has(LayoutPart.TITLE))
             throw new IllegalArgumentException("noTitle hides TITLE. Remove the title customization");
         if (!contentFill && parts.has(LayoutPart.PLATE))
@@ -103,8 +103,9 @@ public final class Layout<A> implements UiIntent<A> {
     public Theme controlTheme() {
         Theme resolved = theme();
         if (!contentFill || !parts.custom(resolved,LayoutPart.PLATE)) return resolved;
-        Integer fill = parts.style(resolved,LayoutPart.PLATE,partState()).fill();
-        return fill == null ? resolved : resolved.toBuilder().background(fill).build();
+        var plate = parts.style(resolved,LayoutPart.PLATE,partState());
+        return resolved.toBuilder().background(Objects.requireNonNullElse(plate.fill(),resolved.background()))
+                .border(Objects.requireNonNullElse(plate.border(),resolved.border())).build();
     }
 
     /** @since 7.15.0 */

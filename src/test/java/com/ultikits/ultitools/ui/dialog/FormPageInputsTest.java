@@ -22,6 +22,16 @@ import static org.junit.jupiter.api.Assertions.*;
 class FormPageInputsTest {
     private final PlainTextComponentSerializer plain = PlainTextComponentSerializer.plainText();
 
+    @Test void toggleUsesSharedThemePartsForBothOptions() {
+        var seen = new java.util.HashSet<Boolean>();
+        var theme = Theme.DARK.toBuilder().style(TogglePart.TRACK,(s,state) -> {
+            seen.add(state.on());
+            return s.fill(123);
+        }).build();
+        assertNotNull(packed(Component.text("Name"), theme));
+        assertEquals(java.util.Set.of(false,true),seen);
+    }
+
     private DialogModel packed(Component label) { return packed(label,Theme.DARK); }
 
     private DialogModel packed(Component label, Theme theme) {
@@ -45,7 +55,7 @@ class FormPageInputsTest {
     void panelWidthsFacesAndStyledCaptionReachTheNativeDialog(int lines) {
         var title = Text.plain("Title");
         var note = TextInput.builder("note",title).maxLines(lines).build();
-        var qty = SliderInput.builder("qty",title,1,10).build();
+        var qty = SliderInput.builder("qty",Text.plain("Quantity"),1,10).build();
         var form = Form.builder(title).input(qty).input(note).build();
         var label = Component.text("Label",NamedTextColor.RED,TextDecoration.BOLD);
         var submit = new DialogModel.Button(label,null,new ButtonRole.Submit());
@@ -59,6 +69,7 @@ class FormPageInputsTest {
         assertThrows(IllegalArgumentException.class,() -> FormPage.of(form,r -> r).style(qty,FormPart.TRACK,(s,_) -> s.width(194)).build());
         for (int w : List.of(106,194,282)) for (int slider : List.of(110,178,266)) {
             var layout = FormPage.of(form,r -> 1).style(note,FormPart.INPUT,(s,_) -> s.width(w))
+                    .style(qty,FormPart.LABEL,(s,_) -> s.bold(true).textColor(0xffce70))
                     .style(qty,FormPart.TRACK,(s,_) -> s.width(slider)).render(note,FormPart.LABEL,_ -> Node.text(Text.literal(label)))
                     .render(FormPart.SUBMIT,_ -> Node.text(Text.plain("Go"))).render(LayoutPart.LEAVE,_ -> Node.text(Text.plain("Back"))).build();
             var drawing = com.ultikits.ultitools.ui.layout.Drawing.layout(layout,scope.locale(),LayoutFonts.INSTANCE,scope.resolve());
@@ -69,6 +80,7 @@ class FormPageInputsTest {
             assertTrue(plain.serialize(result.buttons().getFirst().label()).contains("Go"));
             assertTrue(plain.serialize(result.exit().label()).contains("Back"));
             assertEquals(slider,((DialogModel.Range)result.inputs().getFirst()).panelWidth());
+            if (slider > 110) assertEquals("  Quantity",plain.serialize(result.inputs().getFirst().label()));
             var field = (DialogModel.Text)result.inputs().getLast();
             assertEquals(w,field.panelWidth());
             var run = field.label().children().getLast().children().getFirst();
@@ -133,6 +145,19 @@ class FormPageInputsTest {
         var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,LayoutSprites.INSTANCE,false);
         var scope = BuildScope.of(Theme.LIGHT,288,java.util.Locale.ENGLISH,LayoutFonts.INSTANCE,
                 _ -> label);
+        for (var mode : Layout.Appearance.values()) {
+            var form = Form.builder(title).input(line).input(qty).input(gift).input(choice).build();
+            var pageLayout = FormPage.of(form,r -> 1).appearance(mode)
+                    .style(LayoutPart.PLATE,(s,_) -> s.radius(4).borderWidth(2).shadow(true))
+                    .below("add",Controls.button(title,2)).below("more",Controls.button(title,3)).build();
+            var drawing = Drawing.layout(pageLayout,scope.locale(),LayoutFonts.INSTANCE,scope.resolve());
+            var page = renderer.compile(pageLayout,drawing,
+                    com.ultikits.ultitools.ui.dialog.layout.LayoutHits.of(drawing,17,null),scope,label,_ -> {});
+            var result = FormPageInputs.packed(new DialogMapper(messages).map(form,viewer,true),page,
+                    new DialogModel.Button(label,null,new ButtonRole.Cancel()),Theme.LIGHT,
+                    (FormPage<Integer>)pageLayout.root(),scope,renderer,new java.util.ArrayList<>());
+            assertEquals(3,result.buttons().size());
+        }
         record Case(String font, FormInput<?>... fields) {}
         for (var test : List.of(new Case("38_48",memo,post), new Case("56_66",post,memo),
                 new Case("38_78",memo,qty,line),new Case("38_54",line,memo,gift),
@@ -195,6 +220,19 @@ class FormPageInputsTest {
             assertTrue(choice.options().getLast().initial());
             assertTrue(plain.serialize(choice.options().getLast().display()).contains("size2"));
         }
+    }
+
+    @Test void optionStylingKeepsTheSwitchAndCaptionBaseline() {
+        var label = Component.text("Name");
+        var base = packed(label);
+        var theme = Theme.DARK.toBuilder().style(FormPart.TOGGLE,(s,_) -> s).build();
+        assertEquals(base,packed(label,theme));
+        var color = Theme.DARK.toBuilder().style(FormPart.LABEL,(s,_) -> s.textColor(123))
+                .style(FormPart.TOGGLE,(s,_) -> s.border(456)).build();
+        var result = (DialogModel.Single)packed(label,color).inputs().getFirst();
+        var json = net.kyori.adventure.text.serializer.gson.GsonComponentSerializer.gson();
+        assertTrue(json.serialize(result.options().getFirst().display()).contains("u2c60"));
+        assertFalse(json.serialize(result.label()).contains("t5_-4"));
     }
 
     @Test void captionsContrastWithTheirBackgroundAndRespectExplicitColors() {

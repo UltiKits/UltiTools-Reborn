@@ -13,7 +13,9 @@ import org.jetbrains.annotations.ApiStatus;
 @ApiStatus.Internal
 public final class ControlSkin {
     private static final String FONT = LayoutSprites.BASE + "fc";
-    static final int VALUE_BACKGROUND = 0x243651;
+    static int valueBackground(Theme theme) {
+        return theme.text() == Theme.DARK.text() ? 0x243651 : theme.text();
+    }
     private final LayoutRow row = new LayoutRow(LayoutSprites.INSTANCE, 0, false);
     private final Theme theme;
 
@@ -135,7 +137,7 @@ public final class ControlSkin {
             // the whole top of the separate value box, even for partial overlap.
             if (countOverlapsValue(page,index+1))
                 for (int x=center+78; x<center+134; x+=strip)
-                    mask(65,delta,Math.min(x,center+134-strip),strip,VALUE_BACKGROUND,height);
+                    mask(65,delta,Math.min(x,center+134-strip),strip,valueBackground(theme),height);
         }
     }
 

@@ -27,20 +27,27 @@ final class PlatePaint {
     }
 
     void paint() {
-        if (style.shadow()) layer(style.shadowOffsetX(),style.shadowOffsetY(),0,style.shadowColor());
+        if (style.shadow()) layer(style.shadowOffsetX(),style.shadowOffsetY(),0,style.shadowColor(),0);
         int border = Math.min(style.borderWidth(),height/2);
-        if (border > 0) layer(0,0,0,Objects.requireNonNullElse(style.border(),theme.border()));
-        layer(0,0,border,Objects.requireNonNullElse(style.fill(),theme.background()));
+        if (border > 0) layer(0,0,0,Objects.requireNonNullElse(style.border(),theme.border()),border);
+        layer(0,0,border,Objects.requireNonNullElse(style.fill(),theme.background()),-1);
     }
 
-    private void layer(int dx, int dy, int inset, int color) {
+    private void layer(int dx, int dy, int inset, int color, int cover) {
         int end = Math.min(stop,height-inset+dy);
         for (int y=Math.max(start,inset+dy); y<end;) {
             int left = left(y-dy,inset)+dx;
             int right = right(y-dy,inset)+dx;
             int next = y+1;
-            while (next<end && left==left(next-dy,inset)+dx && right==right(next-dy,inset)+dx) next++;
-            strip(Math.max(-155,left),Math.min(155,right),y-origin,next-origin,color);
+            while (next<end && next!=Math.max(7,cover) && next!=height-Math.max(7,cover) && left==left(next-dy,inset)+dx && right==right(next-dy,inset)+dx) next++;
+            // The next opaque layer covers the middle. Only paint the exposed sides.
+            int cut = Math.max(7,cover);
+            if (cover >= 0 && y >= cut && next <= height-cut) {
+                strip(Math.max(-155,left),-154+cover,y-origin,next-origin,color);
+                strip(154-cover,Math.min(155,right),y-origin,next-origin,color);
+            } else {
+                strip(Math.max(-155,left),Math.min(155,right),y-origin,next-origin,color);
+            }
             y = next;
         }
     }

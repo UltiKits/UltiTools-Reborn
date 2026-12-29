@@ -1060,8 +1060,8 @@ color to make the line less noticeable.
 Both form appearances support background images and transparent gaps. Native controls,
 including the masks around their corners, remain opaque. A nonzero fade requires a plate.
 Forms reject a nonzero fade because the overlay item is drawn before native fields and cannot cover them.
-Vanilla places all body content before inputs. Use `header` for instructions and
-`below` for actions after Submit. A form footer fails at build time.
+This version of FormPage has no footer. Use `header` for instructions and
+`below(key, button)` for actions after Submit.
 
 As of 7.15.0, module authors and connected external plugins can use experimental
 `Shape` builders for layout decorations and `BuildScope.prefix` for styled text.
@@ -1093,7 +1093,13 @@ Use `noTitle()` to reclaim those pixels. Style or replace `LayoutPart.TITLE` and
 `LayoutPart.LEAVE` on the builder or theme. The plate width is fixed by the framework.
 `LayoutPart.PLATE` accepts fill, border, borderWidth, radii of 0 to 7 pixels (to cover the focus outline) and shadow. Oversized
 components report their path and the required and available space. Colors use 0xRRGGBB.
-Labels retain color and bold, ignore other formatting and show truncated lines on hover.
+The default 7-pixel corners and 1-pixel border use the same tiles for a PLATE fill
+as for Theme.background. Custom geometry and shadows cost more. In a blank panel
+with a title, serialized body size rose from 2,000 to 106,827 bytes with shadow enabled.
+The 256 KiB limit includes buttons, tooltips and fields. The error lists their costs.
+Drawn labels retain color and bold and show truncated lines on hover. Pages and forms
+use native presentation for italic, underlined or struck-through text to preserve its meaning.
+This version does not expose arbitrary opacity or replacement of the whole plate.
 In custom components use `Style.builder().width(scope.defaultWidth())`. An unweighted
 row child gets zero for automatic sizing, even through a column or automatic box.
 A grid cell, horizontal fill or fixed-width box assigns a new width. Use
@@ -1264,36 +1270,51 @@ operation running. Deduplicate charges by business ID across retries and reopene
 Before the first page appears, world changes, respawns and inventory opens leave the queued
 request intact, as for single dialogs. Once shown, the framework discards late results
 after exit, death, world change, respawn, disconnect, inventory open,
-framework replacement, timeout or owner unload. As with single dialogs, it cannot observe another
+framework replacement, timeout or owner unload. As with single dialogs, the framework does not track another
 plugin calling `Player.showDialog` directly. A late result may cover that dialog and a timeout
 may dismiss it.
 
 As of 7.15.0, module authors and external plugin developers can opt into experimental
 `FormPage` for one column of text, toggles, sliders and single choices. The header and
-validation message share space with the inputs. A page holds up to three labeled single-line fields.
+validation message share space with the inputs. The framework canvas fits three labeled single-line fields without introductory content or rules.
 Both appearances accept multiline text at widths 106, 194 and 282. A limit of 2–3 lines
 uses a 38-pixel box and a higher limit uses 56 pixels. Existing text gets extra wrapping space and
 excess explicit line breaks prompt correction. Scroll manually if the fourth or sixth
 visual line is partly clipped. Without the controls pack, the panel keeps light text on a dark field.
-Construction reports the first field that exceeds the height limit. Without a
+The framework presets the panel width, the 108-pixel Submit and Leave widths and
+three widths each for text fields and sliders. Widened sliders still use white value text
+even with the controls pack. This version does not recolor it.
+On canvas overflow the framework warns once with the first overflowing field and available space. Without a
 compatible pack or when rendering exceeds the layout limits, the original form opens
-unless a fallback was supplied for the initial display. If a retry cannot be drawn, the original
+unless a fallback was supplied for first display or a button redraw. If a retry cannot be drawn, the original
 form retains the submitted values and validation error. Hover Leave for shortened labels.
 Only Submit validates the form. Each single-action panel button added with `below(key, node)`
-returns current edits. Reuse the same `Form` instance across redraws and keep button keys and positions stable. Build a new form for each record, even with shared fields. Click the field
+retains edits for redraw. Use `below(key, node, response -> action)` to read them directly
+in either presentation. The response and its values are non-null, including potentially empty text.
+The mapper must return a non-null action. Missing or malformed fields do not invoke it.
+Reuse the same `Form` instance across redraws and keep button keys and positions stable. Build a new form for each record, even with shared fields. Click the field
 again to type. Long text scrolls to the end and edits made after the click may be lost. Header navigation
-requires `allowDiscardOnNavigation()` because it loses unsaved edits. Use the original
-`Form` for instructions needed without the pack. Existing forms and server settings need no changes.
+requires `allowDiscardOnNavigation()` because it loses unsaved edits. Both presentations include header text, status, summary and body. Existing forms and server settings need no changes.
 
 Submit sits inside the plate below the fields. Leave stays in the footer and
 Escape leaves without submitting. Without a
 header or rules, allow 56 pixels plus 43 per text field and 30 per slider, choice or toggle.
 Three text fields (185 pixels) or four toggles (176 pixels) scroll in a 174-pixel viewport.
-Each extra button below Submit adds another 30 pixels. Plain forms omit these buttons.
+A single-line text field, slider, toggle and choice need 189 pixels. Scroll 15 pixels to see
+the whole Submit button at a logical screen height of 240. Validation reopens the dialog
+at the top. The vanilla protocol carries no scroll position.
+Each extra button below Submit adds 22 pixels including the two-pixel gap.
+The plate ends after the last button. Keep important content out of the bottom five
+pixels of its 278 by 20 slot, used for padding and border. These buttons also return edits in native forms.
+Submit, Leave and additional buttons inherit `ButtonPart` before slot sizing.
+Switches inherit `TogglePart`. More specific page and field overrides take precedence.
 
 Use `style(part, callback)` and `render(part, callback)` on the form builder or theme.
 Pass the field as the first argument on the builder to override a single field.
 INPUT and TRACK renderers decorate the caption while native editing and dragging remain active.
+TRACK accepts fill and width (110, 178 or 266). Only the 110-pixel track has a separate value
+box. Its background follows theme text color except for the original dark theme palette.
+Style TOGGLE and CHOICE to keep their switch and arrows. Replace their content to draw a custom face.
 Use page-wide INPUT textColor and THUMB fill for shader colors.
 The visible `FormPart.SUBMIT` slot is 108 by 15
 pixels. A taller face fails layout. The `LayoutPart.LEAVE` slot is 108 by 20 pixels with

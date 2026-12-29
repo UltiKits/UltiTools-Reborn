@@ -447,6 +447,46 @@ class LayoutRasterTest {
         assertEquals(144,line.x()+LayoutFonts.INSTANCE.width("X",FontSize.BODY,false)/2,1);
     }
 
+    @Test void oneLineCannotCarryTheUnchangedPlate() {
+        var row = new LayoutRow(sprites,136,false);
+        new LayoutRenderer(LayoutFonts.INSTANCE,sprites).plate(row,layout,17);
+        row.finish();
+        assertThrows(LayoutRenderer.Failure.class,() -> LayoutRow.verify(row));
+        var second = new LayoutRow(sprites,146,false);
+        second.finish();
+        assertDoesNotThrow(() -> LayoutRow.verify(row,second));
+    }
+
+    @Test void letterPlateEndsAfterTheFinalAction() {
+        for (int lines : List.of(1,3,4,6)) for (var mode : Layout.Appearance.values()) {
+            for (int extra=0;extra<=2;extra++) {
+                var form = Form.builder(layout.title()).input(TextInput.builder("note",layout.title()).maxLines(lines).build())
+                        .input(ToggleInput.of("gift",layout.title(),false)).build();
+                var builder = FormPage.of(form,_ -> 1).appearance(mode).style(LayoutPart.PLATE,
+                        (s,_) -> s.fill(INK).border(EDGE).radius(4).borderWidth(2).shadow(true));
+                for (int i=0;i<extra;i++) builder.below("add"+i,Controls.button(layout.title(),2));
+                var model = builder.build();
+                var drawing = Drawing.layout(model,scope.locale(),scope.measure(),scope.resolve());
+                var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,sprites);
+                var page = renderer.compile(model,drawing,LayoutHits.of(drawing,2,null),scope,Component.text("Leave"),s -> fail(s));
+                var pixels = new BufferedImage(320,280,BufferedImage.TYPE_INT_RGB);
+                int top = 26+10+13+(lines==1 ? 20 : lines==3 ? 38 : 56)+30+10;
+                assertEquals(top,drawing.height()+18);
+                paintSubmit(pixels,page.actions().getFirst().label(),top);
+                var actions = new ArrayList<Integer>();
+                for (var node : ((FormPage<Integer>)model.root()).controls().values()) {
+                    var button = renderer.control(node,scope,actions);
+                    paintSubmit(pixels,button,top+22*actions.size());
+                }
+                int end = top+20+22*extra;
+                for (int y=top;y<end-4;y++) assertEquals(EDGE,pixels.getRGB(6,y+6)&0xffffff,"y="+y);
+                assertEquals(INK,pixels.getRGB(160,end+2)&0xffffff);
+                assertEquals(EDGE,pixels.getRGB(160,end+5)&0xffffff);
+                assertEquals(scope.theme().accent(),pixels.getRGB(120,top+20)&0xffffff);
+            }
+        }
+    }
+
     @Test void formBottomMatchesThePanelMaskForEveryRemainder() {
         var field = TextInput.builder("note",layout.title()).build();
         var form = Form.builder(layout.title()).input(field).build();
@@ -556,7 +596,6 @@ class LayoutRasterTest {
         int expected = y==bottom ? 0 : panelPixel(panel.theme(),side,Math.min(y,bottom-1-y));
         if (y>=top && y<top+15 && x>=106 && x<214) {
             expected = y==top || x==106 || x==213 ? rim : panel.theme().accent();
-            if (y==top+14) expected = 0x000000;
         }
         return expected;
     }
