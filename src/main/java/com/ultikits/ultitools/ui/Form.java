@@ -36,6 +36,10 @@ public final class Form implements UiIntent<FormResponse> {
     /** @since 7.15.0 */
     @ApiStatus.Internal @ApiStatus.Experimental
     public @Nullable Text firstError(FormResponse response) {
+        for (var input : inputs) {
+            if (input instanceof TextInput text && response.get(text).chars().filter(c -> c=='\n').count() >= text.maxLines())
+                return Text.plain(text.key() + " - use at most " + text.maxLines() + " lines");
+        }
         for (Rule rule : rules) {
             if (!rule.valid.test(response)) { return rule.error; }
         }

@@ -98,6 +98,9 @@ public final class ControlSkin {
                 mask(64,delta,x,strip,theme.background(),height);
             // A narrower slider leaves part of the count exposed beside its right edge.
             var fields = page.form().inputs();
+            if (index+1 < fields.size() && width == 282 && (fields.get(index+1) instanceof com.ultikits.ultitools.ui.ToggleInput
+                    || fields.get(index+1) instanceof com.ultikits.ultitools.ui.ChoiceInput<?>))
+                mask(66,delta,center+139,8,theme.background(),height);
             if (index+1 < fields.size() && fields.get(index+1) instanceof com.ultikits.ultitools.ui.SliderInput) {
                 int start = center+page.width(index+1)/2;
                 int end = left+width;

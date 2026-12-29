@@ -35,12 +35,12 @@ public final class DialogAnswers {
 
     /** Returns a validated answer or a player-closed result. */
     public UiResult<?> read(UiIntent<?> intent, ButtonRole role, @Nullable DialogResponseView response, String owner) {
-        return read(intent,role,response,owner,false);
+        return read(intent,role,response,owner,false,false);
     }
 
-    UiResult<?> read(UiIntent<?> intent, ButtonRole role, @Nullable DialogResponseView response, String owner, boolean panel) {
+    UiResult<?> read(UiIntent<?> intent, ButtonRole role, @Nullable DialogResponseView response, String owner, boolean panel, boolean draft) {
         try {
-            return checked(intent, role, response, panel);
+            return checked(intent, role, response, panel,draft);
         } catch (IllegalArgumentException invalid) {
             return rejected(owner, invalid);
         }
@@ -51,7 +51,7 @@ public final class DialogAnswers {
         return new UiResult.Closed<>(CloseReason.PLAYER);
     }
 
-    private static UiResult<?> checked(UiIntent<?> intent, ButtonRole role, @Nullable DialogResponseView response, boolean panel) {
+    private static UiResult<?> checked(UiIntent<?> intent, ButtonRole role, @Nullable DialogResponseView response, boolean panel, boolean draft) {
         if (role instanceof ButtonRole.Cancel) {
             return new UiResult.Closed<>(CloseReason.PLAYER);
         }
@@ -70,7 +70,7 @@ public final class DialogAnswers {
             if (response == null) {
                 throw new IllegalArgumentException("Missing form response");
             }
-            return new UiResult.Completed<>(form(form, response, panel));
+            return new UiResult.Completed<>(form(form, response, panel,draft));
         }
         if (intent instanceof Choice<?> choice && role instanceof ButtonRole.Pick pick) {
             if (pick.index() < 0 || pick.index() >= choice.options().size()) {
@@ -81,7 +81,7 @@ public final class DialogAnswers {
         throw new IllegalArgumentException("Button does not belong to this intent");
     }
 
-    private static FormResponse form(Form form, DialogResponseView response, boolean panel) {
+    private static FormResponse form(Form form, DialogResponseView response, boolean panel, boolean draft) {
         Map<FormInput<?>, Object> values = new IdentityHashMap<>();
         for (int index = 0; index < form.inputs().size(); index++) {
             FormInput<?> input = form.inputs().get(index);
@@ -102,7 +102,7 @@ public final class DialogAnswers {
             }
             values.put(input, value);
         }
-        return FormResponse.of(form, values);
+        return FormResponse.decode(form, values,draft);
     }
 
     private static Object option(ChoiceInput<?> input, @Nullable String id) {

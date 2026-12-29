@@ -25,6 +25,24 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
 class PaperDialogPresenterTest {
+    @ParameterizedTest
+    @CsvSource({"106,3,38", "194,4,56", "282,12,56"})
+    void multilineWireGeometry(int width, int lines, int height) {
+        var provider = mock(DialogInstancesProvider.class);
+        var builder = mock(io.papermc.paper.registry.data.dialog.input.TextDialogInput.Builder.class, RETURNS_SELF);
+        String value = "公告\n" + "W".repeat(77);
+        var text = new DialogModel.Text("i0", Component.empty(), value, 80, lines, width);
+        when(provider.textBuilder(anyString(),any())).thenReturn(builder);
+        try (var factory = mockStatic(DialogInstancesProvider.class)) {
+            factory.when(DialogInstancesProvider::instance).thenReturn(provider);
+            PaperDialogPresenter.text(text,true);
+            verify(provider).multilineOptions(81,height);
+            PaperDialogPresenter.text(text,false);
+            verify(builder,times(2)).width(width);
+            verify(provider).multilineOptions(81,9*lines+8);
+        }
+    }
+
     /** Without a value the client derives the height from the lines, as before 7.10.0. */
     @ParameterizedTest
     @CsvSource({"256,60,", "257,16,", "257,17,152", "8192,400,152"})

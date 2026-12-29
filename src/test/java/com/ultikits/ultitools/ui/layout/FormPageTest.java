@@ -55,8 +55,8 @@ class FormPageTest {
     }
 
     @Test void panelUsesActualMultilineHeights() {
-        var shortBox = TextInput.builder("memo", title).maxLines(4).build();
-        var longBox = TextInput.builder("post", title).maxLines(20).build();
+        var shortBox = TextInput.builder("memo", title).maxLines(3).build();
+        var longBox = TextInput.builder("post", title).maxLines(4).build();
         var fields = Form.builder(title).input(shortBox).input(longBox);
         var rows = controls(draw(FormPage.of(fields.build(), r -> r).build()));
         assertEquals(List.of(28, 89), rows.stream().map(c -> c.rect().y()).toList());

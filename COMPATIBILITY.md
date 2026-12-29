@@ -1112,9 +1112,10 @@ may dismiss it.
 As of 7.15.0, module authors and external plugin developers can opt into experimental
 `FormPage` for one column of text, toggles, sliders and single choices. The header and
 validation message share space with the inputs. A page holds up to three labeled single-line fields.
-Panel mode also accepts multiline text at widths 106, 194 and 282. A limit of 2–4 lines
-uses a 38-pixel box and a higher limit uses 56 pixels. The client counts wrapped lines
-toward the limit and scrolls after three or five visible lines. Full mode rejects multiline
+Panel mode also accepts multiline text at widths 106, 194 and 282. A limit of 2–3 lines
+uses a 38-pixel box and a higher limit uses 56 pixels. Existing text gets extra wrapping space and
+excess explicit line breaks prompt correction. Scroll manually if the fourth or sixth
+visual line is partly clipped. Full mode rejects multiline
 fields. Without the controls pack, the panel keeps light text on a dark field.
 Construction reports the first field that exceeds the height limit. Without a
 compatible pack or when rendering exceeds the layout limits, the original form opens

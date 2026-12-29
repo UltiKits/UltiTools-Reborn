@@ -70,7 +70,7 @@ class FormPageInputsTest {
     @Test void mixedFieldsUseTheNextFixedLabelForEachMask() {
         var title = Text.plain("Title");
         var line = TextInput.builder("line",title).build();
-        var memo = TextInput.builder("memo",title).maxLines(4).build();
+        var memo = TextInput.builder("memo",title).maxLines(3).build();
         var post = TextInput.builder("post",title).maxLines(12).build();
         var qty = SliderInput.builder("qty",title,1,10).build();
         var qty2 = SliderInput.builder("qty2",title,1,10).build();

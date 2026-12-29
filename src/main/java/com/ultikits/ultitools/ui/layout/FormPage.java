@@ -29,9 +29,9 @@ import org.jetbrains.annotations.Nullable;
  * the original form reopens with the submitted values and error.
  * With no header or rules, both appearances fit three labeled single-line fields (33 pixels each),
  * or four toggles (five in full mode). Both appearances fit four sliders or choices.
- * Panel text fields with 2-4 allowed lines use a 38-pixel box (three visible lines).
- * Five or more use 56 pixels (five visible lines). The client wraps at the chosen width
- * and scrolls to the cursor. Its scrollbar, cursor and input font remain native.
+ * Panel text fields with 2-3 allowed lines use a 38-pixel box (three visible lines).
+ * Four or more use 56 pixels (five visible lines). The client wraps at the chosen width
+ * and may clip the fourth or sixth visual line until you scroll manually. Its scrollbar, cursor and input font remain native.
  * Full mode supports single-line fields only.
  * Panel labels retain colors and bold weight. Full mode uses regular weight.
  * In panel mode hover Leave and in full mode hover Submit for the full text of shortened labels. In panel mode Submit follows the
@@ -241,7 +241,7 @@ public final class FormPage<A> implements UiComponent<A> {
     @ApiStatus.Internal
     public static int boxHeight(int lines) {
         if (lines == 1) return HEIGHT;
-        return lines <= 4 ? 38 : 56;
+        return lines <= 3 ? 38 : 56;
     }
 
     private int height(FormInput<?> input) {
@@ -252,7 +252,7 @@ public final class FormPage<A> implements UiComponent<A> {
     // A whole number of body lines, followed by the native gap. Reserve a line for validation.
     private int firstRow() {
         // The plate advances 151 pixels. A second, wider line prevents client reflow.
-        return Math.max(2, Math.ceilDiv(top + headerHeight, LINE) + (form.hasRules() ? 1 : 0)) * LINE + GAP - top;
+        return Math.max(2, Math.ceilDiv(top + headerHeight, LINE) + (form.hasRules() || error != null ? 1 : 0)) * LINE + GAP - top;
     }
 
     /** @since 7.15.0 */
