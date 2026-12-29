@@ -84,14 +84,20 @@ class MotionAssetsTest {
             for (int i = 0; i <= 8; i++) {
                 var entry = entries.get(i).getAsJsonObject();
                 assertEquals(Math.max(0, (i - .5) / 8), entry.get("threshold").getAsDouble());
-                var transform = entry.getAsJsonObject("model").getAsJsonObject("transformation");
-                assertEquals(9 * n / 16.0, transform.getAsJsonArray("scale").get(1).getAsDouble());
-                assertEquals(-143 / 16.0, transform.getAsJsonArray("translation").get(0).getAsDouble());
+                var tints = entry.getAsJsonObject("model").getAsJsonArray("tints");
+                assertNotNull(tints);
+                assertEquals("minecraft:dye", tints.get(0).getAsJsonObject().get("type").getAsString());
+                var transform = entry.getAsJsonObject("model").getAsJsonArray("transformation");
+                assertEquals(List.of(18d,0d,0d,-143/16d,0d,9*n/16d,0d,30/16d,0d,0d,1d,0d,0d,0d,0d,1d),
+                        transform.asList().stream().map(value -> value.getAsDouble()).toList());
             }
         }
         assertFalse(files.containsKey(root + "18.json"));
         for (int i = 0; i <= 8; i++) {
             var png = files.get(LayoutSprites.ROOT + "textures/item/" + LayoutSprites.BASE + "fade" + i + ".png");
+            assertEquals(0xffffff, ImageIO.read(new ByteArrayInputStream(png)).getRGB(0, 0) & 0xffffff);
+            var model = files.get(LayoutSprites.ROOT + "models/item/" + LayoutSprites.BASE + "fade" + i + ".json");
+            assertTrue(new String(model, StandardCharsets.UTF_8).contains("\"tintindex\":0"));
             assertEquals(Math.round(255.0 * i / 8), ImageIO.read(new ByteArrayInputStream(png)).getRGB(0, 0) >>> 24);
         }
     }

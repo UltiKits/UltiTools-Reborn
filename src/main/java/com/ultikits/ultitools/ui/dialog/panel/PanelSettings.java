@@ -38,7 +38,10 @@ record PanelSettings(String mode, @Nullable String url, PanelTheme theme, boolea
                 mode = "off";
             }
         }
-        return new PanelSettings(mode, url, readTheme(config, warn), config.getBoolean("dialog-panel.animations", true));
+        String key = "dialog-panel.animations";
+        if (config.contains(key) && !config.isBoolean(key))
+            warn.accept("Invalid dialog-panel.animations. Use unquoted true or false. Defaulting to true.");
+        return new PanelSettings(mode, url, readTheme(config, warn), config.getBoolean(key, true));
     }
 
     private static PanelTheme readTheme(ConfigurationSection config, Consumer<String> warn) {

@@ -46,7 +46,7 @@ public final class DialogBackend implements UiBackend {
     private final DialogAnswers answers;
     private final Logger logger;
     private final Function<? super UiSession<?>, String> ownerNames;
-    private record Active(UiSession<?> session, DialogTicket ticket, LayoutHits hits) {}
+    private record Active(UiSession<?> session, DialogTicket ticket, LayoutHits hits, Text title) {}
     private final Map<UUID, Active> layouts = new ConcurrentHashMap<>();
     private final Set<String> reported = ConcurrentHashMap.newKeySet();
     private final Map<UiSession<?>, DialogTicket> tickets = new ConcurrentHashMap<>();
@@ -161,7 +161,7 @@ public final class DialogBackend implements UiBackend {
     }
 
     private void install(UiSession<?> session, DialogTicket ticket, BackendCallbacks<?> callbacks,
-                         LayoutHits hits, Runnable sendDialog) {
+                         Prepared<?> frame, Runnable sendDialog) {
         if (!session.isOpen()) { ticket.invalidate(); return; }
         try {
             sendDialog.run();
@@ -172,7 +172,8 @@ public final class DialogBackend implements UiBackend {
         if (!session.isOpen()) { ticket.invalidate(); return; }
         DialogTicket previous = tickets.put(session, ticket);
         if (previous != null) retire(session, previous);
-        if (hits != null) layouts.put(session.viewer().getUniqueId(), new Active(session, ticket, hits));
+        if (frame != null) layouts.put(session.viewer().getUniqueId(),
+                new Active(session, ticket, frame.hits, frame.layout.title()));
         ticket.shown();
         callbacks.shown();
     }
@@ -240,13 +241,15 @@ public final class DialogBackend implements UiBackend {
                 (role, response) -> answer.accept(frame.drawing.actions().get(((ButtonRole.Pick) role).index())),
                 callbacks::interrupted, session.wasShown() ? clock : null);
         ticket.layout(frame.hits);
-        install(session, ticket, callbacks, frame.hits, () -> {
+        install(session, ticket, callbacks, frame, () -> {
             if (presenter instanceof DialogPresenter.Capture capture)
                 capture.presentLayout(viewer, frame.model, ticket, frame.layout, frame.drawing, frame.scope);
-            else if (presenter instanceof PanelDelivery delivery)
+            else if (presenter instanceof PanelDelivery delivery) {
+                var prior = layouts.get(viewer.getUniqueId());
+                boolean same = prior != null && prior.session == session && prior.title.equals(frame.layout.title());
                 new PaperDialogPresenter().showPanel(viewer, frame.page, ticket, delivery.motion(),
-                        frame.hits.rows(), frame.layout.fadeIn());
-            else new PaperDialogPresenter().showPanel(viewer, frame.page, ticket);
+                        frame.hits.rows(), same ? java.time.Duration.ZERO : frame.layout.fadeIn(), frame.layout.theme().background());
+            } else new PaperDialogPresenter().showPanel(viewer, frame.page, ticket);
         });
     }
 

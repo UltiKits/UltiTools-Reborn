@@ -33,4 +33,4 @@ for i in range(8):
     png(f'bar{i}', 16, lambda x, y, f: 65 + 135 * max(0, 1 - abs((16*i+x-8*f+64) % 128 - 64) / 32))
     png(f'bar{i}/static', 1, lambda x, y, f: 90)
 for i in range(9):
-    png(f'fade{i}', 1, lambda x, y, f: 255*i/8, bytes.fromhex('eaf1f7'))
+    png(f'fade{i}', 1, lambda x, y, f: 255*i/8)

@@ -19,7 +19,7 @@ final class MotionAssets {
             sprites.addFile(ROOT + "models/" + name + ".json", """
                     {"gui_light":"front","textures":{"w":"ultitools:%1$s","particle":"ultitools:%1$s"},
                     "elements":[{"from":[0,0,8],"to":[16,16,8],"shade":false,
-                    "faces":{"south":{"texture":"#w","uv":[0,0,16,16]}}}]}
+                    "faces":{"south":{"tintindex":0,"texture":"#w","uv":[0,0,16,16]}}}]}
                     """.formatted(name).getBytes(UTF_8));
         }
         for (int rows = 1; rows <= 17; rows++) {
@@ -36,14 +36,14 @@ final class MotionAssets {
         sprites.addFile(root + id + ".png.mcmeta", "{\"animation\":{\"frametime\":1}}".getBytes(UTF_8));
     }
 
-    // A 1px item follows the body. Offsets and scales are in sixteenths of a GUI item.
+    // A 1px item follows the body. Row-major matrix offsets and scales are in sixteenths of a GUI item.
     private static byte[] veil(int rows) {
         var entries = new StringJoiner(",");
         for (int i = 0; i <= 8; i++) {
             entries.add("""
                     {"threshold":%s,"model":{"type":"minecraft:model","model":"ultitools:item/%sfade%s",
-                    "transformation":{"translation":[-8.9375,1.875,0],"scale":[18,%s,1],
-                    "left_rotation":[0,0,0,1],"right_rotation":[0,0,0,1]}}}
+                    "tints":[{"type":"minecraft:dye","default":16777215}],
+                    "transformation":[18,0,0,-8.9375,0,%s,0,1.875,0,0,1,0,0,0,0,1]}}
                     """.formatted(Math.max(0, (i - .5) / 8), BASE, i, rows * 9 / 16.0));
         }
         return """
