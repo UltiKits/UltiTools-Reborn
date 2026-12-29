@@ -24,28 +24,7 @@ class ChartAssetsTest {
             assertTrue(px <= 2 * size && py <= 2 * size);
             int columns = image.getWidth() / px;
             assertEquals(ids.size(), columns * (image.getHeight() / py));
-            for (int i = 0; i < ids.size(); i++) {
-                if (ids.get(i).isEmpty()) continue;
-                assertTrue(tiles.add(ids.get(i)));
-                assertTrue(hasInk(image, px, py, i % columns, i / columns), ids.get(i));
-                if (ids.get(i).startsWith("chart/line/")) {
-                    String[] parts = ids.get(i).split("/");
-                    boolean vertical = parts[2].equals("1");
-                    int length = 2 * Integer.parseInt(parts[3]);
-                    int phase = Integer.parseInt(parts[4]);
-                    int delta = Integer.parseInt(parts[5]);
-                    int dx = vertical ? delta : length;
-                    int dy = vertical ? length * Integer.parseInt(parts[6]) : delta;
-                    int x = i % columns * px + 1 + (vertical ? phase : 0);
-                    int y = i / columns * py + 1 + (vertical ? 0 : phase) - Math.min(dy, 0);
-                    for (int k = 0; k < 2; k++) {
-                        for (int j = 0; j < 2; j++) {
-                            assertEquals(255, image.getRGB(x+k, y+j) >>> 24, ids.get(i));
-                            assertEquals(255, image.getRGB(x+k+dx, y+j+dy) >>> 24, ids.get(i));
-                        }
-                    }
-                }
-            }
+            checkCells(image, ids, tiles, columns, px, py);
             return null;
         };
         doAnswer(check).when(sprites).registerCroppedAtlas(anyString(), anyInt(), anyList(), anyInt(), anyInt(), anyInt(), any());
@@ -60,6 +39,36 @@ class ChartAssetsTest {
         ChartAssets.register(sprites);
         assertEquals(1195, tiles.size());
         assertEquals(720, runs.size());
+    }
+
+    private void checkCells(java.awt.image.BufferedImage image, List<String> ids, java.util.Set<String> tiles,
+                            int columns, int px, int py) {
+        for (int i = 0; i < ids.size(); i++) {
+            if (ids.get(i).isEmpty()) continue;
+            assertTrue(tiles.add(ids.get(i)));
+            assertTrue(hasInk(image, px, py, i % columns, i / columns), ids.get(i));
+            if (ids.get(i).startsWith("chart/line/")) {
+                assertEndpoints(image, ids.get(i), i % columns * px, i / columns * py);
+            }
+        }
+    }
+
+    private void assertEndpoints(java.awt.image.BufferedImage image, String id, int left, int top) {
+        String[] parts = id.split("/");
+        boolean vertical = parts[2].equals("1");
+        int length = 2 * Integer.parseInt(parts[3]);
+        int phase = Integer.parseInt(parts[4]);
+        int delta = Integer.parseInt(parts[5]);
+        int dx = vertical ? delta : length;
+        int dy = vertical ? length * Integer.parseInt(parts[6]) : delta;
+        int x = left + 1 + (vertical ? phase : 0);
+        int y = top + 1 + (vertical ? 0 : phase) - Math.min(dy, 0);
+        for (int k = 0; k < 2; k++) {
+            for (int j = 0; j < 2; j++) {
+                assertEquals(255, image.getRGB(x+k, y+j) >>> 24, id);
+                assertEquals(255, image.getRGB(x+k+dx, y+j+dy) >>> 24, id);
+            }
+        }
     }
 
     private boolean hasInk(java.awt.image.BufferedImage image, int px, int py, int column, int row) {

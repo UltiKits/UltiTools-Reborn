@@ -143,9 +143,7 @@ public final class LayoutSprites {
         try (var stream = new MemoryCacheImageInputStream(new ByteArrayInputStream(png))) {
             reader.setInput(stream, true, true);
             var image = reader.read(0);
-            int cols = image.getWidth()/pw;
-            if (image.getWidth()%pw != 0 || image.getHeight()%ph != 0 || cols*(image.getHeight()/ph) != ids.size()
-                    || images.putIfAbsent(path,png) != null) throw new IllegalArgumentException(path);
+            int cols = registerGrid(path, png, image, pw, ph, ids);
             int start = Math.max(0,7-size);
             for (int i=0; i<ids.size(); i++) {
                 if (ids.get(i).isEmpty()) continue;
@@ -158,6 +156,13 @@ public final class LayoutSprites {
             sheets.put("@"+path,new Sheet(path,height,7-start-top,9,cols,List.copyOf(ids)));
         } catch (IOException e) { throw new UncheckedIOException(e); }
         finally { reader.dispose(); }
+    }
+
+    private int registerGrid(String path, byte[] png, BufferedImage image, int pw, int ph, List<String> ids) {
+        int cols = image.getWidth()/pw;
+        if (image.getWidth()%pw != 0 || image.getHeight()%ph != 0 || cols*(image.getHeight()/ph) != ids.size()
+                || images.putIfAbsent(path,png) != null) throw new IllegalArgumentException(path);
+        return cols;
     }
 
     private void validateAtlas(String path, int cellPx, int size) {
