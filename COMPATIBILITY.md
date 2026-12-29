@@ -933,6 +933,13 @@ code changes. Keep handling write refusals and I/O errors. A plugin's own file o
 
 ### User interfaces and messages (7.15)
 
+As of 7.15.0, module authors and connected external plugin developers can opt into
+`Chart.line`, `Chart.pie` and `Chart.ring` in a layout. Existing pages are unchanged.
+Operators need no migration. Without the optional panel pack or with too little
+width, charts list the values as text. Circular charts round boundaries to whole
+degrees and sample hover areas in eight-unit bands. Use the legend for exact values
+at boundaries or for slices too small to draw.
+
 As of 7.15.0, module authors and external plugin developers can compose a dialog page
 with the experimental `Layout` and record its commands and typed actions with `Drawing`.
 Earlier versions had no pixel layout API. The content area is 288 by 162 pixels. A panel

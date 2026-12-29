@@ -8,6 +8,6 @@ final class LayoutAssets {
     private LayoutAssets() {}
 
     static void register(LayoutSprites sprites) {
-        // Add feature contributions here, e.g. ChartAssets.register(sprites).
+        ChartAssets.register(sprites);
     }
 }
