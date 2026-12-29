@@ -239,6 +239,9 @@ public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.
     }
     /** Takes its declared size. Each child receives the remaining space from its offset
      * to the bottom right. Overflow is an error. Later entries paint above earlier ones.
+     * The dialog client draws text rows from top to bottom. If two indivisible graphics overlap,
+     * a later graphic starting on a higher row can appear behind the earlier one.
+     * Keep the foreground graphic on the same row or start it lower.
      * @since 7.15.0 */
     @ApiStatus.Experimental
     record Stack<A>(int width, int height, List<At<A>> layers) implements Node<A> {

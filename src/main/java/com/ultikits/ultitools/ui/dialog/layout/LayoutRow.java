@@ -9,9 +9,11 @@ import com.ultikits.ultitools.ui.dialog.layout.LayoutSprites.Tile;
 final class LayoutRow {
     private final LayoutSprites sprites;
     private final TextComponent.Builder row = Component.text().shadowColor(ShadowColor.none()).decoration(TextDecoration.BOLD,false);
-    private final int origin, width;
+    private final int origin;
+    private final int width;
     private final boolean header;
-    private int cursor, peak;
+    private int cursor;
+    private int peak;
     private float replay;
     String kind = "Hit";
     private final List<String> kinds = new ArrayList<>();
@@ -63,8 +65,15 @@ final class LayoutRow {
         if (cursor != expected) throw new IllegalStateException("Layout move drift");
     }
 
+    void paint(int offset, Tile tile, TextColor color) {
+        kind = "Box";
+        move(origin+offset-cursor);
+        append(glyph(tile).color(color));
+        step(tile.advance4());
+    }
+
     void put(int offset, Component glyph, int advance, int... steps) {
-        move(offset);
+        move(origin+offset-cursor);
         append(glyph);
         if (steps.length == 0) step(advance);
         else for (int dx : steps) step(dx);
@@ -73,7 +82,8 @@ final class LayoutRow {
     }
 
     static void verify(LayoutRow... rows) {
-        int measured = 0, peak = 0;
+        int measured = 0;
+        int peak = 0;
         for (var r : rows) {
             measured = Math.max(measured, r.cursor);
             peak = Math.max(peak, r.peak);
@@ -83,7 +93,7 @@ final class LayoutRow {
 
     Component finish() {
         kind = "spacing";
-        move(width-origin);
+        move(width-cursor);
         if (cursor != width) throw new IllegalStateException("Unbalanced layout row");
         return row.build();
     }

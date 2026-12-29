@@ -211,3 +211,18 @@ for n in range(1, 19):
     scale = math.gcd(150, h)
     image = Image.new("L", (150//scale, h//scale), 255)
     image.save(dest / "plate" / f"{n}.png", compress_level=9)
+
+# Short strokes share transparent padding. Extended strokes carry a local y
+# offset in the pixel mask. Font ascent selects the whole nine-pixel band.
+paint = Image.new("LA", (8*128, 3*7))
+for row in range(3):
+    for col in range(8):
+        x, y = col*128, row*7
+        paint.paste((255, 255), (x, y, x+(1 << col), y+(1 << row)))
+paint.save(dest / "paint.png", compress_level=9)
+
+under = Image.new("LA", (15*16, 15*24))
+for i in range(225):
+    x, y = i%15*16, i//15*24 + i//25
+    under.paste((255, 255), (x, y, x+(1 << (i%5)), y+(1 << (i//5%5))))
+under.save(dest / "under.png", compress_level=9)

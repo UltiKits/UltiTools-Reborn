@@ -668,7 +668,7 @@ class UiPageTest implements DialogPresenter {
 
     @Test void plainLayoutUsesButtonAndExit() {
         var layout = Layout.<Integer>builder(Text.plain("Title"))
-                .root(com.ultikits.ultitools.ui.layout.Node.button(Text.plain("Go"), 7)).build();
+                .root(Node.button(Text.plain("Go"), 7)).build();
         var session = UiPage.of(1).view(n -> layout).on((n, value) -> {
             actions = value;
             return UiPage.end();

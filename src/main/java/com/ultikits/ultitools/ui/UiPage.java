@@ -47,6 +47,11 @@ import org.jetbrains.annotations.ApiStatus;
  */
 @ApiStatus.Experimental
 public final class UiPage<S, A> {
+    private final Labels labels;
+    private final S initial;
+    private final Function<S, UiIntent<? extends A>> view;
+    private final BiFunction<S, A, CompletionStage<Optional<S>>> action;
+
     /** Viewer-localized page text. A choice's own cancel label takes precedence.
      * @since 7.15.0 */
     @ApiStatus.Experimental
@@ -113,11 +118,6 @@ public final class UiPage<S, A> {
          * @since 7.15.0 */
         @ApiStatus.Internal @ApiStatus.Experimental public Text ok() { return label("ok"); }
     }
-
-    private final Labels labels;
-    private final S initial;
-    private final Function<S, UiIntent<? extends A>> view;
-    private final BiFunction<S, A, CompletionStage<Optional<S>>> action;
 
     private UiPage(Actions<S, A> builder, BiFunction<S, A, CompletionStage<Optional<S>>> action) {
         labels = Labels.DEFAULT;

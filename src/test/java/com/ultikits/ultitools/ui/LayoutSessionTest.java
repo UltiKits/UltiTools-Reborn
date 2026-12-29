@@ -38,7 +38,7 @@ class LayoutSessionTest implements DialogPresenter {
     }
 
     @Override public void show(Player player, DialogModel model, DialogTicket ticket) { tickets.add(ticket); }
-    @Override public void dismiss(Player player) { }
+    @Override public void dismiss(Player player) { /* No client window in this fixture. */ }
 
     @Test void fallbackEntersTheOrdinaryFrameAndStillAcceptsOnlyOneAnswer() {
         var label = Text.plain("Choose");

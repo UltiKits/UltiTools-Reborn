@@ -74,11 +74,7 @@ class LayoutProjectionTest {
         var body = compile(drawing,hits).body();
         String[][] pixels = new String[162][288];
         var plate = sprites.tile("plate/18",0);
-        var click = new HashMap<String,LayoutSprites.Tile>();
-        for (int h=1; h<=64; h*=2) for(int w=1; w<=128; w*=2) {
-            var tile = sprites.tile("click/"+w+"x"+h,Math.max(0,7-h));
-            click.put(tile.translationKey(),tile);
-        }
+        var click = clicks();
         for (int row=0; row<18; row++) {
             int center = row == 0 ? 136 : 146;
             int cursor=0;
@@ -105,6 +101,15 @@ class LayoutProjectionTest {
         }
         for (var row : pixels) for (int x=0; x<288; x++)
             assertThat(row[x]).isEqualTo("{u:\"" + hits.tokens().get(x==0 ? 0 : x<46 ? 1 : 2) + "\"}");
+    }
+
+    private Map<String,LayoutSprites.Tile> clicks() {
+        var click = new HashMap<String,LayoutSprites.Tile>();
+        for (int h=1; h<=64; h*=2) for(int w=1; w<=128; w*=2) {
+            var tile = sprites.tile("click/"+w+"x"+h,Math.max(0,7-h));
+            click.put(tile.translationKey(),tile);
+        }
+        return click;
     }
 
     @Test void reportsTheActualLargestCategoryWithoutEchoingHintsAndDoesNotTruncate() {

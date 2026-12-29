@@ -53,6 +53,7 @@ public final class LayoutSprites {
     }
 
     private void registerDefaults() {
+        var strokes = new ArrayList<String>();
         for (int h = 1; h <= 128; h *= 2) {
             for (int w = 1; w <= 128; w *= 2) {
                 String size = w + "x" + h;
@@ -60,9 +61,15 @@ public final class LayoutSprites {
                 rectangle("solid/"+size, w, h, w/scale, h/scale, h, 7, 9);
                 // A one-pixel click strip needs triple resolution. Split 128 into two 64s at the caller.
                 if (w != 1 || h < 128) rectangle("click/"+size, w, h, w/scale, w == 1 ? 3*h : h/scale, h, 7, 9);
-                if (h < 7) rectangle("paint/"+size, w, h, w, 7, 7, 7, 7-h);
+                if (h < 7) {
+                    strokes.add("paint/"+size);
+                    add("paint/"+size,new Cell(w,h,w+1,0,7-h));
+                }
             }
         }
+        images.put("paint.png",asset("paint.png"));
+        sheets.put("paint",new Sheet("paint.png",7,7,6,8,strokes));
+        images.put("under.png",asset("under.png"));
         for (int i=0; i<6; i++) rectangle("full/"+i, 160, 180, 8, 9, 180, 20-180*i, 1);
         for (int i=1; i<=18; i++) {
             String id = "plate/"+i;
@@ -95,7 +102,7 @@ public final class LayoutSprites {
     }
 
     private void rectangle(String id, int w, int h, int pw, int ph, int height, int ascent, int count) {
-        int rows = id.startsWith("paint/") ? h : ph;
+        int rows = ph;
         boolean click = id.startsWith("click/");
         String file = (click ? "c/" : "r/")+pw+"_"+ph+"_"+rows+".png";
         try { images.putIfAbsent(file, PanelPack.white(pw, ph, rows, click ? 1 : 255)); }
@@ -213,6 +220,7 @@ public final class LayoutSprites {
 
     public void write(Map<String,byte[]> files, Map<String,String> lang) {
         for (int i=0; i<items.size(); i++) lang.put(itemKey(i),Character.toString(0xe000+i));
+        writeUnder(files,lang);
         images.forEach((path,png) -> files.put(ROOT+"textures/"+BASE+path,png.clone()));
         glyphs.forEach((id,g) -> lang.put(keys.get(id),g));
         var advances = new TreeMap<String,Number>();
@@ -236,6 +244,32 @@ public final class LayoutSprites {
         contributions.forEach((path,bytes) -> {
             if (files.putIfAbsent(path,bytes.clone()) != null) throw new IllegalArgumentException(path);
         });
+    }
+
+    // The mask supplies the remainder, the font supplies the signed row distance.
+    Tile under(int width, int height, int dy) {
+        int index = Math.floorMod(dy,9)*25 + Integer.numberOfTrailingZeros(height)*5
+                + Integer.numberOfTrailingZeros(width);
+        return new Tile(Key.key("ultitools",BASE+"u"+Math.floorDiv(dy,9)),PREFIX+"u."+index,
+                (width+1)*4,width,height);
+    }
+
+    private void writeUnder(Map<String,byte[]> files, Map<String,String> lang) {
+        var grid = new ArrayList<String>();
+        for (int i=0; i<225; i+=15) {
+            var line = new StringBuilder();
+            for (int k=i; k<i+15; k++) {
+                String glyph = Character.toString(0xe000+k);
+                lang.put(PREFIX+"u."+k,glyph);
+                line.append(glyph);
+            }
+            grid.add(line.toString());
+        }
+        for (int band=-1; band<18; band++) {
+            if (band==0) continue;
+            font(files,"u"+band,List.of(new TreeMap<>(Map.of("type","bitmap","file","ultitools:"+BASE+"under.png",
+                    "height",24,"ascent",7-9*band,"chars",grid))));
+        }
     }
 
     private void writeFont(Map<String,byte[]> files, Map<String,Integer> backs, int n) {

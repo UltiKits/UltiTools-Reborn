@@ -50,7 +50,7 @@ class LayoutFontsTest {
         assertEquals("□□□",runs.getFirst().text());
         assertEquals(72,runs.getFirst().advance4());
         assertTrue(fonts.runs("",FontSize.TITLE,false,0).isEmpty());
-        for (String s : java.util.List.of("عربي", "עברית", "e\u0301", "👨‍👨‍👦"))
+        for (String s : List.of("عربي", "עברית", "e\u0301", "👨‍👨‍👦"))
             assertThrows(LayoutFonts.Unmeasurable.class, () -> fonts.width(s,FontSize.BODY,false));
         assertThrows(IllegalArgumentException.class, () -> fonts.runs("A",FontSize.BODY,false,5));
     }

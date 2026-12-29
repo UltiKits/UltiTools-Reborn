@@ -18,28 +18,12 @@ public record LayoutHits(Map<Hit,List<Rect>> regions, Map<String,Integer> action
     public static final Key KEY = Key.key("ultitools:layout");
     private static final SecureRandom RANDOM = new SecureRandom();
 
-    public static LayoutHits of(Drawing<?> drawing, int rows, LayoutHits previous) {
+    public static LayoutHits of(Drawing<?> drawing, int minimumRows, LayoutHits previous) {
         var hits = drawing.commands().stream().filter(Hit.class::isInstance).map(Hit.class::cast).toList();
         var counts = new HashMap<String,Integer>();
-        var grid = new Hit[CONTENT_HEIGHT][CONTENT_WIDTH];
-        var occupied = new BitSet(CONTENT_HEIGHT * CONTENT_WIDTH);
-        for (var hit : hits.reversed()) {
-            var r = hit.rect();
-            Objects.checkFromIndexSize(r.x(), r.width(), CONTENT_WIDTH);
-            Objects.checkFromIndexSize(r.y(), r.height(), CONTENT_HEIGHT);
-            if (hit.actionId() != null) Objects.checkIndex(hit.actionId(), drawing.actions().size());
-            counts.merge(hit.key(), 1, Integer::sum);
-            for (int y = r.y(); y < r.y()+r.height(); y++) {
-                int base = y*CONTENT_WIDTH;
-                for (int i = occupied.nextClearBit(base+r.x()); i < base+r.x()+r.width(); i = occupied.nextClearBit(i+1)) {
-                    grid[y][i-base] = hit;
-                    occupied.set(i);
-                }
-            }
-        }
-        var regions = split(grid);
+        var regions = visible(drawing,hits,counts);
         int shift = alignment(drawing,regions);
-        rows = Math.max(2,Math.max(rows,Math.ceilDiv(drawing.height()+shift,9)));
+        int rows = Math.max(2,Math.max(minimumRows,Math.ceilDiv(drawing.height()+shift,9)));
         var actions = new HashMap<String,Integer>();
         var tokens = new HashMap<Integer,String>();
         var positions = new HashMap<String,List<Rect>>();
@@ -63,11 +47,32 @@ public record LayoutHits(Map<Hit,List<Rect>> regions, Map<String,Integer> action
                 Map.copyOf(positions), Set.copyOf(stable), rows, shift);
     }
 
+    private static Map<Hit,List<Rect>> visible(Drawing<?> drawing, List<Hit> hits, Map<String,Integer> counts) {
+        var grid = new Hit[CONTENT_HEIGHT][CONTENT_WIDTH];
+        var occupied = new BitSet(CONTENT_HEIGHT * CONTENT_WIDTH);
+        for (var hit : hits.reversed()) {
+            var r = hit.rect();
+            Objects.checkFromIndexSize(r.x(), r.width(), CONTENT_WIDTH);
+            Objects.checkFromIndexSize(r.y(), r.height(), CONTENT_HEIGHT);
+            if (hit.actionId() != null) Objects.checkIndex(hit.actionId(), drawing.actions().size());
+            counts.merge(hit.key(), 1, Integer::sum);
+            for (int y = r.y(); y < r.y()+r.height(); y++) {
+                int base = y*CONTENT_WIDTH;
+                for (int i = occupied.nextClearBit(base+r.x()); i < base+r.x()+r.width(); i = occupied.nextClearBit(i+1)) {
+                    grid[y][i-base] = hit;
+                    occupied.set(i);
+                }
+            }
+        }
+        return split(grid);
+    }
+
     // The client paints an eight-pixel object one pixel above the start of its text row.
     static int objectRow(int y) { return (y+5)/9; }
 
     private static int alignment(Drawing<?> drawing, Map<Hit,List<Rect>> regions) {
-        int base = 0, height = drawing.height();
+        int base = 0;
+        int height = drawing.height();
         for (var parts : regions.values()) for (var r : parts) {
             if (r.y()+Integer.highestOneBit(r.height()) < 7) base = 9;
             height = Math.max(height,r.y()+r.height());
