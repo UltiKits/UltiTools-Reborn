@@ -678,6 +678,11 @@
         </plugins>
         <resources>
             <resource>
+                <directory>src/main/dialog-assets</directory>
+                <targetPath>dialog-assets</targetPath>
+                <filtering>false</filtering>
+            </resource>
+            <resource>
                 <directory>src/main/resources</directory>
                 <filtering>true</filtering>
             </resource>
