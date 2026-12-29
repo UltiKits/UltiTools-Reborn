@@ -77,6 +77,48 @@ class DataPartsTest {
                 .collect(java.util.stream.Collectors.toSet()));
     }
 
+    @Test void replacementFitsItsOwnCell() {
+        var bad = TABLE.render(Table.Piece.CELL, ctx -> new Node.Space<>(45, 1));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> Drawing.record(bad,S,180))
+                .getMessage().contains("Table.CELL"));
+        var day = DATE.render(DatePicker.Piece.DAY, ctx -> new Node.Space<>(27, 1));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> Drawing.record(day,S,180))
+                .getMessage().contains("DatePicker.DAY"));
+    }
+
+    @Test void collectionsKeepActionsAndCanDiscardDefaultGeometry() {
+        var narrow = new BuildScope(S.theme(),20,S.locale(),S.measure(),S.resolve());
+        var table = new Table<String>(List.of(Table.Column.fixed(X,16),Table.Column.fixed(X,16)),
+                List.of(new Table.Row<>(X,List.of(X,X),"open",false)), X);
+        assertThrows(IllegalArgumentException.class, () -> Drawing.record(table,narrow,180));
+        assertEquals(List.of("open"), Drawing.record(table.columnLayout((s,n) -> Node.column(2,n))
+                .items((s,n) -> Node.column(3,n)), narrow,180).actions());
+        assertEquals(List.of(DAY.toString()), Drawing.record(DATE.items((s,n) -> n.getLast())
+                .layout((s,p) -> p.get(DatePicker.Piece.DAY)),narrow,180).actions());
+        assertEquals(List.of("go"), Drawing.record(SelectCard.list(List.of(CARD,CARD))
+                .items((s,n) -> n.getLast()),S,180).actions());
+        assertEquals(List.of(),Drawing.record(TREE.items((s,n) -> n.getLast()),S,180).actions());
+        assertDoesNotThrow(() -> Drawing.record(STEP.items((s,n) -> Node.column(1,n)),narrow,180));
+        assertDoesNotThrow(() -> Drawing.record(BAR.items((s,n) -> n.getFirst())
+                .layout((s,p) -> p.get(BarChart.Piece.VALUE)),narrow,180));
+        var counts = new ArrayList<Integer>();
+        Drawing.record(MENU.items((s,n) -> { counts.add(n.size()); return n.getFirst(); }),S,180);
+        Drawing.record(Chart.<String>pie(List.of(new Chart.Entry(X,1,3),new Chart.Entry(X,2,4)))
+                .items((s,n) -> { counts.add(n.size()); return n.getLast(); }),S,180);
+        assertTrue(counts.containsAll(List.of(1,2)));
+    }
+
+    @Test void weekdayAndOptionParts() {
+        var dates = DATE.weekdayLayout((s,n) -> Node.column(1,n))
+                .layout((s,p) -> p.get(DatePicker.Piece.WEEKDAY));
+        assertEquals(List.of(), Drawing.record(dates,S,180).actions());
+        var menu = PopupMenu.builder(X,List.of(CARD)).openAction("go").dismiss(X,"close").open(true)
+                .optionParts(card -> card.style(SelectCard.Piece.DETAIL,(style,state) -> style.fill(12345))).build();
+        var result = Drawing.record(menu,S,180);
+        assertEquals(Drawing.record(MENU,S,180).actions(), result.actions());
+        assertTrue(result.commands().stream().anyMatch(c -> c instanceof DrawCommand.Box b && Objects.equals(b.fill(),12345)));
+    }
+
     @SafeVarargs
     private static <P extends Enum<P> & Part<ItemState<T>>, T> void check(DataComponent<String,P,T> c, P... parts) {
         var base = Drawing.record(c,S,180);

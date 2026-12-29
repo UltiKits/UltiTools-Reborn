@@ -26,18 +26,18 @@ public record StepBar<A>(List<Text> steps, int current) implements DataComponent
     /** @since 7.15.0 */
     @Override @ApiStatus.Experimental
     public PartComponent<A, Piece, ItemState<Text>> parts() {
-        return PartComponent.<A, Piece, ItemState<Text>>builder("StepBar")
+        return PartComponent.<A, Piece, ItemState<Text>>builder("StepBar").repeated()
                 .plain(this::buildPlain).packed(this::packed).build();
     }
 
     private Node<A> packed(BuildScope scope, PartComponent<A, Piece, ItemState<Text>> parts) {
         int minimum = Math.max(8, scope.width(Text.plain("\u2026"), FontSize.SMALL, true));
-        if (scope.width() / steps.size() < minimum) throw new IllegalArgumentException("StepBar too narrow");
+        if (!parts.customized(scope, Piece.class) && scope.width() / steps.size() < minimum) throw new IllegalArgumentException("StepBar too narrow");
         List<Node<A>> items = new ArrayList<>();
         Theme t = scope.theme();
         int remaining = scope.width();
         for (int i = 0; i < steps.size(); i++) {
-            int width = remaining / (steps.size() - i);
+            int width = Math.max(minimum, remaining / (steps.size() - i));
             remaining -= width;
             int color = i < current ? t.success() : i == current ? t.accent() : t.muted();
             var state = ItemState.builder(steps.get(i)).column(i).current(i == current).selected(i < current).build();
@@ -50,7 +50,7 @@ public record StepBar<A>(List<Text> steps, int current) implements DataComponent
             items.add(parts.arrange(scope, true, java.util.Map.of(Piece.TRACK, track, Piece.LABEL, label,
                     Piece.STEP, step), () -> step));
         }
-        return Node.row(0, items);
+        return parts.arrangeItems(scope, items, () -> Node.row(0, items));
     }
 
     /** @since 7.15.0 */

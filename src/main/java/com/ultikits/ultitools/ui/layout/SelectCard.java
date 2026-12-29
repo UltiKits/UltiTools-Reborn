@@ -98,11 +98,11 @@ public final class SelectCard<A> implements DataComponent<A, SelectCard.Piece, T
     @ApiStatus.Experimental
     public static <A> PartComponent<A, Piece, ItemState<Text>> list(List<SelectCard<A>> cards) {
         var items = List.copyOf(cards);
-        return PartComponent.<A, Piece, ItemState<Text>>builder("SelectCard")
+        return PartComponent.<A, Piece, ItemState<Text>>builder("SelectCard").repeated()
                 .plain(scope -> Node.column(2, items)).packed((scope, parts) -> {
                     var rows = new ArrayList<Node<A>>();
                     for (var item : items) rows.add(item.targetContent(scope, parts, rows.size(), items.size(), true));
-                    return Node.column(0, rows);
+                    return parts.arrangeItems(scope, rows, () -> Node.column(0, rows));
                 }).build();
     }
 
@@ -127,7 +127,7 @@ public final class SelectCard<A> implements DataComponent<A, SelectCard.Piece, T
         var style = parts.resolve(scope, Piece.CARD, state, Style.builder().width(scope.width()).padding(4)
                 .radius(3).fill(theme.surface()).border(selected ? theme.accent() : theme.border())
                 .marginBottom(index + 1 < count ? 2 : 0).build());
-        if (scope.width() <= style.paddingLeft() + style.paddingRight()) {
+        if (!parts.customized(scope, Piece.class) && scope.width() <= style.paddingLeft() + style.paddingRight()) {
             throw new IllegalArgumentException("SelectCard needs width " + (style.paddingLeft() + style.paddingRight() + 1)
                     + " or more including padding");
         }

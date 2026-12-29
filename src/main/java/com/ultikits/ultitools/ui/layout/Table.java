@@ -4,6 +4,7 @@ import com.ultikits.ultitools.text.Text;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.BiFunction;
 import net.kyori.adventure.text.Component;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
@@ -75,7 +76,9 @@ public record Table<A>(List<Column> columns, List<Row<A>> rows, Text empty) impl
         }
     }
 
-    int[] widths(int width) {
+    int[] widths(int width) { return widths(width, true); }
+
+    private int[] widths(int width, boolean strict) {
         long remaining = width - columns.stream().mapToLong(Column::pixels).sum();
         long weights = columns.stream().mapToLong(Column::weight).sum();
         int[] result = new int[columns.size()];
@@ -87,7 +90,8 @@ public record Table<A>(List<Column> columns, List<Row<A>> rows, Text empty) impl
                 remaining -= result[i];
                 weights -= c.weight;
             }
-            if (remaining < 0 || result[i] < MIN_WIDTH) throw new IllegalArgumentException("Table too narrow at column " + i);
+            if (!strict) result[i] = Math.max(MIN_WIDTH, result[i]);
+            else if (remaining < 0 || result[i] < MIN_WIDTH) throw new IllegalArgumentException("Table too narrow at column " + i);
         }
         return result;
     }
@@ -95,13 +99,27 @@ public record Table<A>(List<Column> columns, List<Row<A>> rows, Text empty) impl
     /** @since 7.15.0 */
     @Override @ApiStatus.Experimental
     public PartComponent<A, Piece, ItemState<Text>> parts() {
-        return PartComponent.<A, Piece, ItemState<Text>>builder("Table")
-                .plain(this::buildPlain).packed(this::packed).build();
+        return columnLayout((scope, cells) -> Node.row(0, cells), true);
     }
 
-    private Node<A> packed(BuildScope scope, PartComponent<A, Piece, ItemState<Text>> parts) {
-        int[] widths = widths(scope.width());
-        var header = line(scope, parts, widths, -1);
+    /** Arranges the header cells and each row's cells independently, before the row action is bound.
+     * Example: {@code table.columnLayout((scope, cells) -> Node.column(2, cells)).items((s,r) -> Node.column(3,r))}.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public PartComponent<A, Piece, ItemState<Text>> columnLayout(BiFunction<BuildScope, List<Node<A>>, Node<A>> change) {
+        return columnLayout(Objects.requireNonNull(change), false);
+    }
+
+    private PartComponent<A, Piece, ItemState<Text>> columnLayout(
+            BiFunction<BuildScope, List<Node<A>>, Node<A>> change, boolean standard) {
+        return PartComponent.<A, Piece, ItemState<Text>>builder("Table").repeated()
+                .plain(this::buildPlain).packed((scope, parts) -> packed(scope, parts, change, standard)).build();
+    }
+
+    private Node<A> packed(BuildScope scope, PartComponent<A, Piece, ItemState<Text>> parts,
+                           BiFunction<BuildScope, List<Node<A>>, Node<A>> change, boolean standard) {
+        int[] widths = widths(scope.width(), standard && !parts.customized(scope, Piece.class));
+        var header = line(scope, parts, widths, -1, change);
         List<Node<A>> body = new ArrayList<>();
         for (int i = 0; i < rows.size(); i++) {
             var row = rows.get(i);
@@ -109,7 +127,7 @@ public record Table<A>(List<Column> columns, List<Row<A>> rows, Text empty) impl
             var style = parts.resolve(scope, Piece.ROW, state,
                     Style.builder().marginBottom(i + 1 < rows.size() ? 1 : 0).build());
             var content = parts.resolvedPart(Piece.ROW, state, state.enabled(), style.toBuilder().margin(0).build(),
-                    line(scope, parts, widths, i));
+                    line(scope, parts, widths, i, change));
             body.add(Node.box(Style.builder().fontSize(FontSize.BODY).marginTop(style.marginTop()).marginBottom(style.marginBottom())
                     .marginLeft(style.marginLeft()).marginRight(style.marginRight()).build(), row.wrap(content)));
         }
@@ -117,7 +135,7 @@ public record Table<A>(List<Column> columns, List<Row<A>> rows, Text empty) impl
                 ? parts.part(Piece.EMPTY, ItemState.builder(empty).build(), true,
                         Style.builder().textColor(scope.theme().muted()).fontSize(FontSize.BODY).bold(false).build(),
                         new Node.Label<>(scope.singleLine(empty), null, null, null, Node.Overflow.ELLIPSIS))
-                : Node.column(0, body);
+                : parts.arrangeItems(scope, body, () -> Node.column(0, body));
         var groups = new java.util.EnumMap<Piece, Node<A>>(Piece.class);
         groups.put(Piece.HEADER, header);
         if (rows.isEmpty()) groups.put(Piece.EMPTY, data);
@@ -128,7 +146,8 @@ public record Table<A>(List<Column> columns, List<Row<A>> rows, Text empty) impl
         return parts.arrange(scope, true, groups, () -> Node.column(0, header, data));
     }
 
-    private Node<A> line(BuildScope scope, PartComponent<A, Piece, ItemState<Text>> parts, int[] widths, int index) {
+    private Node<A> line(BuildScope scope, PartComponent<A, Piece, ItemState<Text>> parts, int[] widths, int index,
+                         BiFunction<BuildScope, List<Node<A>>, Node<A>> change) {
         Theme t = scope.theme();
         boolean header = index < 0;
         Row<A> row = header ? null : rows.get(index);
@@ -143,10 +162,14 @@ public record Table<A>(List<Column> columns, List<Row<A>> rows, Text empty) impl
             var style = Style.builder().width(widths[i]).padding(2).fill(fill).fontSize(FontSize.BODY)
                     .bold(header || selected).textColor(ink).marginBottom(header ? 1 : 0);
             if (!enabled && selected) style.border(t.accent());
-            nodes.add(parts.part(header ? Piece.HEADER : Piece.CELL, state, enabled, style.build(),
-                    new Node.Label<>(scope.singleLine(text), null, null, null, Node.Overflow.ELLIPSIS)));
+            var piece = header ? Piece.HEADER : Piece.CELL;
+            var resolved = parts.resolve(scope, piece, state, style.build());
+            var cell = parts.resolvedPart(piece, state, enabled, resolved,
+                    new Node.Label<>(scope.singleLine(text), null, null, null, Node.Overflow.ELLIPSIS));
+            nodes.add(Node.box(Style.builder().fontSize(FontSize.BODY)
+                    .width(resolved.width() + resolved.marginLeft() + resolved.marginRight()).build(), cell));
         }
-        return Node.row(0, nodes);
+        return change.apply(scope, List.copyOf(nodes));
     }
 
     @Override @ApiStatus.Experimental

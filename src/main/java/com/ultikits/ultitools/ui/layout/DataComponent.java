@@ -27,6 +27,15 @@ public interface DataComponent<A, P extends Enum<P> & Part<ItemState<T>>, T> ext
         return parts().render(part, change);
     }
 
+    /** Arranges data rows, days, options, steps or legend entries in source order.
+     * Example: {@code table.items((scope, rows) -> Node.column(3, rows))}.
+     * @throws IllegalArgumentException for components without repeated items
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    default PartComponent<A,P,ItemState<T>> items(BiFunction<BuildScope, java.util.List<Node<A>>,Node<A>> change) {
+        return parts().items(change);
+    }
+
     /** Rearranges the component's parts. Absent parts return null.
      * @since 7.15.0 */
     @ApiStatus.Experimental

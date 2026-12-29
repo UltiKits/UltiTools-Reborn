@@ -9,6 +9,7 @@ import java.time.format.TextStyle;
 import java.time.temporal.ChronoField;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BiFunction;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
@@ -168,13 +169,23 @@ public final class DatePicker<A> implements DataComponent<A, DatePicker.Piece, L
     @Override
     @ApiStatus.Experimental
     public PartComponent<A, Piece, ItemState<LocalDate>> parts() {
-        return PartComponent.<A, Piece, ItemState<LocalDate>>builder("DatePicker")
-                .plain(this::buildPlain).packed(this::packed).build();
+        return weekdayLayout(null);
     }
 
-    private Node<A> packed(BuildScope scope, PartComponent<A, Piece, ItemState<LocalDate>> parts) {
-        int pitch = scope.width() / 7;
-        if (pitch < 16) throw new IllegalArgumentException("DatePicker needs at least 112 pixels");
+    /** Arranges weekday labels in week-start order. Use items for the days of the month.
+     * Example: {@code picker.weekdayLayout((s,n) -> Node.row(2,n))}.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public PartComponent<A, Piece, ItemState<LocalDate>> weekdayLayout(
+            BiFunction<BuildScope, List<Node<A>>, Node<A>> change) {
+        return PartComponent.<A, Piece, ItemState<LocalDate>>builder("DatePicker").repeated()
+                .plain(this::buildPlain).packed((scope, parts) -> packed(scope, parts, change)).build();
+    }
+
+    private Node<A> packed(BuildScope scope, PartComponent<A, Piece, ItemState<LocalDate>> parts,
+                           BiFunction<BuildScope, List<Node<A>>, Node<A>> change) {
+        int pitch = Math.max(16, scope.width() / 7);
+        if (change == null && !parts.customized(scope, Piece.class) && scope.width() < 112) throw new IllegalArgumentException("DatePicker needs at least 112 pixels");
         var theme = scope.theme();
         LocalDate first = cursor.withDayOfMonth(1);
         LocalDate last = cursor.withDayOfMonth(cursor.lengthOfMonth());
@@ -202,8 +213,10 @@ public final class DatePicker<A> implements DataComponent<A, DatePicker.Piece, L
             var day = cell(scope, parts, Piece.DAY, state, Integer.toString(i + 1), style);
             days.add(state.enabled() ? day.with(target(describe(date, scope), pick.apply(date), day.node)) : day);
         }
-        var names = grid(scope, weekdays, 0, pitch);
-        var dates = grid(scope, days, offset, pitch);
+        var names = change == null ? grid(scope, weekdays, 0, pitch)
+                : change.apply(scope, weekdays.stream().map(Cell::node).toList());
+        var dates = parts.arrangeItems(scope, days.stream().map(Cell::node).toList(),
+                () -> grid(scope, days, offset, pitch));
         return parts.arrange(scope, true, java.util.Map.of(Piece.PREVIOUS, previous.node, Piece.TITLE, title.node,
                 Piece.NEXT, next.node, Piece.WEEKDAY, names, Piece.DAY, dates),
                 () -> Node.column(0, grid(scope, List.of(previous, title, next), 0, pitch), names, dates));
@@ -220,7 +233,7 @@ public final class DatePicker<A> implements DataComponent<A, DatePicker.Piece, L
 
     private Node<A> grid(BuildScope scope, List<Cell<A>> cells, int offset, int pitch) {
         var layers = new ArrayList<Node.At<A>>();
-        int left = (scope.width() - 7 * pitch) / 2;
+        int left = Math.max(0, (scope.width() - 7 * pitch) / 2);
         int x = left + offset * pitch, y = 0, bottom = 0;
         for (int i = 0; i < cells.size(); i++) {
             if (i > 0 && (i + offset) % 7 == 0) {

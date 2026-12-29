@@ -43,7 +43,7 @@ public record BarChart<A>(List<Bar> bars) implements DataComponent<A, BarChart.P
     /** @since 7.15.0 */
     @Override @ApiStatus.Experimental
     public PartComponent<A, Piece, ItemState<BarChart.Bar>> parts() {
-        return PartComponent.<A, Piece, ItemState<BarChart.Bar>>builder("BarChart")
+        return PartComponent.<A, Piece, ItemState<BarChart.Bar>>builder("BarChart").repeated()
                 .plain(this::buildPlain).packed(this::packed).build();
     }
 
@@ -54,10 +54,10 @@ public record BarChart<A>(List<Bar> bars) implements DataComponent<A, BarChart.P
         for (Bar bar : bars) {
             Text number = Text.plain(Long.toString(bar.value));
             int available = scope.width() - scope.width(number, FontSize.BODY, false) - 4;
-            if (available < minimum) throw new IllegalArgumentException("BarChart too narrow for label and value");
+            if (!parts.customized(scope, Piece.class) && available < minimum) throw new IllegalArgumentException("BarChart too narrow for label and value");
             var state = ItemState.builder(bar).row(rows.size()).build();
             var nodes = new java.util.EnumMap<Piece, Node<A>>(Piece.class);
-            var label = parts.part(Piece.LABEL, state, true, Style.builder().width(available).marginRight(4).build(),
+            var label = parts.part(Piece.LABEL, state, true, Style.builder().width(Math.max(minimum, available)).marginRight(4).build(),
                     new Node.Label<>(scope.singleLine(bar.label), null, null, null, Node.Overflow.ELLIPSIS));
             var value = parts.part(Piece.VALUE, state, true, Style.builder().build(), Node.text(number));
             nodes.put(Piece.LABEL, label);
@@ -79,7 +79,7 @@ public record BarChart<A>(List<Bar> bars) implements DataComponent<A, BarChart.P
                     new Node.Stack<>(track.width() + track.marginLeft() + track.marginRight(),
                             track.height() + track.marginTop() + track.marginBottom(), layers))));
         }
-        return Node.column(0, rows);
+        return parts.arrangeItems(scope, rows, () -> Node.column(0, rows));
     }
 
     /** @since 7.15.0 */

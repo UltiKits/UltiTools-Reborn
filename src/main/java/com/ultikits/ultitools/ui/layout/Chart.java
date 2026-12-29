@@ -152,7 +152,7 @@ public final class Chart<A> implements DataComponent<A, Chart.Piece, Chart.Entry
         int width = (scope.width() - (columns - 1) * 2) / columns;
         var items = new ArrayList<Node<A>>();
         for (int i = 0; i < data.size(); i++) items.add(caption(scope, data.get(i), width, false, parts, i, null));
-        var list = Node.grid(columns, 2, items);
+        var list = parts.arrangeItems(scope, items, () -> Node.grid(columns, 2, items));
         return parts.arrange(scope, true, java.util.Map.of(Piece.LEGEND, list, Piece.LABEL, list), () -> list);
     }
 
@@ -169,7 +169,7 @@ public final class Chart<A> implements DataComponent<A, Chart.Piece, Chart.Entry
     @ApiStatus.Experimental
     @Override
     public PartComponent<A, Piece, ItemState<Chart.Entry>> parts() {
-        return PartComponent.<A, Piece, ItemState<Chart.Entry>>builder("Chart")
+        return PartComponent.<A, Piece, ItemState<Chart.Entry>>builder("Chart").repeated()
                 .plain(this::buildPlain).packed(this::packed).build();
     }
 
@@ -274,7 +274,7 @@ public final class Chart<A> implements DataComponent<A, Chart.Piece, Chart.Entry
                 Node.fill(Node.column(0, legend)));
         var plot = parts.part(Piece.PLOT, state(0), true, Style.builder().fontSize(FontSize.SMALL)
                 .marginRight(6).build(), new Node.Stack<>(64, 64, layers));
-        var list = Node.column(0, legend);
+        var list = parts.arrangeItems(scope, legend, () -> Node.column(0, legend));
         return parts.arrange(scope, true, java.util.Map.of(Piece.PLOT, plot, Piece.LEGEND, list),
                 () -> Node.row(0, plot, Node.fill(list)));
     }

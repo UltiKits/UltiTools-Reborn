@@ -90,12 +90,12 @@ public final class TreeList<A> implements DataComponent<A, TreeList.Piece, TreeL
     @Override
     @ApiStatus.Experimental
     public PartComponent<A, Piece, ItemState<TreeList.Entry<?>>> parts() {
-        return PartComponent.<A, Piece, ItemState<TreeList.Entry<?>>>builder("TreeList")
+        return PartComponent.<A, Piece, ItemState<TreeList.Entry<?>>>builder("TreeList").repeated()
                 .plain(this::buildPlain).packed(this::packed).build();
     }
 
     private Node<A> packed(BuildScope scope, PartComponent<A, Piece, ItemState<TreeList.Entry<?>>> parts) {
-        if (scope.width() < 24) { throw new IllegalArgumentException("TreeList needs 24 pixels of width"); }
+        if (!parts.customized(scope, Piece.class) && scope.width() < 24) { throw new IllegalArgumentException("TreeList needs 24 pixels of width"); }
         return render(scope, false, parts);
     }
 
@@ -121,14 +121,14 @@ public final class TreeList<A> implements DataComponent<A, TreeList.Piece, TreeL
                     ? custom(scope, parts, row, nodes.size(), chosen, marker, label) : styled(scope, row, chosen, name);
             nodes.add(entry.action() == null ? child : new Node.Target<>(name, entry.action(), null, entry.id(), child));
         }
-        return Node.column(0, nodes);
+        return parts.arrangeItems(scope, nodes, () -> Node.column(0, nodes));
     }
 
     private Node<A> custom(BuildScope scope, PartComponent<A, Piece, ItemState<Entry<?>>> parts,
                            Row<A> row, int index, boolean chosen, String marker, Text label) {
         var state = ItemState.<Entry<?>>builder(row.entry).row(index).column(row.depth).selected(chosen)
                 .expanded(expanded.contains(row.entry.id())).enabled(row.entry.action() != null).build();
-        int indent = Math.min(6 * Math.min(row.depth, 6), scope.width() - 24);
+        int indent = Math.min(6 * Math.min(row.depth, 6), Math.max(0, scope.width() - 24));
         var theme = scope.theme();
         int color = !state.enabled() ? theme.muted() : chosen ? theme.accent() : theme.text();
         var nodes = new java.util.EnumMap<Piece, Node<A>>(Piece.class);
