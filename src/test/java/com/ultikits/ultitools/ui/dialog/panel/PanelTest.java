@@ -38,7 +38,7 @@ class PanelTest {
         assertArrayEquals(pack.bytes(), PanelPack.generate().bytes());
         assertTrue(pack.bytes().length <= 1_800_000);
         // Released digests are append-only. Bump VERSION before adding a new one.
-        assertEquals(Map.of(1, "c070fc27494e37bbb5fc1a92311914810372ceb1", 2, "e4a005de035a5a3dc9aa6ea11b08e8f82e2aec08").get(PanelPack.VERSION), pack.sha1());
+        assertEquals(Map.of(1, "c070fc27494e37bbb5fc1a92311914810372ceb1", 2, "5accab2264cf1f49a4d29c877753faaae167e1a0").get(PanelPack.VERSION), pack.sha1());
         java.nio.file.Files.write(java.nio.file.Path.of("target", PanelPack.FILE_NAME), pack.bytes());
     }
 
@@ -61,13 +61,15 @@ class PanelTest {
             } else {
                 var path = p.get("file").getAsString().replace("ultitools:", "assets/ultitools/textures/");
                 var image = javax.imageio.ImageIO.read(new ByteArrayInputStream(entries.get(path)));
-                assertEquals(p.get("height").getAsInt(), image.getHeight());
-                assertTrue(p.get("ascent").getAsInt() <= image.getHeight(), path);
-                if (image.getWidth() == 162 && image.getHeight() == 192) {
+                int height = p.get("height").getAsInt();
+                int scale = height / image.getHeight();
+                assertEquals(height, image.getHeight()*scale);
+                assertTrue(p.get("ascent").getAsInt() <= height, path);
+                if (image.getWidth()*scale == 162 && height == 192) {
                     assertEquals(228, image.getRGB(0,0) >>> 24);
                     assertEquals(20-192*bands++, p.get("ascent").getAsInt());
                 }
-                advances.put(p.getAsJsonArray("chars").get(0).getAsString().charAt(0), image.getWidth()+1.0);
+                advances.put(p.getAsJsonArray("chars").get(0).getAsString().charAt(0), image.getWidth()*scale+1.0);
             }
         }
         assertEquals(12, bands);

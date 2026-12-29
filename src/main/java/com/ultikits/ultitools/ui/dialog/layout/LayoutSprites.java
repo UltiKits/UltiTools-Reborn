@@ -39,9 +39,9 @@ public final class LayoutSprites {
                 String size = w + "x" + h;
                 int scale = Math.min(w,h);
                 rectangle("solid/"+size, w, h, w/scale, h/scale, h, 7, 9);
+                rectangle("click/"+size, w, h, w/scale, w == 1 ? 3*h : h/scale, h, 7, 9);
                 if (h < 7) rectangle("paint/"+size, w, h, w, 7, 7, 7, 7-h);
             }
-            if (h <= 64) rectangle("hit/1x"+h, 1, h, 1, 3*h, h, 7, 9);
         }
         for (int i=0; i<6; i++) rectangle("full/"+i, 160, 180, 8, 9, 180, 20-180*i, 1);
         register.accept(this);
@@ -65,8 +65,10 @@ public final class LayoutSprites {
     }
 
     private void rectangle(String id, int w, int h, int pw, int ph, int height, int ascent, int count) {
-        String file = "r/"+pw+"_"+ph+"_"+(id.startsWith("paint/") ? h : ph)+".png";
-        try { images.putIfAbsent(file, PanelPack.white(pw, ph, (id.startsWith("paint/") ? h : ph))); }
+        int rows = id.startsWith("paint/") ? h : ph;
+        boolean click = id.startsWith("click/");
+        String file = (click ? "c/" : "r/")+pw+"_"+ph+"_"+rows+".png";
+        try { images.putIfAbsent(file, PanelPack.white(pw, ph, rows, click ? 1 : 255)); }
         catch (IOException e) { throw new UncheckedIOException(e); }
         int start = Math.max(0,ascent-height);
         add(id, new Cell(w,h,Math.round(pw*(float)height/ph)+1,start,count));
@@ -119,7 +121,7 @@ public final class LayoutSprites {
     }
 
     private static boolean raised(String id) {
-        return switch (id) { case "solid/128x16","solid/32x16","solid/8x16","solid/4x16" -> true; default -> false; };
+        return switch (id.replace("click/", "solid/")) { case "solid/128x16","solid/32x16","solid/8x16","solid/4x16" -> true; default -> false; };
     }
 
     /** Top offset max(0,7-height)..+8. Use paint/ for smaller offsets without clicks, full/ at 0. */

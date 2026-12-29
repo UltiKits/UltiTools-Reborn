@@ -13,13 +13,15 @@ class LayoutSpritesTest {
             for (int i = 0; i < 9; i++) {
                 var tile = sprites.tile(id, i+base);
                 assertEquals(4*(w+1), tile.advance4());
+                var click = sprites.tile("click/"+w+"x"+h, i+base);
+                assertEquals(w == 1 ? 4 : tile.advance4(), click.advance4());
                 assertEquals(w,tile.width());
                 assertEquals(h,tile.height());
                 if (i < base) assertEquals(h, sprites.tile("paint/"+w+"x"+h, i).height());
             }
         }
         assertThrows(IllegalArgumentException.class, () -> sprites.tile("solid/1x1", 5));
-        assertEquals(4, sprites.tile("hit/1x64",0).advance4());
+        assertEquals(4, sprites.tile("click/1x64",0).advance4());
         assertEquals(132, sprites.tile("solid/32x16",-4).advance4());
         assertEquals(644, sprites.tile("full/5",0).advance4());
     }
