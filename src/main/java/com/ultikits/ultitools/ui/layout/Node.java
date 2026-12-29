@@ -19,7 +19,7 @@ import org.jetbrains.annotations.Nullable;
  * }</pre>
  * @since 7.15.0 */
 @ApiStatus.Experimental
-public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.Space, Node.Align,
+public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.Flexible, Node.Space, Node.Align,
         Node.Box, Node.Label, Node.Icon, Node.Target, Node.Stack, Node.Sprite, Node.Image, Node.NativeControl,
         Node.Overlay {
     /** Future releases may add values. Include a {@code default} branch in switches.
@@ -116,6 +116,24 @@ public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.
     /** @since 7.15.0 */
     @ApiStatus.Experimental
     static <A> Node<A> fill(Node<A> child) { return new Fill<>(1, child); }
+    /** A direct row or column child measured after fixed children. It shares remaining space
+     * with fills and other flexible children by weight, using only its measured size.
+     * Unused space stays free. A child that expands to its limit uses the whole share.
+     * Example: {@code Node.row(2, mark, Node.flexible(caption))}.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    record Flexible<A>(int weight, Node<A> child) implements Node<A> {
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental
+        public Flexible {
+            LayoutChecks.positive(weight, "weight");
+            Objects.requireNonNull(child, "child");
+        }
+    }
+    /** Measures a child within one share of the remaining width or height.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    static <A> Node<A> flexible(Node<A> child) { return new Flexible<>(1, child); }
     /** Reserves the given width and height without painting.
      * @since 7.15.0 */
     @ApiStatus.Experimental
@@ -159,7 +177,7 @@ public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.
     @ApiStatus.Experimental
     static <A> Node<A> box(Style style, Node<A> child) { return new Box<>(style, child); }
 
-    /** Use 0xRRGGBB for color. A null color inherits the theme's text color.
+    /** Use 0xRRGGBB for color. Null size, color or bold inherits from the nearest box setting that property.
      * The resolved text supplies color and bold where set, including explicit non-bold.
      * Elsewhere the label defaults apply. Layout drops italics, underlining, strikethrough,
      * obfuscation, custom fonts, shadows, click and hover events and insertion text.
@@ -169,20 +187,19 @@ public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.
      * Hover reveals the original line. Automatic hints yield to explicit targets in the same layer.
      * @since 7.15.0 */
     @ApiStatus.Experimental
-    record Label<A>(Text text, FontSize size, @Nullable Integer color, boolean bold, Overflow overflow)
+    record Label<A>(Text text, @Nullable FontSize size, @Nullable Integer color, @Nullable Boolean bold, Overflow overflow)
             implements Node<A> {
         /** @since 7.15.0 */
         @ApiStatus.Experimental
         public Label {
             Objects.requireNonNull(text, "text");
-            Objects.requireNonNull(size, "size");
             Objects.requireNonNull(overflow, "overflow");
             LayoutChecks.rgb(color, "color");
         }
     }
     /** @since 7.15.0 */
     @ApiStatus.Experimental
-    static <A> Node<A> text(Text text) { return new Label<>(text, FontSize.BODY, null, false, Overflow.WRAP); }
+    static <A> Node<A> text(Text text) { return new Label<>(text, null, null, null, Overflow.WRAP); }
     /**
      * Reserves a square of 8 or 16 pixels. The renderer chooses the nearest of three vertical
      * offsets for 16-pixel item sprites, keeping them within 1 pixel at any row spacing.

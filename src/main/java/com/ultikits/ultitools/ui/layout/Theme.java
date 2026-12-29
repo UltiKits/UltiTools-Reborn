@@ -1,5 +1,8 @@
 package com.ultikits.ultitools.ui.layout;
 
+import java.util.HashMap;
+import java.util.Map;
+import java.util.function.BiFunction;
 import lombok.EqualsAndHashCode;
 import lombok.ToString;
 import org.jetbrains.annotations.ApiStatus;
@@ -21,7 +24,21 @@ public final class Theme {
     private final int background, surface, border, text, muted;
     private final int accent, success, warning, danger, info;
 
+    private final Map<Enum<?>, BiFunction<Style.Builder, ?, Style.Builder>> styles;
+
+    // Only Builder.style writes entries. An enum key fixes exactly one state type.
+    @SuppressWarnings("unchecked")
+    <S, P extends Enum<P> & Part<S>> Style.Builder partStyle(P key, Style.Builder defaults, S state) {
+        var change = (BiFunction<Style.Builder, S, Style.Builder>) styles.get(key);
+        return change == null ? defaults : change.apply(defaults, state);
+    }
+
+    boolean styles(Class<?> type) {
+        return styles.keySet().stream().anyMatch(key -> key.getDeclaringClass() == type);
+    }
+
     private Theme(Builder b) {
+        styles = Map.copyOf(b.styles);
         background = b.background;
         surface = b.surface;
         border = b.border;
@@ -84,9 +101,21 @@ public final class Theme {
         private int danger = 0xB33142;
         private int info = 0x245BA6;
 
+        private final Map<Enum<?>, BiFunction<Style.Builder, ?, Style.Builder>> styles = new HashMap<>();
+
+        /** Sets the default for this component part before instance styling. Last registration wins.
+         * Example: {@code Theme.LIGHT.toBuilder().style(TogglePart.THUMB, (s, st) -> s.radius(0)).build()}.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental
+        public <S, P extends Enum<P> & Part<S>> Builder style(P part, BiFunction<Style.Builder, S, Style.Builder> change) {
+            styles.put(part, change);
+            return this;
+        }
+
         private Builder() {}
 
         private Builder(Theme source) {
+            styles.putAll(source.styles);
             background = source.background;
             surface = source.surface;
             border = source.border;

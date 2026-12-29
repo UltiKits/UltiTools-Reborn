@@ -134,6 +134,7 @@ public final class FormPage<A> implements UiComponent<A> {
             case Node.Align<?> align -> checkHeader(align.child());
             case Node.Box<?> box -> checkHeader(box.child());
             case Node.Fill<?> fill -> checkHeader(fill.child());
+            case Node.Flexible<?> flexible -> checkHeader(flexible.child());
             case Node.Flow<?> flow -> flow.children().forEach(this::checkHeader);
             case Node.Stack<?> stack -> stack.layers().forEach(at -> checkHeader(at.child()));
             case Node.NativeControl<?> _, Node.Overlay<?> _, FormPage<?> _ ->

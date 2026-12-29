@@ -105,6 +105,7 @@ public final class LayoutFallback<A> {
             case Node.Box<A> box -> visit(box.child(), scope);
             case Node.Align<A> align -> visit(align.child(), scope);
             case Node.Fill<A> fill -> visit(fill.child(), scope);
+            case Node.Flexible<A> flexible -> visit(flexible.child(), scope);
             case Node.Stack<A> stack -> stack.layers().forEach(layer -> visit(layer.child(), scope));
             case Node.Overlay<A> overlay -> {
                 visit(overlay.anchor(), scope);
