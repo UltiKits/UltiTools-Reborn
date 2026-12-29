@@ -54,16 +54,12 @@ public final class LayoutFallback<A> {
         pages.add(current.build());
     }
 
-    private static Component resolve(BuildScope scope, Text text) {
-        return text instanceof Text.Literal literal ? literal.component() : Component.text(scope.resolve().apply(text));
-    }
-
     private static Text join(BuildScope scope, List<Text> parts) {
         if (parts.size() == 1) { return parts.getFirst(); }
         var result = Component.text();
         for (var part : parts) {
             if (!result.children().isEmpty()) { result.append(Component.space()); }
-            result.append(resolve(scope, part));
+            result.append(scope.resolve().apply(part));
         }
         return Text.literal(result.build());
     }
@@ -83,9 +79,10 @@ public final class LayoutFallback<A> {
         children.removeIf(e -> e.action == null);
         if (!text.isEmpty()) {
             Text content = join(scope, text);
-            if (scope.resolve().apply(content).contains(scope.resolve().apply(name))) { name = content; }
+            if (scope.plain(content).contains(scope.plain(name))) { name = content; }
             else { hint = hint == null ? content : join(scope, List.of(hint, content)); }
         }
+        if (scope.plain(name).matches("(?s).*\\R.*")) { name = scope.singleLine(name); }
         entries.add(start, new Entry<>(name, target.action(), hint, target.key()));
     }
 

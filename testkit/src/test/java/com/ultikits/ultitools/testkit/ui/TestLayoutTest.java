@@ -5,7 +5,6 @@ import com.ultikits.ultitools.ui.*;
 import com.ultikits.ultitools.ui.dialog.*;
 import com.ultikits.ultitools.ui.layout.*;
 import java.util.*;
-import net.kyori.adventure.text.TextComponent;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.*;
@@ -13,9 +12,10 @@ import static org.mockito.Mockito.*;
 
 class TestLayoutTest {
     private final BuildScope scope = new BuildScope(Theme.LIGHT, Layout.CONTENT_WIDTH, Locale.US,
-            (line, size, bold) -> line.length() * 6, text -> ((TextComponent) ((Text.Literal) text).component()).content());
+            (runs, size) -> runs.stream().mapToInt(run -> run.text().length()).sum() * 6, text -> ((Text.Literal) text).component());
     private final Drawing<String> drawing = new Drawing<>(List.of(
-            new DrawCommand.Line("Hello", 0, 0, FontSize.BODY, 0, false),
+            new DrawCommand.Line(List.of(new DrawCommand.Run("He", 0, false),
+                    new DrawCommand.Run("llo", 255, true)), 0, 0, FontSize.BODY),
             new DrawCommand.Hit(new Rect(0, 0, 20, 10), 0, Text.plain("Below"), null, "a"),
             new DrawCommand.Hit(new Rect(20, 0, 20, 10), 1, Text.plain("Partial"), null, "b"),
             new DrawCommand.Hit(new Rect(0, 0, 30, 10), null, Text.plain("Mask"), Text.plain("Hint"), null),
@@ -62,7 +62,7 @@ class TestLayoutTest {
     }
 
     @Test void laterHitsIncludingHoverRegionsBlockEarlierPixels() {
-        var snapshot = TestLayout.from(drawing, scope);
+        var snapshot = new TestLayout<>(drawing, scope);
         assertThat(snapshot.clickableActionIds()).containsExactlyInAnyOrder(1, 2);
         assertThat(snapshot.lines()).containsExactly("Hello");
         assertThat(snapshot.targets().get(2).hint()).isEqualTo("Hint");
@@ -96,7 +96,7 @@ class TestLayoutTest {
 
     @Test void tallSubtreeUsesItsActualBounds() {
         var node = new Node.Target<>(Text.plain("Tall"), "tall", null, null, new Node.Space<String>(10, 200));
-        assertThat(TestLayout.from(Drawing.record(node, scope, 400), scope).clickName("Tall")).isEqualTo("tall");
+        assertThat(new TestLayout<>(Drawing.record(node, scope, 400), scope).clickName("Tall")).isEqualTo("tall");
     }
 
     @Test void plainBackendAcceptsVisibleNamesKeysAndNavigation() {

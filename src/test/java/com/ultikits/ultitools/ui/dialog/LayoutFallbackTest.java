@@ -16,7 +16,7 @@ import static org.mockito.Mockito.*;
 class LayoutFallbackTest {
     private final Text title = Text.plain("Title");
     private final BuildScope scope = new BuildScope(Theme.LIGHT, 288, Locale.CHINESE,
-            (line, size, bold) -> line.length(), LayoutFallbackTest::plain);
+            (runs, size) -> runs.stream().mapToInt(run -> run.text().length()).sum(), text -> ((Text.Literal) text).component());
 
     @Test void plainBuildIncludesFooterInOrderAndSkipsImages() {
         UiComponent<String> custom = new UiComponent<>() {
@@ -105,7 +105,7 @@ class LayoutFallbackTest {
         var red = Component.text("VIP", net.kyori.adventure.text.format.NamedTextColor.RED);
         var blue = Component.text("说明", net.kyori.adventure.text.format.NamedTextColor.BLUE);
         var root = Node.<String>column(0,
-                new Node.Target<>(Text.plain("Steve"), "row", null, null, Node.text(Text.plain("* Steve | 12 | Online"))),
+                new Node.Target<>(Text.plain("Steve"), "row", null, null, Node.text(Text.plain("* Steve | 12 |\nOnline"))),
                 new Node.Target<>(Text.plain("VIP"), "card", null, null, Node.column(0,
                         Node.text(Text.plain("[x]")), Node.text(Text.literal(red)), Node.text(Text.literal(blue)))),
                 new Node.Target<>(Text.plain("关闭"), "close", Text.literal(red), null, Node.text(Text.plain("×"))));
@@ -118,5 +118,17 @@ class LayoutFallbackTest {
         assertEquals("关闭", plain(options.getLast().label()));
         assertTrue(((Text.Literal) options.getLast().tooltip()).component().children().contains(red));
         assertTrue(plain(options.getLast().tooltip()).contains("×"));
+    }
+
+    @Test void styledBodyAndButtonKeepBothColorsWithoutSyntheticHover() {
+        var red = Component.text("VIP", net.kyori.adventure.text.format.NamedTextColor.RED)
+                .decorate(net.kyori.adventure.text.format.TextDecoration.BOLD);
+        var blue = Component.text(" status".repeat(40), net.kyori.adventure.text.format.NamedTextColor.BLUE);
+        var text = Text.literal(red.append(blue));
+        var root = Node.<String>column(0, Node.text(text), Node.button(text, "open"));
+        var page = (Choice<?>) LayoutFallback.pages(Layout.<String>builder(title).root(root).build(), scope).getFirst();
+        assertEquals(List.of(text), page.body());
+        assertEquals(text, page.options().getFirst().label());
+        assertNull(page.options().getFirst().tooltip());
     }
 }

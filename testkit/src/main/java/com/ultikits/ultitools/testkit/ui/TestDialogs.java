@@ -15,7 +15,7 @@ import org.bukkit.entity.Player;
 import org.jetbrains.annotations.ApiStatus;
 
 /**
- * In-process test parameter for server-side dialogs. Advance TestTime between actions and for
+ * In-process test parameter for server-side dialogs. Displayed strings in Shown are plain text without styling. Advance TestTime between actions and for
  * timeouts. For example, allow time to read a new page or retry with time.advance(Duration.ofSeconds(1)). Use PlayerMock.setHealth(0) for death. This cannot verify client rendering.
  * @since 7.15.0
  */
