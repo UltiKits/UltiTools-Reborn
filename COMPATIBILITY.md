@@ -965,7 +965,8 @@ Reload settings and reconnect for new downloads. Both kinds of author can use
 `backgroundImage("bay")` with `dialog-images/background/bay.png`. Backgrounds render
 at triple scale, centered at the top. Keep essential text and controls in the layout.
 For inline images use `Node.image("badge", 24, 24, Text.plain("Badge"))` with the original
-PNG dimensions and a localized alternative for the plain dialog. Both image methods validate
+PNG dimensions and a localized alternative for the plain dialog. An empty alternative skips
+a decorative image without consuming a plain dialog entry. Both image methods validate
 the file stem against `[a-z0-9_-]{1,48}` immediately. Use `Node.box` for a border or fill.
 Missing images leave the allocated space transparent. The server warns per image and reports
 requested and registered dimensions for mismatches. Players can retry on reconnect. Failures
@@ -1019,7 +1020,7 @@ and stays visible even without focus. Set the theme's `background` close to the 
 color to make the line less noticeable.
 Both form appearances support background images and transparent gaps. Native controls,
 including the masks around their corners, remain opaque. A nonzero fade requires a plate.
-Forms reject a nonzero fade because the extra item shifts native fields by 11 pixels.
+Forms reject a nonzero fade because the overlay item is drawn before native fields and cannot cover them.
 Vanilla places all body content before inputs. Use `header` for instructions and
 `below` for actions after Submit. A form footer fails at build time.
 
@@ -1042,7 +1043,7 @@ at boundaries or for slices too small to draw.
 
 As of 7.15.0, module authors and external plugin developers can compose a dialog page
 with the experimental `Layout` and `Node` types. Earlier versions had no pixel layout API.
-Use `Layout.builder(title)` and immutable node factories such as `Node.text(name).bold(true)`
+Use `Layout.<String>builder(title)` and immutable node factories such as `Node.<String>text(name).bold(true)`
 and `Node.target(name, action, child)`. Only grids take a column count.
 `Layout.contentWidth()` and `Layout.contentHeight()` return 288 and 162 pixels.
 Components receive their available width and height through `BuildScope`.
@@ -1050,10 +1051,11 @@ The content area is 288 by 162 pixels. Both appearances put the left-aligned tit
 on the first line and reserve 14 pixels, leaving 148 for the body and optional footer.
 Use `noTitle()` to reclaim those pixels. Style or replace `LayoutPart.TITLE` and
 `LayoutPart.LEAVE` on the builder or theme. The plate width is fixed by the framework.
-`LayoutPart.PLATE` accepts fill, border, borderWidth, radii and shadow. Oversized
+`LayoutPart.PLATE` accepts fill, border, borderWidth, radii of 0 to 7 pixels (to cover the focus outline) and shadow. Oversized
 components report their path and the required and available space. Colors use 0xRRGGBB.
 Labels retain color and bold, ignore other formatting and show truncated lines on hover.
-Use `Node.fill(card).weight(2)` beside a default fill for a 2 to 1 split of remaining space.
+For a 2 to 1 split use `Node.row(0, Node.fill(Node.<String>text(name)).weight(2), Node.fill(Node.<String>text(detail)))`.
+Specify the page action type on a factory when chaining options, as above.
 Automatic boxes expand within their size limits. Set `crossAxis(Node.Alignment.STRETCH)`
 for equal heights in a row or equal widths in a column. Vertical alignment uses the tallest
 cell in each row, including grid rows. Box styles pass `textAlign` and `maxLines` to nested

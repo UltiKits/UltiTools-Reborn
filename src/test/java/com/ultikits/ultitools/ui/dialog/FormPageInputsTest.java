@@ -34,7 +34,7 @@ class FormPageInputsTest {
         var form = Form.builder(Text.literal(title)).input(ToggleInput.of("gift",Text.literal(label),true))
                 .input(TextInput.builder("note",Text.literal(title)).build()).build();
         var root = (FormPage<Integer>) FormPage.of(form,r -> 1).theme(theme).build().root();
-        var scope = BuildScope.of(theme,288,java.util.Locale.ENGLISH,LayoutFonts.INSTANCE,t -> ((Text.Literal)t).component());
+        var scope = BuildScope.of(theme,288,java.util.Locale.ENGLISH,LayoutFonts.INSTANCE,t -> t instanceof Text.Literal lit ? lit.component() : Component.text("On"));
         return FormPageInputs.packed(model,page,leave,theme,root,scope,
                 new LayoutRenderer(LayoutFonts.INSTANCE,LayoutSprites.INSTANCE),new java.util.ArrayList<>());
     }
@@ -173,9 +173,8 @@ class FormPageInputsTest {
                 t -> ((Text.Literal)t).component());
         var renderer = new LayoutRenderer(LayoutFonts.INSTANCE, LayoutSprites.INSTANCE,false);
         for (var part : List.of(FormPart.TOGGLE,FormPart.CHOICE,FormPart.LABEL)) {
-            var tooWide = FormPage.of(form,r -> r.get(size)).style(part,(s,_) -> s.width(279)).build();
-            assertThrows(IllegalArgumentException.class,() -> FormPageInputs.packed(model,page,leave,Theme.LIGHT,
-                    (FormPage<Integer>)tooWide.root(),scope,renderer,new java.util.ArrayList<>()),part.name());
+            assertThrows(IllegalArgumentException.class,() -> FormPage.of(form,r -> r.get(size))
+                    .style(part,(s,_) -> s.width(279)).build(),part.name());
         }
         for (String text : List.of("配送通知".repeat(30),"Delivery ".repeat(30))) {
             var root = (FormPage<Integer>) FormPage.of(form,r -> r.get(size))
@@ -208,6 +207,13 @@ class FormPageInputsTest {
     @Test void longTooltipCountsAgainstPageBudget() {
         var huge = Component.text("A".repeat(262144));
         assertThrows(IllegalArgumentException.class, () -> packed(huge));
+    }
+
+    @Test void styledLongLabelsKeepFullHint() {
+        var theme = Theme.LIGHT.toBuilder().style(FormPart.LABEL,(s,_) -> s.textColor(123))
+                .style(FormPart.TOGGLE,(s,_) -> s.fill(456)).build();
+        for (String name : List.of("配送通知".repeat(40),"Delivery ".repeat(40)))
+            assertEquals(name,plain.serialize(packed(Component.text(name),theme).exit().tooltip()));
     }
 
     @Test void onlyShortenedLabelsAppearInLeaveHint() {

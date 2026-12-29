@@ -65,6 +65,15 @@ class FormPageTest {
                 .getMessage().contains("row 3"));
     }
 
+    @Test void centeredHeaderUsesTheFormWidth() {
+        var style = Style.builder().textAlign(Node.Alignment.CENTER).build();
+        var header = Node.box(style, Node.<String>text(title));
+        var page = FormPage.of(form, r -> "save").appearance(Layout.Appearance.FULL).noTitle().header(header, 11).build();
+        var line = draw(page).commands().stream().filter(DrawCommand.Line.class::isInstance)
+                .map(DrawCommand.Line.class::cast).findFirst().orElseThrow();
+        assertEquals(129, line.x());
+    }
+
     @Test void alignedRowsAndRetry() {
         var choice = ChoiceInput.of("color", title, List.of(ChoiceOption.of(1, title), ChoiceOption.of(2, title)));
         var mixed = Form.builder(title).input(note).input(qty).input(choice).build();

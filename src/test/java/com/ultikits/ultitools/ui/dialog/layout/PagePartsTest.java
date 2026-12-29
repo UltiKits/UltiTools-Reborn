@@ -115,13 +115,16 @@ class PagePartsTest {
                 }).build();
         assertFalse(render(layout).isEmpty());
         for (var part : java.util.List.of(LayoutPart.TITLE,LayoutPart.LEAVE))
-            assertThrows(IllegalArgumentException.class,() -> render(layout.toBuilder()
-                    .style(part,(s,_) -> s.height(21)).build()));
-        assertThrows(IllegalArgumentException.class,() -> render(FormPage.of(form,r -> "save")
-                .style(FormPart.SUBMIT,(s,_) -> s.height(16)).build()));
+            assertThrows(IllegalArgumentException.class,() -> layout.toBuilder()
+                    .style(part,(s,_) -> s.height(21)).build());
+        assertThrows(IllegalArgumentException.class,() -> FormPage.of(form,r -> "save")
+                .style(FormPart.SUBMIT,(s,_) -> s.height(16)).build());
     }
 
     @Test void fixedSlotsRejectInapplicableSettings() {
+        for (int radius : java.util.List.of(8,12,20))
+            assertThrows(IllegalArgumentException.class,() -> FormPage.of(form,r -> 1)
+                    .style(LayoutPart.PLATE,(s,_) -> s.radius(radius)).build());
         assertThrows(IllegalArgumentException.class,() -> FormPage.of(form,r -> 1).footer(Node.text(title)).build());
         assertThrows(IllegalArgumentException.class,() -> FormPage.of(form,r -> 1).fadeIn(java.time.Duration.ofMillis(1)).build());
         assertThrows(IllegalArgumentException.class,() -> Layout.builder(title).root(Node.text(title))
@@ -132,5 +135,34 @@ class PagePartsTest {
                 .style(note,FormPart.TRACK,(s,_) -> s.fill(3)));
         assertThrows(IllegalArgumentException.class,() -> FormPage.of(form,r -> 1)
                 .style(note,FormPart.INPUT,(s,_) -> s.padding(3)).build());
+    }
+
+    @Test void changingOnePropertyPreservesSlotDefaults() {
+        var layout = FormPage.of(form,r -> "save")
+                .style(LayoutPart.PLATE,(s,state) -> s.fill(123))
+                .style(LayoutPart.LEAVE,(s,state) -> s.bold(false))
+                .style(FormPart.SUBMIT,(s,state) -> s.bold(false))
+                .render(LayoutPart.LEAVE,c -> {
+                    assertEquals(title,c.state().title());
+                    checkFace(c.content(),20,c.scope().theme());
+                    return c.content();
+                }).render(FormPart.SUBMIT,c -> {
+                    checkFace(c.content(),15,c.scope().theme());
+                    return c.content();
+                }).build();
+        var plate = layout.parts().style(layout.theme(),LayoutPart.PLATE,layout.partState());
+        assertEquals(7,plate.topLeftRadius());
+        assertEquals(layout.theme().border(),plate.border());
+        assertFalse(render(layout).isEmpty());
+    }
+
+    private void checkFace(Node<?> face,int height,Theme theme) {
+        var s = assertInstanceOf(Node.Box.class,face).style();
+        assertEquals(108,s.width());
+        assertEquals(height,s.height());
+        assertEquals(theme.accent(),s.fill());
+        assertEquals(theme.surface(),s.textColor());
+        assertEquals(4,s.topLeftRadius());
+        assertEquals(false,s.bold());
     }
 }

@@ -253,7 +253,7 @@ public final class DialogBackend implements UiBackend {
         } catch (IllegalArgumentException failure) {
             if (root == null) throw failure;
             String reason = failure.getMessage() == null ? failure.getClass().getName() : failure.getMessage();
-            report(owner, "form", "Form layout unavailable. " + reason);
+            report(owner, "form/"+reason, "Form layout unavailable. " + reason);
             return new Prepared<>(layout, scope, null, null, null, null);
         }
         if (root != null) root.checkDrawing(drawing);
@@ -269,10 +269,11 @@ public final class DialogBackend implements UiBackend {
                 if (scope.measure() instanceof TextMeasure.Curves &&
                         ("curve".equals(known.kind()) || "size".equals(known.kind())))
                     return prepare(session,original,labels,retry,false);
-                report(owner, known.kind(), "Using plain layout. " + known.getMessage());
+                report(owner, known.kind()+"/"+known.getMessage(), "Using plain layout. " + known.getMessage());
             } else {
                 String type = failure.getClass().getName();
-                report(owner, type, "Using plain layout. " + type);
+                String detail = type + ": " + failure.getMessage();
+                report(owner, detail, "Using plain layout. " + detail);
             }
         }
         return null;

@@ -142,8 +142,10 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
     public Node<A> resolvedPart(P part, S state, boolean enabled, Style style, Node<A> content) {
         Node<A> styled = style.equals(EMPTY) ? content : Node.box(style, content);
         var replacement = replacements.get(part);
-        return new Slot<>(this, name + "." + part.name(), enabled, scope -> replacement == null ? scope.theme().replace(part,new RenderContext<>(scope,state,styled)) :
-                checked(part.name(), () -> replacement.apply(new RenderContext<>(scope, state, styled))));
+        return new Slot<>(this, name + "." + part.name(), enabled, scope -> checked(part.name(), () -> {
+            var context = new RenderContext<>(scope, state, styled);
+            return replacement == null ? scope.theme().replace(part, context) : replacement.apply(context);
+        }));
     }
 
     /** Supplied by the framework to render callbacks.

@@ -15,6 +15,7 @@ import java.util.*;
 import java.util.function.Consumer;
 import net.kyori.adventure.nbt.api.BinaryTagHolder;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.JoinConfiguration;
 import net.kyori.adventure.text.event.*;
 import net.kyori.adventure.text.format.*;
 import net.kyori.adventure.text.format.Style;
@@ -34,6 +35,26 @@ public final class LayoutRenderer {
     private int shift;
     private final boolean animations;
     private boolean control;
+
+    private final Set<Component> clipped = new LinkedHashSet<>();
+
+    public List<Component> takeClippedLabels() {
+        var result = List.copyOf(clipped);
+        clipped.clear();
+        return result;
+    }
+
+    public <A> Component option(Node<A> node, BuildScope scope, FormPart part) {
+        return face(node,scope,278,20,part);
+    }
+
+    private <A> Component face(Node<A> node, BuildScope scope, int width, int height, Enum<?> part) {
+        try {
+            return control(node,scope,null,width,height,part == LayoutPart.LEAVE);
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException(part+": "+ex.getMessage(),ex);
+        }
+    }
 
     /** Collapse the visual subtree onto the native option label, keeping its advance zero. */
     public <A> Component control(Node<A> node, BuildScope scope) {
@@ -61,7 +82,11 @@ public final class LayoutRenderer {
         var paint = new LayoutPaint(local.rows,sprites,0,true);
         var commands = drawing.commands();
         for (int i=0; i<commands.size(); i++) {
-            if (actions == null && commands.get(i) instanceof Hit) throw new Failure("control","Nested targets in a native option");
+            if (actions == null && commands.get(i) instanceof Hit hit) {
+                if (hit.actionId()!=null || hit.hint()==null) throw new Failure("control","Nested targets in a native option");
+                clipped.add(scope.resolve().apply(hit.hint()));
+                continue;
+            }
             i += local.layer(paint,commands.get(i),commands.subList(i+1,commands.size()),scope,new StringJoiner(", "));
         }
         paint.flush();
@@ -98,6 +123,7 @@ public final class LayoutRenderer {
 
     public PanelLayout.Page compile(Layout<?> layout, Drawing<?> drawing, LayoutHits hits, BuildScope scope,
                                     Component leave, Consumer<String> warn) {
+        clipped.clear();
         shift = hits.shift();
         boolean form = layout.root() instanceof FormPage<?>;
         int count = rowCount(form, drawing, hits);
@@ -118,7 +144,8 @@ public final class LayoutRenderer {
         var message = body.build();
         // Repeated hover text can be much larger than the packet budget. Never expand it as one string.
         checkSize(title, message, exitLabel, count, warn);
-        var action = new PanelLayout.Action(exitLabel,null,new ButtonRole.Cancel(),108);
+        var tooltip = clipped.isEmpty() ? null : Component.join(JoinConfiguration.newlines(),clipped);
+        var action = new PanelLayout.Action(exitLabel,tooltip,new ButtonRole.Cancel(),108);
         if (form) {
             var root = (FormPage<?>)layout.root();
             var label = submit(root,scope,layout,drawing.height());
@@ -132,15 +159,16 @@ public final class LayoutRenderer {
         var parts = layout.parts();
         if (!parts.custom(scope.theme(),LayoutPart.LEAVE)) return leave(label,scope);
         var text = Text.literal(label);
-        var face = parts.node(scope.withSize(108,20),LayoutPart.LEAVE,text,parts.style(scope.theme(),LayoutPart.LEAVE,text),
-                Node.align(Node.Alignment.CENTER,Node.Alignment.CENTER,Node.text(text)));
-        return control(face,scope,null,108,20,true);
+        var style = parts.style(scope.theme(),LayoutPart.LEAVE,layout.partState());
+        var face = parts.node(scope.withSize(108,20),LayoutPart.LEAVE,layout.partState(),style,
+                Node.align(Objects.requireNonNullElse(style.textAlign(),Node.Alignment.CENTER),Node.Alignment.CENTER,Node.<A>text(text).overflow(Node.Overflow.ELLIPSIS)));
+        return face(face,scope,108,20,LayoutPart.LEAVE);
     }
 
     /** A native caption has its anchor at the left edge of the slot. */
     public Component caption(Node<?> node, BuildScope scope, int width) {
-        var centered = Node.align(Node.Alignment.START,Node.Alignment.CENTER,node);
-        return ControlSkin.move(width/2).append(control(centered,scope,null,width,20,false))
+        var centered = Node.align(Node.Alignment.STRETCH,Node.Alignment.CENTER,node);
+        return ControlSkin.move(width/2).append(face(centered,scope,width,10,FormPart.LABEL))
                 .append(ControlSkin.move(-width/2));
     }
 
@@ -174,9 +202,9 @@ public final class LayoutRenderer {
         });
         if (!layout.contentFill()) coverFocusOutline(bottomRow,layout.theme().background());
         else if (styled(layout)) {
-            var style = layout.parts().style(layout.theme(),LayoutPart.PLATE,layout.title());
+            var style = layout.parts().style(layout.theme(),LayoutPart.PLATE,layout.partState());
             boolean form = layout.root() instanceof FormPage<?>;
-            int total = form ? height+34 : count*9+8;
+            int total = form ? height+38 : count*9+8;
             int stop = form ? total-20 : total+4;
             int split = form ? stop : Math.min(165,stop);
             new PlatePaint(this,style,layout.theme(),total,-4,split,4,rows[0]).paint();
@@ -256,27 +284,27 @@ public final class LayoutRenderer {
 
     // The native 108x20 button starts 6px above the label line. Keep the top and side
     // focus rims, cover the bottom 5px with four rows of padding and the final border.
-    private Component submit(FormPage<?> root, BuildScope scope, Layout<?> layout, int height) {
+    private <A> Component submit(FormPage<A> root, BuildScope scope, Layout<?> layout, int height) {
         var row = new LayoutRow(sprites,0,false);
         var theme = scope.theme();
         int fill = layout.controlTheme().background();
         int edge = theme.border();
         boolean standard = layout.contentFill() && !styled(layout);
         if (layout.contentFill() && !standard) {
-            var style = layout.parts().style(theme,LayoutPart.PLATE,layout.title());
-            int total = height+34;
+            var style = layout.parts().style(theme,LayoutPart.PLATE,layout.partState());
+            int total = height+38;
             new PlatePaint(this,style,theme,total,total-20,total+4,total-14,row).paint();
         }
         if (standard) submitSides(row,edge,fill);
         Node<?> custom = root.face(scope.withSize(108,15),-1,FormPart.SUBMIT,-1,
-                Node.align(Node.Alignment.CENTER,Node.Alignment.CENTER,Node.text(root.form().submit())));
+                Node.<A>text(root.form().submit()).overflow(Node.Overflow.ELLIPSIS));
         if (custom != null) {
             band(row,-54,54,-6,16,fill);
             // Rows -6 through 8 belong to the face. Padding begins at row 9.
             Node<?> face = custom;
             if (face instanceof Node.Label<?>)
                 face = Node.align(Node.Alignment.CENTER,Node.Alignment.CENTER,face);
-            row.put(0,control(face,scope,null,108,15,false),0);
+            row.put(0,face(face,scope,108,15,FormPart.SUBMIT),0);
         } else {
             var tile = sprites.tile("leave/0",0);
             row.paint(-2*tile.width(),tile,TextColor.color(theme.accent()));
@@ -309,7 +337,7 @@ public final class LayoutRenderer {
         for (int x=left; x<right;) {
             // Four adjacent 16px tiles share one translation and three negative spaces.
             int width = dy>=9 && height==16 && right-x>=64 ? 64 : Integer.highestOneBit(Math.min(16,right-x));
-            var tile = dy>=0 && dy<9 ? sprites.tile("solid/"+width+"x"+height,dy) : sprites.under(width,height,dy);
+            var tile = dy>=0 && dy<9 ? sprites.tile((dy+height<7 ? "paint/" : "solid/")+width+"x"+height,dy) : sprites.under(width,height,dy);
             row.paint(x*4,tile,TextColor.color(color));
             x += width;
         }

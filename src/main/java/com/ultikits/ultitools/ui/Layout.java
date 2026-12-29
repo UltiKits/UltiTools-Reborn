@@ -44,7 +44,7 @@ public final class Layout<A> implements UiIntent<A> {
     private final boolean contentFill;
     private final boolean noTitle;
     private final boolean explicitFade;
-    private final PageParts<A,LayoutPart,Text> parts;
+    private final PageParts<A,LayoutPart,LayoutPart.State> parts;
 
     /** Width of the content area in interface pixels.
      * @since 7.15.0 */
@@ -72,25 +72,37 @@ public final class Layout<A> implements UiIntent<A> {
         explicitFade = builder.fadeIn != null;
         fadeIn = explicitFade ? builder.fadeIn : contentFill && !(root instanceof FormPage<?>)
                 ? Duration.ofMillis(300) : Duration.ZERO;
+        validateFade();
+        validateParts();
+    }
+
+    @ApiStatus.Internal public LayoutPart.State partState() { return new LayoutPart.State(title); }
+
+    private void validateFade() {
         if (fadeIn.isNegative() || fadeIn.compareTo(Duration.ofMillis(400)) > 0) {
             throw new IllegalArgumentException("fadeIn must be between 0 and 400 ms");
         }
         if (!fadeIn.isZero() && (!contentFill || root instanceof FormPage<?>))
-            throw new IllegalArgumentException("fadeIn needs an opaque plate and adds 11 pixels before native fields. Use fadeIn(Duration.ZERO)");
+            throw new IllegalArgumentException("fadeIn needs an opaque plate and cannot cover native fields drawn after the overlay. Use fadeIn(Duration.ZERO)");
+    }
+
+    private void validateParts() {
+        if (!noTitle) PageParts.slot(LayoutPart.TITLE,parts.style(theme,LayoutPart.TITLE,partState()),288,10);
+        PageParts.slot(LayoutPart.LEAVE,parts.style(theme,LayoutPart.LEAVE,partState()),108,20);
         if (root instanceof FormPage<?> && footer != null)
             throw new IllegalArgumentException("FormPage footer would precede native fields. Use below(key, button) or header");
         if (noTitle && parts.has(LayoutPart.TITLE))
             throw new IllegalArgumentException("noTitle hides TITLE. Remove the title customization");
         if (!contentFill && parts.has(LayoutPart.PLATE))
             throw new IllegalArgumentException("contentFill(false) hides PLATE. Enable contentFill");
-        if (contentFill) PageParts.plate(parts.style(theme,LayoutPart.PLATE,title));
+        if (contentFill) PageParts.plate(parts.style(theme,LayoutPart.PLATE,partState()));
     }
 
     /** Use the same fill for native masks and the fade veil as for the surrounding plate. */
     @ApiStatus.Internal
     public Theme controlTheme() {
         if (!contentFill || !parts.custom(theme,LayoutPart.PLATE)) return theme;
-        Integer fill = parts.style(theme,LayoutPart.PLATE,title).fill();
+        Integer fill = parts.style(theme,LayoutPart.PLATE,partState()).fill();
         return fill == null ? theme : theme.toBuilder().background(fill).build();
     }
 
@@ -98,7 +110,7 @@ public final class Layout<A> implements UiIntent<A> {
     @ApiStatus.Experimental public boolean noTitle() { return noTitle; }
     /** Preserve the default 18-row geometry unless the author explicitly requests a fade. */
     @ApiStatus.Internal public boolean veil(int rows) { return rows <= 17 || explicitFade && !fadeIn.isZero(); }
-    @ApiStatus.Internal public PageParts<A,LayoutPart,Text> parts() { return parts; }
+    @ApiStatus.Internal public PageParts<A,LayoutPart,LayoutPart.State> parts() { return parts; }
 
     /** @since 7.15.0 */
     @ApiStatus.Experimental public Text title() { return title; }
@@ -154,7 +166,7 @@ public final class Layout<A> implements UiIntent<A> {
         private boolean contentFill = true;
         private Duration fadeIn;
         private boolean noTitle;
-        private final PageParts.Builder<A,LayoutPart,Text> parts = new PageParts.Builder<>();
+        private final PageParts.Builder<A,LayoutPart,LayoutPart.State> parts = new PageParts.Builder<>();
 
         /** Hides the drawn title. The plain fallback retains it.
          * @since 7.15.0 */
@@ -165,7 +177,7 @@ public final class Layout<A> implements UiIntent<A> {
          * PLATE takes fill, border, borderWidth, radii and shadow.
          * @since 7.15.0 */
         @ApiStatus.Experimental
-        public Builder<A> style(LayoutPart part, BiFunction<Style.Builder,Text,Style.Builder> change) {
+        public Builder<A> style(LayoutPart part, BiFunction<Style.Builder,LayoutPart.State,Style.Builder> change) {
             parts.style(part,change);
             return this;
         }
@@ -174,7 +186,7 @@ public final class Layout<A> implements UiIntent<A> {
          * {@code builder.render(LayoutPart.TITLE, c -> Node.align(Node.Alignment.CENTER, Node.Alignment.START, c.content()))}.
          * @since 7.15.0 */
         @ApiStatus.Experimental
-        public Builder<A> render(LayoutPart part, Function<PartComponent.RenderContext<A,Text>,Node<A>> render) {
+        public Builder<A> render(LayoutPart part, Function<PartComponent.RenderContext<A,LayoutPart.State>,Node<A>> render) {
             parts.render(part,render);
             return this;
         }
