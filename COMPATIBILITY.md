@@ -988,6 +988,10 @@ Server owners need no new setting. Above 160 KiB of component JSON the server wa
 once per owner. Above 256 KiB or if the drawing cannot be rendered safely, the
 session uses the plain page. An oversized component is still a layout error.
 
+As of 7.15.0, data views use top-level part enums in `ui.layout`, just like controls.
+For example, use `TablePart.CELL` for table cells and `ChartPart.MARKER` for chart markers.
+Both module authors and connected plugins can import these types directly.
+
 As of 7.15.0, module authors and connected external plugins can opt into experimental
 `ui.layout.Controls` for tabs, pagination, steppers, discrete quantity bars, switches,
 checkboxes and radio choices. Pass the current value from page state and map available

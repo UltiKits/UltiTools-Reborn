@@ -5,7 +5,7 @@ import java.util.function.Function;
 import org.jetbrains.annotations.ApiStatus;
 
 /** Immutable customization of data views, e.g.
- * {@code new Table<String>(columns, rows, empty).style(Table.Piece.CELL, (s,x) -> s.fill(255))}.
+ * {@code new Table<String>(columns, rows, empty).style(TablePart.CELL, (s,x) -> s.fill(255))}.
  * @since 7.15.0 */
 @ApiStatus.Experimental
 public interface DataComponent<A, P extends Enum<P> & Part<ItemState<T>>, T> extends UiComponent<A> {

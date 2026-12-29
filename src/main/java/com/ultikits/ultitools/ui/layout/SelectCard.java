@@ -24,12 +24,7 @@ import org.jetbrains.annotations.Nullable;
  * @since 7.15.0
  */
 @ApiStatus.Experimental
-public final class SelectCard<A> implements DataComponent<A, SelectCard.Piece, Text> {
-    /** Layout runs once per card, including when in a list. Example: {@code SelectCard.Piece.CARD}.
-     * @since 7.15.0 */
-    @ApiStatus.Experimental
-    public enum Piece implements Part<ItemState<Text>> { CARD, LEADING, LABEL, DETAIL, TRAILING }
-
+public final class SelectCard<A> implements DataComponent<A, SelectCardPart, Text> {
     private final Text name;
     private final A action;
     private final boolean selected;
@@ -97,9 +92,9 @@ public final class SelectCard<A> implements DataComponent<A, SelectCard.Piece, T
     /** Stacks cards in display order.
      * @since 7.15.0 */
     @ApiStatus.Experimental
-    public static <A> PartComponent<A, Piece, ItemState<Text>> list(List<SelectCard<A>> cards) {
+    public static <A> PartComponent<A, SelectCardPart, ItemState<Text>> list(List<SelectCard<A>> cards) {
         var items = List.copyOf(cards);
-        return PartComponent.<A, Piece, ItemState<Text>>builder("SelectCard").repeated()
+        return PartComponent.<A, SelectCardPart, ItemState<Text>>builder("SelectCard").repeated()
                 .plain(scope -> Node.column(2, items)).packed((scope, parts) -> {
                     var rows = new ArrayList<Node<A>>();
                     for (var item : items) {
@@ -112,12 +107,12 @@ public final class SelectCard<A> implements DataComponent<A, SelectCard.Piece, T
 
     @Override
     @ApiStatus.Experimental
-    public PartComponent<A, Piece, ItemState<Text>> parts() {
-        return PartComponent.<A, Piece, ItemState<Text>>builder("SelectCard")
+    public PartComponent<A, SelectCardPart, ItemState<Text>> parts() {
+        return PartComponent.<A, SelectCardPart, ItemState<Text>>builder("SelectCard")
                 .plain(this::buildPlain).packed(this::packed).build();
     }
 
-    private Node<A> packed(BuildScope scope, PartComponent<A, Piece, ItemState<Text>> parts) {
+    private Node<A> packed(BuildScope scope, PartComponent<A, SelectCardPart, ItemState<Text>> parts) {
         return targetContent(scope, parts, 0, true);
     }
 
@@ -125,54 +120,54 @@ public final class SelectCard<A> implements DataComponent<A, SelectCard.Piece, T
         return ItemState.builder(name).selected(selected).clickable(true).enabled(action != null).row(row).build();
     }
 
-    Node<A> targetContent(BuildScope scope, PartComponent<A, Piece, ItemState<Text>> parts, int index, boolean wrap) {
+    Node<A> targetContent(BuildScope scope, PartComponent<A, SelectCardPart, ItemState<Text>> parts, int index, boolean wrap) {
         var state = state(index);
         Theme theme = scope.theme();
         var style = cardStyle(scope, parts, state, theme);
         int ink = action == null ? theme.muted() : selected ? theme.accent() : theme.text();
-        var nodes = new java.util.EnumMap<Piece, Node<A>>(Piece.class);
-        var label = parts.part(Piece.LABEL, state, state.enabled(), Style.builder().textColor(ink)
+        var nodes = new java.util.EnumMap<SelectCardPart, Node<A>>(SelectCardPart.class);
+        var label = parts.part(SelectCardPart.LABEL, state, state.enabled(), Style.builder().textColor(ink)
                 .fontSize(FontSize.BODY).bold(selected).build(),
                 new Node.Label<>(name, null, null, null, Node.Overflow.ELLIPSIS));
-        nodes.put(Piece.LABEL, label);
+        nodes.put(SelectCardPart.LABEL, label);
         Node<A> text = label;
         if (detail != null) {
-            var info = parts.part(Piece.DETAIL, state, state.enabled(), Style.builder().marginTop(2)
+            var info = parts.part(SelectCardPart.DETAIL, state, state.enabled(), Style.builder().marginTop(2)
                     .fontSize(FontSize.SMALL).textColor(theme.muted()).bold(false).build(),
                     new Node.Label<>(detail, null, null, null, Node.Overflow.ELLIPSIS));
-            nodes.put(Piece.DETAIL, info);
+            nodes.put(SelectCardPart.DETAIL, info);
             text = Node.column(0, label, info);
         }
-        if (leading != null) nodes.put(Piece.LEADING, parts.part(Piece.LEADING, state, true,
+        if (leading != null) nodes.put(SelectCardPart.LEADING, parts.part(SelectCardPart.LEADING, state, true,
                 Style.builder().fontSize(FontSize.BODY).marginRight(4).build(), leading));
-        if (trailing != null) nodes.put(Piece.TRAILING, parts.part(Piece.TRAILING, state, true,
+        if (trailing != null) nodes.put(SelectCardPart.TRAILING, parts.part(SelectCardPart.TRAILING, state, true,
                 Style.builder().fontSize(FontSize.BODY).marginLeft(4).build(), trailing));
         if (leading != null || trailing != null) text = withSides(text, scope, nodes);
-        var card = parts.resolvedPart(Piece.CARD, state, state.enabled(), style.toBuilder().margin(0).build(), text);
-        nodes.put(Piece.CARD, card);
+        var card = parts.resolvedPart(SelectCardPart.CARD, state, state.enabled(), style.toBuilder().margin(0).build(), text);
+        nodes.put(SelectCardPart.CARD, card);
         var body = parts.arrange(scope, state, state.clickable(), nodes,
-                inner -> parts.resolvedPart(Piece.CARD, state, state.clickable(), style.toBuilder().margin(0).build(), inner),
+                inner -> parts.resolvedPart(SelectCardPart.CARD, state, state.clickable(), style.toBuilder().margin(0).build(), inner),
                 () -> card);
         var result = wrap ? target(body) : body;
         return Node.box(Style.builder().fontSize(FontSize.BODY).marginBottom(style.marginBottom())
                 .marginLeft(style.marginLeft()).marginRight(style.marginRight()).marginTop(style.marginTop()).build(), result);
     }
 
-    private Style cardStyle(BuildScope scope, PartComponent<A, Piece, ItemState<Text>> parts,
+    private Style cardStyle(BuildScope scope, PartComponent<A, SelectCardPart, ItemState<Text>> parts,
                             ItemState<Text> state, Theme theme) {
-        var style = parts.resolve(scope, Piece.CARD, state, Style.builder().width(scope.width()).padding(4)
+        var style = parts.resolve(scope, SelectCardPart.CARD, state, Style.builder().width(scope.width()).padding(4)
                 .radius(3).fill(theme.surface()).border(selected ? theme.accent() : theme.border())
                 .build());
-        if (!parts.customized(scope, Piece.class) && scope.width() <= style.paddingLeft() + style.paddingRight()) {
+        if (!parts.customized(scope, SelectCardPart.class) && scope.width() <= style.paddingLeft() + style.paddingRight()) {
             throw new IllegalArgumentException("SelectCard needs width " + (style.paddingLeft() + style.paddingRight() + 1)
                     + " or more including padding");
         }
         return style;
     }
 
-    private Node<A> withSides(Node<A> text, BuildScope scope, java.util.Map<Piece, Node<A>> nodes) {
+    private Node<A> withSides(Node<A> text, BuildScope scope, java.util.Map<SelectCardPart, Node<A>> nodes) {
         var row = new ArrayList<Node<A>>(3);
-        if (leading != null) { row.add(nodes.get(Piece.LEADING)); }
+        if (leading != null) { row.add(nodes.get(SelectCardPart.LEADING)); }
         UiComponent<A> center = remaining -> {
             Text marker = Text.plain("\u2026");
             int minimum = remaining.width(marker, FontSize.BODY, selected);
@@ -186,7 +181,7 @@ public final class SelectCard<A> implements DataComponent<A, SelectCard.Piece, T
             return text;
         };
         row.add(Node.fill(center));
-        if (trailing != null) { row.add(nodes.get(Piece.TRAILING)); }
+        if (trailing != null) { row.add(nodes.get(SelectCardPart.TRAILING)); }
         return Node.row(0, row);
     }
 

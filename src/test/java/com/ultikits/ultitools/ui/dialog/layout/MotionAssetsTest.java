@@ -39,9 +39,9 @@ class MotionAssetsTest {
     @Test void scaledPartsUseThePaddedContentArea() {
         var label = Text.plain("Wait");
         var curves = new BuildScope(Theme.DARK, 288, Locale.ENGLISH, (TextMeasure.Curves) (_, _) -> 4, _ -> Component.text("x"));
-        var spinner = new Spinner<String>(label).style(Spinner.Piece.INDICATOR,
+        var spinner = new Spinner<String>(label).style(SpinnerPart.INDICATOR,
                 (s, _) -> s.width(27).height(27).padding(2).textColor(123));
-        var strip = new Skeleton<String>(label, 105).style(Skeleton.Piece.SHIMMER,
+        var strip = new Skeleton<String>(label, 105).style(SkeletonPart.SHIMMER,
                 (s, _) -> s.height(21).padding(2).textColor(456));
         var row = Node.row(0, spinner, strip);
         var frame = Drawing.record(row, curves, 27);

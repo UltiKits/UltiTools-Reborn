@@ -22,12 +22,7 @@ import org.jetbrains.annotations.Nullable;
  * }</pre>
  * @since 7.15.0 */
 @ApiStatus.Experimental
-public final class TreeList<A> implements DataComponent<A, TreeList.Piece, TreeList.Entry<?>> {
-    /** Layout runs per visible row. Column reports depth. Example: {@code TreeList.Piece.ROW}.
-     * @since 7.15.0 */
-    @ApiStatus.Experimental
-    public enum Piece implements Part<ItemState<TreeList.Entry<?>>> { ROW, SELECTION, EXPANDER, LABEL }
-
+public final class TreeList<A> implements DataComponent<A, TreeListPart, TreeList.Entry<?>> {
     /** IDs must be unique throughout the tree. A null action disables this row.
      * @since 7.15.0 */
     @ApiStatus.Experimental
@@ -89,13 +84,13 @@ public final class TreeList<A> implements DataComponent<A, TreeList.Piece, TreeL
      * @since 7.15.0 */
     @Override
     @ApiStatus.Experimental
-    public PartComponent<A, Piece, ItemState<TreeList.Entry<?>>> parts() {
-        return PartComponent.<A, Piece, ItemState<TreeList.Entry<?>>>builder("TreeList").repeated()
+    public PartComponent<A, TreeListPart, ItemState<TreeList.Entry<?>>> parts() {
+        return PartComponent.<A, TreeListPart, ItemState<TreeList.Entry<?>>>builder("TreeList").repeated()
                 .plain(this::buildPlain).packed(this::packed).build();
     }
 
-    private Node<A> packed(BuildScope scope, PartComponent<A, Piece, ItemState<TreeList.Entry<?>>> parts) {
-        if (!parts.customized(scope, Piece.class) && scope.width() < 24) { throw new IllegalArgumentException("TreeList needs 24 pixels of width"); }
+    private Node<A> packed(BuildScope scope, PartComponent<A, TreeListPart, ItemState<TreeList.Entry<?>>> parts) {
+        if (!parts.customized(scope, TreeListPart.class) && scope.width() < 24) { throw new IllegalArgumentException("TreeList needs 24 pixels of width"); }
         return render(scope, false, parts);
     }
 
@@ -104,9 +99,9 @@ public final class TreeList<A> implements DataComponent<A, TreeList.Piece, TreeL
     @ApiStatus.Experimental
     public Node<A> buildPlain(BuildScope scope) { return render(scope, true, parts()); }
 
-    private Node<A> render(BuildScope scope, boolean plain, PartComponent<A, Piece, ItemState<Entry<?>>> parts) {
+    private Node<A> render(BuildScope scope, boolean plain, PartComponent<A, TreeListPart, ItemState<Entry<?>>> parts) {
         var nodes = new ArrayList<Node<A>>();
-        boolean custom = !plain && parts.customized(scope, Piece.class);
+        boolean custom = !plain && parts.customized(scope, TreeListPart.class);
         for (var row : rows) {
             var entry = row.entry();
             boolean chosen = entry.id().equals(selected);
@@ -130,19 +125,19 @@ public final class TreeList<A> implements DataComponent<A, TreeList.Piece, TreeL
         return parts.arrangeItems(scope, true, nodes, () -> Node.column(0, nodes));
     }
 
-    private Node<A> packedRow(BuildScope scope, PartComponent<A, Piece, ItemState<Entry<?>>> parts,
+    private Node<A> packedRow(BuildScope scope, PartComponent<A, TreeListPart, ItemState<Entry<?>>> parts,
                            Row<A> row, int index, boolean chosen, String marker, Text label, Text name) {
         var state = ItemState.<Entry<?>>builder(row.entry).row(index).column(row.depth).selected(chosen)
                 .expanded(expanded.contains(row.entry.id())).clickable(true).enabled(row.entry.action() != null).build();
         var frame = rowStyle(scope, parts, state, row, chosen);
-        var nodes = new java.util.EnumMap<Piece, Node<A>>(Piece.class);
+        var nodes = new java.util.EnumMap<TreeListPart, Node<A>>(TreeListPart.class);
         var line = new ArrayList<Node<A>>();
         int available = (frame.width() == 0 ? scope.width() : frame.width()) - frame.paddingLeft() - frame.paddingRight();
         var font = Objects.requireNonNullElse(frame.fontSize(), FontSize.BODY);
         boolean bold = Boolean.TRUE.equals(frame.bold());
         // Measure suffixes together so adjacent bold spans pay for the overprint only once.
         int remaining = scope.width(name, font, bold);
-        for (var piece : List.of(Piece.SELECTION, Piece.EXPANDER)) {
+        for (var piece : List.of(TreeListPart.SELECTION, TreeListPart.EXPANDER)) {
             String prefix = rowPrefix(piece, chosen, marker);
             if (prefix.isEmpty()) continue;
             var suffix = rowSuffix(scope, piece, marker, label);
@@ -155,7 +150,7 @@ public final class TreeList<A> implements DataComponent<A, TreeList.Piece, TreeL
             remaining = next;
             available -= style.width() + style.marginLeft() + style.marginRight();
         }
-        var style = parts.resolve(scope, Piece.LABEL, state, Style.builder().build());
+        var style = parts.resolve(scope, TreeListPart.LABEL, state, Style.builder().build());
         if (style.width() > 0) available = style.width();
         else available -= style.marginLeft() + style.marginRight();
         available -= style.paddingLeft() + style.paddingRight();
@@ -163,33 +158,33 @@ public final class TreeList<A> implements DataComponent<A, TreeList.Piece, TreeL
         bold = Objects.requireNonNullElse(style.bold(), bold);
         boolean clipped = scope.width(label, font, bold) > available;
         Text visible = clipped ? shorten(scope, label, font, bold, available) : label;
-        var text = parts.resolvedPart(Piece.LABEL, state, state.enabled(), style,
+        var text = parts.resolvedPart(TreeListPart.LABEL, state, state.enabled(), style,
                 new Node.Label<>(visible, null, null, null, Node.Overflow.ELLIPSIS));
-        nodes.put(Piece.LABEL, text);
+        nodes.put(TreeListPart.LABEL, text);
         line.add(Node.fill(text));
-        var body = parts.resolvedPart(Piece.ROW, state, state.enabled(), frame, Node.row(0, line));
-        nodes.put(Piece.ROW, body);
+        var body = parts.resolvedPart(TreeListPart.ROW, state, state.enabled(), frame, Node.row(0, line));
+        nodes.put(TreeListPart.ROW, body);
         var child = parts.arrange(scope, state, state.clickable(), nodes,
-                inner -> parts.resolvedPart(Piece.ROW, state, state.clickable(), frame, inner), () -> body);
+                inner -> parts.resolvedPart(TreeListPart.ROW, state, state.clickable(), frame, inner), () -> body);
         return !state.enabled() && !clipped ? child
                 : new Node.Target<>(name, row.entry.action(), clipped ? name : null, row.entry.id(), child);
     }
 
-    private Style rowStyle(BuildScope scope, PartComponent<A, Piece, ItemState<Entry<?>>> parts,
+    private Style rowStyle(BuildScope scope, PartComponent<A, TreeListPart, ItemState<Entry<?>>> parts,
                            ItemState<Entry<?>> state, Row<A> row, boolean chosen) {
         int indent = Math.min(6 * Math.min(row.depth, 6), Math.max(0, scope.width() - 24));
         var theme = scope.theme();
         int color = !state.enabled() ? theme.muted() : chosen ? theme.accent() : theme.text();
-        return parts.resolve(scope, Piece.ROW, state, Style.builder().width(scope.width()).height(14)
+        return parts.resolve(scope, TreeListPart.ROW, state, Style.builder().width(scope.width()).height(14)
                 .paddingLeft(indent).paddingTop(3).textColor(color).fontSize(FontSize.BODY).bold(chosen).build());
     }
 
-    private static String rowPrefix(Piece piece, boolean chosen, String marker) {
-        return piece == Piece.SELECTION ? (chosen ? "* " : "") : marker;
+    private static String rowPrefix(TreeListPart piece, boolean chosen, String marker) {
+        return piece == TreeListPart.SELECTION ? (chosen ? "* " : "") : marker;
     }
 
-    private static Text rowSuffix(BuildScope scope, Piece piece, String marker, Text label) {
-        return piece == Piece.SELECTION && !marker.isEmpty()
+    private static Text rowSuffix(BuildScope scope, TreeListPart piece, String marker, Text label) {
+        return piece == TreeListPart.SELECTION && !marker.isEmpty()
                 ? Text.literal(Component.text(marker).append(scope.resolve().apply(label))) : label;
     }
 

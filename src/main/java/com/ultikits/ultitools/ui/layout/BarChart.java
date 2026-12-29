@@ -16,12 +16,7 @@ import org.jetbrains.annotations.ApiStatus;
  * @since 7.15.0
  */
 @ApiStatus.Experimental
-public record BarChart<A>(List<Bar> bars) implements DataComponent<A, BarChart.Piece, BarChart.Bar> {
-    /** Layout runs for each bar. A zero value has no filled bar. Example: {@code BarChart.Piece.LABEL}.
-     * @since 7.15.0 */
-    @ApiStatus.Experimental
-    public enum Piece implements Part<ItemState<BarChart.Bar>> { LABEL, VALUE, TRACK, BAR }
-
+public record BarChart<A>(List<Bar> bars) implements DataComponent<A, BarChartPart, BarChart.Bar> {
     /** @since 7.15.0 */
     @ApiStatus.Experimental
     public BarChart {
@@ -42,44 +37,44 @@ public record BarChart<A>(List<Bar> bars) implements DataComponent<A, BarChart.P
 
     /** @since 7.15.0 */
     @Override @ApiStatus.Experimental
-    public PartComponent<A, Piece, ItemState<BarChart.Bar>> parts() {
-        return PartComponent.<A, Piece, ItemState<BarChart.Bar>>builder("BarChart").repeated()
+    public PartComponent<A, BarChartPart, ItemState<BarChart.Bar>> parts() {
+        return PartComponent.<A, BarChartPart, ItemState<BarChart.Bar>>builder("BarChart").repeated()
                 .plain(this::buildPlain).packed(this::packed).build();
     }
 
-    private Node<A> packed(BuildScope scope, PartComponent<A, Piece, ItemState<BarChart.Bar>> parts) {
+    private Node<A> packed(BuildScope scope, PartComponent<A, BarChartPart, ItemState<BarChart.Bar>> parts) {
         int minimum = Math.max(8, scope.width(Text.plain("\u2026"), FontSize.BODY, false));
         long max = Math.max(1, bars.stream().mapToLong(Bar::value).max().orElseThrow());
         List<Node<A>> rows = new ArrayList<>();
         for (Bar bar : bars) {
             Text number = Text.plain(Long.toString(bar.value));
             int reserved = scope.width(number, FontSize.BODY, false) + 4;
-            if (!parts.customized(scope, Piece.class) && scope.width() - reserved < minimum) throw new IllegalArgumentException("BarChart too narrow for label and value");
+            if (!parts.customized(scope, BarChartPart.class) && scope.width() - reserved < minimum) throw new IllegalArgumentException("BarChart too narrow for label and value");
             var state = ItemState.builder(bar).row(rows.size()).build();
             rows.add((UiComponent<A>) local -> {
                 int available = local.width() - reserved;
-                var nodes = new java.util.EnumMap<Piece, Node<A>>(Piece.class);
-                var style = parts.resolve(local, Piece.LABEL, state,
+                var nodes = new java.util.EnumMap<BarChartPart, Node<A>>(BarChartPart.class);
+                var style = parts.resolve(local, BarChartPart.LABEL, state,
                         Style.builder().width(Math.max(minimum, available)).marginRight(4).build());
-                var label = parts.resolvedPart(Piece.LABEL, state, true, style.toBuilder().textColor(null).build(),
+                var label = parts.resolvedPart(BarChartPart.LABEL, state, true, style.toBuilder().textColor(null).build(),
                         new Node.Label<>(local.singleLine(bar.label), null, style.textColor(), null, Node.Overflow.ELLIPSIS));
-                var value = parts.part(Piece.VALUE, state, true, Style.builder().build(), Node.text(number));
-                nodes.put(Piece.LABEL, label);
-                nodes.put(Piece.VALUE, value);
-                var track = parts.resolve(local, Piece.TRACK, state, Style.builder().width(local.width()).height(6)
+                var value = parts.part(BarChartPart.VALUE, state, true, Style.builder().build(), Node.text(number));
+                nodes.put(BarChartPart.LABEL, label);
+                nodes.put(BarChartPart.VALUE, value);
+                var track = parts.resolve(local, BarChartPart.TRACK, state, Style.builder().width(local.width()).height(6)
                         .radius(2).fill(local.theme().border()).marginTop(2).build());
                 int pixels = ProgressBar.pixels((double) bar.value / max, track.width());
                 var layers = new ArrayList<Node.At<A>>();
-                var base = parts.resolvedPart(Piece.TRACK, state, true, track, new Node.Space<>(0, 0));
-                nodes.put(Piece.TRACK, base);
+                var base = parts.resolvedPart(BarChartPart.TRACK, state, true, track, new Node.Space<>(0, 0));
+                nodes.put(BarChartPart.TRACK, base);
                 layers.add(new Node.At<>(0, 0, base));
                 if (pixels > 0) {
-                    var barStyle = parts.resolve(local, Piece.BAR, state, Style.builder().width(pixels).height(track.height())
+                    var barStyle = parts.resolve(local, BarChartPart.BAR, state, Style.builder().width(pixels).height(track.height())
                             .radius(Math.min(2, pixels / 2)).fill(local.theme().accent()).build());
                     if (barStyle.width() == pixels) barStyle = barStyle.toBuilder()
                             .width(Math.max(0, pixels - barStyle.marginLeft() - barStyle.marginRight())).build();
-                    var fill = parts.resolvedPart(Piece.BAR, state, true, barStyle, new Node.Space<>(0, 0));
-                    nodes.put(Piece.BAR, fill);
+                    var fill = parts.resolvedPart(BarChartPart.BAR, state, true, barStyle, new Node.Space<>(0, 0));
+                    nodes.put(BarChartPart.BAR, fill);
                     layers.add(new Node.At<>(track.marginLeft(), track.marginTop(), fill));
                 }
                 return parts.arrange(local, state, true, nodes, () -> Node.column(0, Node.row(0, label, value),

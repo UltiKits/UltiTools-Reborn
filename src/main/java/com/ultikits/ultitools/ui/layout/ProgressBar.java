@@ -13,12 +13,7 @@ import org.jetbrains.annotations.ApiStatus;
  * Example: {@code new ProgressBar<String>(0.25)}.
  * @since 7.15.0 */
 @ApiStatus.Experimental
-public record ProgressBar<A>(double fraction) implements DataComponent<A, ProgressBar.Piece, Double> {
-    /** Fill is absent at zero progress. Example: {@code ProgressBar.Piece.TRACK}.
-     * @since 7.15.0 */
-    @ApiStatus.Experimental
-    public enum Piece implements Part<ItemState<Double>> { TRACK, FILL }
-
+public record ProgressBar<A>(double fraction) implements DataComponent<A, ProgressBarPart, Double> {
     /** @since 7.15.0 */
     @ApiStatus.Experimental
     public ProgressBar {
@@ -34,26 +29,26 @@ public record ProgressBar<A>(double fraction) implements DataComponent<A, Progre
 
     /** @since 7.15.0 */
     @Override @ApiStatus.Experimental
-    public PartComponent<A, Piece, ItemState<Double>> parts() {
-        return PartComponent.<A, Piece, ItemState<Double>>builder("ProgressBar")
+    public PartComponent<A, ProgressBarPart, ItemState<Double>> parts() {
+        return PartComponent.<A, ProgressBarPart, ItemState<Double>>builder("ProgressBar")
                 .plain(this::buildPlain).packed(this::packed).build();
     }
 
-    private Node<A> packed(BuildScope scope, PartComponent<A, Piece, ItemState<Double>> parts) {
+    private Node<A> packed(BuildScope scope, PartComponent<A, ProgressBarPart, ItemState<Double>> parts) {
         var state = ItemState.builder(fraction).build();
-        var track = parts.resolve(scope, Piece.TRACK, state, strip(scope.width(), 6, scope.theme().border()));
+        var track = parts.resolve(scope, ProgressBarPart.TRACK, state, strip(scope.width(), 6, scope.theme().border()));
         int filled = pixels(fraction, track.width());
-        var nodes = new java.util.EnumMap<Piece, Node<A>>(Piece.class);
-        nodes.put(Piece.TRACK, parts.resolvedPart(Piece.TRACK, state, true, track, new Node.Space<>(0, 0)));
+        var nodes = new java.util.EnumMap<ProgressBarPart, Node<A>>(ProgressBarPart.class);
+        nodes.put(ProgressBarPart.TRACK, parts.resolvedPart(ProgressBarPart.TRACK, state, true, track, new Node.Space<>(0, 0)));
         if (filled > 0) {
-            var fill = parts.resolve(scope, Piece.FILL, state, strip(filled, track.height(), scope.theme().accent()));
+            var fill = parts.resolve(scope, ProgressBarPart.FILL, state, strip(filled, track.height(), scope.theme().accent()));
             if (fill.width() == filled) fill = fill.toBuilder().width(Math.max(0, filled - fill.marginLeft() - fill.marginRight())).build();
-            nodes.put(Piece.FILL, parts.resolvedPart(Piece.FILL, state, true, fill, new Node.Space<>(0, 0)));
+            nodes.put(ProgressBarPart.FILL, parts.resolvedPart(ProgressBarPart.FILL, state, true, fill, new Node.Space<>(0, 0)));
         }
         return parts.arrange(scope, state, true, nodes, () -> {
             List<Node.At<A>> layers = new ArrayList<>();
-            layers.add(new Node.At<>(0, 0, nodes.get(Piece.TRACK)));
-            if (filled > 0) layers.add(new Node.At<>(track.marginLeft(), track.marginTop(), nodes.get(Piece.FILL)));
+            layers.add(new Node.At<>(0, 0, nodes.get(ProgressBarPart.TRACK)));
+            if (filled > 0) layers.add(new Node.At<>(track.marginLeft(), track.marginTop(), nodes.get(ProgressBarPart.FILL)));
             return new Node.Stack<>(track.width() + track.marginLeft() + track.marginRight(),
                     track.height() + track.marginTop() + track.marginBottom(), layers);
         });

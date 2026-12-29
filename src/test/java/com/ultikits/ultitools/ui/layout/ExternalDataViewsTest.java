@@ -42,8 +42,8 @@ class ExternalDataViewsTest {
                             .style(TogglePart.THUMB, (s, st) -> s.radius(0)),
                         Controls.toggle(x, false, b -> b.toString())
                             .render(TogglePart.THUMB, ctx -> new Node.Icon<>(ctx.state().on() ? sun : moon, 8)),
-                        SelectCard.<String>of(x,null).trailing(Node.button(x,"view")).render(SelectCard.Piece.TRAILING,c -> Node.box(Style.builder().border(1).build(),c.content())),
-                        card.layout(c -> c.wrapBody(c.get(SelectCard.Piece.LABEL))), SelectCard.list(List.of(card,card)),
+                        SelectCard.<String>of(x,null).trailing(Node.button(x,"view")).render(SelectCardPart.TRAILING,c -> Node.box(Style.builder().border(1).build(),c.content())),
+                        card.layout(c -> c.wrapBody(c.get(SelectCardPart.LABEL))), SelectCard.list(List.of(card,card)),
                         PopupMenu.builder(x,List.of(card)).openAction("open").open(true).dismiss(x,"close").build(),
                         DatePicker.builder(date, LocalDate::toString, LocalDate::toString).selected(date).build(),
                         new Table<String>(List.of(Table.Column.weighted(x,1)),
@@ -65,7 +65,9 @@ class ExternalDataViewsTest {
             String header = "package " + pkg + ";\nimport " + API + ".*;\n";
             if (!pkg.equals("reference")) {
                 for (String name : List.of("Controls", "DataLabels", "PopupMenu", "SelectCard", "Table", "DatePicker",
-                        "TreeList", "StepBar", "ProgressBar", "BarChart", "Tooltip", "PixelArt", "Chart", "Skeleton", "Spinner")) {
+                        "TreeList", "StepBar", "ProgressBar", "BarChart", "Tooltip", "PixelArt", "Chart", "Skeleton", "Spinner",
+                        "BarChartPart", "ChartPart", "DatePickerPart", "PopupMenuPart", "ProgressBarPart", "SelectCardPart",
+                        "SkeletonPart", "SpinnerPart", "StepBarPart", "TablePart", "TooltipPart", "TreeListPart")) {
                     var file = source.resolve(name + ".java");
                     String copy = Files.readString(file).replace("package " + API + ";", header);
                     args.add(Files.writeString(dir.resolve(file.getFileName()), copy).toString());

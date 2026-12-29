@@ -26,13 +26,8 @@ import org.jetbrains.annotations.Nullable;
  * @since 7.15.0
  */
 @ApiStatus.Experimental
-public final class PopupMenu<A> implements DataComponent<A, PopupMenu.Piece, Text> {
-    /** Layout controls the trigger. PANEL and OPTION are available while open. Example: {@code PopupMenu.Piece.TRIGGER}.
-     * @since 7.15.0 */
-    @ApiStatus.Experimental
-    public enum Piece implements Part<ItemState<Text>> { TRIGGER, LABEL, MARKER, PANEL, OPTION }
-
-    private final UnaryOperator<PartComponent<A, SelectCard.Piece, ItemState<Text>>> optionParts;
+public final class PopupMenu<A> implements DataComponent<A, PopupMenuPart, Text> {
+    private final UnaryOperator<PartComponent<A, SelectCardPart, ItemState<Text>>> optionParts;
     private final Trigger trigger;
     private final Text name;
     private final Text dismissName;
@@ -60,7 +55,7 @@ public final class PopupMenu<A> implements DataComponent<A, PopupMenu.Piece, Tex
     public static final class Builder<A> {
         private final Text name;
         private final List<SelectCard<A>> options;
-        private UnaryOperator<PartComponent<A, SelectCard.Piece, ItemState<Text>>> optionParts = UnaryOperator.identity();
+        private UnaryOperator<PartComponent<A, SelectCardPart, ItemState<Text>>> optionParts = UnaryOperator.identity();
         private Trigger trigger = Trigger.DROPDOWN;
         private boolean open;
         private A openAction;
@@ -74,10 +69,10 @@ public final class PopupMenu<A> implements DataComponent<A, PopupMenu.Piece, Tex
             this.options = List.copyOf(options);
         }
         /** Customizes each option's card, including its label, detail and side content.
-         * Example: {@code builder.optionParts(card -> card.style(SelectCard.Piece.CARD, (s,x) -> s.padding(2)))}.
+         * Example: {@code builder.optionParts(card -> card.style(SelectCardPart.CARD, (s,x) -> s.padding(2)))}.
          * @since 7.15.0 */
         @ApiStatus.Experimental
-        public Builder<A> optionParts(UnaryOperator<PartComponent<A, SelectCard.Piece, ItemState<Text>>> change) {
+        public Builder<A> optionParts(UnaryOperator<PartComponent<A, SelectCardPart, ItemState<Text>>> change) {
             optionParts = Objects.requireNonNull(change);
             return this;
         }
@@ -130,58 +125,58 @@ public final class PopupMenu<A> implements DataComponent<A, PopupMenu.Piece, Tex
     /** @since 7.15.0 */
     @Override
     @ApiStatus.Experimental
-    public PartComponent<A, Piece, ItemState<Text>> parts() {
-        return PartComponent.<A, Piece, ItemState<Text>>builder("PopupMenu").repeated()
+    public PartComponent<A, PopupMenuPart, ItemState<Text>> parts() {
+        return PartComponent.<A, PopupMenuPart, ItemState<Text>>builder("PopupMenu").repeated()
                 .plain(this::buildPlain).packed(this::packed).build();
     }
 
-    private Node<A> packed(BuildScope scope, PartComponent<A, Piece, ItemState<Text>> parts) {
+    private Node<A> packed(BuildScope scope, PartComponent<A, PopupMenuPart, ItemState<Text>> parts) {
         Theme theme = scope.theme();
         int color = triggerColor(theme);
         boolean more = trigger == Trigger.MORE;
         Text marker = triggerMarker();
         int markerWidth = scope.width(marker, FontSize.BODY, false);
         int width = more ? markerWidth + 8 : scope.width();
-        if (!parts.customized(scope, Piece.class) && scope.width() < markerWidth + (more ? 8 : 16)) {
+        if (!parts.customized(scope, PopupMenuPart.class) && scope.width() < markerWidth + (more ? 8 : 16)) {
             throw new IllegalArgumentException("PopupMenu trigger is too narrow");
         }
         boolean enabled = openAction != null;
         var state = ItemState.builder(name).enabled(enabled).clickable(!open).expanded(open).build();
-        var nodes = new java.util.EnumMap<Piece, Node<A>>(Piece.class);
-        var symbol = parts.part(Piece.MARKER, state, enabled, Style.builder().textColor(color).fontSize(FontSize.BODY)
+        var nodes = new java.util.EnumMap<PopupMenuPart, Node<A>>(PopupMenuPart.class);
+        var symbol = parts.part(PopupMenuPart.MARKER, state, enabled, Style.builder().textColor(color).fontSize(FontSize.BODY)
                 .bold(false).marginLeft(more ? 0 : 3).build(),
                 new Node.Label<>(marker, null, null, null, Node.Overflow.ELLIPSIS));
-        nodes.put(Piece.MARKER, symbol);
+        nodes.put(PopupMenuPart.MARKER, symbol);
         Node<A> content = symbol;
         if (!more) {
-            var value = parts.part(Piece.LABEL, state, enabled, Style.builder().textColor(color)
+            var value = parts.part(PopupMenuPart.LABEL, state, enabled, Style.builder().textColor(color)
                     .fontSize(FontSize.BODY).bold(false).build(),
                     new Node.Label<>(name, null, null, null, Node.Overflow.ELLIPSIS));
-            nodes.put(Piece.LABEL, value);
+            nodes.put(PopupMenuPart.LABEL, value);
             content = Node.row(0, Node.fill(value), symbol);
         }
-        var triggerNode = parts.part(Piece.TRIGGER, state, enabled, Style.builder().width(width).padding(4).radius(3)
+        var triggerNode = parts.part(PopupMenuPart.TRIGGER, state, enabled, Style.builder().width(width).padding(4).radius(3)
                 .border(open ? theme.accent() : theme.border()).fill(theme.surface()).build(), content);
-        nodes.put(Piece.TRIGGER, triggerNode);
+        nodes.put(PopupMenuPart.TRIGGER, triggerNode);
         if (!open) return closed(parts.arrange(scope, state, enabled, nodes, () -> triggerNode));
         var items = optionNodes(parts);
         UiComponent<A> list = local -> parts.arrangeItems(local, enabled, items, () -> Node.column(2, items));
-        UiComponent<A> popup = canvas -> parts.part(Piece.PANEL, state, true, Style.builder().width(Math.min(canvas.width(),
+        UiComponent<A> popup = canvas -> parts.part(PopupMenuPart.PANEL, state, true, Style.builder().width(Math.min(canvas.width(),
                 Math.max(width, 112))).padding(2).radius(4).shadow(true).fill(theme.surface())
                 .border(theme.border()).build(), list);
-        nodes.put(Piece.PANEL, popup);
-        nodes.put(Piece.OPTION, list);
+        nodes.put(PopupMenuPart.PANEL, popup);
+        nodes.put(PopupMenuPart.OPTION, list);
         var anchor = parts.arrange(scope, state, enabled, nodes, () -> triggerNode);
         return new Node.Overlay<>(anchor, popup, dismissName, dismissAction);
     }
 
-    private List<Node<A>> optionNodes(PartComponent<A, Piece, ItemState<Text>> parts) {
+    private List<Node<A>> optionNodes(PartComponent<A, PopupMenuPart, ItemState<Text>> parts) {
         var items = new java.util.ArrayList<Node<A>>();
         for (var option : options) {
             int i = items.size();
             var item = option.state(i);
             UiComponent<A> view = local -> option.targetContent(local, optionParts.apply(option.parts()), i, false);
-            items.add(option.target(parts.part(Piece.OPTION, item, true, Style.builder().build(), view)));
+            items.add(option.target(parts.part(PopupMenuPart.OPTION, item, true, Style.builder().build(), view)));
         }
         return items;
     }

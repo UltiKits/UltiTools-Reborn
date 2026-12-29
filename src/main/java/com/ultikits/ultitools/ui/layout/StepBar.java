@@ -10,12 +10,7 @@ import org.jetbrains.annotations.ApiStatus;
  * Example: {@code new StepBar<String>(List.of(Text.plain("Pick"), Text.plain("Pay")), 1)}.
  * @since 7.15.0 */
 @ApiStatus.Experimental
-public record StepBar<A>(List<Text> steps, int current) implements DataComponent<A, StepBar.Piece, Text> {
-    /** Layout runs for each step. Column is its index. Example: {@code StepBar.Piece.TRACK}.
-     * @since 7.15.0 */
-    @ApiStatus.Experimental
-    public enum Piece implements Part<ItemState<Text>> { TRACK, LABEL, STEP }
-
+public record StepBar<A>(List<Text> steps, int current) implements DataComponent<A, StepBarPart, Text> {
     /** @since 7.15.0 */
     @ApiStatus.Experimental
     public StepBar {
@@ -25,14 +20,14 @@ public record StepBar<A>(List<Text> steps, int current) implements DataComponent
 
     /** @since 7.15.0 */
     @Override @ApiStatus.Experimental
-    public PartComponent<A, Piece, ItemState<Text>> parts() {
-        return PartComponent.<A, Piece, ItemState<Text>>builder("StepBar").repeated()
+    public PartComponent<A, StepBarPart, ItemState<Text>> parts() {
+        return PartComponent.<A, StepBarPart, ItemState<Text>>builder("StepBar").repeated()
                 .plain(this::buildPlain).packed(this::packed).build();
     }
 
-    private Node<A> packed(BuildScope scope, PartComponent<A, Piece, ItemState<Text>> parts) {
+    private Node<A> packed(BuildScope scope, PartComponent<A, StepBarPart, ItemState<Text>> parts) {
         int minimum = Math.max(8, scope.width(Text.plain("\u2026"), FontSize.SMALL, true));
-        if (!parts.customized(scope, Piece.class) && scope.width() / steps.size() < minimum) throw new IllegalArgumentException("StepBar too narrow");
+        if (!parts.customized(scope, StepBarPart.class) && scope.width() / steps.size() < minimum) throw new IllegalArgumentException("StepBar too narrow");
         List<Node<A>> items = new ArrayList<>();
         List<Node<A>> defaults = new ArrayList<>();
         int remaining = scope.width();
@@ -46,18 +41,18 @@ public record StepBar<A>(List<Text> steps, int current) implements DataComponent
         return parts.arrangeItems(scope, true, items, () -> Node.row(0, defaults));
     }
 
-    private Node<A> step(BuildScope scope, PartComponent<A, Piece, ItemState<Text>> parts, int i, int width) {
+    private Node<A> step(BuildScope scope, PartComponent<A, StepBarPart, ItemState<Text>> parts, int i, int width) {
         Theme t = scope.theme();
         int color = i < current ? t.success() : i == current ? t.accent() : t.muted();
         var state = ItemState.builder(steps.get(i)).column(i).current(i == current).build();
-        var track = parts.part(Piece.TRACK, state, true, Style.builder().fill(color).radius(1)
+        var track = parts.part(StepBarPart.TRACK, state, true, Style.builder().fill(color).radius(1)
                 .width(width - 2).height(3).marginBottom(2).build(), new Node.Space<>(0, 0));
-        var label = parts.part(Piece.LABEL, state, true, Style.builder().fontSize(FontSize.SMALL)
+        var label = parts.part(StepBarPart.LABEL, state, true, Style.builder().fontSize(FontSize.SMALL)
                 .textColor(color).bold(i == current).build(),
                 new Node.Label<>(scope.singleLine(steps.get(i)), null, null, null, Node.Overflow.ELLIPSIS));
-        var step = parts.part(Piece.STEP, state, true, Style.builder().width(width).build(), Node.column(0, track, label));
-        return parts.arrange(scope, state, true, java.util.Map.of(Piece.TRACK, track, Piece.LABEL, label,
-                Piece.STEP, step), () -> step);
+        var step = parts.part(StepBarPart.STEP, state, true, Style.builder().width(width).build(), Node.column(0, track, label));
+        return parts.arrange(scope, state, true, java.util.Map.of(StepBarPart.TRACK, track, StepBarPart.LABEL, label,
+                StepBarPart.STEP, step), () -> step);
     }
 
     /** @since 7.15.0 */
