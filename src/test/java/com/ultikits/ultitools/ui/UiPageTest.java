@@ -36,6 +36,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Logger;
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.ShadowColor;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -325,8 +326,17 @@ class UiPageTest implements DialogPresenter {
             assertThat(PaperDialogPresenter.body(retry)).startsWith(Component.text("Short"));
             var paper = papers.constructed().getFirst();
             verify(paper, times(2)).showNative(eq(player), any(), any(), any());
-            verify(paper).showNative(eq(player), same(retry), same(tickets.getLast()),
-                    argThat(title -> decorated != title.equals(retry.title())));
+            if (decorated) {
+                var field = new DialogModel.Text("i0", Component.text("Name").shadowColor(ShadowColor.none()),
+                        "Al", 32, 1, 278);
+                var expected = new DialogModel(retry.title(), retry.body(), List.of(field), retry.buttons(),
+                        retry.exit(), retry.kind(), retry.escapeCloses(), retry.icon(), retry.summary(),
+                        Component.text("Short").shadowColor(ShadowColor.none()), retry.columns(), retry.theme());
+                verify(paper).showNative(eq(player), eq(expected), same(tickets.getLast()),
+                        argThat(title -> !title.equals(retry.title())));
+            } else {
+                verify(paper).showNative(eq(player), same(retry), same(tickets.getLast()), eq(retry.title()));
+            }
         }
     }
 
