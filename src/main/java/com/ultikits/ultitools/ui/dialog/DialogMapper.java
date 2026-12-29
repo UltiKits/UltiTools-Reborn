@@ -72,7 +72,7 @@ public final class DialogMapper {
             DialogModel base = form(form, viewer, true, retry);
             return new DialogModel(base.title(), base.body(), base.inputs(), base.buttons(), cancel,
                     DialogModel.Kind.MULTI_ACTION, true, base.icon(), base.summary(),
-                    retry == null || retry.error() == null ? base.status() : messages.render(retry.error(), viewer), 1);
+                    retry == null || retry.error() == null ? base.status() : messages.render(retry.error(), viewer), 1, base.theme());
         }
         DialogModel content = map(intent, viewer, false);
         DialogModel.Button leave = button(labels.leave(), new ButtonRole.Cancel(), viewer);
@@ -82,7 +82,7 @@ public final class DialogMapper {
         }
         return new DialogModel(content.title(), content.body(), content.inputs(), content.buttons(),
                 intent instanceof Choice<?> choice ? (choice.cancel() == null ? cancel : content.exit()) : leave, DialogModel.Kind.MULTI_ACTION, true,
-                content.icon(), content.summary(), content.status(), intent instanceof Confirm ? 2 : content.columns());
+                content.icon(), content.summary(), content.status(), intent instanceof Confirm ? 2 : content.columns(), content.theme());
     }
 
     private DialogModel model(UiIntent<?> intent, Player viewer, List<Text> body, List<DialogModel.Input> inputs,
@@ -96,7 +96,7 @@ public final class DialogMapper {
         return new DialogModel(messages.render(intent.title(), viewer),
                 body.stream().map(line -> messages.render(line, viewer)).toList(), inputs, buttons, exit, kind, escapeCloses,
                 intent.icon(), render(intent.summary(), viewer), render(intent.status(), viewer),
-                intent instanceof Choice<?> choice ? choice.columns() : 1);
+                intent instanceof Choice<?> choice ? choice.columns() : 1, intent.explicitTheme());
     }
 
     private @Nullable Component render(@Nullable Text text, Player viewer) {

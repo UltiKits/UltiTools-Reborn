@@ -6,6 +6,7 @@ import com.ultikits.ultitools.ui.dialog.*;
 import com.ultikits.ultitools.ui.layout.FormPage;
 import com.ultikits.ultitools.ui.layout.FormPart;
 import com.ultikits.ultitools.ui.layout.Node;
+import com.ultikits.ultitools.ui.layout.Theme;
 import com.ultikits.ultitools.ui.dialog.panel.PanelDelivery;
 import com.ultikits.ultitools.ui.dialog.panel.PanelMotion;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
@@ -174,6 +175,7 @@ class FormPageSessionTest implements DialogPresenter.Capture {
         var delivery = mock(PanelDelivery.class);
         when(delivery.motion()).thenReturn(mock(PanelMotion.class));
         when(delivery.ready(viewer)).thenReturn(true);
+        when(delivery.componentTheme()).thenReturn(Theme.LIGHT);
         doAnswer(call -> {
             show(viewer, call.getArgument(1), call.getArgument(2));
             return null;

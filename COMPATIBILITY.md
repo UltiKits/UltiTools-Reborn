@@ -978,7 +978,11 @@ once when its own image batch reports a failure. If only another plugin's downlo
 discarded images wait for reconnect. Stagger downloads or merge the assets to avoid overlap.
 
 As of 7.15.0, module authors and external plugin developers can return a `Layout`
-from a `UiPage` view. Earlier versions only offered ordinary dialog pages.
+from a `UiPage` view or open it directly with `ui.show(player, layout)`. Direct display
+closes on the first action and returns it through the session result. A direct `FormPage`
+validates the inputs and returns its mapped action. Without the pack both entry points
+use the plain view. A custom `fallback` must be a `Choice`, `Confirm`, `Notice` or `Form`.
+A nested layout or chest grid fails at construction. Earlier versions only offered ordinary dialog pages.
 With the pack loaded, a panel covers the native focus outline and retains Escape
 and a separate Leave button. Each page accepts one answer. For rapid repeats,
 keep a unique target key and the same visible position across consecutive pages.
@@ -1125,9 +1129,44 @@ can remain. After `/ul reload`, colors and mode apply on the next display. A sou
 waits for a new connection to offer the pack. Reloading never removes installed packs.
 Quote hex colors in `dialog-panel.colors`, for example `panel: "#203040"`. Startup and each
 reload name invalid entries in the log and keep the default color for each affected entry.
-The six tone colors affect the left stripe only. Use `danger-button` and `danger-status`
-for the destructive button background and confirmation status. Three consecutive rendering
-errors disable panels until restart.
+Three consecutive rendering errors disable panels until restart.
+
+As of 7.15.0, module authors and plugins using `UltiToolsAPI.connect(this)` can call
+`.theme(Theme.LIGHT)` or pass a custom `Theme` on a `Choice`, `Confirm`, `Notice`, `Form`,
+`Layout` or `FormPage` builder. The plain view uses no panel colors. With the pack loaded,
+the first applicable rule wins.
+
+1. The theme set on this view wins. A `FormPage` starts with its form's declaration.
+2. The four dialogs inherit the most recent component page's palette in the same
+   `UiPage` session. A waiting notice or another dialog does not replace that source.
+3. Use the server's valid `dialog-panel.colors` entries. Each standalone dialog key
+   overrides its own dark default. Component pages apply the supplied colors to
+   `Theme.DARK`. A reload updates implicit colors on the next display.
+4. With no valid entries, standalone dialogs keep their original dark palette for
+   existing colored text. Component pages use `Theme.LIGHT`.
+
+`explicitTheme()` returns null for an unset theme. On the original layout, `theme()`
+returns the declaration or `Theme.LIGHT`. In a component use `scope.theme()` for the
+palette selected at display time. A color set directly on text still wins.
+
+| Theme color | Dialog key | Additional dialog key |
+|---|---|---|
+| `background` | `panel` | |
+| `surface` | `button` | `danger-button` |
+| `border` | `border` | `default` |
+| `text` | `text` | |
+| `muted` | `secondary` | `detail` |
+| `accent` | `primary` | |
+| `success` | `success` | |
+| `warning` | `warning` | `status` |
+| `danger` | `danger` | `danger-status` |
+| `info` | `info` | |
+
+An explicit or inherited theme feeds both keys in each row. When reading configuration
+for a component page, the additional key applies only if the main key is missing or
+invalid. A standalone dialog keeps both keys independent. Its six tone colors control
+the left stripes, while `danger-button` and `danger-status` control the destructive
+button background and confirmation status.
 
 Only recognized Java 26.3 clients qualify. A translating proxy can hide an older protocol
 behind 777, which can misalign the panel. Choose `"off"` on such networks. Module authors

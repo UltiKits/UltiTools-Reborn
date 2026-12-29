@@ -667,6 +667,54 @@ class UiPageTest implements DialogPresenter {
         assertThat(notice.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Completed<>(Ack.ACK));
     }
 
+    @Test void themeSurvivesWaitingAndAnExplicitDialogUntilAnotherLayout() {
+        var title = Text.plain("Visit");
+        var page = Layout.<Boolean>builder(title).root(Node.button(title, true)).theme(Theme.DARK).build();
+        UiPage.of(0).<Boolean>view(n -> switch (n) {
+            case 0 -> page;
+            case 1 -> Confirm.builder(title).theme(Theme.LIGHT).build();
+            default -> Confirm.builder(title).build();
+        }).onAsync((n, answer) -> n == 0 ? pending : CompletableFuture.completedFuture(UiPage.next(n + 1)))
+                .show(ui, player);
+        tick();
+        click(new ButtonRole.Pick(0));
+        fixture.advanceTicks(24);
+        assertThat(models.getLast().theme()).isSameAs(Theme.DARK);
+        pending.complete(UiPage.next(1));
+        tick();
+        assertThat(models.getLast().theme()).isSameAs(Theme.LIGHT);
+        now += Duration.ofSeconds(1).toNanos();
+        click(new ButtonRole.Yes());
+        tick();
+        assertThat(models.getLast().theme()).isSameAs(Theme.DARK);
+    }
+
+    @Test void directLayoutCompletesWithOnePlainAction() {
+        var layout = Layout.<Integer>builder(Text.plain("Visit")).root(Node.button(Text.plain("Go"), 7)).build();
+        var session = ui.show(player, layout);
+        tick();
+        assertThat(session.wasShown()).isTrue();
+        click(new ButtonRole.Pick(0));
+        tick();
+        assertThat(session.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Completed<>(7));
+        assertThat(session.isOpen()).isFalse();
+    }
+
+    @Test void directFormPageValidatesAndMapsThePlainSubmit() {
+        var name = TextInput.builder("name", Text.plain("Name")).build();
+        var form = Form.builder(Text.plain("Visit")).input(name).required(name, Text.plain("Required")).build();
+        var layout = com.ultikits.ultitools.ui.layout.FormPage.of(form, r -> "Hello " + r.get(name)).build();
+        var session = ui.show(player, layout);
+        tick();
+        assertThat(session.wasShown()).isTrue();
+        submit("");
+        assertThat(session.isOpen()).isTrue();
+        assertThat(models.getLast().status()).isEqualTo(Component.text("Required"));
+        now += Duration.ofSeconds(1).toNanos();
+        submit("Sam");
+        assertThat(session.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Completed<>("Hello Sam"));
+    }
+
     @Test void plainLayoutUsesButtonAndExit() {
         var layout = Layout.<Integer>builder(Text.plain("Title"))
                 .root(Controls.button(Text.plain("Go"), 7)).build();

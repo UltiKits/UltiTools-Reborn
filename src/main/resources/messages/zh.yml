@@ -62,6 +62,7 @@ ui:
   toggle_off: "关闭"
   max_lines: "<label>：最多 <n> 行"
   cancel: "取消"
+  # 也用于直接打开的组件页上的离开按钮。
   leave: "离开"
   next: "下一页"
   previous: "上一页"

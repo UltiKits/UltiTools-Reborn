@@ -28,6 +28,10 @@ public record PanelLayout(PanelTheme theme, IntUnaryOperator widths) {
     public PanelLayout(PanelTheme theme) { this(theme, PanelText.defaults()); }
 
     public Result layout(DialogModel model) {
+        return model.theme() == null ? draw(model) : new PanelLayout(PanelTheme.from(model.theme()), widths).draw(model);
+    }
+
+    private Result draw(DialogModel model) {
         try {
             int cols = model.kind() == DialogModel.Kind.CONFIRMATION ? 2 : model.columns();
             if (cols < 1 || cols > 3 || model.buttons().size() > 60 || model.buttons().isEmpty())
