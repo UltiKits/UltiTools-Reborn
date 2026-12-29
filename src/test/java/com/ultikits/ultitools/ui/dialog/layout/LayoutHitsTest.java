@@ -35,6 +35,19 @@ class LayoutHitsTest {
         assertThat(next.stable()).containsExactlyInAnyOrder(1,2,3,4,5);
     }
 
+    @Test void anOmittedStripCannotExposeTheButtonBehindItOrIssueAnInvisibleToken() {
+        var behind = hit(0,0,30,10,0,"back");
+        var dismiss = hit(0,0,288,162,1,"dismiss");
+        var popup = hit(0,5,288,157,null,null);
+        var open = new Drawing<>(List.of(behind,dismiss,popup), List.of("back","close"), 162);
+        var hits = LayoutHits.of(open,18,null);
+        assertThat(hits.regions()).isEmpty();
+        assertThat(hits.tokens()).isEmpty();
+        assertThat(hits.actions()).isEmpty();
+        var closed = new Drawing<>(List.of(behind), List.of("back"), 162);
+        assertThat(LayoutHits.of(closed,18,hits).positions()).containsEntry("back",List.of(behind.rect()));
+    }
+
     @Test void onlyUniqueKeysAtIdenticalVisiblePositionsAreStable() {
         var first = new Drawing<>(List.of(hit(1,2,12,12,0,"plus")), List.of("a"), 18);
         var prev = LayoutHits.of(first,2,null);

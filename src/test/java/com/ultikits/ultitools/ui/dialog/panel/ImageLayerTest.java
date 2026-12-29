@@ -26,6 +26,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 /** Replay the two generated packs in client line order. A translation key alone cannot prove visibility. */
 class ImageLayerTest {
     private static final int RED = 0xffff0001;
+    private final BuildScope scope = new BuildScope(Theme.LIGHT, 288, Locale.ENGLISH, LayoutFonts.INSTANCE,
+            t -> ((Text.Literal) t).component());
     @TempDir Path dir;
     private final Map<String, byte[]> files = new HashMap<>();
     private final Map<String, String> translations = new HashMap<>();
@@ -54,7 +56,33 @@ class ImageLayerTest {
         assertThat(order).containsExactly("image", "text");
     }
 
+    @Test void badgesAtContentExtremesPreserveAllFourRoundedCorners() throws IOException {
+        var badge = new Node.Image<String>("badge", 16, 16);
+        var stack = new Node.Stack<String>(288, 36, List.of(
+                new Node.At<>(0, 0, badge), new Node.At<>(272, 0, badge),
+                new Node.At<>(0, 20, badge), new Node.At<>(272, 20, badge)));
+        var page = Layout.<String>builder(Text.plain("Badge")).root(stack).build();
+        // Record at the origin to exercise even the top edge normally reserved for the title.
+        var canvas = raster(render(16, page, Drawing.record(stack, scope, 36)));
+        int[] cut = {4, 2, 1, 1};
+        for (int x : new int[]{16, 288}) for (int y : new int[]{10, 30}) {
+            assertThat(canvas.getRGB(x, y, 16, 16, null, 0, 16)).containsOnly(RED);
+        }
+        // A four-row plate spans x=6..313 and y=6..49 on this canvas.
+        for (int dy = 0; dy < cut.length; dy++) for (int dx = 0; dx <= cut[dy]; dx++) {
+            for (int x : new int[]{6 + dx, 313 - dx}) for (int y : new int[]{6 + dy, 49 - dy}) {
+                assertThat(canvas.getRGB(x, y) >>> 24).as("alpha at %d,%d", x, y)
+                        .isEqualTo(dx < cut[dy] ? 0 : 255);
+            }
+        }
+    }
+
     private Component render(int size, Node<String> node) throws IOException {
+        var page = Layout.<String>builder(Text.plain("Badge")).root(Node.column(0, new Node.Space<>(1, 5), node)).build();
+        return render(size, page, Drawing.layout(page, scope.locale(), LayoutFonts.INSTANCE, scope.resolve()));
+    }
+
+    private Component render(int size, Layout<String> page, Drawing<String> drawing) throws IOException {
         var image = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
         for (int y = 0; y < size; y++) for (int x = 0; x < size; x++) image.setRGB(x, y, RED);
         ImageIO.write(image, "png", Files.createDirectory(dir.resolve("dialog-images")).resolve("badge.png").toFile());
@@ -63,21 +91,23 @@ class ImageLayerTest {
         unpack(pack.zip().bytes());
         var entry = new ImageRegistry.Entry("module:Badge", (level, message) -> {});
         entry.load(pack, null, null, false);
-        var measure = LayoutFonts.INSTANCE;
-        var scope = new BuildScope(Theme.LIGHT, 288, Locale.ENGLISH, measure, t -> ((Text.Literal) t).component());
-        var page = Layout.<String>builder(Text.plain("Badge")).root(Node.column(0, new Node.Space<>(1, 5), node)).build();
-        var drawing = Drawing.layout(page, scope.locale(), measure, scope.resolve());
         var hits = LayoutHits.of(drawing, (drawing.height() + 8) / 9, null);
-        return new LayoutRenderer(measure, LayoutSprites.INSTANCE, new ImageFrame(entry))
+        return new LayoutRenderer(LayoutFonts.INSTANCE, LayoutSprites.INSTANCE, new ImageFrame(entry))
                 .compile(page, drawing, hits, scope, Component.text("Leave"), m -> {}).body();
     }
 
     private void assertVisible(int size, Node<String> node) throws IOException {
+        var canvas = raster(render(size, node));
+        int[] pixels = canvas.getRGB(0, 0, 320, 200, null, 0, 320);
+        assertThat(Arrays.stream(pixels).filter(p -> p == RED).count()).isEqualTo(size * size);
+    }
+
+    private BufferedImage raster(Component body) {
         var canvas = new BufferedImage(320, 200, BufferedImage.TYPE_INT_ARGB);
         var brush = canvas.createGraphics();
         try {
             int row = 0;
-            for (var line : render(size, node).children()) {
+            for (var line : body.children()) {
                 if (line instanceof TextComponent t && t.content().equals("\n")) {
                     row++;
                     continue;
@@ -96,8 +126,7 @@ class ImageLayerTest {
         } finally {
             brush.dispose();
         }
-        int[] pixels = canvas.getRGB(0, 0, 320, 200, null, 0, 320);
-        assertThat(Arrays.stream(pixels).filter(p -> p == RED).count()).isEqualTo(size * size);
+        return canvas;
     }
 
     private void unpack(byte[] zip) throws IOException {
@@ -125,6 +154,7 @@ class ImageLayerTest {
                 case "space" -> p.getAsJsonObject("advances").asMap().forEach((c, a) ->
                         glyphs.putIfAbsent(c.codePointAt(0), new Glyph(a.getAsFloat(), null, 0, 0, 0)));
                 case "bitmap" -> bitmap(p, glyphs);
+                default -> throw new AssertionError("Unsupported font provider " + p.get("type"));
             }
         }
         return glyphs;

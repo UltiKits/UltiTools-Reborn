@@ -970,6 +970,8 @@ With the pack loaded, a panel covers the native focus outline and retains Escape
 and a separate Leave button. Each page accepts one answer. For rapid repeats,
 keep a unique target key and the same visible position across consecutive pages.
 Change the key when the operation changes so the 300 ms guard applies.
+On pages 154 to 162 pixels tall, a gap of one to seven pixels above a popup
+ignores clicks. Other visible areas outside the popup still dismiss it.
 In a custom stack, start an overlapping foreground graphic on the same row as
 the graphic underneath or on a lower row. The client draws higher rows first.
 The build scope uses the message language, including a server language override.
