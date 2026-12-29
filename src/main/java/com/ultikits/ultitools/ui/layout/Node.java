@@ -12,7 +12,8 @@ import org.jetbrains.annotations.Nullable;
  * @since 7.15.0 */
 @ApiStatus.Experimental
 public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.Space, Node.Align,
-        Node.Box, Node.Label, Node.Icon, Node.Target, Node.Stack, Node.Sprite, Node.Image, Node.NativeControl {
+        Node.Box, Node.Label, Node.Icon, Node.Target, Node.Stack, Node.Sprite, Node.Image, Node.NativeControl,
+        Node.Overlay {
     /** @since 7.15.0 */
     @ApiStatus.Experimental
     enum Direction { ROW, COLUMN, GRID }
@@ -138,4 +139,22 @@ public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.
     /** @since 7.15.0 */
     @ApiStatus.Experimental
     record NativeControl<A>(FormInput<?> input, int width, int height) implements Node<A> {}
+    /**
+     * Only the anchor takes space in the parent. The popup uses the canvas bounds and paints last,
+     * below the anchor if possible, otherwise above it. Align left unless the right edge would overflow,
+     * then align right. An outside click dismisses it. Only one overlay and no native controls may
+     * appear on a canvas with a popup.
+     * @since 7.15.0
+     */
+    @ApiStatus.Experimental
+    record Overlay<A>(Node<A> anchor, Node<A> popup, Text dismissName, A dismissAction) implements Node<A> {
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental
+        public Overlay {
+            Objects.requireNonNull(anchor, "anchor");
+            Objects.requireNonNull(popup, "popup");
+            Objects.requireNonNull(dismissName, "dismissName");
+            Objects.requireNonNull(dismissAction, "dismissAction");
+        }
+    }
 }
