@@ -16,7 +16,7 @@ class LayoutProjectionTest {
     private static final Text NAME = Text.plain("label");
     private final LayoutSprites sprites = LayoutSprites.INSTANCE;
     private final Layout<Integer> layout = Layout.<Integer>builder(NAME).root(Node.text(NAME)).build();
-    private final BuildScope scope = new BuildScope(Theme.LIGHT,288,Locale.ENGLISH,LayoutFonts.INSTANCE,t -> Component.text("hidden"));
+    private final BuildScope scope = BuildScope.of(Theme.LIGHT,288,Locale.ENGLISH,LayoutFonts.INSTANCE,t -> Component.text("hidden"));
 
     private PanelLayout.Page compile(Drawing<Integer> drawing, LayoutHits hits) {
         return new LayoutRenderer(LayoutFonts.INSTANCE,sprites)
@@ -123,7 +123,7 @@ class LayoutProjectionTest {
         var drawing = new Drawing<>(List.of(hit),List.of(1),18);
         var hits = LayoutHits.of(drawing,2,null);
         for (int length : List.of(23000,55000,90000)) {
-            var viewer = new BuildScope(Theme.LIGHT,288,Locale.ENGLISH,LayoutFonts.INSTANCE,t -> Component.text("汐".repeat(length)));
+            var viewer = BuildScope.of(Theme.LIGHT,288,Locale.ENGLISH,LayoutFonts.INSTANCE,t -> Component.text("汐".repeat(length)));
             if (length<90000) {
                 var page = renderer.compile(layout,drawing,hits,viewer,Component.text("Leave"),warnings::add);
                 int total = LayoutRenderer.bytes(page.title())+LayoutRenderer.bytes(page.body())+LayoutRenderer.bytes(page.actions().getFirst().label());

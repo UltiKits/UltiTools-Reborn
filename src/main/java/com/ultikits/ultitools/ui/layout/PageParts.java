@@ -37,9 +37,14 @@ public final class PageParts<A, P extends Enum<P> & Part<S>, S> {
         public PageParts<A,P,S> build() { return new PageParts<>(this); }
     }
 
+    public void copyTo(Builder<A,P,S> target) {
+        target.styles.putAll(styles);
+        target.renders.putAll(renders);
+    }
+
     static void checkRender(Enum<?> part) {
         if (part == LayoutPart.PLATE || part == FormPart.THUMB)
-            throw new IllegalArgumentException(part+" uses a fixed mask. Use style(...).fill instead of render");
+            throw new IllegalArgumentException(part+" uses a fixed mask. Set fill with style(part, (s, state) -> s.fill(rgb))");
     }
 
     boolean renders(P part) { return renders.containsKey(part); }

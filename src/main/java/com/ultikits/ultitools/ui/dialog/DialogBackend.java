@@ -213,8 +213,7 @@ public final class DialogBackend implements UiBackend {
         var layout = original;
         var root = layout.root() instanceof FormPage<A> form ? form : null;
         if (root != null && retry != null && retry.error() != null) {
-            layout = new Layout<>(layout.title(), root.withError(retry.error()), layout.footer(), layout.theme(),
-                    layout.appearance(), layout.fallback(), layout.backgroundImage(), layout.fadeIn(), layout.contentFill(), layout.noTitle(), layout.parts());
+            layout = layout.toBuilder().root(root.withError(retry.error())).build();
         }
         Player viewer = session.viewer();
         boolean capture = presenter instanceof DialogPresenter.Capture;
@@ -233,7 +232,7 @@ public final class DialogBackend implements UiBackend {
             try { return scope.measure().width(line,size); }
             catch (LayoutFonts.Unmeasurable unsupported) { return line.stream().mapToInt(r -> r.text().codePointCount(0,r.text().length())).sum() * (size.pixels()+1); }
         };
-        return new Prepared<>(layout,new BuildScope(scope.theme(),scope.width(),scope.locale(),plain,scope.resolve()),null,null,null,null);
+        return new Prepared<>(layout,BuildScope.of(scope.theme(),scope.width(),scope.locale(),plain,scope.resolve()),null,null,null,null);
     }
 
     private BuildScope layoutScope(Layout<?> layout, Player viewer, boolean smooth) {
@@ -242,7 +241,7 @@ public final class DialogBackend implements UiBackend {
         var locale = messages instanceof ModuleMessages catalog ? catalog.resolvedLocale(viewer) : viewer.locale();
         Function<Text,Component> resolve = messages instanceof ModuleMessages
                 ? text -> messages.render(text, locale) : text -> messages.render(text, viewer);
-        return new BuildScope(layout.theme(), Layout.CONTENT_WIDTH, locale, measure, resolve);
+        return BuildScope.of(layout.theme(), Layout.contentWidth(), locale, measure, resolve);
     }
 
     private <A> Prepared<A> preparePacked(UiSession<?> session, Player viewer, Layout<A> original,
@@ -359,7 +358,7 @@ public final class DialogBackend implements UiBackend {
             var prior = layouts.get(viewer.getUniqueId());
             boolean same = prior != null && prior.session == session && prior.title.equals(frame.layout.title());
             new PaperDialogPresenter().showPanel(viewer, frame.page, ticket, delivery.motion(),
-                    frame.hits.rows(), same ? java.time.Duration.ZERO : frame.layout.fadeIn(), frame.layout.controlTheme().background());
+                    frame.layout.veil(frame.hits.rows()) ? frame.hits.rows() : 0, same ? java.time.Duration.ZERO : frame.layout.fadeIn(), frame.layout.controlTheme().background());
         } else new PaperDialogPresenter().showPanel(viewer, frame.page, ticket);
     }
 

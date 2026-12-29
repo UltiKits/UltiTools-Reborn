@@ -39,11 +39,11 @@ public record Tooltip<A>(Text name, Text hint, Node<A> child) implements DataCom
         var state = ItemState.builder(hint).build();
         var content = parts.part(Piece.CONTENT, state, true, Style.builder().build(), child);
         var body = parts.arrange(scope, state, true, java.util.Map.of(Piece.CONTENT, content), () -> content);
-        return new Node.Target<>(name, null, hint, null, body);
+        return Node.hover(name, hint, body);
     }
 
     @Override @ApiStatus.Experimental
     public Node<A> buildPlain(BuildScope scope) {
-        return new Node.Target<>(name, null, hint, null, child);
+        return Node.hover(name, hint, child);
     }
 }

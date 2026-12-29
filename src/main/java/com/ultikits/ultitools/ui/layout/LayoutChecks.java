@@ -1,9 +1,21 @@
 package com.ultikits.ultitools.ui.layout;
 
+import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
-final class LayoutChecks {
+/** Shared validation for the page builder and layout nodes.
+ * @since 7.15.0 */
+@ApiStatus.Internal
+public final class LayoutChecks {
     private LayoutChecks() {}
+
+    /** Checks a PNG stem before either image API stores it.
+     * @since 7.15.0 */
+    public static void imageName(String name, String field) {
+        if (name == null || !name.matches("[a-z0-9_-]{1,48}")) {
+            throw new IllegalArgumentException(field + " must be a PNG stem matching [a-z0-9_-]{1,48}: " + name);
+        }
+    }
 
     static void dimensions(int width, int height) {
         size(width, "width");

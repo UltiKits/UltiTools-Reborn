@@ -14,7 +14,7 @@ import org.jetbrains.annotations.ApiStatus;
  * enum Dot implements Part<Boolean> { MARK }
  * var dot = PartComponent.<String, Dot, Boolean>builder("dot")
  *     .packed((scope, parts) -> parts.part(Dot.MARK, true, true,
- *         Style.builder().fill(scope.theme().accent()).build(), new Node.Space<>(4, 4)))
+ *         Style.builder().fill(scope.theme().accent()).build(), Node.space(4, 4)))
  *     .plain(scope -> Node.button(Text.plain("Dot"), "dot")).build();
  * }</pre>
  * @since 7.15.0 */

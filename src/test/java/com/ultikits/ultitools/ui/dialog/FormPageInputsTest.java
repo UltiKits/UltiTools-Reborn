@@ -34,7 +34,7 @@ class FormPageInputsTest {
         var form = Form.builder(Text.literal(title)).input(ToggleInput.of("gift",Text.literal(label),true))
                 .input(TextInput.builder("note",Text.literal(title)).build()).build();
         var root = (FormPage<Integer>) FormPage.of(form,r -> 1).theme(theme).build().root();
-        var scope = new BuildScope(theme,288,java.util.Locale.ENGLISH,LayoutFonts.INSTANCE,t -> ((Text.Literal)t).component());
+        var scope = BuildScope.of(theme,288,java.util.Locale.ENGLISH,LayoutFonts.INSTANCE,t -> ((Text.Literal)t).component());
         return FormPageInputs.packed(model,page,leave,theme,root,scope,
                 new LayoutRenderer(LayoutFonts.INSTANCE,LayoutSprites.INSTANCE),new java.util.ArrayList<>());
     }
@@ -52,7 +52,7 @@ class FormPageInputsTest {
         var model = new DialogModel(label,List.of(),List.of(new DialogModel.Range("i0",label,1,10,1,3),
                 new DialogModel.Text("i1",label,"",20,lines)),List.of(submit),leave,DialogModel.Kind.MULTI_ACTION,true);
         var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,LayoutSprites.INSTANCE,false);
-        var scope = new BuildScope(Theme.LIGHT,288,java.util.Locale.ENGLISH,LayoutFonts.INSTANCE,
+        var scope = BuildScope.of(Theme.LIGHT,288,java.util.Locale.ENGLISH,LayoutFonts.INSTANCE,
                 t -> ((Text.Literal)t).component());
         assertThrows(IllegalArgumentException.class,() -> FormPage.of(form,r -> r).style(note,FormPart.INPUT,(s,_) -> s.width(110)).build());
         assertThrows(IllegalArgumentException.class,() -> FormPage.of(form,r -> r).style(qty,FormPart.TRACK,(s,_) -> s.width(194)).build());
@@ -88,7 +88,7 @@ class FormPageInputsTest {
                 new DialogModel.Range("i1",label,1,10,1,3)),List.of(submit),leave,DialogModel.Kind.MULTI_ACTION,true);
         var theme = Theme.LIGHT.toBuilder().render(FormPart.LABEL,_ -> Node.text(Text.plain("Theme")))
                 .style(FormPart.TRACK,(s,_) -> s.width(178)).build();
-        var scope = new BuildScope(theme,288,java.util.Locale.ENGLISH,LayoutFonts.INSTANCE,t -> t instanceof Text.Literal literal ? literal.component() : label);
+        var scope = BuildScope.of(theme,288,java.util.Locale.ENGLISH,LayoutFonts.INSTANCE,t -> t instanceof Text.Literal literal ? literal.component() : label);
         var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,LayoutSprites.INSTANCE);
         DialogModel first = null;
         for (var mode : Layout.Appearance.values()) {
@@ -130,7 +130,7 @@ class FormPageInputsTest {
         org.mockito.Mockito.when(messages.render(org.mockito.ArgumentMatchers.any(Text.class),
                 org.mockito.ArgumentMatchers.eq(viewer))).thenReturn(label);
         var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,LayoutSprites.INSTANCE,false);
-        var scope = new BuildScope(Theme.LIGHT,288,java.util.Locale.ENGLISH,LayoutFonts.INSTANCE,
+        var scope = BuildScope.of(Theme.LIGHT,288,java.util.Locale.ENGLISH,LayoutFonts.INSTANCE,
                 _ -> label);
         record Case(String font, FormInput<?>... fields) {}
         for (var test : List.of(new Case("38_48",memo,post), new Case("56_66",post,memo),
@@ -169,9 +169,14 @@ class FormPageInputsTest {
         var action = new PanelLayout.Action(title,null,submit.role(),108);
         var exit = new PanelLayout.Action(title,null,leave.role(),108);
         var page = new PanelLayout.Page(title,title,300,List.of(action),exit,1,true,false);
-        var scope = new BuildScope(Theme.LIGHT,288,java.util.Locale.ENGLISH,LayoutFonts.INSTANCE,
+        var scope = BuildScope.of(Theme.LIGHT,288,java.util.Locale.ENGLISH,LayoutFonts.INSTANCE,
                 t -> ((Text.Literal)t).component());
         var renderer = new LayoutRenderer(LayoutFonts.INSTANCE, LayoutSprites.INSTANCE,false);
+        for (var part : List.of(FormPart.TOGGLE,FormPart.CHOICE,FormPart.LABEL)) {
+            var tooWide = FormPage.of(form,r -> r.get(size)).style(part,(s,_) -> s.width(279)).build();
+            assertThrows(IllegalArgumentException.class,() -> FormPageInputs.packed(model,page,leave,Theme.LIGHT,
+                    (FormPage<Integer>)tooWide.root(),scope,renderer,new java.util.ArrayList<>()),part.name());
+        }
         for (String text : List.of("配送通知".repeat(30),"Delivery ".repeat(30))) {
             var root = (FormPage<Integer>) FormPage.of(form,r -> r.get(size))
                     .render(gift,FormPart.LABEL,_ -> Node.text(Text.plain(text)))

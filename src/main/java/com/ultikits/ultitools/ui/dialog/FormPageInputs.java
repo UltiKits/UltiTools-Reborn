@@ -24,7 +24,7 @@ import net.kyori.adventure.text.format.*;
 
 /** Keep the form mapper's positional keys, initial values and option identifiers. */
 final class FormPageInputs {
-    static final int WIDTH = Layout.CONTENT_WIDTH - 10;
+    static final int WIDTH = Layout.contentWidth() - 10;
     private static final LayoutFonts FONTS = LayoutFonts.INSTANCE;
 
     private FormPageInputs() {}
@@ -76,23 +76,8 @@ final class FormPageInputs {
                                            BuildScope scope, LayoutRenderer renderer, List<Component> hints, Theme theme) {
         int width = root.width(index);
         boolean wideSlider = field instanceof DialogModel.Range && width != 110;
-        int slot = wideSlider ? width-80 : field instanceof DialogModel.Range ? 65
-                : field instanceof DialogModel.Text ? width : field instanceof DialogModel.Toggle ? 206 : 152;
-        Text name = root.form().inputs().get(index).label();
-        Node<A> original = Node.text(name);
-        Node<A> replacement = root.face(scope,index,FormPart.LABEL,-1,original);
-        if (field instanceof DialogModel.Text || field instanceof DialogModel.Range) {
-            var part = field instanceof DialogModel.Text ? FormPart.INPUT : FormPart.TRACK;
-            var decorated = root.face(scope,index,part,-1,Objects.requireNonNullElse(replacement,original));
-            if (decorated != null) replacement = decorated;
-        }
-        boolean simple = replacement == null || replacement instanceof Node.Label<?> l
-                && l.size() == null && l.color() == null && l.bold() == null;
-        Text captionText = replacement instanceof Node.Label<A> l ? l.text() : name;
-        var label = simple ? caption(scope.resolve().apply(captionText),slot,
-                wideSlider ? NamedTextColor.WHITE : TextColor.color(theme.text()),hints,true)
-                : renderer.caption(replacement,scope,slot);
-        int advance = simple ? width4(label) : 0;
+        var caption = fieldCaption(field,index,root,scope,renderer,hints,width,wideSlider);
+        var label = caption.display();
         if (field instanceof DialogModel.Text text) {
             var skin = new ControlSkin(theme);
             cover(skin,root,index,true,theme);
@@ -103,16 +88,43 @@ final class FormPageInputs {
                     range.start(),range.end(),range.step(),range.initial(),width);
             // Vanilla centers value + label. A negative advance centers the value at +106.
             var skin = new ControlSkin(theme);
-            skin.text(-250,label,advance);
+            skin.text(-250,label,caption.advance());
             return new DialogModel.Range(range.key(),skin.finish().append(ControlSkin.move(-212)),
                     range.start(),range.end(),range.step(),range.initial(),width);
         }
-        return options(field, index, root, scope, renderer, hints, label,advance,theme);
+        return options(field,index,root,scope,renderer,hints,caption,theme);
+    }
+
+    private record Caption<A>(Component display, int advance, Node<A> content) {}
+
+    private static <A> Caption<A> fieldCaption(DialogModel.Input field, int index, FormPage<A> root,
+                                               BuildScope scope, LayoutRenderer renderer, List<Component> hints,
+                                               int width, boolean wideSlider) {
+        var theme = scope.theme();
+        int slot = wideSlider ? width-80 : field instanceof DialogModel.Range ? 65
+                : field instanceof DialogModel.Text ? width : field instanceof DialogModel.Toggle ? 206 : 152;
+        Text name = root.form().inputs().get(index).label();
+        Node<A> original = Node.text(name);
+        Node<A> replacement = root.face(scope.withSize(slot,10),index,FormPart.LABEL,-1,original);
+        if (field instanceof DialogModel.Text || field instanceof DialogModel.Range) {
+            var part = field instanceof DialogModel.Text ? FormPart.INPUT : FormPart.TRACK;
+            var decorated = root.face(scope.withSize(slot,10),index,part,-1,Objects.requireNonNullElse(replacement,original));
+            if (decorated != null) replacement = decorated;
+        }
+        boolean simple = replacement == null || replacement instanceof Node.Label<?> l
+                && l.size() == null && l.color() == null && l.bold() == null;
+        Text captionText = replacement instanceof Node.Label<A> l ? l.text() : name;
+        var label = simple ? caption(scope.resolve().apply(captionText),slot,
+                wideSlider ? NamedTextColor.WHITE : TextColor.color(theme.text()),hints,true)
+                : renderer.caption(replacement,scope,slot);
+        int advance = simple ? width4(label) : 0;
+        Component display = wideSlider && !simple ? label.append(ControlSkin.move(slot)) : label;
+        return new Caption<>(display,advance,Objects.requireNonNullElse(replacement,original));
     }
 
     private static <A> DialogModel.Input options(DialogModel.Input field, int index, FormPage<A> root,
                                                   BuildScope scope, LayoutRenderer renderer, List<Component> hints,
-                                                  Component label, int advance, Theme theme) {
+                                                  Caption<A> caption, Theme theme) {
         var options = field instanceof DialogModel.Toggle toggle
                 ? List.of(new DialogModel.Option("false",Component.empty(),!toggle.initial()),
                           new DialogModel.Option("true",Component.empty(),toggle.initial()))
@@ -125,16 +137,14 @@ final class FormPageInputs {
             var part = field instanceof DialogModel.Toggle ? FormPart.TOGGLE : FormPart.CHOICE;
             Text text = part == FormPart.TOGGLE ? Text.of(MessageKey.of("ultitools",
                     option.id().equals("true") ? "ui.toggle_on" : "ui.toggle_off")) : Text.literal(option.display());
-            Node<A> caption = root.face(scope,index,FormPart.LABEL,-1,Node.text(root.form().inputs().get(index).label()));
-            Node<A> name = caption == null ? Node.text(root.form().inputs().get(index).label()) : caption;
-            var face = root.face(scope,index,part,result.size(),new Node.Align<>(Node.Alignment.CENTER,
-                    Node.Alignment.CENTER,Node.row(4,name,Node.text(text))));
+            var face = root.face(scope.withSize(WIDTH,20),index,part,result.size(),Node.align(Node.Alignment.CENTER,
+                    Node.Alignment.CENTER,Node.row(4,caption.content(),Node.text(text))));
             if (face != null) {
                 var content = renderer.control(face, scope);
                 result.add(new DialogModel.Option(option.id(),skin.finish().append(content),option.initial()));
                 continue;
             }
-            skin.text(-130,label,advance);
+            skin.text(-130,caption.display(),caption.advance());
             if (field instanceof DialogModel.Toggle) skin.toggle(option.id().equals("true"));
             else {
                 var color = TextColor.color(theme.accent());
@@ -145,7 +155,7 @@ final class FormPageInputs {
             }
             result.add(new DialogModel.Option(option.id(),skin.finish(),option.initial()));
         }
-        return new DialogModel.Single(field.key(),label,result);
+        return new DialogModel.Single(field.key(),caption.display(),result);
     }
 
     // Include native content that is absent from the canvas renderer's message budget.

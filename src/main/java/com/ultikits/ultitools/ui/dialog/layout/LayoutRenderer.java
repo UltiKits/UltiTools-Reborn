@@ -47,7 +47,7 @@ public final class LayoutRenderer {
     private <A> Component control(Node<A> node, BuildScope scope, List<A> actions, int width, int height, boolean outside) {
         var style = com.ultikits.ultitools.ui.layout.Style.builder().width(width).height(height);
         if (outside) style.fill(scope.theme().surface()).border(scope.theme().border());
-        var slot = new Node.Stack<A>(288,height,List.of(new Node.At<>((288-width)/2,0,
+        var slot = Node.<A>stack(288,height,List.of(Node.at((288-width)/2,0,
                 Node.box(style.build(),node))));
         var drawing = Drawing.record(slot,scope,height);
         if (actions != null) {
@@ -132,14 +132,15 @@ public final class LayoutRenderer {
         var parts = layout.parts();
         if (!parts.custom(scope.theme(),LayoutPart.LEAVE)) return leave(label,scope);
         var text = Text.literal(label);
-        var face = parts.node(scope,LayoutPart.LEAVE,text,parts.style(scope.theme(),LayoutPart.LEAVE,text),
-                new Node.Align<>(Node.Alignment.CENTER,Node.Alignment.CENTER,Node.text(text)));
+        var face = parts.node(scope.withSize(108,20),LayoutPart.LEAVE,text,parts.style(scope.theme(),LayoutPart.LEAVE,text),
+                Node.align(Node.Alignment.CENTER,Node.Alignment.CENTER,Node.text(text)));
         return control(face,scope,null,108,20,true);
     }
 
     /** A native caption has its anchor at the left edge of the slot. */
     public Component caption(Node<?> node, BuildScope scope, int width) {
-        return ControlSkin.move(width/2).append(control(node,scope,null,width,20,false))
+        var centered = Node.align(Node.Alignment.START,Node.Alignment.CENTER,node);
+        return ControlSkin.move(width/2).append(control(centered,scope,null,width,20,false))
                 .append(ControlSkin.move(-width/2));
     }
 
@@ -267,14 +268,14 @@ public final class LayoutRenderer {
             new PlatePaint(this,style,theme,total,total-20,total+4,total-14,row).paint();
         }
         if (standard) submitSides(row,edge,fill);
-        Node<?> custom = root.face(scope,-1,FormPart.SUBMIT,-1,
-                new Node.Align<>(Node.Alignment.CENTER,Node.Alignment.CENTER,Node.text(root.form().submit())));
+        Node<?> custom = root.face(scope.withSize(108,15),-1,FormPart.SUBMIT,-1,
+                Node.align(Node.Alignment.CENTER,Node.Alignment.CENTER,Node.text(root.form().submit())));
         if (custom != null) {
             band(row,-54,54,-6,16,fill);
             // Rows -6 through 8 belong to the face. Padding begins at row 9.
             Node<?> face = custom;
             if (face instanceof Node.Label<?>)
-                face = new Node.Align<>(Node.Alignment.CENTER,Node.Alignment.CENTER,face);
+                face = Node.align(Node.Alignment.CENTER,Node.Alignment.CENTER,face);
             row.put(0,control(face,scope,null,108,15,false),0);
         } else {
             var tile = sprites.tile("leave/0",0);
@@ -377,8 +378,7 @@ public final class LayoutRenderer {
                 var r = image.rect();
                 int y = r.y()+shift;
                 var tile = images == null ? null : images.image(image.reference(),r,y%9);
-                if (tile == null) paint.box(new Box(r,scope.theme().surface(),scope.theme().border(),0,false));
-                else if (!Component.empty().equals(tile.glyph())) {
+                if (tile != null && !Component.empty().equals(tile.glyph())) {
                     paint.foreground(new Rect(r.x(),y,r.width(),r.height()),y/9,() -> {
                         rows[y/9].kind = "Image";
                         rows[y/9].put((r.x()-144)*4,tile.glyph(),0,(r.width()+1)*4,-(r.width()+1)*4);
@@ -444,8 +444,8 @@ public final class LayoutRenderer {
     }
 
     private void centered(LayoutRow row, Component value, BuildScope scope, FontSize size, int width, int color, int dy) {
-        var local = new BuildScope(scope.theme(),width,scope.locale(),fonts,t -> ((Text.Literal)t).component());
-        var node = new Node.Label<>(local.singleLine(Text.literal(value)),size,color,true,Node.Overflow.ELLIPSIS);
+        var local = BuildScope.of(scope.theme(),width,scope.locale(),fonts,t -> ((Text.Literal)t).component());
+        var node = Node.text(local.singleLine(Text.literal(value))).size(size).color(color).bold(true).overflow(Node.Overflow.ELLIPSIS);
         var label = Drawing.record(node,local,size.pixels());
         for (var c : label.commands()) if (c instanceof Line line) {
             int w = fonts.width(line.runs(),size);

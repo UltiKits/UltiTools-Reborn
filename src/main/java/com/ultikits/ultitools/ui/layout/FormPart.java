@@ -6,6 +6,8 @@ import org.jetbrains.annotations.Nullable;
 
 /** Form slots. Example: {@code builder.style(FormPart.INPUT, (s, state) -> s.radius(3))}.
  * INPUT takes widths 106, 194 or 282 and a uniform radius up to 8. TRACK takes 110, 178 or 266.
+ * INPUT and TRACK renderers wrap the caption, leaving the native editor or slider interactive.
+ * LABEL content has a ten-pixel line. SUBMIT uses 108 by 15 pixels and options use 278 by 20.
  * INPUT textColor (nearest of eight) and THUMB fill (nearest of four) apply to the whole page.
  * @since 7.15.0 */
 @ApiStatus.Experimental

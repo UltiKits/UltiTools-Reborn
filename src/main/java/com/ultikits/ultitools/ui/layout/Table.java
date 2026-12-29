@@ -72,7 +72,7 @@ public record Table<A>(List<Column> columns, List<Row<A>> rows, Text empty) impl
         public Row { Objects.requireNonNull(name); cells = List.copyOf(cells); }
 
         private Node<A> wrap(Node<A> child) {
-            return action == null ? child : new Node.Target<>(name, action, null, null, child);
+            return action == null ? child : Node.target(name, action, child);
         }
     }
 
@@ -135,7 +135,7 @@ public record Table<A>(List<Column> columns, List<Row<A>> rows, Text empty) impl
         Node<A> data = rows.isEmpty()
                 ? parts.part(Piece.EMPTY, ItemState.builder(empty).build(), true,
                         Style.builder().textColor(scope.theme().muted()).fontSize(FontSize.BODY).bold(false).build(),
-                        new Node.Label<>(scope.singleLine(empty), null, null, null, Node.Overflow.ELLIPSIS))
+                        Node.<A>text(scope.singleLine(empty)).overflow(Node.Overflow.ELLIPSIS))
                 : parts.arrangeItems(scope, true, body, () -> Node.column(1, body));
         var groups = new java.util.EnumMap<Piece, Node<A>>(Piece.class);
         groups.put(Piece.HEADER, header);
@@ -166,7 +166,7 @@ public record Table<A>(List<Column> columns, List<Row<A>> rows, Text empty) impl
             var piece = header ? Piece.HEADER : Piece.CELL;
             var resolved = parts.resolve(scope, piece, state, style.build());
             var cell = parts.resolvedPart(piece, state, enabled, resolved,
-                    new Node.Label<>(scope.singleLine(text), null, null, null, Node.Overflow.ELLIPSIS));
+                    Node.<A>text(scope.singleLine(text)).overflow(Node.Overflow.ELLIPSIS));
             nodes.add(Node.box(Style.builder().fontSize(FontSize.BODY)
                     .width(resolved.width() + resolved.marginLeft() + resolved.marginRight()).build(), cell));
         }

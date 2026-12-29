@@ -37,7 +37,7 @@ import org.jetbrains.annotations.ApiStatus;
  * <pre>{@code
  * var add = Text.plain("Add");
  * UiPage.of(0).<Integer>view(n -> Layout.<Integer>builder(Text.plain("Count " + n))
- *     .root(new Node.Target<>(add, 1, null, "add", Node.text(add))).build())
+ *     .root(Node.target(add, 1, Node.text(add)).key("add")).build())
  *     .on((n, step) -> UiPage.next(n + step)).show(ui, viewer);
  * }</pre>
  *

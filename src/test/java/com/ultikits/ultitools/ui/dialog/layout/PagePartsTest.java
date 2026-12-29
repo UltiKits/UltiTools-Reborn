@@ -16,7 +16,7 @@ class PagePartsTest {
 
     private String render(Layout<String> layout) {
         var fonts = LayoutFonts.INSTANCE;
-        var scope = new BuildScope(layout.theme(),288,Locale.ENGLISH,fonts,t -> Component.text("Page"));
+        var scope = BuildScope.of(layout.theme(),288,Locale.ENGLISH,fonts,t -> Component.text("Page"));
         var drawing = Drawing.layout(layout,scope.locale(),fonts,scope.resolve());
         int rows = Math.ceilDiv(drawing.height(),9);
         var page = new LayoutRenderer(fonts,LayoutSprites.INSTANCE).compile(layout,drawing,
@@ -86,6 +86,39 @@ class PagePartsTest {
             assertThrows(IllegalArgumentException.class,() -> FormPage.of(fields,r -> "save").appearance(mode)
                     .style(FormPart.THUMB,(s,_) -> s.border(4)).build());
         }
+    }
+
+    @Test void copyingRetainsPartsAndRecomputesNativeSizes() {
+        var page = FormPage.of(form,r -> "save").style(LayoutPart.TITLE,(s,_) -> s.textAlign(Node.Alignment.CENTER))
+                .render(LayoutPart.LEAVE,c -> c.content()).build();
+        assertEquals(render(page),render(page.toBuilder().build()));
+        var theme = Theme.LIGHT.toBuilder().style(FormPart.INPUT,(s,_) -> s.width(282)).build();
+        var copy = page.toBuilder().theme(theme).build();
+        assertEquals(282,((FormPage<?>)copy.root()).width(0));
+        var drawing = Drawing.layout(copy,Locale.ENGLISH,LayoutFonts.INSTANCE,_ -> Component.text("Page"));
+        var line = (DrawCommand.Line)drawing.commands().getFirst();
+        assertEquals(144,line.x()+LayoutFonts.INSTANCE.width(line.runs(),line.size())/2,1);
+        var ordinary = Layout.<String>builder(title).root(Node.text(title)).appearance(Layout.Appearance.FULL);
+        assertFalse(ordinary.build().veil(18));
+        assertTrue(ordinary.fadeIn(java.time.Duration.ofMillis(200)).build().veil(18));
+    }
+
+    @Test void slotBoundsReachCallbacksAndRejectOversizeContent() {
+        var layout = FormPage.of(form,r -> "save")
+                .render(LayoutPart.LEAVE,c -> {
+                    assertEquals(108,c.scope().width());
+                    assertEquals(20,c.scope().height());
+                    return c.content();
+                }).render(FormPart.SUBMIT,c -> {
+                    assertEquals(15,c.scope().height());
+                    return c.content();
+                }).build();
+        assertFalse(render(layout).isEmpty());
+        for (var part : java.util.List.of(LayoutPart.TITLE,LayoutPart.LEAVE))
+            assertThrows(IllegalArgumentException.class,() -> render(layout.toBuilder()
+                    .style(part,(s,_) -> s.height(21)).build()));
+        assertThrows(IllegalArgumentException.class,() -> render(FormPage.of(form,r -> "save")
+                .style(FormPart.SUBMIT,(s,_) -> s.height(16)).build()));
     }
 
     @Test void fixedSlotsRejectInapplicableSettings() {

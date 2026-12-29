@@ -16,7 +16,7 @@ class DataComponentsTest {
     private static final Theme THEME = Theme.LIGHT;
 
     private BuildScope scope(int width) {
-        return new BuildScope(THEME, width, Locale.ENGLISH, (runs, size) -> runs.stream()
+        return BuildScope.of(THEME, width, Locale.ENGLISH, (runs, size) -> runs.stream()
                 .mapToInt(run -> run.text().length() * 5).sum(),
                 text -> ((Text.Literal) text).component());
     }
@@ -108,7 +108,7 @@ class DataComponentsTest {
                 new Table.Row<>(NAME, List.of(NAME), null, false),
                 new Table.Row<>(NAME, List.of(NAME), null, true)), LONG);
         var s = scope(40);
-        var drawing = Drawing.record(table, new BuildScope(theme, 40, s.locale(), s.measure(), s.resolve()), 64);
+        var drawing = Drawing.record(table, BuildScope.of(theme, 40, s.locale(), s.measure(), s.resolve()), 64);
         var boxes = drawing.commands().stream().filter(DrawCommand.Box.class::isInstance)
                 .map(DrawCommand.Box.class::cast).toList();
         assertEquals(List.of(theme.border(), theme.accent(), theme.surface(), theme.surface(), theme.surface()),
@@ -237,7 +237,7 @@ class DataComponentsTest {
 
     // Quarter-pixel advances from dialog-assets/widths.bin (ff0ff3db0), planes 4 and 5.
     private BuildScope fontScope(int width) {
-        return new BuildScope(THEME, width, Locale.ENGLISH, (runs, size) -> {
+        return BuildScope.of(THEME, width, Locale.ENGLISH, (runs, size) -> {
             int quarters = runs.stream().mapToInt(run -> run.text().chars().map(c -> (run.bold() ? 4 : 0) + switch (c) {
                 case '超', '长' -> size == FontSize.SMALL ? 28 : 32;
                 case '…' -> size == FontSize.SMALL ? 28 : 33;

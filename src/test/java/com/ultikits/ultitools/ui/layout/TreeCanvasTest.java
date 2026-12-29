@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class TreeCanvasTest {
-    private static final BuildScope SCOPE = new BuildScope(Theme.LIGHT, 80, Locale.ENGLISH,
+    private static final BuildScope SCOPE = BuildScope.of(Theme.LIGHT, 80, Locale.ENGLISH,
             (runs, size) -> runs.stream().mapToInt(run -> run.text().length() * 6).sum(),
             t -> ((Text.Literal) t).component());
     private static final Text NAME = Text.plain("文件");
@@ -73,7 +73,7 @@ class TreeCanvasTest {
         var first = (Node.Stack<String>) builder.build();
         var second = (Node.Stack<String>) builder.at(4, 5, Node.text(NAME)).build();
         assertEquals(2, second.layers().size());
-        assertEquals(List.of(new Node.At<>(4, 5, Node.text(NAME))), first.layers());
+        assertEquals(List.of(Node.at(4, 5, Node.text(NAME))), first.layers());
     }
 
     @Test void deepTreeUsesBoundedIndent() {
@@ -90,7 +90,7 @@ class TreeCanvasTest {
         var drawn = Drawing.record(tree, SCOPE, 14);
         assertEquals(36, assertInstanceOf(DrawCommand.Line.class, drawn.commands().getLast()).x());
         assertThrows(IllegalArgumentException.class, () -> tree.build(
-                new BuildScope(Theme.LIGHT, 23, Locale.ENGLISH, SCOPE.measure(), SCOPE.resolve())));
+                BuildScope.of(Theme.LIGHT, 23, Locale.ENGLISH, SCOPE.measure(), SCOPE.resolve())));
     }
 
     @Test void pixelsBoundCostWithoutApproximatingColors() {
@@ -208,7 +208,7 @@ class TreeCanvasTest {
     @Test void recordsOverlappingLayersInInsertionOrder() {
         var builder = Canvas.<String>builder(40, 20);
         for (String key : List.of("back", "front")) {
-            builder.at(2, 4, new Node.Target<>(NAME, key, null, key, Node.text(NAME)));
+            builder.at(2, 4, Node.target(NAME, key, Node.text(NAME)).key(key));
         }
         var drawing = Drawing.record(builder.build(), SCOPE, 20);
         inside(drawing, 40, 20);
@@ -230,11 +230,11 @@ class TreeCanvasTest {
                 new DrawCommand.Box(new Rect(3, 0, 6, 6), 1, null, 0, false),
                 new DrawCommand.Box(new Rect(0, 6, 3, 3), 2, null, 0, false)), drawing.commands());
         assertThrows(IllegalArgumentException.class, () -> Drawing.record(art,
-                new BuildScope(Theme.LIGHT, 11, Locale.ENGLISH, SCOPE.measure(), SCOPE.resolve()), 9));
+                BuildScope.of(Theme.LIGHT, 11, Locale.ENGLISH, SCOPE.measure(), SCOPE.resolve()), 9));
     }
 
     @Test void narrowTreeEllipsizesBilingualLabelsButKeepsFullActionNames() {
-        var narrow = new BuildScope(Theme.LIGHT, 24, Locale.CHINESE, SCOPE.measure(), SCOPE.resolve());
+        var narrow = BuildScope.of(Theme.LIGHT, 24, Locale.CHINESE, SCOPE.measure(), SCOPE.resolve());
         for (String label : List.of("目录", "File", "文件".repeat(500), "File".repeat(500))) {
             var entry = new TreeList.Entry<>("id", Text.plain(label), "open", List.of());
             var tree = new TreeList<>(List.of(entry), Set.of(), null, 1, 1);
@@ -249,7 +249,7 @@ class TreeCanvasTest {
             var target = (Node.Target<String>) plain.children().getFirst();
             assertEquals("[0] " + label, narrow.plain(target.name()));
         }
-        var tooNarrow = new BuildScope(Theme.LIGHT, 23, Locale.ENGLISH, SCOPE.measure(), SCOPE.resolve());
+        var tooNarrow = BuildScope.of(Theme.LIGHT, 23, Locale.ENGLISH, SCOPE.measure(), SCOPE.resolve());
         var tree = new TreeList<>(List.of(ROOT), Set.of(), null, 1, 1);
         assertThrows(IllegalArgumentException.class, () -> Drawing.record(tree, tooNarrow, 14));
     }
@@ -268,7 +268,7 @@ class TreeCanvasTest {
                 content.append(line.runs().getFirst().text());
             }
             assertEquals(label, content.toString());
-            var tooNarrow = new BuildScope(Theme.LIGHT, 25, Locale.ENGLISH, SCOPE.measure(), SCOPE.resolve());
+            var tooNarrow = BuildScope.of(Theme.LIGHT, 25, Locale.ENGLISH, SCOPE.measure(), SCOPE.resolve());
             assertThrows(IllegalArgumentException.class, () -> Drawing.record(canvas, tooNarrow, 68));
         }
         var overflow = Canvas.<String>builder(24, 8).at(0, 0, Node.text(Text.plain("x".repeat(500)))).build();

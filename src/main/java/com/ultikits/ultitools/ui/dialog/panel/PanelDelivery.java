@@ -68,7 +68,10 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
 
     public ImageRegistry imageRegistry() { return images.registry; }
     public ImageFrame imageFrame(Player player, Object owner) {
-        return new ImageFrame(images.available(player, owner));
+        var entry = images.registry.entries.get(owner);
+        return new ImageFrame(entry, images.available(player, owner) != null, (name, message) -> {
+            if (warnings.add("image:" + name)) warn.accept(message);
+        });
     }
 
     public static @Nullable PanelDelivery install(Plugin plugin) {

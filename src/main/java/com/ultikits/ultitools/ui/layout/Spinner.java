@@ -35,7 +35,7 @@ public record Spinner<A>(Text label) implements DataComponent<A, Spinner.Piece, 
                         if (size < 8 || size != local.width())
                             throw new IllegalArgumentException("Spinner.INDICATOR requires square content in [8, 162]");
                         return Shape.spinner().size(size)
-                                .color(Objects.requireNonNullElse(style.textColor(), scope.theme().accent())).build();
+                                .fill(Objects.requireNonNullElse(style.textColor(), scope.theme().accent())).build();
                     };
                     var node = parts.resolvedPart(Piece.INDICATOR, state, true, style, animation);
                     return parts.arrange(scope, state, true, java.util.Map.of(Piece.INDICATOR, node), () -> node);

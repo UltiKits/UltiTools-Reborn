@@ -75,7 +75,7 @@ public final class TestLayout<A> {
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public static BuildScope scope(Layout<?> layout, Locale locale, Function<Text, Component> resolve) {
-        return new BuildScope(layout.theme(), Layout.CONTENT_WIDTH, locale, LayoutFonts.INSTANCE, resolve);
+        return BuildScope.of(layout.theme(), Layout.contentWidth(), locale, LayoutFonts.INSTANCE, resolve);
     }
 
     /** Uses the supplied text measure and locale. Layout errors propagate to the test.

@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class MotionAssetsTest {
-    private final BuildScope scope = new BuildScope(Theme.DARK, 288, Locale.ENGLISH, (_, _) -> 4, _ -> Component.text("x"));
+    private final BuildScope scope = BuildScope.of(Theme.DARK, 288, Locale.ENGLISH, (_, _) -> 4, _ -> Component.text("x"));
 
     @Test void drawsOneRowOfTintedTilesInsideTheRequestedBounds() {
         var label = Text.plain("Loading");
@@ -31,14 +31,14 @@ class MotionAssetsTest {
         for (int width : new int[]{-8, 0, 7, 296}) {
             assertThrows(IllegalArgumentException.class, () -> new Skeleton<>(label, width));
         }
-        var narrow = new BuildScope(Theme.LIGHT, 7, scope.locale(), scope.measure(), scope.resolve());
+        var narrow = BuildScope.of(Theme.LIGHT, 7, scope.locale(), scope.measure(), scope.resolve());
         assertThrows(IllegalArgumentException.class, () -> Drawing.record(new Spinner<>(label), narrow, 8));
         assertThrows(IllegalArgumentException.class, () -> Drawing.record(new Skeleton<>(label), narrow, 8));
     }
 
     @Test void scaledPartsUseThePaddedContentArea() {
         var label = Text.plain("Wait");
-        var curves = new BuildScope(Theme.DARK, 288, Locale.ENGLISH, (TextMeasure.Curves) (_, _) -> 4, _ -> Component.text("x"));
+        var curves = BuildScope.of(Theme.DARK, 288, Locale.ENGLISH, (TextMeasure.Curves) (_, _) -> 4, _ -> Component.text("x"));
         var spinner = new Spinner<String>(label).style(Spinner.Piece.INDICATOR,
                 (s, _) -> s.width(27).height(27).padding(2).textColor(123));
         var strip = new Skeleton<String>(label, 105).style(Skeleton.Piece.SHIMMER,
@@ -96,7 +96,7 @@ class MotionAssetsTest {
         var files = new TreeMap<String,byte[]>();
         LayoutSprites.INSTANCE.write(files, new TreeMap<>());
         String root = LayoutSprites.ROOT + "items/" + LayoutSprites.BASE + "veil";
-        for (int n = 1; n <= 17; n++) {
+        for (int n = 1; n <= 18; n++) {
             var item = JsonParser.parseString(new String(files.get(root + n + ".json"), StandardCharsets.UTF_8)).getAsJsonObject();
             assertTrue(item.get("oversized_in_gui").getAsBoolean());
             var entries = item.getAsJsonObject("model").getAsJsonArray("entries");
@@ -124,7 +124,7 @@ class MotionAssetsTest {
                 }
             }
         }
-        assertFalse(files.containsKey(root + "18.json"));
+        assertFalse(files.containsKey(root + "19.json"));
         for (int i = 0; i <= 8; i++) {
             var png = files.get(LayoutSprites.ROOT + "textures/item/" + LayoutSprites.BASE + "fade" + i + ".png");
             assertEquals(0xffffff, ImageIO.read(new ByteArrayInputStream(png)).getRGB(0, 0) & 0xffffff);

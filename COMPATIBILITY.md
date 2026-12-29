@@ -940,7 +940,7 @@ dialogs. Existing dialogs require no changes. In packed layouts, the 8 px indica
 snap to a text line (up to 4 px vertically) and continue from the current client frame
 when reopened. Use separate rows for multiple placeholders. Panels fade from the theme background on
 first open and when the layout title changes. Same-title updates in a session, forms
-and pages over 17 body lines appear immediately. Low frame rates can skip the first opaque frame.
+and default 18-line pages appear immediately. Set an explicit positive fade on an ordinary 18-line page to add the 11-pixel veil slot. Low frame rates can skip the first opaque frame.
 
 As of 7.15.0, module authors and connected JavaPlugin authors can opt into dialog images.
 Put static PNGs in your JAR under `dialog-images/` or `dialog-images/background/` and call
@@ -964,7 +964,11 @@ Global merged mode skips the main and image downloads. Set `dialog-panel.control
 Reload settings and reconnect for new downloads. Both kinds of author can use
 `backgroundImage("bay")` with `dialog-images/background/bay.png`. Backgrounds render
 at triple scale, centered at the top. Keep essential text and controls in the layout.
-A failed pack leaves its placeholder. The same player can try again on reconnect. Failures
+For inline images use `Node.image("badge", 24, 24, Text.plain("Badge"))` with the original
+PNG dimensions and a localized alternative for the plain dialog. Both image methods validate
+the file stem against `[a-z0-9_-]{1,48}` immediately. Use `Node.box` for a border or fill.
+Missing images leave the allocated space transparent. The server warns per image and reports
+requested and registered dimensions for mismatches. Players can retry on reconnect. Failures
 from three distinct players without an intervening success pause downloads for that source
 until restart or a source change. Repeated failures from one player count once.
 
@@ -1021,6 +1025,9 @@ Vanilla places all body content before inputs. Use `header` for instructions and
 
 As of 7.15.0, module authors and connected external plugins can use experimental
 `Shape` builders for layout decorations and `BuildScope.prefix` for styled text.
+Use `color(rgb)` for polylines, checks and arrows, and `fill(rgb)` for areas and animated tiles.
+Prefer `Node.box` for rectangles with gradients, shadows or independent corner radii.
+Both rectangle APIs cap the radius at half the shorter side.
 No migration is required. Provide a text alternative in the enclosing component
 for clients without the panel pack.
 
@@ -1035,6 +1042,10 @@ at boundaries or for slices too small to draw.
 
 As of 7.15.0, module authors and external plugin developers can compose a dialog page
 with the experimental `Layout` and `Node` types. Earlier versions had no pixel layout API.
+Use `Layout.builder(title)` and immutable node factories such as `Node.text(name).bold(true)`
+and `Node.target(name, action, child)`. Only grids take a column count.
+`Layout.contentWidth()` and `Layout.contentHeight()` return 288 and 162 pixels.
+Components receive their available width and height through `BuildScope`.
 The content area is 288 by 162 pixels. Both appearances put the left-aligned title
 on the first line and reserve 14 pixels, leaving 148 for the body and optional footer.
 Use `noTitle()` to reclaim those pixels. Style or replace `LayoutPart.TITLE` and
@@ -1042,6 +1053,11 @@ Use `noTitle()` to reclaim those pixels. Style or replace `LayoutPart.TITLE` and
 `LayoutPart.PLATE` accepts fill, border, borderWidth, radii and shadow. Oversized
 components report their path and the required and available space. Colors use 0xRRGGBB.
 Labels retain color and bold, ignore other formatting and show truncated lines on hover.
+Use `Node.fill(card).weight(2)` beside a default fill for a 2 to 1 split of remaining space.
+Automatic boxes expand within their size limits. Set `crossAxis(Node.Alignment.STRETCH)`
+for equal heights in a row or equal widths in a column. Vertical alignment uses the tallest
+cell in each row, including grid rows. Box styles pass `textAlign` and `maxLines` to nested
+labels. Each line aligns separately. Excess lines become an ellipsis with a hover hint.
 Keep a default branch in switches over `UiIntent`, `Node` and layout enums as future
 versions may add cases. The same applies to the renderer's internal `DrawCommand`.
 The framework supplies the build scope, text metrics and drawing commands.

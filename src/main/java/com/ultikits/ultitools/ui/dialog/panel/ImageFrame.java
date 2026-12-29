@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.ui.dialog.panel;
 
 import com.ultikits.ultitools.ui.layout.Rect;
+import java.util.function.BiConsumer;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -10,8 +11,17 @@ import org.jetbrains.annotations.ApiStatus;
 @ApiStatus.Internal
 public final class ImageFrame {
     private final ImageRegistry.Entry entry;
+    private final boolean available;
+    private final BiConsumer<String, String> unbound;
     private int remaining = 128;
-    ImageFrame(ImageRegistry.Entry entry) { this.entry = entry; }
+
+    ImageFrame(ImageRegistry.Entry entry) { this(entry, entry != null, (name, message) -> {}); }
+
+    ImageFrame(ImageRegistry.Entry entry, boolean available, BiConsumer<String, String> unbound) {
+        this.entry = entry;
+        this.available = available;
+        this.unbound = unbound;
+    }
 
     public record Tile(Component glyph, int width) {}
 
@@ -22,10 +32,28 @@ public final class ImageFrame {
     }
 
     private Tile resolve(String name, Rect rect, int dy) {
-        if (entry == null) return null;
+        if (entry == null) {
+            unbound.accept(name, "No dialog image registration for " + name + requested(rect));
+            return null;
+        }
+        if (entry.namespace == null && entry.sizes.isEmpty()) {
+            entry.imageWarning(name, "No dialog image registration for " + name + requested(rect)
+                    + ". Call DialogImages.generate() or offer() at startup.");
+            return null;
+        }
         var size = entry.sizes.get(name);
-        if (size == null || rect != null && (name.contains("/") || rect.width() != size.width() || rect.height() != size.height())) {
-            entry.once("Unknown image or incorrect dimensions. Check the image name and original size.");
+        if (size == null || rect != null && name.contains("/")) {
+            entry.imageWarning(name, "Unknown image " + name + requested(rect) + ". Check the registered PNG stem.");
+            return null;
+        }
+        if (rect != null && (rect.width() != size.width() || rect.height() != size.height())) {
+            entry.imageWarning(name, "Image " + name + requested(rect) + ". Use the original "
+                    + size.width() + "x" + size.height() + " dimensions.");
+            return null;
+        }
+        if (!available) {
+            entry.once("Image pack unavailable for " + name + " (" + size.width() + "x" + size.height()
+                    + "). Check pack delivery or merged assets.");
             return null;
         }
         if (size.tiles() == 0) return new Tile(Component.empty(), size.width());
@@ -37,5 +65,9 @@ public final class ImageFrame {
         String key = entry.namespace + "." + name.replace('/', '.') + "." + dy;
         return new Tile(Component.translatable(key, "").font(Key.key(entry.namespace, "images"))
                 .color(NamedTextColor.WHITE), size.width());
+    }
+
+    private static String requested(Rect rect) {
+        return rect == null ? " (background)" : " requested at " + rect.width() + "x" + rect.height();
     }
 }

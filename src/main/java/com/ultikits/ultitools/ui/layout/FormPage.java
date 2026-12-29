@@ -63,6 +63,7 @@ public final class FormPage<A> implements UiComponent<A> {
     private final Integer thumb;
     private final Map<String,Node<A>> controls;
     private final int top;
+    private final Theme theme;
     private final Form form;
     private final Function<? super FormResponse, ? extends A> mapper;
     private final Node<A> header;
@@ -158,7 +159,8 @@ public final class FormPage<A> implements UiComponent<A> {
 
     @ApiStatus.Internal public Map<String,Node<A>> controls() { return controls; }
 
-    private FormPage(Builder<A> builder) {
+    private FormPage(Builder<A> builder, @Nullable Text message) {
+        theme = builder.theme;
         form = builder.form;
         controls = Collections.unmodifiableMap(new LinkedHashMap<>(builder.controls));
         parts = builder.parts.build();
@@ -194,7 +196,7 @@ public final class FormPage<A> implements UiComponent<A> {
         header = builder.header;
         headerHeight = builder.height;
         discard = builder.discard;
-        error = null;
+        error = message;
         top = builder.noTitle ? 0 : FontSize.TITLE.pixels() + 4;
         checkHeader(header);
         int y = top + firstRow();
@@ -202,15 +204,16 @@ public final class FormPage<A> implements UiComponent<A> {
         for (var field : form.inputs()) {
             row++;
             int height = height(field);
-            if (y + height > Layout.CONTENT_HEIGHT) {
+            if (y + height > Layout.contentHeight()) {
                 throw new IllegalArgumentException("Field " + field.key() + " (row " + row + ") needs "
-                        + height + " pixels, remaining " + Math.max(0, Layout.CONTENT_HEIGHT - y));
+                        + height + " pixels, remaining " + Math.max(0, Layout.contentHeight() - y));
             }
             y += height + GAP;
         }
     }
 
     private FormPage(FormPage<A> source, Text message) {
+        theme = source.theme;
         top = source.top;
         form = source.form;
         controls = source.controls;
@@ -230,6 +233,23 @@ public final class FormPage<A> implements UiComponent<A> {
     @ApiStatus.Experimental
     public static <A> Builder<A> of(Form form, Function<? super FormResponse, ? extends A> mapper) {
         return new Builder<>(form, mapper);
+    }
+
+    /** Re-evaluate field styles and reserved space when a layout is copied. */
+    @ApiStatus.Internal
+    public FormPage<A> forLayout(Theme next, boolean hideTitle) {
+        if (theme == next && top == (hideTitle ? 0 : FontSize.TITLE.pixels()+4)) return this;
+        var copy = new Builder<A>(form,mapper);
+        copy.theme = next;
+        copy.noTitle = hideTitle;
+        copy.header = header;
+        copy.height = headerHeight;
+        copy.discard = discard;
+        copy.controls.putAll(controls);
+        parts.copyTo(copy.parts);
+        for (int i=0; i<fields.size(); i++)
+            fields.get(i).copyTo(copy.fields.computeIfAbsent(form.inputs().get(i), _ -> new PageParts.Builder<>()));
+        return new FormPage<>(copy,error);
     }
 
     /** The original fields and validation rules.
@@ -319,23 +339,22 @@ public final class FormPage<A> implements UiComponent<A> {
         if (width < 100) throw new IllegalArgumentException("FormPage needs at least 100 pixels of width");
         var layers = new ArrayList<Node.At<A>>();
         if (headerHeight > 0) {
-            layers.add(new Node.At<>(0, 0, Node.box(Style.builder().width(width).height(headerHeight).build(), header)));
+            layers.add(Node.at(0, 0, Node.box(Style.builder().width(width).height(headerHeight).build(), header)));
         }
         int y = firstRow();
         if (error != null) {
-            layers.add(new Node.At<>(0, y - GAP - LINE, Node.box(Style.builder().width(width).height(LINE).build(),
-                    new Node.Label<>(error, FontSize.BODY,
-                    scope.theme().danger(), false, Node.Overflow.WRAP))));
+            layers.add(Node.at(0, y - GAP - LINE, Node.box(Style.builder().width(width).height(LINE).build(),
+                    Node.<A>text(error).size(FontSize.BODY).color(scope.theme().danger()).bold(false))));
         }
         for (int i=0; i<form.inputs().size(); i++) {
             var input = form.inputs().get(i);
             int height = height(input);
             int w = width-10;
             if (input instanceof SliderInput || input instanceof TextInput) w = width(i);
-            layers.add(new Node.At<>((width-w)/2, y, new Node.NativeControl<>(input, w, height)));
+            layers.add(Node.at((width-w)/2, y, Node.nativeControl(input, w, height)));
             y += height + GAP;
         }
-        return new Node.Stack<>(width, y - GAP, layers);
+        return Node.stack(width, y - GAP, layers);
     }
 
     /** Plain semantic content. The session presents the original form for native submission.
@@ -347,7 +366,7 @@ public final class FormPage<A> implements UiComponent<A> {
         if (error != null) nodes.add(Node.text(error));
         if (headerHeight > 0) nodes.add(header);
         for (var line : form.body()) nodes.add(Node.text(line));
-        for (var input : form.inputs()) nodes.add(new Node.NativeControl<>(input, scope.width(), height(input)));
+        for (var input : form.inputs()) nodes.add(Node.nativeControl(input, scope.width(), height(input)));
         return Node.column(GAP, nodes);
     }
 
@@ -357,7 +376,7 @@ public final class FormPage<A> implements UiComponent<A> {
         private final Form form;
         private final Function<? super FormResponse, ? extends A> mapper;
         private final Layout.Builder<A> layout;
-        private Node<A> header = new Node.Space<>(0, 0);
+        private Node<A> header = Node.space(0, 0);
         private int height;
         private boolean discard;
         private final Map<String,Node<A>> controls = new LinkedHashMap<>();
@@ -380,8 +399,7 @@ public final class FormPage<A> implements UiComponent<A> {
         public Builder<A> below(String key, Node<A> node) {
             Node<A> face = node;
             if (node instanceof Node.Target<A> target && target.child() instanceof Button<A> button)
-                face = new Node.Target<>(target.name(),target.action(),target.hint(),target.key(),
-                        new Node.Align<>(Node.Alignment.CENTER,Node.Alignment.CENTER,Node.text(button.name())));
+                face = target.child(Node.align(Node.Alignment.CENTER,Node.Alignment.CENTER,Node.text(button.name())));
             if (key.isBlank() || controls.putIfAbsent(key, Objects.requireNonNull(face)) != null)
                 throw new IllegalArgumentException("Expected a unique nonblank control key");
             return this;
@@ -450,7 +468,7 @@ public final class FormPage<A> implements UiComponent<A> {
          * @since 7.15.0 */
         @ApiStatus.Experimental
         public Builder<A> header(Node<A> node, int pixels) {
-            if (pixels < 1 || pixels > Layout.CONTENT_HEIGHT) throw new IllegalArgumentException("Invalid header height");
+            if (pixels < 1 || pixels > Layout.contentHeight()) throw new IllegalArgumentException("Invalid header height");
             header = Objects.requireNonNull(node);
             height = pixels;
             return this;
@@ -475,6 +493,6 @@ public final class FormPage<A> implements UiComponent<A> {
 
         /** @since 7.15.0 */
         @ApiStatus.Experimental
-        public Layout<A> build() { return layout.root(new FormPage<>(this)).build(); }
+        public Layout<A> build() { return layout.root(new FormPage<>(this,null)).build(); }
     }
 }

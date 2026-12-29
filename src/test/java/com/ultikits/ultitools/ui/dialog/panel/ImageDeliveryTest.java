@@ -349,11 +349,11 @@ class ImageDeliveryTest {
         var p = loaded();
         report(p, a.id, SUCCESSFULLY_LOADED);
         var fonts = LayoutFonts.INSTANCE;
-        var scope = new BuildScope(Theme.LIGHT, 288, Locale.ENGLISH, fonts, text -> Component.text("Harbor"));
+        var scope = BuildScope.of(Theme.LIGHT, 288, Locale.ENGLISH, fonts, text -> Component.text("Harbor"));
         var json = GsonComponentSerializer.gson();
         for (var mode : Layout.Appearance.values()) {
             var page = Layout.<String>builder(Text.plain("Harbor")).appearance(mode).backgroundImage("bay")
-                    .root(Node.column(4, Images.image("badge", 20, 10, Text.plain("Badge")),
+                    .root(Node.column(4, Node.image("badge", 20, 10, Text.plain("Badge")),
                             Node.button(Text.plain("Go"), "go"))).build();
             var drawing = Drawing.layout(page, scope.locale(), fonts, scope.resolve());
             var hits = LayoutHits.of(drawing, 18, null);

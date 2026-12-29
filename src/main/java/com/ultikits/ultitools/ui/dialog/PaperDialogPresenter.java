@@ -91,7 +91,7 @@ public final class PaperDialogPresenter implements DialogPresenter {
                    int rows, Duration fade, int background) {
         List<DialogBody> body = new ArrayList<>();
         if (page.body() != null) body.add(DialogBody.plainMessage(page.body(), page.width()));
-        boolean veil = motion != null && rows <= 17;
+        boolean veil = motion != null && rows > 0 && rows <= 18;
         if (veil) {
             var item = ItemStack.of(Material.PAPER);
             item.setData(DataComponentTypes.ITEM_MODEL, Key.key("ultitools", "l" + PanelPack.VERSION + "/veil" + rows));

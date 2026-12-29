@@ -13,7 +13,7 @@ class FormPageTest {
     private final TextInput note = TextInput.builder("note", Text.plain("留言")).build();
     private final SliderInput qty = SliderInput.builder("qty", title, 1, 40).step(1).build();
     private final Form form = Form.builder(title).input(note).input(qty).required(note, title).build();
-    private final BuildScope scope = new BuildScope(Theme.DARK, 288, Locale.CHINESE,
+    private final BuildScope scope = BuildScope.of(Theme.DARK, 288, Locale.CHINESE,
             (runs, _) -> runs.stream().mapToInt(r -> r.text().length() * 6).sum(),
             t -> ((Text.Literal) t).component());
 
@@ -101,8 +101,8 @@ class FormPageTest {
                         l.size().pixels());
                 default -> throw new AssertionError(command);
             };
-            assertTrue(r.x() >= 0 && r.y() >= 0 && r.x() + r.width() <= Layout.CONTENT_WIDTH
-                    && r.y() + r.height() <= drawing.height() && drawing.height() <= Layout.CONTENT_HEIGHT, r::toString);
+            assertTrue(r.x() >= 0 && r.y() >= 0 && r.x() + r.width() <= Layout.contentWidth()
+                    && r.y() + r.height() <= drawing.height() && drawing.height() <= Layout.contentHeight(), r::toString);
         }
         return drawing;
     }
@@ -134,7 +134,7 @@ class FormPageTest {
                 r -> r.get(longName)).build();
         assertTrue(draw(page).commands().stream().noneMatch(DrawCommand.Hit.class::isInstance));
         var root = (FormPage<String>) page.root();
-        assertThrows(IllegalArgumentException.class, () -> root.build(new BuildScope(
+        assertThrows(IllegalArgumentException.class, () -> root.build(BuildScope.of(
                 Theme.LIGHT, 80, Locale.ENGLISH, scope.measure(), scope.resolve())));
     }
 
