@@ -933,6 +933,15 @@ code changes. Keep handling write refusals and I/O errors. A plugin's own file o
 
 ### User interfaces and messages (7.15)
 
+As of 7.15.0, module authors and external plugin developers can compose a dialog page
+with the experimental `Layout` and record its commands and typed actions with `Drawing`.
+Earlier versions had no pixel layout API. The content area is 288 by 162 pixels. A panel
+title and any author footer count toward the height. A full-page title is separate.
+Recording an oversized component reports its path and the required and available space.
+Keep a default branch in switches over `UiIntent` to handle new subtypes such as `Layout`.
+Existing inventory interfaces and dialogs need no migration. Server owners need no
+configuration change to record layouts.
+
 As of 7.15.0, module authors and external plugin developers can add experimental
 `PopupMenu`, `SelectCard` and `Tooltip` components to layouts. The page supplies
 the open state and handles selection and dismissal. Without the pack an open menu

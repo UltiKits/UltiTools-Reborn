@@ -9,6 +9,14 @@ import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
 /** A component tree for a single {@link UiPage} view. Keep state in the page and supply immutable actions.
+ * The panel title and its gap reserve at least nine pixels. Full pages draw the title separately.
+ * The footer follows the body with a four-pixel gap. A vertical fill consumes the remaining height.
+ * <pre>{@code
+ * Layout<String> friends = Layout.<String>builder(Text.plain("Friends"))
+ *     .root(Node.row(4, Node.fill(Node.text(Text.plain("Alex"))),
+ *             Node.button(Text.plain("Invite Alex"), "invite-alex")))
+ *     .build();
+ * }</pre>
  * @since 7.15.0 */
 @ApiStatus.Experimental
 public record Layout<A>(Text title, Node<A> root, @Nullable Node<A> footer, Theme theme,
@@ -30,6 +38,7 @@ public record Layout<A>(Text title, Node<A> root, @Nullable Node<A> footer, Them
         Objects.requireNonNull(root, "root");
         Objects.requireNonNull(theme, "theme");
         Objects.requireNonNull(appearance, "appearance");
+        Objects.requireNonNull(fadeIn, "fadeIn");
         if (fadeIn.isNegative() || fadeIn.compareTo(Duration.ofMillis(400)) > 0) {
             throw new IllegalArgumentException("fadeIn must be between 0 and 400 ms");
         }

@@ -23,8 +23,12 @@ public record Style(int width, int height, int padding, @Nullable Integer fill,
     /** @since 7.15.0 */
     @ApiStatus.Experimental
     public static final class Builder {
-        private int width, height, padding, radius;
-        private Integer fill, border;
+        private int width;
+        private int height;
+        private int padding;
+        private int radius;
+        private Integer fill;
+        private Integer border;
         private boolean shadow;
 
         private Builder() {}
