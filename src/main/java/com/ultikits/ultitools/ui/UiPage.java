@@ -41,23 +41,68 @@ public final class UiPage<S, A> {
     /** Viewer-localized page text. A choice's own cancel label takes precedence.
      * @since 7.15.0 */
     @ApiStatus.Experimental
-    public record Labels(Text cancel, Text leave, Text processing, Text pending, Text error) {
-        /** @since 7.15.0 */
-        @ApiStatus.Experimental
-        public Labels {
-            Objects.requireNonNull(cancel);
-            Objects.requireNonNull(leave);
-            Objects.requireNonNull(processing);
-            Objects.requireNonNull(pending);
-            Objects.requireNonNull(error);
+    public static final class Labels {
+        /** Framework translations for all page controls and messages.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental public static final Labels DEFAULT = new Labels(java.util.Map.of());
+        private final java.util.Map<String, Text> overrides;
+        private Labels(java.util.Map<String, Text> values) { overrides = java.util.Map.copyOf(values); }
+        private Labels with(String key, Text value) {
+            var copy = new java.util.HashMap<>(overrides);
+            copy.put(key, Objects.requireNonNull(value));
+            return new Labels(copy);
         }
-
-        /** @since 7.15.0 */
-        @ApiStatus.Experimental
-        public static final Labels DEFAULT = new Labels(label("cancel"), label("leave"), label("processing"),
-                label("pending"), label("error"));
-
-        private static Text label(String key) { return Text.of(MessageKey.of("ultitools", "ui." + key)); }
+        private Text label(String key) {
+            return overrides.getOrDefault(key, Text.of(MessageKey.of("ultitools", "ui." + key)));
+        }
+        /** Overrides the default cancel button on a choice or form.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental public Labels withCancel(Text text) { return with("cancel", text); }
+        /** Returns the default cancel button on a choice or form.
+         * @since 7.15.0 */
+        @ApiStatus.Internal @ApiStatus.Experimental public Text cancel() { return label("cancel"); }
+        /** Overrides the exit button on a notice, confirmation or waiting screen.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental public Labels withLeave(Text text) { return with("leave", text); }
+        /** Returns the exit button on a notice, confirmation or waiting screen.
+         * @since 7.15.0 */
+        @ApiStatus.Internal @ApiStatus.Experimental public Text leave() { return label("leave"); }
+        /** Overrides the waiting title shown after one second.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental public Labels withProcessing(Text text) { return with("processing", text); }
+        /** Returns the waiting title shown after one second.
+         * @since 7.15.0 */
+        @ApiStatus.Internal @ApiStatus.Experimental public Text processing() { return label("processing"); }
+        /** Overrides the chat message when an action times out.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental public Labels withPending(Text text) { return with("pending", text); }
+        /** Returns the chat message when an action times out.
+         * @since 7.15.0 */
+        @ApiStatus.Internal @ApiStatus.Experimental public Text pending() { return label("pending"); }
+        /** Overrides the chat message when a page fails.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental public Labels withError(Text text) { return with("error", text); }
+        /** Returns the chat message when a page fails.
+         * @since 7.15.0 */
+        @ApiStatus.Internal @ApiStatus.Experimental public Text error() { return label("error"); }
+        /** Overrides the forward button on a plain layout.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental public Labels withNext(Text text) { return with("next", text); }
+        /** Returns the forward button on a plain layout.
+         * @since 7.15.0 */
+        @ApiStatus.Internal @ApiStatus.Experimental public Text next() { return label("next"); }
+        /** Overrides the back button on a plain layout.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental public Labels withPrevious(Text text) { return with("previous", text); }
+        /** Returns the back button on a plain layout.
+         * @since 7.15.0 */
+        @ApiStatus.Internal @ApiStatus.Experimental public Text previous() { return label("previous"); }
+        /** Overrides the acknowledgement button on a single text-only layout.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental public Labels withOk(Text text) { return with("ok", text); }
+        /** Returns the acknowledgement button on a single text-only layout.
+         * @since 7.15.0 */
+        @ApiStatus.Internal @ApiStatus.Experimental public Text ok() { return label("ok"); }
     }
 
     private final Labels labels;
@@ -79,7 +124,7 @@ public final class UiPage<S, A> {
         this.labels = Objects.requireNonNull(labels);
     }
 
-    /** Returns a copy with different labels, e.g. {@code page.labels(new UiPage.Labels(cancel, leave, busy, pending, error))}.
+    /** Returns a copy with different labels, e.g. {@code page.labels(UiPage.Labels.DEFAULT.withCancel(cancel))}.
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public UiPage<S, A> labels(Labels value) { return new UiPage<>(this, value); }

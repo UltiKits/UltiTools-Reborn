@@ -34,7 +34,9 @@ public final class TestLayout<A> {
         hits = drawing.commands().stream().filter(DrawCommand.Hit.class::isInstance)
                 .map(DrawCommand.Hit.class::cast).toList();
         var result = new ArrayList<Target>();
-        var owner = new String[Layout.CONTENT_HEIGHT][Layout.CONTENT_WIDTH];
+        int width = hits.stream().mapToInt(h -> h.rect().x() + h.rect().width()).max().orElse(0);
+        int height = hits.stream().mapToInt(h -> h.rect().y() + h.rect().height()).max().orElse(0);
+        var owner = new String[height][width];
         for (var hit : hits.reversed()) {
             String name = scope.resolve().apply(hit.name());
             var blockers = new LinkedHashSet<String>();

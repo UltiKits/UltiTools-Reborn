@@ -95,13 +95,38 @@ public final class TestDialogs {
 
     private void clickLayout(Player player, String value, boolean byKey) {
         var current = frame(player).orElseThrow();
-        if (current.layout == null) { throw new IllegalStateException("No layout displayed"); }
-        current.ticket.accept(new ButtonRole.Pick(current.layout.actionId(value, byKey)), null, player);
+        Objects.requireNonNull(value);
+        if (current.layout != null) {
+            current.ticket.accept(new ButtonRole.Pick(current.layout.actionId(value, byKey)), null, player);
+            return;
+        }
+        var matches = buttons(current.model).filter(button -> value.equals(byKey
+                ? key(current, button.role()) : label(button))).toList();
+        if (matches.size() != 1) {
+            throw new IllegalArgumentException((matches.isEmpty() ? "No visible button with " : "Ambiguous button ")
+                    + (byKey ? "key " : "name ") + value);
+        }
+        current.ticket.accept(matches.getFirst().role(), null, player);
+    }
+
+    private static String key(Frame frame, ButtonRole role) {
+        return role instanceof ButtonRole.Pick(int index) && frame.content instanceof Choice<?> choice
+                && choice.options().get(index).value() instanceof LayoutFallback.Selection<?> item ? item.key() : null;
+    }
+
+    private static Stream<DialogModel.Button> buttons(DialogModel model) {
+        return Stream.concat(model.buttons().stream(), Stream.ofNullable(model.exit()));
+    }
+
+    private static String label(DialogModel.Button button) {
+        return plain(PaperDialogPresenter.label(button.label(), button.detail()));
     }
 
     private static int index(List<? extends ChoiceOption<?>> options, Object value) {
         for (int i = 0; i < options.size(); i++) {
-            if (options.get(i).value().equals(value)) { return i; }
+            Object option = options.get(i).value();
+            if (option instanceof LayoutFallback.Selection<?> item) { option = item.action(); }
+            if (option != null && option.equals(value)) { return i; }
         }
         throw new IllegalArgumentException("Unknown choice");
     }
@@ -169,8 +194,7 @@ public final class TestDialogs {
         /** Includes the exit button, if present.
          * @since 7.15.0 */
         @ApiStatus.Experimental public List<String> buttons() {
-            return Stream.concat(model.buttons().stream(), Stream.ofNullable(model.exit()))
-                    .map(b -> plain(PaperDialogPresenter.label(b.label(), b.detail()))).toList();
+            return TestDialogs.buttons(model).map(TestDialogs::label).toList();
         }
         /** @since 7.15.0 */
         @ApiStatus.Experimental public Map<String, String> labels() { return Collections.unmodifiableMap(labels); }

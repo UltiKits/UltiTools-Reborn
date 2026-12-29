@@ -16,7 +16,7 @@ import static org.mockito.Mockito.*;
 class LayoutFallbackTest {
     private final Text title = Text.plain("Title");
     private final BuildScope scope = new BuildScope(Theme.LIGHT, 288, Locale.CHINESE,
-            (line, size, bold) -> line.length(), Object::toString);
+            (line, size, bold) -> line.length(), LayoutFallbackTest::plain);
 
     @Test void plainBuildIncludesFooterInOrderAndSkipsImages() {
         UiComponent<String> custom = new UiComponent<>() {
@@ -79,5 +79,44 @@ class LayoutFallbackTest {
         time.set(300_000_000);
         ticket.get().accept(new ButtonRole.Pick(1), null, player);
         assertEquals(List.of("value"), results);
+    }
+    @Test void nestedActionsAndHintsSurvive() {
+        var root = Node.<String>column(0,
+                new Node.Target<>(Text.plain("Open Alex"), "open", null, null,
+                        Node.row(0, Node.text(Text.plain("Alex, level 12")), Node.button(Text.plain("Remove"), "remove"))),
+                new Node.Target<>(Text.plain("Buy sword"), "buy", null, null,
+                        Node.column(0, Node.text(Text.plain("Iron sword")), Node.text(Text.plain("250 coins")))),
+                new Node.Target<>(Text.plain("Capacity"), null, Text.plain("12 of 20"), null,
+                        new Node.Image<>("icon", 8, 8)));
+        var page = (Choice<?>) LayoutFallback.pages(Layout.<String>builder(title).root(root).build(), scope).getFirst();
+        assertEquals(List.of(Text.plain("Open Alex"), Text.plain("Remove"), Text.plain("Buy sword")),
+                page.options().stream().map(ChoiceOption::label).toList());
+        assertEquals(Text.plain("Alex, level 12"), page.options().getFirst().tooltip());
+        assertEquals("Iron sword 250 coins", plain(page.options().getLast().tooltip()));
+        assertEquals(List.of(Text.plain("Capacity"), Text.plain("12 of 20")), page.body());
+    }
+
+    private static String plain(Text value) {
+        return net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+                .serialize(((Text.Literal) value).component());
+    }
+
+    @Test void rowsCardsAndIconsKeepTheirStyledContent() {
+        var red = Component.text("VIP", net.kyori.adventure.text.format.NamedTextColor.RED);
+        var blue = Component.text("说明", net.kyori.adventure.text.format.NamedTextColor.BLUE);
+        var root = Node.<String>column(0,
+                new Node.Target<>(Text.plain("Steve"), "row", null, null, Node.text(Text.plain("* Steve | 12 | Online"))),
+                new Node.Target<>(Text.plain("VIP"), "card", null, null, Node.column(0,
+                        Node.text(Text.plain("[x]")), Node.text(Text.literal(red)), Node.text(Text.literal(blue)))),
+                new Node.Target<>(Text.plain("关闭"), "close", Text.literal(red), null, Node.text(Text.plain("×"))));
+        var options = ((Choice<?>) LayoutFallback.pages(Layout.<String>builder(title).root(root).build(), scope)
+                .getFirst()).options();
+        assertEquals("* Steve | 12 | Online", plain(options.getFirst().label()));
+        assertEquals("[x] VIP 说明", plain(options.get(1).label()));
+        var children = ((Text.Literal) options.get(1).label()).component().children();
+        assertTrue(children.containsAll(List.of(red, blue)));
+        assertEquals("关闭", plain(options.getLast().label()));
+        assertTrue(((Text.Literal) options.getLast().tooltip()).component().children().contains(red));
+        assertTrue(plain(options.getLast().tooltip()).contains("×"));
     }
 }

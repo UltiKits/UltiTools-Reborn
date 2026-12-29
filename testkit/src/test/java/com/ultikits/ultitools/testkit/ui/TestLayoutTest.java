@@ -93,4 +93,43 @@ class TestLayoutTest {
         when(ticket.showing()).thenReturn(false);
         assertThat(dialogs.layout(viewer)).isEmpty();
     }
+
+    @Test void tallSubtreeUsesItsActualBounds() {
+        var node = new Node.Target<>(Text.plain("Tall"), "tall", null, null, new Node.Space<String>(10, 200));
+        assertThat(TestLayout.from(Drawing.record(node, scope, 400), scope).clickName("Tall")).isEqualTo("tall");
+    }
+
+    @Test void plainBackendAcceptsVisibleNamesKeysAndNavigation() {
+        var dialogs = new TestDialogs();
+        var player = mock(Player.class);
+        when(player.getUniqueId()).thenReturn(UUID.randomUUID());
+        var session = mock(UiSession.class);
+        when(session.viewer()).thenReturn(player);
+        when(session.isOpen()).thenReturn(true);
+        var messages = mock(com.ultikits.ultitools.text.Messages.class);
+        when(messages.render(any(Text.class), eq(player))).thenAnswer(call ->
+                call.getArgument(0) instanceof Text.Literal l ? l.component() : net.kyori.adventure.text.Component.text("Cancel"));
+        var backend = new DialogBackend(messages, dialogs.presenter(), java.util.logging.Logger.getAnonymousLogger(), s -> "test");
+        var name = Text.plain("Save");
+        var page = Layout.<String>builder(name).root(Node.column(0, Collections.nCopies(8, Node.text(name))))
+                .footer(new Node.Target<>(name, "save", null, "k", Node.text(name))).build();
+        var answers = new ArrayList<String>();
+        var labels = UiPage.Labels.DEFAULT.withNext(Text.plain("More")).withPrevious(Text.plain("Less"))
+                .withOk(Text.plain("Done"));
+        Runnable show = () -> LayoutFallback.show(backend, session, page, new java.util.concurrent.atomic.AtomicReference<>(() -> {}),
+                answers::add, mock(UiBackend.BackendCallbacks.class), null, scope, labels);
+        show.run();
+        dialogs.clickName(player, "More");
+        dialogs.clickName(player, "Less");
+        dialogs.clickName(player, "More");
+        dialogs.clickKey(player, "k");
+        show.run();
+        dialogs.clickName(player, "More");
+        dialogs.clickName(player, "Save");
+        assertThat(answers).containsExactly("save", "save");
+        LayoutFallback.show(backend, session, Layout.<String>builder(name).root(Node.text(name)).build(),
+                new java.util.concurrent.atomic.AtomicReference<>(() -> {}), answers::add,
+                mock(UiBackend.BackendCallbacks.class), null, scope, labels);
+        assertThat(dialogs.current(player).orElseThrow().buttons()).contains("Done");
+    }
 }
