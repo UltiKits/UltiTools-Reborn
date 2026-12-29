@@ -1002,6 +1002,11 @@ As of 7.15.0, module authors and external plugin developers can opt into experim
 settings are unchanged. Supply unique tree IDs, reserve 14 pixels per row and provide
 a plain text alternative for RGB images (up to 32 by 32 cells and 513 merged boxes).
 
+As of 7.15.0, module authors and connected external plugins can use experimental
+`Shape` builders for layout decorations and `BuildScope.prefix` for styled text.
+No migration is required. Provide a text alternative in the enclosing component
+for clients without the panel pack.
+
 As of 7.15.0, module authors and connected external plugin developers can opt into
 `Chart.line`, `Chart.pie` and `Chart.ring` in a layout. Existing pages are unchanged.
 Operators need no migration. Without the optional panel pack or with too little

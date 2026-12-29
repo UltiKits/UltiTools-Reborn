@@ -649,4 +649,124 @@ class LayoutRasterTest {
             MockBukkit.unmock();
         }
     }
+    @Test void arbitraryDiametersMatchPixelCenterGeometry() {
+        for (int d = 1; d <= 162; d++) {
+            int hole = d / 2;
+            for (int kind = 0; kind < 3; kind++) {
+                // Existing antialiased graphics are checked separately by ChartRenderTest and ChartAssetsTest.
+                if (d == 4 && kind == 0 || d == 64 && kind != 1) continue;
+                var builder = switch (kind) {
+                    case 0 -> Shape.circle();
+                    case 1 -> Shape.ring().innerDiameter(hole);
+                    default -> Shape.sector().start(315).sweep(135);
+                };
+                var page = render(Drawing.record(builder.size(d).color(INK).build(), scope, 162).commands());
+                for (int y = 0; y < d; y++) for (int x = 0; x < d; x++) {
+                    int dx = 2*x+1-d, dy = 2*y+1-d;
+                    int r2 = dx*dx + dy*dy;
+                    boolean covered = r2 < d*d && switch (kind) {
+                        case 0 -> true;
+                        case 1 -> r2 >= hole*hole;
+                        default -> dy < 0 && dx >= dy || r2 == 0;
+                    };
+                    if (covered != (rgb(page,x,y) == INK)) fail("kind " + kind + ", diameter " + d + " at " + x + "," + y);
+                }
+            }
+        }
+    }
+
+    @Test void outlinesKeepHolesAndStrokeBothRays() {
+        for (var b : List.of(Shape.circle(), Shape.rectangle(), Shape.ring().innerDiameter(10),
+                Shape.sector().sweep(90))) {
+            var commands = Drawing.record(b.size(32).fill(null).border(EDGE).borderWidth(2).build(), scope, 162);
+            var page = render(commands.commands());
+            assertEquals(EDGE, rgb(page, 16, 1));
+            assertNotEquals(EDGE, rgb(page, 21, 5));
+        }
+        var sector = render(Drawing.record(Shape.sector().size(32).sweep(90)
+                .fill(INK).border(EDGE).borderWidth(2).build(), scope, 162).commands());
+        assertEquals(EDGE, rgb(sector, 16, 6));
+        assertEquals(EDGE, rgb(sector, 25, 15));
+        assertEquals(INK, rgb(sector, 21, 5));
+        var ring = render(Drawing.record(Shape.ring().size(32).innerDiameter(10)
+                .fill(null).border(EDGE).borderWidth(2).build(), scope, 162).commands());
+        assertEquals(EDGE, rgb(ring, 21, 16));
+        assertNotEquals(EDGE, rgb(ring, 20, 16));
+    }
+
+    @Test void thickerPathsAndParameterDiagnostics() {
+        for (int stroke : List.of(2, 3, 4)) {
+            var path = Shape.polyline().size(16).point(1,8).point(14,8).lineWidth(stroke).color(INK).build();
+            var page = render(Drawing.record(path, scope, 162).commands());
+            assertEquals(stroke, java.util.stream.IntStream.range(0,16).filter(y -> rgb(page,8,y)==INK).count());
+        }
+        for (var b : List.of(Shape.check(), Shape.arrow())) {
+            var thick = render(Drawing.record(b.size(24).lineWidth(4).color(INK).build(),scope,162).commands());
+            assertTrue(java.util.stream.IntStream.range(0,576).filter(i -> rgb(thick,i%24,i/24)==INK).count()>80);
+        }
+        Map.of("lineWidth", Shape.check().lineWidth(0), "innerDiameter", Shape.ring().size(8).innerDiameter(8),
+                "borderWidth", Shape.rectangle().borderWidth(-1), "size", Shape.circle().size(163))
+                .forEach((name,b) -> assertTrue(assertThrows(IllegalArgumentException.class,b::build)
+                        .getMessage().contains(name)));
+    }
+
+
+    @Test void wrappedSectorsPartitionTheDisk() {
+        for (int d : List.of(23,24,48)) {
+            int[][] count = new int[d][d];
+            for (int[] arc : new int[][]{{270,300},{210,17},{227,43}}) {
+                var shape = Shape.sector().size(d).start(arc[0]).sweep(arc[1]).color(INK).build();
+                var page = render(Drawing.record(shape,scope,162).commands());
+                for (int y=0; y<d; y++) for (int x=0; x<d; x++)
+                    if (rgb(page,x,y)==INK) count[y][x]++;
+            }
+            for (int y=0; y<d; y++) for (int x=0; x<d; x++)
+                assertEquals(Math.hypot(x+.5-d/2.0,y+.5-d/2.0)<d/2.0 ? 1 : 0,count[y][x]);
+        }
+    }
+
+    @Test void wrappedRingDoesNotPaintOutsideItsRays() {
+        var arc = Shape.ring().size(24).start(270).sweep(120).color(INK).border(EDGE).build();
+        var page = render(Drawing.record(arc,scope,162).commands());
+        assertEquals(Theme.LIGHT.background(),rgb(page,5,18));
+        assertEquals(INK,rgb(page,5,5));
+    }
+
+    @Test void packedShapesAtBothPageEdges() {
+        var sizes = new HashMap<String,Integer>();
+        for (var b : List.of(Shape.circle().size(4),Shape.circle().size(64),Shape.ring().size(64),
+                Shape.sector().size(64),Shape.spinner(),Shape.shimmer().width(64))) {
+            for (var cmd : Drawing.record(b.build(),scope,162).commands())
+                if (cmd instanceof Sprite s) sizes.put(s.id(),s.rect().width());
+        }
+        for (int n=1; n<=16; n*=2) for (int axis=0; axis<2; axis++) for (int phase=0; phase<2; phase++)
+            for (int delta=-2*n; delta<=2*n; delta++) for (int sign : List.of(-1,1)) {
+                String id = "chart/line/"+axis+"/"+n+"/"+phase+"/"+delta+"/"+sign;
+                if (LayoutSprites.INSTANCE.known(id)) sizes.put(id,n+3);
+            }
+        sizes.forEach((id,d) -> {
+            for (int y : List.of(0,1,2,162-d,161-d,160-d)) {
+                var sprite = new Sprite(id,new Rect(10,y,d,d),INK);
+                var drawing = new Drawing<Integer>(List.of(sprite),List.of(),162);
+                new LayoutRenderer(LayoutFonts.INSTANCE,LayoutSprites.INSTANCE).compile(layout,drawing,
+                        LayoutHits.of(drawing,18,null),scope,Component.text("X"),s -> fail(s));
+            }
+        });
+    }
+
+    @Test void thinLinesPreserveSamplesAndCompressGridRules() {
+        var grid = new ArrayList<DrawCommand>();
+        for (int i=0; i<6; i++) {
+            var line = Shape.polyline().width(280).height(130).point(0,2+i*20).point(279,2+i*20).color(INK).build();
+            grid.addAll(Drawing.record(line,scope,162).commands());
+        }
+        var page = render(grid);
+        assertEquals(6,grid.size());
+        for (int y=0; y<130; y++) for (int x=0; x<288; x++)
+            assertEquals(x<280 && y%20==2 && y<120,rgb(page,x,y)==INK);
+        var slope = Shape.polyline().width(288).height(110).point(287,0).point(0,109).color(INK).build();
+        var image = render(Drawing.record(slope,scope,162).commands());
+        for (int x=0; x<288; x++) for (int y=0; y<110; y++)
+            assertEquals(y==109+Math.round(-109*(x/287.0)),rgb(image,x,y)==INK);
+    }
 }
