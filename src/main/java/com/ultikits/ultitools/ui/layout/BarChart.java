@@ -101,9 +101,9 @@ public final class BarChart<A> extends DataComponent<A, BarChartPart, BarChart.B
                 var base = parts.resolvedPart(BarChartPart.TRACK, state, true, track, Node.space(0, 0));
                 nodes.put(BarChartPart.TRACK, base);
                 layers.add(Node.at(0, 0, base));
+                var barStyle = parts.graphic(local, BarChartPart.BAR, state, Style.builder().width(pixels).height(track.height())
+                        .radius(Math.min(2, pixels / 2)).fill(local.theme().accent()).build());
                 if (pixels > 0) {
-                    var barStyle = parts.graphic(local, BarChartPart.BAR, state, Style.builder().width(pixels).height(track.height())
-                            .radius(Math.min(2, pixels / 2)).fill(local.theme().accent()).build());
                     if (barStyle.width() == pixels) barStyle = barStyle.toBuilder()
                             .width(Math.max(0, pixels - barStyle.marginLeft() - barStyle.marginRight())).build();
                     var fill = parts.resolvedPart(BarChartPart.BAR, state, true, barStyle, Node.space(0, 0));

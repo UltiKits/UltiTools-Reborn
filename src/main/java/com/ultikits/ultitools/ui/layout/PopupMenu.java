@@ -90,7 +90,7 @@ public final class PopupMenu<A> extends DataComponent<A, PopupMenuPart, Text, Po
         @ApiStatus.Experimental public Builder<A> hint(@Nullable Text value) { hint = value; return this; }
         /** Sets an optional stable trigger identifier. Use a unique key per page for unambiguous lookup.
          * @since 7.15.0 */
-        @ApiStatus.Experimental public Builder<A> key(@Nullable String value) { key = value; return this; }
+        @ApiStatus.Experimental public Builder<A> key(@Nullable String value) { key = Node.checkedKey(value); return this; }
         /** Creates an immutable menu with a required dismiss action.
          * @since 7.15.0 */
         @ApiStatus.Experimental public PopupMenu<A> build() { return new PopupMenu<>(this); }

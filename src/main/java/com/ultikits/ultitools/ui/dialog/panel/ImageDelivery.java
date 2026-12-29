@@ -107,9 +107,13 @@ final class ImageDelivery {
         return chosen;
     }
 
+    boolean disabled(Entry entry) {
+        return !enabled || disabled.contains(entry.key);
+    }
+
     Entry available(Player p, Object owner) {
         Entry entry = registry.entries.get(owner);
-        if (!enabled || entry == null || disabled.contains(entry.key)) return null;
+        if (entry == null || disabled(entry)) return null;
         if (merged.contains(entry.key)) {
             if (entry.namespace == null) return null;
             for (var other : registry.entries.values()) {

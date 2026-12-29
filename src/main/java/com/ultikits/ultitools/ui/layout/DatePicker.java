@@ -67,7 +67,7 @@ public final class DatePicker<A> extends DataComponent<A, DatePickerPart, LocalD
         private Set<LocalDate> disabled = Set.of();
 
         /** @since 7.15.0 */
-        @ApiStatus.Experimental public Builder<A> key(String value) { key = value; return this; }
+        @ApiStatus.Experimental public Builder<A> key(String value) { key = Node.checkedKey(value); return this; }
         /** @since 7.15.0 */
         @ApiStatus.Experimental public Builder<A> hint(Text value) { hint = value; return this; }
 
@@ -238,7 +238,7 @@ public final class DatePicker<A> extends DataComponent<A, DatePickerPart, LocalD
                         LocalDate first, int offset, int i, int width, boolean custom) {
         var theme = scope.theme();
         LocalDate date = first.plusDays(i);
-        var state = ItemState.builder(date).row((offset + i) / 7).column((offset + i) % 7)
+        var state = ItemState.builder(date).index(i).row((offset + i) / 7).column((offset + i) % 7)
                 .selected(date.equals(selected)).clickable(true).enabled(enabled(date)).current(date.equals(today)).build();
         int ink = !state.enabled() ? theme.muted() : state.selected() ? theme.surface() : theme.text();
         var style = defaults(width + GAP, ink).bold(state.selected());
@@ -246,7 +246,7 @@ public final class DatePicker<A> extends DataComponent<A, DatePickerPart, LocalD
         if (state.current()) style.border(theme.info());
         if (custom) style.margin(0);
         var day = cell(scope, parts, DatePickerPart.DAY, state, Integer.toString(i + 1), style);
-        return state.enabled() ? day.with(target(describe(date, scope), pick.apply(date), day.node, date.toString())) : day;
+        return day.with(target(describe(date, scope), state.enabled() ? pick.apply(date) : null, day.node, date.toString()));
     }
 
     private static Style.Builder defaults(int pitch, int color) {
@@ -289,19 +289,25 @@ public final class DatePicker<A> extends DataComponent<A, DatePickerPart, LocalD
 
     private Cell<A> arrow(BuildScope scope, PartComponent<A, DatePickerPart, ItemState<LocalDate>> parts,
                           int pitch, LocalDate edge, boolean back) {
-        boolean active = browse != null && (back ? edge.isAfter(min) : edge.isBefore(max));
+        boolean active = canBrowse(edge, back);
         var theme = scope.theme();
         var style = defaults(pitch, active ? theme.accent() : theme.muted()).bold(true);
         if (active) style.fill(theme.surface()).border(theme.border());
         var date = active ? edge.plusDays(back ? -1 : 1) : edge;
         var arrow = cell(scope, parts, back ? DatePickerPart.PREVIOUS : DatePickerPart.NEXT,
                 ItemState.builder(date).clickable(true).enabled(active).build(), back ? "<" : ">", style);
-        return active ? arrow.with(target(monthName(scope, back), browse.apply(date), arrow.node, back ? "previous" : "next")) : arrow;
+        return arrow.with(target(monthName(scope, back), active ? browse.apply(date) : null, arrow.node, back ? "previous" : "next"));
+    }
+
+    private boolean canBrowse(LocalDate edge, boolean back) {
+        return browse != null && (back ? edge.isAfter(min) : edge.isBefore(max));
     }
 
     private Node<A> target(String name, A action, Node<A> child, String suffix) {
         Text text = Text.plain(name);
-        return Node.target(text, Objects.requireNonNull(action), child).hint(hint == null ? text : hint).key(key == null ? null : key + "." + suffix);
+        String id = key == null ? null : key + "." + suffix;
+        if (action == null) return hint == null ? child : Node.hover(text, hint, child).key(id);
+        return Node.target(text, action, child).hint(hint == null ? text : hint).key(id);
     }
 
     /** Show one week clipped to the month, with links across both week and month boundaries.
@@ -319,7 +325,7 @@ public final class DatePicker<A> extends DataComponent<A, DatePickerPart, LocalD
             LocalDate date = cursor.withDayOfMonth(n);
             String name = describe(date, scope);
             Node<A> label = Node.text(Text.plain(name));
-            rows.add(enabled(date) ? target(name, pick.apply(date), label, date.toString()) : label);
+            rows.add(target(name, enabled(date) ? pick.apply(date) : null, label, date.toString()));
         }
         if (browse == null) return Node.column(1, rows);
         if (first.isAfter(min)) rows.add(link(first.minusDays(1), "<"));

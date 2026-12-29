@@ -25,6 +25,7 @@ import org.jetbrains.annotations.Nullable;
  */
 @ApiStatus.Experimental
 public final class SelectCard<A> extends DataComponent<A, SelectCardPart, Text, SelectCard<A>> {
+    private final java.util.Set<SelectCardPart> configured;
     private final Text name;
     private final A action;
     private final boolean selected;
@@ -36,6 +37,7 @@ public final class SelectCard<A> extends DataComponent<A, SelectCardPart, Text, 
 
     private SelectCard(SelectCard<A> source, Edits<A, SelectCardPart, Text> edits) {
         super(edits);
+        configured = source.configured;
         name = source.name;
         action = source.action;
         selected = source.selected;
@@ -51,13 +53,14 @@ public final class SelectCard<A> extends DataComponent<A, SelectCardPart, Text, 
     }
 
     private SelectCard(Text name, A action, boolean selected, Text detail, Text hint, String key,
-                       Node<A> leading, Node<A> trailing) {
+                       Node<A> leading, Node<A> trailing, java.util.Set<SelectCardPart> configured) {
+        this.configured = configured;
         this.name = Objects.requireNonNull(name, "name");
         this.action = action;
         this.selected = selected;
         this.detail = detail;
         this.hint = hint;
-        this.key = key;
+        this.key = Node.checkedKey(key);
         this.leading = leading;
         this.trailing = trailing;
     }
@@ -66,46 +69,52 @@ public final class SelectCard<A> extends DataComponent<A, SelectCardPart, Text, 
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public static <A> SelectCard<A> of(Text name, @Nullable A action) {
-        return new SelectCard<>(name, action, false, null, null, null, null, null);
+        return new SelectCard<>(name, action, false, null, null, null, null, null, java.util.Set.of());
     }
 
     /** Copies the card with its selection marker shown or hidden.
      * @since 7.15.0 */
     @ApiStatus.Experimental public SelectCard<A> selected(boolean value) {
-        return new SelectCard<A>(name, action, value, detail, hint, key, leading, trailing).copy(edits);
+        return new SelectCard<A>(name, action, value, detail, hint, key, leading, trailing, configured).copy(edits);
     }
 
     /** Copies the card with an optional second line.
      * @since 7.15.0 */
     @ApiStatus.Experimental public SelectCard<A> detail(@Nullable Text value) {
-        return new SelectCard<A>(name, action, selected, value, hint, key, leading, trailing).copy(edits);
+        return new SelectCard<A>(name, action, selected, value, hint, key, leading, trailing, configured(SelectCardPart.DETAIL)).copy(edits);
     }
 
     /** Copies the card with hover text, even when disabled.
      * @since 7.15.0 */
     @ApiStatus.Experimental public SelectCard<A> hint(@Nullable Text value) {
-        return new SelectCard<A>(name, action, selected, detail, value, key, leading, trailing).copy(edits);
+        return new SelectCard<A>(name, action, selected, detail, value, key, leading, trailing, configured).copy(edits);
     }
 
     /** Copies the card with a stable identifier. Use a unique key per page for unambiguous lookup.
      * @since 7.15.0 */
     @ApiStatus.Experimental public SelectCard<A> key(@Nullable String value) {
-        return new SelectCard<A>(name, action, selected, detail, hint, value, leading, trailing).copy(edits);
+        return new SelectCard<A>(name, action, selected, detail, hint, value, leading, trailing, configured).copy(edits);
     }
 
     /** Copies the card with content to the left of the text, or null to clear it.
      * @since 7.15.0 */
     @ApiStatus.Experimental public SelectCard<A> leading(@Nullable Node<A> value) {
-        return new SelectCard<A>(name, action, selected, detail, hint, key, value, trailing).copy(edits);
+        return new SelectCard<A>(name, action, selected, detail, hint, key, value, trailing, configured(SelectCardPart.LEADING)).copy(edits);
     }
 
     /** Copies the card with content to the right of the text, or null to clear it.
      * @since 7.15.0 */
     @ApiStatus.Experimental public SelectCard<A> trailing(@Nullable Node<A> value) {
-        return new SelectCard<A>(name, action, selected, detail, hint, key, leading, value).copy(edits);
+        return new SelectCard<A>(name, action, selected, detail, hint, key, leading, value, configured(SelectCardPart.TRAILING)).copy(edits);
     }
 
-    /** Stacks cards in display order.
+    private java.util.Set<SelectCardPart> configured(SelectCardPart part) {
+        var result = java.util.EnumSet.of(part);
+        result.addAll(configured);
+        return result;
+    }
+
+    /** Stacks cards in display order. List styles apply only where optional content exists.
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public static <A> PartComponent<A, SelectCardPart, ItemState<Text>> list(List<SelectCard<A>> cards) {
@@ -129,6 +138,11 @@ public final class SelectCard<A> extends DataComponent<A, SelectCardPart, Text, 
     }
 
     private Node<A> packed(BuildScope scope, PartComponent<A, SelectCardPart, ItemState<Text>> parts) {
+        if (!configured.contains(SelectCardPart.DETAIL)) parts.unavailable(SelectCardPart.DETAIL, "call detail(text) first");
+        if (!configured.contains(SelectCardPart.LEADING) && !parts.replaces(SelectCardPart.LEADING))
+            parts.unavailable(SelectCardPart.LEADING, "supply leading(node) or render(LEADING, ...)");
+        if (!configured.contains(SelectCardPart.TRAILING) && !parts.replaces(SelectCardPart.TRAILING))
+            parts.unavailable(SelectCardPart.TRAILING, "supply trailing(node) or render(TRAILING, ...)");
         return targetContent(scope, parts, 0, true, Style.builder().build());
     }
 
@@ -137,11 +151,6 @@ public final class SelectCard<A> extends DataComponent<A, SelectCardPart, Text, 
     }
 
     Node<A> targetContent(BuildScope scope, PartComponent<A, SelectCardPart, ItemState<Text>> parts, int index, boolean wrap, Style parent) {
-        if (detail == null) parts.unavailable(SelectCardPart.DETAIL, "call detail(text) first");
-        if (leading == null && !parts.replaces(SelectCardPart.LEADING))
-            parts.unavailable(SelectCardPart.LEADING, "supply leading(node) or render(LEADING, ...)");
-        if (trailing == null && !parts.replaces(SelectCardPart.TRAILING))
-            parts.unavailable(SelectCardPart.TRAILING, "supply trailing(node) or render(TRAILING, ...)");
         var state = state(index);
         Theme theme = scope.theme();
         var style = cardStyle(scope, parts, state, theme, parent);
@@ -159,10 +168,7 @@ public final class SelectCard<A> extends DataComponent<A, SelectCardPart, Text, 
             nodes.put(SelectCardPart.DETAIL, info);
             text = Node.column(0, label, info);
         }
-        if (leading != null || parts.replaces(SelectCardPart.LEADING)) nodes.put(SelectCardPart.LEADING, parts.part(SelectCardPart.LEADING, state, true,
-                Style.builder().fontSize(FontSize.BODY).marginRight(4).build(), leading == null ? Node.space(0,0) : leading));
-        if (trailing != null || parts.replaces(SelectCardPart.TRAILING)) nodes.put(SelectCardPart.TRAILING, parts.part(SelectCardPart.TRAILING, state, true,
-                Style.builder().fontSize(FontSize.BODY).marginLeft(4).build(), trailing == null ? Node.space(0,0) : trailing));
+        addSides(parts, state, nodes);
         if (nodes.containsKey(SelectCardPart.LEADING) || nodes.containsKey(SelectCardPart.TRAILING)) text = withSides(text, scope, nodes);
         var card = parts.resolvedPart(SelectCardPart.CARD, state, state.enabled(), style.toBuilder().margin(0).build(), text);
         nodes.put(SelectCardPart.CARD, card);
@@ -174,6 +180,14 @@ public final class SelectCard<A> extends DataComponent<A, SelectCardPart, Text, 
                 .marginLeft(style.marginLeft()).marginRight(style.marginRight()).marginTop(style.marginTop()).build(), result);
     }
 
+    private void addSides(PartComponent<A, SelectCardPart, ItemState<Text>> parts, ItemState<Text> state,
+                          java.util.Map<SelectCardPart, Node<A>> nodes) {
+        if (leading != null || parts.replaces(SelectCardPart.LEADING)) nodes.put(SelectCardPart.LEADING, parts.part(SelectCardPart.LEADING, state, true,
+                Style.builder().fontSize(FontSize.BODY).marginRight(4).build(), leading == null ? Node.space(0,0) : leading));
+        if (trailing != null || parts.replaces(SelectCardPart.TRAILING)) nodes.put(SelectCardPart.TRAILING, parts.part(SelectCardPart.TRAILING, state, true,
+                Style.builder().fontSize(FontSize.BODY).marginLeft(4).build(), trailing == null ? Node.space(0,0) : trailing));
+    }
+
     private Style cardStyle(BuildScope scope, PartComponent<A, SelectCardPart, ItemState<Text>> parts,
                             ItemState<Text> state, Theme theme, Style parent) {
         var style = parts.resolve(scope, SelectCardPart.CARD, state, PartComponent.inherit(Style.builder().width(scope.width()).padding(4)
@@ -181,6 +195,13 @@ public final class SelectCard<A> extends DataComponent<A, SelectCardPart, Text, 
         if (!parts.rearranges() && scope.width() <= style.paddingLeft() + style.paddingRight()) {
             throw new IllegalArgumentException("SelectCard needs width " + (style.paddingLeft() + style.paddingRight() + 1)
                     + " or more including padding");
+        }
+        // The default card occupies the slot left after its outer margins.
+        if (style.width() == scope.width() && (style.marginLeft() > 0 || style.marginRight() > 0)) {
+            long margins = (long) style.marginLeft() + style.marginRight();
+            if (margins > scope.width()) throw new IllegalArgumentException(
+                    "SelectCard needs width " + margins + " for margins, available " + scope.width());
+            return style.toBuilder().width(scope.width() - (int) margins).build();
         }
         return style;
     }

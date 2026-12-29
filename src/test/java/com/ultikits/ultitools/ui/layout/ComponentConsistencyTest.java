@@ -28,8 +28,9 @@ class ComponentConsistencyTest {
     @Test void absentPartsAndPlainActions() {
         var card = SelectCard.of(X,"a");
         assertThrows(IllegalArgumentException.class, () -> draw(card.style(SelectCardPart.DETAIL,(b,x) -> b.fill(1))));
-        assertThrows(IllegalArgumentException.class, () -> draw(Chart.<String>line(List.of(Chart.Entry.of(X,1,2)))
-                .render(ChartPart.LEGEND,c -> c.content())));
+        for (var entries : List.of(List.<Chart.Entry>of(), List.of(Chart.Entry.of(X,1,2)))) {
+            draw(Chart.<String>line(entries).render(ChartPart.LEGEND,c -> c.content()));
+        }
         var nested = card.render(SelectCardPart.LEADING,c -> Controls.button(X,"b").style(ButtonPart.BODY,(b,x) -> b.width(0)))
                 .plain(s -> Controls.button(X,"b"));
         assertTrue(draw(nested).actions().contains("b"));
@@ -88,6 +89,7 @@ class ComponentConsistencyTest {
         var themed = S.theme().toBuilder().style(TabPart.LABEL,(b,x) -> b).build();
         var scope = BuildScope.of(themed,S.width(),S.locale(),S.measure(),S.resolve());
         var error = assertThrows(IllegalArgumentException.class,() -> draw(tabs));
+        assertTrue(error.getMessage().contains("items("));
         assertEquals(error.getMessage(),assertThrows(IllegalArgumentException.class,
                 () -> draw(tabs.style(TabPart.LABEL,(b,x) -> b.bold(false)))).getMessage());
         assertEquals(error.getMessage(),assertThrows(IllegalArgumentException.class,
@@ -132,10 +134,10 @@ class ComponentConsistencyTest {
         var warnings = new java.util.ArrayList<String>();
         var handler = new java.util.logging.Handler() {
             @Override public void publish(java.util.logging.LogRecord event) {
-                if (event.getMessage().contains("SelectCardPart.LEADING")) warnings.add(event.getMessage());
+                if (event.getMessage().contains("ComponentConsistencyTest")) warnings.add(event.getMessage());
             }
-            @Override public void flush() {}
-            @Override public void close() {}
+            @Override public void flush() { /* In-memory handler. */ }
+            @Override public void close() { /* No resources. */ }
         };
         logger.addHandler(handler);
         try {
@@ -145,12 +147,78 @@ class ComponentConsistencyTest {
             var changed = SelectCard.of(X,"go").render(SelectCardPart.LEADING,c -> extra);
             draw(changed.plain(s -> extra));
             assertTrue(warnings.isEmpty());
+            var fallback = com.ultikits.ultitools.ui.Choice.<String>builder(X).option("extra",X).build();
+            var page = com.ultikits.ultitools.ui.Layout.<String>builder(X).fallback(fallback).root(changed).build();
+            new LayoutEngine<String>(S,180).page(page);
+            assertTrue(warnings.isEmpty());
             draw(changed);
             draw(changed);
             assertEquals(1,warnings.size());
             assertTrue(warnings.getFirst().contains(".plain("));
+            draw(original.layout(c -> c.get(SelectCardPart.CARD)));
+            draw(SelectCard.list(List.of(original)).items((scope,items) -> items.getFirst()));
+            assertEquals(1,warnings.size());
+            draw(original.layout(c -> extra));
+            draw(SelectCard.list(List.of(original)).items((scope,items) -> extra));
+            assertEquals(3,warnings.size());
         } finally {
             logger.removeHandler(handler);
         }
+    }
+
+    @Test void optionalContentMayVaryAcrossRows() {
+        var card = SelectCard.of(X,"a");
+        var styled = SelectCard.list(List.of(card.detail(X), card)).style(SelectCardPart.DETAIL,(s,x) -> s.bold(true));
+        draw(styled);
+        draw(card.detail(null).style(SelectCardPart.DETAIL,(s,x) -> s.bold(true)));
+        draw(SelectCard.list(List.of(card)).style(SelectCardPart.LEADING,(s,x) -> s.padding(1)));
+    }
+
+    @Test void iconsAcceptSharedTypography() {
+        var icon = Node.<String>icon(com.ultikits.ultitools.ui.UiIcon.head(new java.util.UUID(1,2)),16);
+        var theme = S.theme().toBuilder().style(SelectCardPart.LEADING,(s,x) -> s.textColor(42)).build();
+        Drawing.record(SelectCard.of(X,"a").leading(icon), BuildScope.of(theme,S.width(),S.locale(),S.measure(),S.resolve()),180);
+    }
+
+    @Test void disabledTargetsKeepExplicitHints() {
+        for (var view : List.of(Controls.<String>pages(1,2,null).hint(X),Controls.<String>stepper(X,1,1,2,null).hint(X),
+                DatePicker.<String>builder(LocalDate.of(2024,2,1),null,null).hint(X).build())) {
+            for (var node : List.of(view,view.buildPlain(S))) {
+                var drawing = draw(node);
+                assertTrue(drawing.actions().isEmpty());
+                assertTrue(drawing.commands().stream().anyMatch(c -> c instanceof DrawCommand.Hit h && X.equals(h.hint())));
+            }
+        }
+    }
+
+    @Test void invalidTargetsFailAtConfiguration() {
+        assertThrows(IllegalArgumentException.class, () -> DataPartsTest.TABLE.parts().hint(X));
+        assertThrows(IllegalArgumentException.class, () -> SelectCard.list(List.of()).key("list"));
+        assertThrows(IllegalArgumentException.class, () -> SelectCard.of(X,"a").key(" "));
+        assertThrows(IllegalArgumentException.class, () -> Table.Row.of(X,List.of(X),"a").key(""));
+    }
+
+    @Test void renamedStepperDoesNotAcceptQueuedClicks() {
+        var old = LayoutHits.of(draw(Controls.stepper(X,2,1,5,Integer::toString)),2,null);
+        assertTrue(LayoutHits.of(draw(Controls.stepper(Text.plain("New"),2,1,5,Integer::toString)),2,old).stable().isEmpty());
+    }
+
+    @Test void localPaintDoesNotClaimTypographyFromTheme() {
+        var theme = S.theme().toBuilder().style(ProgressBarPart.FILL,(s,x) -> s.bold(true)).build();
+        var scope = BuildScope.of(theme,S.width(),S.locale(),S.measure(),S.resolve());
+        for (double fraction : List.of(0.0,0.5)) {
+            var bar = ProgressBar.<String>of(fraction);
+            Drawing.record(bar.style(ProgressBarPart.FILL,(s,x) -> s.fill(42)),scope,180);
+            assertThrows(IllegalArgumentException.class, () -> draw(bar.style(ProgressBarPart.FILL,(s,x) -> s.bold(true))));
+        }
+    }
+
+    @Test void calendarIndexIsDayPosition() {
+        draw(DatePicker.<String>builder(LocalDate.of(2024,2,1),null,null).build()
+                .style(DatePickerPart.DAY,(s,x) -> {
+                    assertEquals(x.data().getDayOfMonth()-1,x.index());
+                    assertEquals(x.row(),x.week());
+                    return s;
+                }));
     }
 }

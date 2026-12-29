@@ -244,10 +244,7 @@ public final class Chart<A> extends DataComponent<A, ChartPart, Chart.Entry, Cha
         var style = parts.graphic(scope, ChartPart.PLOT, state(0), defaults.build());
         if (!parts.customized(scope, ChartPart.class) && scope.width() < (line ? 170 : 96)) return compact(scope, parts);
         if (!line) return circle(scope, parts, style);
-        if (scope.width() >= style.width()) {
-            parts.unavailable(ChartPart.LEGEND, "the line plot has no legend. Use MARKER or PLOT");
-            parts.unavailable(ChartPart.LABEL, "the line plot has no labels. Use MARKER or PLOT");
-        }
+        // LEGEND and LABEL are optional: compact line charts use them instead of the plot.
         return linePlot(scope, parts, style);
     }
 

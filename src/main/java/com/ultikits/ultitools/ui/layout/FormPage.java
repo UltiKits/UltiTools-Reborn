@@ -334,7 +334,8 @@ public final class FormPage<A> implements UiComponent<A> {
          */
         @ApiStatus.Experimental
         public Builder<A> below(String key, Node<A> node) {
-            if (key.isBlank() || controls.putIfAbsent(key, Objects.requireNonNull(node)) != null)
+            Node<A> face = node instanceof PartComponent<A,?,?> parts ? parts.inFormSlot() : node;
+            if (key.isBlank() || controls.putIfAbsent(key, Objects.requireNonNull(face)) != null)
                 throw new IllegalArgumentException("Expected a unique nonblank control key");
             return this;
         }

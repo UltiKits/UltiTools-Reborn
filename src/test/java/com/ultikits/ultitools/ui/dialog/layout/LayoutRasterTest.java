@@ -439,6 +439,7 @@ class LayoutRasterTest {
         var slot = Node.<Integer>stack(288,20,List.of(Node.at(5,0,
                 Node.box(Style.builder().width(278).height(20).build(),root.controls().get("add")))));
         var drawing = Drawing.record(slot,scope,20);
+        assertTrue(drawing.commands().stream().anyMatch(c -> c instanceof Box b && b.border() != null && b.rect().equals(new Rect(5,0,278,20)) && b.topLeftRadius() == 0));
         assertEquals(List.of(2),drawing.actions());
         assertEquals(new Rect(5,0,278,20),((Box)drawing.commands().stream().filter(Box.class::isInstance).findFirst().orElseThrow()).rect());
         var line = (Line)drawing.commands().stream().filter(Line.class::isInstance).findFirst().orElseThrow();

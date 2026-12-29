@@ -26,6 +26,8 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
     private final BiFunction<BuildScope, List<Node<A>>, Node<A>> secondary;
     private final String key;
     private final Text hint;
+    private final boolean targets;
+    private final boolean formSlot;
     private final boolean customPlain;
     private final boolean repeated;
     private final BiFunction<BuildScope, List<Node<A>>, Node<A>> items;
@@ -42,6 +44,8 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
         secondary = b.secondary;
         key = b.key;
         hint = b.hint;
+        targets = b.targets;
+        formSlot = b.formSlot;
         customPlain = b.customPlain;
         repeated = b.repeated;
         items = b.items;
@@ -67,6 +71,8 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
         private BiFunction<BuildScope, List<Node<A>>, Node<A>> secondary;
         private String key;
         private Text hint;
+        private boolean targets;
+        private boolean formSlot;
         private boolean customPlain;
         private boolean repeated;
         private BiFunction<BuildScope, List<Node<A>>, Node<A>> items;
@@ -76,6 +82,10 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
         private final Map<P, Function<RenderContext<A, S>, Node<A>>> replacements = new HashMap<>();
 
         private Function<LayoutContext<A, P, S>, Node<A>> layout;
+
+        /** Enables key and hint for builders that bind actions through target.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental public Builder<A,P,S> targets() { targets = true; return this; }
 
         /** Enables items for components calling arrangeItems from their packed builder.
          * @since 7.15.0 */
@@ -119,6 +129,8 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
         b.secondary = secondary;
         b.key = key;
         b.hint = hint;
+        b.targets = targets;
+        b.formSlot = formSlot;
         b.customPlain = customPlain;
         b.repeated = repeated;
         b.items = items;
@@ -154,18 +166,27 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
     @ApiStatus.Experimental
     public Node<A> part(P part, S state, boolean enabled, Style defaults, Node<A> content) {
         return new Slot<>(this, name + "." + part.name(), enabled, scope ->
-                resolvedPart(part, state, enabled, content instanceof Node.Icon<?> || content instanceof Node.Image<?>
-                        ? graphic(scope, part, state, defaults) : resolve(scope, part, state, defaults), content));
+                resolvedPart(part, state, enabled, resolve(scope, part, state, defaults), content));
     }
 
     /** Resolves dimensions and other properties before positioning a part.
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public Style resolve(BuildScope scope, P part, S state, Style defaults) {
+        return resolve(scope, part, state, defaults, false);
+    }
+
+    private Style resolve(BuildScope scope, P part, S state, Style defaults, boolean graphic) {
         return checked(part.name(), () -> {
-            var style = Objects.requireNonNull(scope.theme().partStyle(part, defaults.toBuilder(), state));
+            var base = defaults.toBuilder();
+            if (formSlot && part == ButtonPart.BODY) base.height(20).radius(0);
+            var style = Objects.requireNonNull(scope.theme().partStyle(part, base, state));
             var change = styles.get(part);
-            return Objects.requireNonNull(change == null ? style : change.apply(style, state), "style returned null").build();
+            if (change == null) return style.build();
+            var before = graphic ? style.build() : null;
+            var result = Objects.requireNonNull(change.apply(style, state), "style returned null").build();
+            if (graphic) checkTypography(before, result, defaults.textColor() != null);
+            return result;
         });
     }
 
@@ -173,12 +194,14 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public Style graphic(BuildScope scope, P part, S state, Style defaults) {
-        var style = resolve(scope, part, state, defaults);
-        if (replaces(part)) return style;
-        if (style.fontSize() != defaults.fontSize() || style.bold() != null || defaults.textColor() == null && style.textColor() != null)
-            throw new IllegalArgumentException(name + "." + part
-                    + " has no text. Use fill for the background or render a label before setting typography");
-        return style;
+        return resolve(scope, part, state, defaults, !replaces(part));
+    }
+
+    private static void checkTypography(Style before, Style after, boolean tint) {
+        if (after.fontSize() != before.fontSize() || !Objects.equals(after.bold(), before.bold())
+                || !tint && !Objects.equals(after.textColor(), before.textColor())) {
+            throw new IllegalArgumentException("Graphic has no text. Use fill for the background or render a label before setting typography");
+        }
     }
 
     /** Applies the parent typography before theme and per-label edits.
@@ -200,7 +223,7 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
         return new Slot<>(this, name + "." + part.name(), enabled, scope -> {
             if (replacement == null) return styled;
             var node = checked(part.name(), () -> replacement.apply(new RenderContext<>(scope, state, styled)));
-            return customPlain || node == styled ? node : new Replacement<>(part, styled, node);
+            return customPlain || node == styled ? node : new Replacement<>(replacement.getClass(), part.getDeclaringClass().getSimpleName() + "." + part, List.of(styled), node);
         });
     }
 
@@ -269,7 +292,7 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public Node<A> arrangeItems(BuildScope scope, boolean enabled, List<Node<A>> nodes, java.util.function.Supplier<Node<A>> defaults) {
-        return items == null ? defaults.get() : arranged("items", enabled, () -> items.apply(scope, List.copyOf(nodes)));
+        return items == null ? defaults.get() : arranged("items", enabled, nodes, items, () -> items.apply(scope, List.copyOf(nodes)));
     }
 
     /** Rearranges or omits parts inside the component's action boundary.
@@ -296,12 +319,14 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
     @ApiStatus.Experimental
     public Node<A> arrange(BuildScope scope, S state, boolean enabled, Map<P, Node<A>> parts,
                            Function<Node<A>, Node<A>> body, java.util.function.Supplier<Node<A>> defaults) {
-        return layout == null ? defaults.get() : arranged("layout", enabled,
+        return layout == null ? defaults.get() : arranged("layout", enabled, parts.values(), layout,
                 () -> layout.apply(new LayoutContext<>(scope, state, parts, body)));
     }
 
-    private Node<A> arranged(String operation, boolean enabled, java.util.function.Supplier<Node<A>> callback) {
-        Node<A> result = checked(operation, callback);
+    private Node<A> arranged(String operation, boolean enabled, java.util.Collection<Node<A>> originals,
+                             Object source, java.util.function.Supplier<Node<A>> callback) {
+        Node<A> node = checked(operation, callback);
+        Node<A> result = customPlain ? node : new Replacement<>(source.getClass(), name + "." + operation, List.copyOf(originals), node);
         return enabled ? result : new Slot<>(this, name, false, ignored -> result);
     }
 
@@ -324,10 +349,22 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
         return b.build();
     }
 
+    PartComponent<A,P,S> inFormSlot() {
+        var b = copy();
+        b.formSlot = true;
+        return b.build();
+    }
+
+    private void requireTargets(String option) {
+        if (!targets) throw new IllegalArgumentException(name + "." + option
+                + " needs a target. Set it on each interactive entry or wrap the view in Node.target");
+    }
+
     /** Sets the stable key prefix for a control's targets.
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public PartComponent<A,P,S> key(String value) {
+        requireTargets("key");
         if (value.isBlank()) throw new IllegalArgumentException(name + ".key requires a nonblank identifier");
         var b = copy();
         b.key = value;
@@ -339,6 +376,7 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
     @ApiStatus.Experimental
     public PartComponent<A,P,S> hint(Text value) {
         var b = copy();
+        requireTargets("hint");
         b.hint = Objects.requireNonNull(value);
         return b.build();
     }
@@ -347,7 +385,18 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public Node<A> target(Text title, A action, Node<A> child, String suffix, boolean repeat) {
-        String prefix = key == null && repeat ? name : key;
+        return bind(title, action, child, suffix, repeat ? name : null);
+    }
+
+    /** Includes the control name in the default repeat key. Explicit keys replace the entire prefix.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public Node<A> repeatTarget(Text title, A action, Node<A> child, String suffix, String label) {
+        return bind(title, action, child, suffix, name + "." + label);
+    }
+
+    private Node<A> bind(Text title, A action, Node<A> child, String suffix, String fallback) {
+        String prefix = key == null ? fallback : key;
         String id = prefix == null || suffix.isEmpty() ? prefix : prefix + "." + suffix;
         return action == null && hint == null ? child :
                 action == null ? Node.hover(title, hint, child).key(id) : Node.target(title, action, child).hint(hint).key(id);
@@ -367,7 +416,8 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
     /** Returns the custom arrangement of a secondary group, if any.
      * @since 7.15.0 */
     @ApiStatus.Experimental public BiFunction<BuildScope,List<Node<A>>,Node<A>> group(P part) {
-        return part == group ? secondary : null;
+        if (part != group || secondary == null) return null;
+        return (scope, nodes) -> arranged("items." + part, true, nodes, secondary, () -> secondary.apply(scope, nodes));
     }
 
     /** Reports an explicit content replacement.
@@ -394,20 +444,23 @@ public final class PartComponent<A, P extends Enum<P> & Part<S>, S> implements U
     }
 
     // Retain the exact original subtree so wrapping it does not warn about pre-existing actions.
-    record Replacement<A>(Enum<?> part, Node<A> original, Node<A> result) implements UiComponent<A> {
-        private static final ClassValue<java.util.Set<Enum<?>>> WARNED = new ClassValue<>() {
-            @Override protected java.util.Set<Enum<?>> computeValue(Class<?> type) {
+    record Replacement<A>(Class<?> source, String path, List<Node<A>> originals, Node<A> result) implements UiComponent<A> {
+        private static final ClassValue<java.util.Set<String>> WARNED = new ClassValue<>() {
+            @Override protected java.util.Set<String> computeValue(Class<?> type) {
                 return java.util.concurrent.ConcurrentHashMap.newKeySet();
             }
         };
 
         @Override public Node<A> build(BuildScope scope) { return result; }
 
+        boolean original(Node<A> node) {
+            return originals.stream().anyMatch(item -> item == node);
+        }
+
         void warn() {
-            var type = part.getDeclaringClass();
-            if (WARNED.get(type).add(part)) {
+            if (WARNED.get(source).add(path)) {
                 System.getLogger(PartComponent.class.getName()).log(System.Logger.Level.WARNING,
-                        type.getSimpleName() + "." + part + " adds an action. Supply .plain(scope -> ...) for players without the pack.");
+                        path + " (" + source.getNestHost().getName() + ") adds an action. Supply .plain(scope -> ...) for players without the pack.");
             }
         }
     }

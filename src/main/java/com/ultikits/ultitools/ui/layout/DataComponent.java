@@ -12,12 +12,12 @@ import org.jetbrains.annotations.ApiStatus;
 @ApiStatus.Experimental
 public abstract class DataComponent<A, P extends Enum<P> & Part<ItemState<T>>, T, C extends UiComponent<A>>
         implements UiComponent<A> {
+    protected final Edits<A, P, T> edits;
+
     /** Applies the same edits to a newly configured instance, or to an item in a collection. */
     @FunctionalInterface
     protected interface Edits<A, P extends Enum<P> & Part<ItemState<T>>, T>
             extends UnaryOperator<PartComponent<A, P, ItemState<T>>> {}
-
-    protected final Edits<A, P, T> edits;
 
     protected DataComponent() { this(parts -> parts); }
 

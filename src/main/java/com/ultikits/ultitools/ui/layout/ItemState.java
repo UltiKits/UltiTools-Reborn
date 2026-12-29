@@ -9,6 +9,7 @@ import org.jetbrains.annotations.ApiStatus;
 @ApiStatus.Experimental
 public final class ItemState<T> implements PartState {
     private final T data;
+    private final int index;
     private final int row;
     private final int column;
     private final boolean selected;
@@ -17,10 +18,11 @@ public final class ItemState<T> implements PartState {
     private final boolean current;
     private final boolean expanded;
 
-    @Override public int index() { return row >= 0 ? row : column; }
+    @Override public int index() { return index; }
 
     private ItemState(Builder<T> b) {
         data = b.data;
+        index = b.index >= 0 ? b.index : (b.row >= 0 ? b.row : b.column);
         row = b.row;
         column = b.column;
         selected = b.selected;
@@ -34,6 +36,9 @@ public final class ItemState<T> implements PartState {
     @ApiStatus.Experimental public T data() { return data; }
     /** @since 7.15.0 */
     @ApiStatus.Experimental public int row() { return row; }
+    /** Zero-based week row for a calendar day, or -1 outside the calendar grid.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental public int week() { return data instanceof java.time.LocalDate ? row : -1; }
     /** @since 7.15.0 */
     @ApiStatus.Experimental public int column() { return column; }
     /** @since 7.15.0 */
@@ -56,6 +61,7 @@ public final class ItemState<T> implements PartState {
     @ApiStatus.Experimental
     public static final class Builder<T> {
         private final T data;
+        private int index = -1;
         private int row = -1;
         private int column = -1;
         private boolean selected;
@@ -65,6 +71,9 @@ public final class ItemState<T> implements PartState {
         private boolean expanded;
         private Builder(T data) { this.data = Objects.requireNonNull(data); }
 
+        /** Position in the containing collection, independent of grid coordinates.
+         * @since 7.15.0 */
+        @ApiStatus.Experimental public Builder<T> index(int n) { index = n; return this; }
         /** @since 7.15.0 */
         @ApiStatus.Experimental public Builder<T> row(int n) { row = n; return this; }
         /** @since 7.15.0 */

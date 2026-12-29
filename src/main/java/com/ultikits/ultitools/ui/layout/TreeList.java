@@ -23,6 +23,14 @@ import org.jetbrains.annotations.Nullable;
  * @since 7.15.0 */
 @ApiStatus.Experimental
 public final class TreeList<A> extends DataComponent<A, TreeListPart, TreeList.Entry<?>, TreeList<A>> {
+    private final List<Entry<A>> roots;
+    private final int rowsPerPage;
+    private final List<Row<A>> rows;
+    private final Set<String> expanded;
+    private final String selected;
+    private final int page;
+    private final int pageCount;
+
     /** IDs must be unique throughout the tree. A null action disables this row.
      * @since 7.15.0 */
     @ApiStatus.Experimental
@@ -65,7 +73,7 @@ public final class TreeList<A> extends DataComponent<A, TreeListPart, TreeList.E
         }
 
         private Entry(String id, Text label, @Nullable A action, List<Entry<A>> children, String key, Text hint) {
-            this.key = key;
+            this.key = Node.checkedKey(key);
             this.hint = hint;
             if (id.isBlank()) { throw new IllegalArgumentException("Blank tree ID"); }
             Objects.requireNonNull(label, "label");
@@ -89,13 +97,7 @@ public final class TreeList<A> extends DataComponent<A, TreeListPart, TreeList.E
     }
 
     private record Row<A>(Entry<A> entry, int depth, boolean visible) {}
-    private final List<Entry<A>> roots;
-    private final int rowsPerPage;
-    private final List<Row<A>> rows;
-    private final Set<String> expanded;
-    private final String selected;
-    private final int page;
-    private final int pageCount;
+
 
     /** Pages start at 1. Out-of-range requests clamp to the nearest page. An empty tree has one empty page.
      * @since 7.15.0 */
@@ -210,9 +212,7 @@ public final class TreeList<A> extends DataComponent<A, TreeListPart, TreeList.E
             Text name = prefix.isEmpty() ? label
                     : Text.literal(Component.text(prefix).append(scope.resolve().apply(label)));
             if (plain) {
-                Node<A> text = Node.text(name);
-                nodes.add(entry.action() == null && entry.hint == null ? text :
-                        entry.action() == null ? Node.hover(name, entry.hint, text).key(entry.key) : Node.target(name, entry.action(), text).hint(entry.hint).key(entry.key));
+                nodes.add(target(entry, name, entry.hint, Node.text(name)));
             } else {
                 int index = nodes.size();
                 UiComponent<A> item = local -> packedRow(local, parts, row, index, chosen, marker, label, name);
@@ -264,9 +264,12 @@ public final class TreeList<A> extends DataComponent<A, TreeListPart, TreeList.E
         var child = parts.arrange(scope, state, state.clickable(), nodes,
                 inner -> parts.resolvedPart(TreeListPart.ROW, state, state.clickable(), frame, inner), () -> body);
         Text hint = row.entry.hint != null ? row.entry.hint : clipped ? name : null;
-        return !state.enabled() && hint == null ? child
-                : !state.enabled() ? Node.hover(name, hint, child).key(row.entry.key)
-                : Node.target(name, row.entry.action(), child).hint(hint).key(row.entry.key);
+        return target(row.entry, name, hint, child);
+    }
+
+    private Node<A> target(Entry<A> entry, Text name, Text hint, Node<A> child) {
+        if (entry.action() != null) return Node.target(name, entry.action(), child).hint(hint).key(entry.key);
+        return hint == null ? child : Node.hover(name, hint, child).key(entry.key);
     }
 
     private Style rowStyle(BuildScope scope, PartComponent<A, TreeListPart, ItemState<Entry<?>>> parts,

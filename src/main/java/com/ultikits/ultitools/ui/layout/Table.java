@@ -143,7 +143,7 @@ public final class Table<A> extends DataComponent<A, TablePart, Text, Table<A>> 
         }
 
         private Row(Text name, List<Text> cells, @Nullable A action, boolean selected, String key, Text hint) {
-            this.key = key;
+            this.key = Node.checkedKey(key);
             this.hint = hint;
             Objects.requireNonNull(name);
             this.cells = List.copyOf(cells);
@@ -240,7 +240,7 @@ public final class Table<A> extends DataComponent<A, TablePart, Text, Table<A>> 
         List<Node<A>> nodes = new ArrayList<>();
         for (int i = 0; i < widths.length; i++) {
             Text text = header ? columns.get(i).header : row.cells.get(i);
-            var state = ItemState.builder(text).row(index).column(i).clickable(!header).enabled(enabled).selected(selected).build();
+            var state = ItemState.builder(text).index(i).row(index).column(i).clickable(!header).enabled(enabled).selected(selected).build();
             var style = Style.builder().width(widths[i]).padding(2).fill(fill).fontSize(FontSize.BODY)
                     .bold(header || selected).textColor(ink).marginBottom(header ? 1 : 0);
             if (!enabled && selected) style.border(t.accent());

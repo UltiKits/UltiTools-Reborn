@@ -39,6 +39,10 @@ import static com.ultikits.ultitools.ui.Layout.contentWidth;
  *     Node.fill(Controls.button(Text.plain("Back"), "back")),
  *     Node.fill(Controls.button(Text.plain("Buy"), "buy", Tone.PRIMARY)));
  * }</pre>
+ * Repeat keys use the control type and displayed name. Supply a unique key per instance
+ * when names coincide or rapid clicks will be dropped. Pages and steppers append the
+ * direction, quantity bars append the value, and tabs and radio append the zero-based
+ * index to an explicit key. Change that key when reordering choices.
  * @since 7.15.0
  */
 @ApiStatus.Experimental
@@ -65,7 +69,7 @@ public final class Controls {
     @ApiStatus.Experimental
     public static <A> PartComponent<A, ButtonPart, ControlState> button(Text name, @Nullable A action, Tone tone) {
         Objects.requireNonNull(tone, "tone");
-        return PartComponent.<A, ButtonPart, ControlState>builder("button")
+        return PartComponent.<A, ButtonPart, ControlState>builder("button").targets()
                 .plain((scope, p) -> {
                     Text title = title(scope, name);
                     return p.target(title, action, cell(scope, true, action != null, false, name, true), "", false);
@@ -168,8 +172,8 @@ public final class Controls {
             }
             int arrows = widest(scope, left, right);
             if (plain || !p.rearranges()) requireWidth(scope, arrows + (plain ? 0 : 6), "pages");
-            var prev = step(scope, plain, p, PagePart.PREVIOUS, title, left, action != null && current > 1, current - 1, action, true);
-            var next = step(scope, plain, p, PagePart.NEXT, title, right, action != null && current < last, current + 1, action, true);
+            var prev = step(scope, plain, p, PagePart.PREVIOUS, title, left, action != null && current > 1, current - 1, action);
+            var next = step(scope, plain, p, PagePart.NEXT, title, right, action != null && current < last, current + 1, action);
             int ink = action == null ? scope.theme().muted() : scope.theme().text();
             var st = ControlState.builder(title).enabled(action != null).value(current).build();
             Node<A> center = plain ? label(counter, ink) : caption(p, PagePart.COUNTER, st, counter, ink);
@@ -207,8 +211,8 @@ public final class Controls {
                         + scope.width(right, FontSize.BODY, false) + scope.width(center, FontSize.BODY, false),
                         "stepper");
             }
-            var dec = step(scope, plain, p, StepperPart.DECREASE, title, left, enabled && value > min, value - 1, action, false);
-            var inc = step(scope, plain, p, StepperPart.INCREASE, title, right, enabled && value < max, value + 1, action, false);
+            var dec = step(scope, plain, p, StepperPart.DECREASE, title, left, enabled && value > min, value - 1, action);
+            var inc = step(scope, plain, p, StepperPart.INCREASE, title, right, enabled && value < max, value + 1, action);
             int ink = enabled ? scope.theme().text() : scope.theme().muted();
             var st = ControlState.builder(title).enabled(enabled).value(value).build();
             Node<A> numberNode = plain ? label(center, ink) : caption(p, StepperPart.VALUE, st, center, ink);
@@ -253,11 +257,11 @@ public final class Controls {
                             Node.<A>text(Text.plain(caption)).overflow(Node.Overflow.ELLIPSIS));
                     var button = p.resolvedPart(QuantityPart.CELL, st, active, frame, number);
                     UiComponent<A> mark = quantityMark(p, st, active, theme, enabled && n <= value, selected);
-                    numbers.add(Node.fill(p.target(target, click, number, Integer.toString(n), true)));
-                    tracks.add(Node.fill(p.target(target, click, mark, Integer.toString(n), true)));
+                    numbers.add(Node.fill(p.repeatTarget(target, click, number, Integer.toString(n), scope.plain(title))));
+                    tracks.add(Node.fill(p.repeatTarget(target, click, mark, Integer.toString(n), scope.plain(title))));
                     cell = Node.column(1, button, mark);
                 }
-                cells.add(p.target(target, click, cell, Integer.toString(n), true));
+                cells.add(p.repeatTarget(target, click, cell, Integer.toString(n), scope.plain(title)));
             }
             if (plain) return Node.column(2, label(title, theme.text()), Node.row(2, cells.stream().map(Node::fill).toList()));
             var st = ControlState.builder(title).enabled(enabled).value(value).build();
@@ -296,7 +300,7 @@ public final class Controls {
     @ApiStatus.Experimental
     public static <A> PartComponent<A, TogglePart, ToggleState> toggle(
             Text name, boolean on, @Nullable Function<Boolean, A> action) {
-        return PartComponent.<A, TogglePart, ToggleState>builder("toggle")
+        return PartComponent.<A, TogglePart, ToggleState>builder("toggle").targets()
                 .plain((scope, p) -> binary(scope, p, name, on, action, true, true))
                 .packed((scope, parts) -> {
                     Theme theme = scope.theme();
@@ -344,7 +348,7 @@ public final class Controls {
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public static <A> PartComponent<A, CheckboxPart, ControlState> checkbox(Text name, boolean checked, @Nullable Function<Boolean, A> action) {
-        return PartComponent.<A, CheckboxPart, ControlState>builder("checkbox")
+        return PartComponent.<A, CheckboxPart, ControlState>builder("checkbox").targets()
                 .plain((scope, p) -> binary(scope, p, name, checked, action, false, true))
                 .packed((scope, p) -> {
                     if (!p.rearranges()) requireWidth(scope, 36, "checkbox");
@@ -362,7 +366,7 @@ public final class Controls {
 
     private static <A, P extends Enum<P> & Part<ControlState>> PartComponent<A, P, ControlState> control(
             String name, boolean repeated, Layout<A, P> view) {
-        var builder = PartComponent.<A, P, ControlState>builder(name);
+        var builder = PartComponent.<A, P, ControlState>builder(name).targets();
         return (repeated ? builder.repeated() : builder).plain((scope, p) -> view.draw(scope, true, p))
                 .packed((scope, parts) -> view.draw(scope, false, parts)).build();
     }
@@ -397,7 +401,10 @@ public final class Controls {
     private static <A, P extends Enum<P> & Part<ControlState>> void checkChoiceWidth(
             BuildScope scope, boolean plain, PartComponent<A, P, ControlState> p, P body, boolean radio, int count) {
         boolean custom = !plain && p.rearranges();
-        if (!custom) requireWidth(scope, radio ? 32 : count * 24L - 4, radio ? "radio" : "tabs");
+        if (custom) return;
+        long needed = radio ? 32 : count * 24L - 4;
+        if (scope.width() < needed) throw new IllegalArgumentException((radio ? "radio" : "tabs")
+                + " needs width " + needed + ". Use items(...) to arrange smaller choices or split the list");
     }
 
     private static void checkChoice(int count, int selected, boolean radio) {
@@ -412,15 +419,15 @@ public final class Controls {
 
     private static <A, P extends Enum<P> & Part<ControlState>> Node<A> step(BuildScope scope, boolean plain,
             PartComponent<A, P, ControlState> p, P key, Text title, Text symbol,
-            boolean active, int destination, IntFunction<A> action, boolean stretch) {
+            boolean active, int destination, IntFunction<A> action) {
+        boolean stretch = key instanceof PagePart;
         var st = ControlState.builder(title).enabled(action != null).clickable(active).value(destination).build();
         var style = surface(scope.theme(), false, false).textColor(cellInk(scope.theme(), active, false)).build();
         Node<A> text = Node.<A>text(symbol).overflow(Node.Overflow.ELLIPSIS);
         Node<A> button = plain ? cell(scope, true, active, false, symbol, stretch)
                 : p.part(key, st, active, style, stretch ? centered(text) : text);
-        if (!active) { return button; }
-        Text name = numbered(scope, title, destination);
-        return p.target(name, action.apply(destination), button, key.name(), true);
+        Text name = active ? numbered(scope, title, destination) : title;
+        return p.repeatTarget(name, active ? action.apply(destination) : null, button, key.name(), scope.plain(title));
     }
 
     private static String binaryState(BuildScope scope, boolean toggle, boolean value, boolean plain) {
