@@ -1261,7 +1261,12 @@ Submit sits inside the plate below the fields. Leave stays in the footer and
 Escape leaves without submitting. Without a
 header or rules, allow 56 pixels plus 43 per text field and 30 per slider, choice or toggle.
 Three text fields (185 pixels) or four toggles (176 pixels) scroll in a 174-pixel viewport.
-Each extra button below Submit adds another 30 pixels. These buttons also return edits in native forms.
+A single-line text field, slider, toggle and choice need 189 pixels. Scroll 15 pixels to see
+the whole Submit button at a logical screen height of 240. Validation reopens the dialog
+at the top. The vanilla protocol carries no scroll position.
+Each extra button below Submit adds 22 pixels including the two-pixel gap.
+The plate ends after the last button. Keep important content out of the bottom five
+pixels of its 278 by 20 slot, used for padding and border. These buttons also return edits in native forms.
 Submit, Leave and additional buttons inherit `ButtonPart` before slot sizing.
 Switches inherit `TogglePart`. More specific page and field overrides take precedence.
 

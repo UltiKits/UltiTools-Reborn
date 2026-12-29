@@ -37,7 +37,7 @@ import org.jetbrains.annotations.Nullable;
  * header or validation scrolls when 56 + 43 per single-line field (61 or 79 for multiline) + 30 per slider, choice or
  * toggle exceeds 174. Examples include three text fields, four sliders or choices, four toggles,
  * or a toggle with one text field and two sliders.
- * Additional buttons may require scrolling even at 204 pixels.
+ * Each additional button adds 22 pixels and may require scrolling even at 204 pixels.
  * <pre>{@code
  * var note = TextInput.builder("note", Text.plain("Note")).build();
  * var form = Form.builder(Text.plain("Order")).input(note)
@@ -462,7 +462,7 @@ public final class FormPage<A> implements UiComponent<A> {
         /**
          * Adds a single-action component as one native button below the panel inputs and Submit.
          * For example {@code builder.below("add", Controls.button(Text.plain("+"), "add"))}.
-         * The component must fit the 278 by 20 slot.
+         * The component must fit the 278 by 20 slot. Keep content above the final five pixels reserved for plate padding and border on the last button.
          * Keep the same unique key and position for rapid clicks on the same operation.
          * Reuse the same {@link Form} instance to retain edits and queued clicks.
          * Build a fresh form for each record, even when sharing field constants. Only Submit validates the form.

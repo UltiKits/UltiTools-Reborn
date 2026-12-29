@@ -36,6 +36,8 @@ public final class LayoutRenderer {
     private final boolean animations;
     private boolean control;
     private int controlCenter = 10;
+    private com.ultikits.ultitools.ui.layout.Style actionPlate;
+    private int extraRows;
 
     private final Set<Component> clipped = new LinkedHashSet<>();
 
@@ -69,7 +71,17 @@ public final class LayoutRenderer {
     }
 
     public <A> Component control(Node<A> node, BuildScope scope, List<A> actions) {
-        return control(node, scope, actions, 278, 20, actions != null);
+        var face = control(node, scope, actions, 278, 20, actions != null);
+        if (actions == null || actionPlate == null) return face;
+        // The grid has 20px buttons with a 2px gap. Anchor each slice to its own label
+        // so a long list never exceeds the font's vertical range.
+        int remaining = extraRows-actions.size();
+        var row = new LayoutRow(sprites,0,false);
+        int height = 42+22*remaining;
+        new PlatePaint(this,actionPlate,scope.theme(),height,20,remaining==0 ? 37 : 42,28,row).paint();
+        row.put(0,face,0);
+        if (remaining == 0) new PlatePaint(this,actionPlate,scope.theme(),height,37,46,28,row).paint();
+        return row.finish();
     }
 
     private <A> Component control(Node<A> node, BuildScope scope, List<A> actions, int width, int height, boolean outside) {
@@ -132,6 +144,7 @@ public final class LayoutRenderer {
     public PanelLayout.Page compile(Layout<?> layout, Drawing<?> drawing, LayoutHits hits, BuildScope scope,
                                     Component leave, Consumer<String> warn) {
         clipped.clear();
+        actionPlate = null;
         shift = hits.shift();
         boolean form = layout.root() instanceof FormPage<?>;
         int count = rowCount(form, drawing, hits);
@@ -212,8 +225,8 @@ public final class LayoutRenderer {
         else if (styled(layout)) {
             var style = layout.parts().style(layout.theme(),LayoutPart.PLATE,layout.partState());
             boolean form = layout.root() instanceof FormPage<?>;
-            int total = form ? height+38 : count*9+8;
-            int stop = form ? total-20 : total+4;
+            int total = form ? height+38+22*((FormPage<?>)layout.root()).controls().size() : count*9+8;
+            int stop = form ? height+18 : total+4;
             int split = form ? stop : Math.min(165,stop);
             new PlatePaint(this,style,layout.theme(),total,-4,split,4,rows[0]).paint();
             if (stop > split)
@@ -297,11 +310,14 @@ public final class LayoutRenderer {
         var theme = scope.theme();
         int fill = layout.controlTheme().background();
         int edge = layout.controlTheme().border();
-        boolean standard = layout.contentFill() && !styled(layout);
+        extraRows = root.controls().size();
+        boolean standard = layout.contentFill() && extraRows == 0 && !styled(layout);
         if (layout.contentFill() && !standard) {
             var style = layout.parts().style(theme,LayoutPart.PLATE,layout.partState());
-            int total = height+38;
-            new PlatePaint(this,style,theme,total,total-20,total+4,total-14,row).paint();
+            int end = height+38;
+            int total = end+22*extraRows;
+            if (extraRows > 0) actionPlate = style;
+            new PlatePaint(this,style,theme,total,end-20,end-5,end-14,row).paint();
         }
         if (standard) submitSides(row,edge,fill);
         Node<?> custom = root.face(scope.withSize(108,15),-1,FormPart.SUBMIT,-1,
@@ -316,8 +332,11 @@ public final class LayoutRenderer {
         } else {
             var tile = sprites.tile("leave/0",0);
             row.paint(-2*tile.width(),tile,TextColor.color(theme.accent()));
-            // Restore the native rim only for the default face.
-            band(row,-54,54,8,1,0x000000);
+        }
+        if (layout.contentFill() && !standard) {
+            int end = height+38;
+            var style = layout.parts().style(theme,LayoutPart.PLATE,layout.partState());
+            new PlatePaint(this,style,theme,end+22*extraRows,end-5,extraRows==0 ? end+4 : end,end-14,row).paint();
         }
         if (standard) {
             band(row,-150,150,9,4,fill);

@@ -86,7 +86,7 @@ final class FormPageInputs {
             return new DialogModel.Text(text.key(),skin.finish().append(label),text.initial(),text.maxLength(),text.maxLines(),width);
         }
         if (field instanceof DialogModel.Range range) {
-            if (wideSlider) return new DialogModel.Range(range.key(),Component.space().append(label),
+            if (wideSlider) return new DialogModel.Range(range.key(),Component.text("  ").append(label),
                     range.start(),range.end(),range.step(),range.initial(),width);
             // Vanilla centers value + label. A negative advance centers the value at +106.
             var skin = new ControlSkin(theme);
@@ -110,6 +110,18 @@ final class FormPageInputs {
             var part = field instanceof DialogModel.Text ? FormPart.INPUT : FormPart.TRACK;
             var decorated = root.face(scope.withSize(slot,10),index,part,-1,Objects.requireNonNullElse(replacement,original));
             if (decorated != null) replacement = decorated;
+        }
+        // Let vanilla center the value and caption together. A full-width drawn slot
+        // shifts the value under the thumb and would paint bold text in two passes.
+        if (wideSlider && replacement instanceof Node.Box<A> box && box.child() == original) {
+            var style = box.style();
+            var type = com.ultikits.ultitools.ui.layout.Style.builder().textColor(style.textColor()).bold(style.bold());
+            if (style.equals(type.build())) {
+                var text = scope.resolve().apply(name);
+                if (style.textColor() != null) text = text.color(TextColor.color(style.textColor()));
+                if (style.bold() != null) text = text.decoration(TextDecoration.BOLD,style.bold());
+                replacement = Node.text(Text.literal(text));
+            }
         }
         return captionBody(scope,renderer,hints,wideSlider,slot,name,replacement);
     }
