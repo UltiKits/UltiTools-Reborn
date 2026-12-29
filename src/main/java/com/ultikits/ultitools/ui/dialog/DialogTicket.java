@@ -40,6 +40,8 @@ public final class DialogTicket {
     private final Set<String> stableControls = new HashSet<>();
     private long sequence;
     private Form form;
+    private record ControlPosition(int row, String key) {}
+    private final Map<ControlPosition,String> rowTokens = new HashMap<>();
     private final Map<ButtonRole.Control,String> identities = new HashMap<>();
     private final UUID viewerId;
     private final String ownerName;
@@ -63,11 +65,25 @@ public final class DialogTicket {
         boolean reuse = old != null && old.acceptingControls && old.mailbox != null && current == old.form;
         mailbox = reuse ? old.mailbox : new Mailbox();
         sequence = reuse ? old.sequence + 1 : 1;
-        for (var button : buttons) if (button.role() instanceof ButtonRole.Control role) {
-            String previous = reuse ? old.identities.get(role) : null;
-            if (previous != null) stableControls.add(previous);
-            identities.put(role, previous == null ? "b." + LayoutHits.nonce() : previous);
+        // Disabled rows occupy space but have no action index or token.
+        for (int row = 0; row < buttons.size(); row++) {
+            if (buttons.get(row).role() instanceof ButtonRole.Control role) {
+                var position = new ControlPosition(row, role.key());
+                bindControl(position, role, reuse ? old.rowTokens.get(position) : null);
+            }
         }
+    }
+
+    private void bindControl(ControlPosition position, ButtonRole.Control role, @Nullable String previous) {
+        String token;
+        if (previous == null) {
+            token = "b." + LayoutHits.nonce();
+        } else {
+            token = previous;
+            stableControls.add(token);
+        }
+        rowTokens.put(position, token);
+        identities.put(role, token);
     }
 
     private void drain() {

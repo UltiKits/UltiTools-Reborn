@@ -78,8 +78,10 @@ class FormPageSessionTest implements DialogPresenter.Capture {
     void unsafeHeadersBecomeTextAndWarnOnce(boolean packed) {
         var service = fixture.service("FormOwner");
         var messages = mock(Messages.class);
+        var hint = Text.plain("Discard edits");
         var logger = mock(Logger.class);
         when(messages.render(any(Text.class),any(Audience.class))).thenReturn(Component.text("Note"));
+        when(messages.render(eq(hint),any(Audience.class))).thenReturn(Component.text("Discard edits"));
         DialogPresenter plain = new DialogPresenter() {
             public void show(Player p, DialogModel m, DialogTicket t) { FormPageSessionTest.this.show(p,m,t); }
             public void dismiss(Player p) { ticket = null; }
@@ -87,7 +89,7 @@ class FormPageSessionTest implements DialogPresenter.Capture {
         fixture.register(ClockedDialogs.create(messages,packed ? this : plain,logger,service.owner(),() -> now));
         var form = Form.builder(title).input(note).build();
         UiPage.of(0).view(i -> {
-            Node<String> header = i == 0 ? Controls.button(title,"go") : Node.target(title,"go",Node.text(title));
+            Node<String> header = i == 0 ? Controls.button(title,"go") : Node.target(title,"go",Node.text(title)).hint(hint);
             var builder = FormPage.of(form, r -> "submit").header(header,20);
             if (i == 2) builder.allowDiscardOnNavigation();
             return builder.build();
@@ -95,6 +97,7 @@ class FormPageSessionTest implements DialogPresenter.Capture {
         fixture.advanceTicks(2);
         for (int i = 0; i < 2; i++) {
             assertThat(frames.getLast().body()).contains(Component.text("Note"));
+            if (i == 1) assertThat(frames.getLast().body()).contains(Component.text("Discard edits"));
             assertThat(frames.getLast().buttons()).extracting(DialogModel.Button::role).containsExactly(new ButtonRole.Submit());
             var response = mock(DialogResponseView.class);
             when(response.getText("i0")).thenReturn("typed");
@@ -105,6 +108,32 @@ class FormPageSessionTest implements DialogPresenter.Capture {
         }
         verify(logger,times(1)).warning(contains("allowDiscardOnNavigation"));
         if (!packed) assertThat(frames.getLast().buttons().getLast().role()).isInstanceOf(ButtonRole.Pick.class);
+    }
+
+    @ParameterizedTest @ValueSource(booleans={true,false})
+    void queuedClicksSurviveSiblingStateChanges(boolean initiallyDisabled) {
+        var service = fixture.service("FormOwner");
+        var messages = mock(Messages.class);
+        when(messages.render(any(Text.class),any(Audience.class))).thenReturn(Component.text("Note"));
+        fixture.register(ClockedDialogs.create(messages,this,mock(Logger.class),service.owner(),() -> now));
+        var form = Form.builder(title).input(note).build();
+        UiPage.of(0).view(i -> FormPage.of(form,r -> "submit")
+                .below("minus",Controls.button(title,(i == 0) == initiallyDisabled ? null : "minus"))
+                .below("plus",Controls.button(title,"plus")).build())
+                .on((i,a) -> { actions.add(a); return UiPage.next(a.equals("plus") ? i+1 : i-1); }).show(service,viewer);
+        fixture.advanceTicks(2);
+        var first = ticket;
+        var plus = frames.getLast().buttons().get(2).role();
+        var response = mock(DialogResponseView.class);
+        when(response.getText("i0")).thenReturn("draft");
+        for (int i=0;i<3;i++) first.accept(plus,response,viewer);
+        fixture.advanceTicks(12);
+        assertThat(actions).containsExactly("plus","plus","plus");
+        // a fresh click on the redrawn row, 100 ms after it appeared
+        now += 100_000_000L;
+        ticket.accept(frames.getLast().buttons().get(2).role(),response,viewer);
+        fixture.advanceTicks(6);
+        assertThat(actions).containsExactly("plus","plus","plus","plus");
     }
 
     @Test void disabledRowKeepsPanelAndBreaksClickInheritance() {

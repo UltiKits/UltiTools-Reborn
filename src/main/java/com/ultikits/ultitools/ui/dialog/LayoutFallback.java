@@ -51,20 +51,25 @@ public final class LayoutFallback<A> {
         boolean navigation = fallback.entries.stream().anyMatch(entry -> entry.action != null)
                 && root.checkNavigation(warning);
         for (var entry : fallback.entries) {
-            if (!navigation || entry.action == null) body.add(scope.resolve().apply(entry.text));
-            else fallback.addButton(entry,null,buttons,scope,actions);
+            if (navigation && entry.action != null) fallback.addButton(entry,null,buttons,scope,actions);
+            else addText(entry, scope, body);
         }
         body.addAll(model.body());
         for (var control : root.controls().entrySet()) {
             fallback.entries.clear();
             fallback.visit(control.getValue(),scope.withSize(278,20));
             for (var entry : fallback.entries) {
-                if (entry.action == null) body.add(scope.resolve().apply(entry.text));
+                if (entry.action == null) addText(entry, scope, body);
                 else fallback.addButton(entry,"below/" + control.getKey(),buttons,scope,actions);
             }
         }
         return new DialogModel(model.title(),body,model.inputs(),buttons,model.exit(),model.kind(),
                 model.escapeCloses(),model.icon(),model.summary(),model.status(),1,model.theme());
+    }
+
+    private static void addText(Entry<?> entry, BuildScope scope, List<Component> body) {
+        body.add(scope.resolve().apply(entry.text));
+        if (entry.hint != null) body.add(scope.resolve().apply(entry.hint));
     }
 
     private void addButton(Entry<A> entry, String key, List<DialogModel.Button> buttons,
