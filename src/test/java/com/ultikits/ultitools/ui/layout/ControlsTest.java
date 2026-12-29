@@ -4,7 +4,9 @@ import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Layout;
 import java.util.List;
 import java.util.Locale;
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.TextColor;
+import net.kyori.adventure.text.format.TextDecoration;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -13,8 +15,36 @@ class ControlsTest {
     private static final Text NAME = Text.plain("数量 Count");
     private static final List<Text> ITEMS = List.of(Text.plain("Home"), Text.plain("中文".repeat(100)));
     private static final BuildScope SCOPE = new BuildScope(Theme.LIGHT, Layout.CONTENT_WIDTH, Locale.ENGLISH,
-            (line, size, bold) -> line.codePointCount(0, line.length()) * 6,
-            text -> text instanceof Text.Translated t ? t.key().path().substring(3) : PlainTextComponentSerializer.plainText().serialize(((Text.Literal) text).component()));
+            (runs, size) -> runs.stream().mapToInt(run -> run.text().length() * 6).sum(),
+            text -> text instanceof Text.Translated t ? Component.text(t.key().path().substring(3))
+                    : ((Text.Literal) text).component());
+
+    private static String content(DrawCommand.Line line) {
+        return line.runs().stream().map(DrawCommand.Run::text).collect(java.util.stream.Collectors.joining());
+    }
+
+    private static final Text COLORED = Text.literal(Component.text("A", TextColor.color(0x123456))
+            .append(Component.text("B", TextColor.color(0x654321)).decorate(TextDecoration.BOLD)));
+
+    private static void assertColors(Node<?> node) {
+        var runs = commands(draw(node), DrawCommand.Line.class).getFirst().runs();
+        assertTrue(runs.contains(new DrawCommand.Run("A", 0x123456, false)), runs::toString);
+        assertTrue(runs.contains(new DrawCommand.Run("B", 0x654321, true)), runs::toString);
+    }
+
+    @Test
+    void decoratedControlsKeepColorsAndWeight() {
+        assertColors(Controls.radio(List.of(COLORED), 0, null));
+        assertColors(Controls.tabs(List.of(COLORED), 0, null));
+        assertColors(Controls.checkbox(COLORED, true, null));
+    }
+
+    @Test
+    void plainControlsKeepColorsAndWeight() {
+        assertColors(Controls.toggle(COLORED, false, null).buildPlain(SCOPE));
+        assertColors(Controls.tabs(List.of(COLORED), 0, null).buildPlain(SCOPE));
+        assertColors(Controls.radio(List.of(COLORED), -1, null).buildPlain(SCOPE));
+    }
 
     @Test
     void boundariesNeverOfferInvalidActions() {
@@ -36,7 +66,8 @@ class ControlsTest {
         var second = assertInstanceOf(Node.Fill.class, row.children().get(1));
         var target = assertInstanceOf(Node.Target.class, second.child());
         assertEquals("tab1", target.action());
-        assertEquals(ITEMS.get(1), target.name());
+        assertEquals(SCOPE.plain(ITEMS.get(1)), SCOPE.plain(target.name()));
+        assertNull(target.hint());
         assertEquals(tabs.build(SCOPE), tabs.build(SCOPE));
     }
 
@@ -56,14 +87,14 @@ class ControlsTest {
         var toggle = Controls.toggle(NAME, true, b -> b);
         var target = assertInstanceOf(Node.Target.class, toggle.buildPlain(SCOPE));
         assertEquals(false, target.action());
-        assertEquals(Text.plain("switch_on 数量 Count"), target.name());
+        assertEquals("switch_on 数量 Count", SCOPE.plain(target.name()));
         var checked = Controls.checkbox(NAME, true, null);
-        assertEquals(Text.plain("selected 数量 Count"),
-                assertInstanceOf(Node.Label.class, checked.buildPlain(SCOPE)).text());
+        assertEquals("selected 数量 Count",
+                SCOPE.plain(assertInstanceOf(Node.Label.class, checked.buildPlain(SCOPE)).text()));
         var radio = Controls.radio(ITEMS, 0, i -> i);
         var list = assertInstanceOf(Node.Flow.class, radio.buildPlain(SCOPE));
-        assertEquals(Text.plain("selected Home"),
-                assertInstanceOf(Node.Label.class, list.children().getFirst()).text());
+        assertEquals("selected Home",
+                SCOPE.plain(assertInstanceOf(Node.Label.class, list.children().getFirst()).text()));
     }
 
     @Test
@@ -101,7 +132,7 @@ class ControlsTest {
             boolean zh = locale.equals(Locale.CHINA);
             String title = zh ? "数量" : "Quantity";
             BuildScope scope = new BuildScope(Theme.LIGHT, Layout.CONTENT_WIDTH, locale, SCOPE.measure(),
-                    text -> text instanceof Text.Translated t ? translated(t.key().path(), zh)
+                    text -> text instanceof Text.Translated t ? Component.text(translated(t.key().path(), zh))
                             : SCOPE.resolve().apply(text));
             for (var name : List.of(title, title.repeat(120))) {
                 Text text = Text.plain(name);
@@ -119,11 +150,11 @@ class ControlsTest {
                 assertEquals(packed.actions(), plain.actions());
                 for (var drawing : List.of(packed, plain)) {
                     var lines = drawing.commands().stream().filter(DrawCommand.Line.class::isInstance)
-                            .map(DrawCommand.Line.class::cast).map(DrawCommand.Line::text).toList();
+                            .map(DrawCommand.Line.class::cast).map(ControlsTest::content).toList();
                     assertTrue(lines.stream().anyMatch(line -> line.contains(title)));
                     assertEquals(name.length() > 100, lines.stream().anyMatch(line -> line.endsWith("…")));
                     assertTrue(drawing.commands().stream().anyMatch(command ->
-                            command instanceof DrawCommand.Hit hit && hit.name().equals(text)));
+                            command instanceof DrawCommand.Hit hit && scope.plain(hit.name()).equals(name)));
                 }
             }
         }
@@ -141,7 +172,7 @@ class ControlsTest {
     void quantityNumbersShareOneBaseline() {
         var rows = draw(Controls.quantityBar(NAME, 2, 1, 3, n -> n)).commands().stream()
                 .filter(DrawCommand.Line.class::isInstance).map(DrawCommand.Line.class::cast)
-                .filter(line -> line.text().matches("[123]")).map(DrawCommand.Line::y).toList();
+                .filter(line -> content(line).matches("[123]")).map(DrawCommand.Line::y).toList();
         assertEquals(3, rows.size());
         assertEquals(1, rows.stream().distinct().count());
     }
@@ -149,17 +180,83 @@ class ControlsTest {
     @Test
     void blankFrameworkTranslationsKeepStateReadable() {
         var blank = new BuildScope(Theme.LIGHT, SCOPE.width(), Locale.ENGLISH, SCOPE.measure(),
-                t -> t instanceof Text.Translated ? " " : SCOPE.resolve().apply(t));
+                t -> t instanceof Text.Translated ? Component.text(" ") : SCOPE.resolve().apply(t));
         for (var c : controls(true)) {
             draw(c, blank);
             draw(c.buildPlain(blank), blank);
         }
         var off = Controls.toggle(NAME, false, b -> b).buildPlain(blank);
-        assertEquals(Text.plain("Off 数量 Count"), assertInstanceOf(Node.Target.class, off).name());
+        assertEquals("Off 数量 Count", SCOPE.plain(assertInstanceOf(Node.Target.class, off).name()));
+    }
+
+    private static BuildScope width(int w) {
+        return new BuildScope(Theme.LIGHT, w, Locale.ENGLISH, SCOPE.measure(),
+                t -> t instanceof Text.Translated key ? Component.text(key.key().toString()) : SCOPE.resolve().apply(t));
+    }
+
+    private static <T> List<T> commands(Drawing<?> drawing, Class<T> type) {
+        return drawing.commands().stream().filter(type::isInstance).map(type::cast).toList();
+    }
+
+    private static void assertCentered(DrawCommand.Line line, int start, int width) {
+        assertEquals(start + (width - content(line).length() * 6) / 2, line.x());
+    }
+
+    @Test
+    void tabsFillEqualSlotsAndKeepPlainMarker() {
+        var tabs = Controls.tabs(List.of(Text.plain("A"), Text.plain("B")), 0, i -> i);
+        for (int w : List.of(288, 44)) {
+            var drawing = draw(tabs, width(w));
+            var boxes = commands(drawing, DrawCommand.Box.class);
+            var lines = commands(drawing, DrawCommand.Line.class);
+            assertEquals(List.of("A", "B"), lines.stream().map(ControlsTest::content).toList());
+            assertEquals(Theme.LIGHT.accent(), boxes.getFirst().fill());
+            int slot = (w - 4) / 2;
+            for (int i = 0; i < 2; i++) {
+                assertEquals(slot, boxes.get(i).rect().width());
+                assertCentered(lines.get(i), i * (slot + 4), slot);
+            }
+            assertEquals(boxes.getLast().rect(), commands(drawing, DrawCommand.Hit.class).getFirst().rect());
+        }
+        assertEquals("> A", content(commands(draw(tabs.buildPlain(SCOPE)), DrawCommand.Line.class).getFirst()));
+    }
+
+    @Test
+    void pagesCenterCounterAndUseArrowsInNarrowSlots() {
+        var pages = Controls.pages(2, 3, i -> i);
+        for (int w : List.of(288, 54, 32)) {
+            var drawing = draw(pages, width(w));
+            var lines = commands(drawing, DrawCommand.Line.class);
+            assertEquals(w == 288 ? List.of("Previous", "2/3", "Next") : List.of("<", "2/3", ">"),
+                    lines.stream().map(ControlsTest::content).toList());
+            assertCentered(lines.get(1), 0, w);
+            assertEquals(commands(drawing, DrawCommand.Box.class).stream().map(DrawCommand.Box::rect).toList(),
+                    commands(drawing, DrawCommand.Hit.class).stream().map(DrawCommand.Hit::rect).toList());
+            assertEquals(List.of(1, 3), drawing.actions());
+        }
+    }
+
+    @Test
+    void buttonsFillAndCenterEvenWhenTruncated() {
+        for (int w : List.of(288, 24)) {
+            for (var button : List.of(Controls.button(NAME, "go"), Controls.primaryButton(NAME, "go"))) {
+                var drawing = draw(button, width(w));
+                var box = commands(drawing, DrawCommand.Box.class).getFirst();
+                assertEquals(w, box.rect().width());
+                assertEquals(box.rect(), commands(drawing, DrawCommand.Hit.class).getFirst().rect());
+                assertCentered(commands(drawing, DrawCommand.Line.class).getFirst(), 0, w);
+                assertEquals(List.of("go"), draw(button.buildPlain(width(w)), width(w)).actions());
+            }
+            assertTrue(draw(Controls.button(NAME, null), width(w)).actions().isEmpty());
+            assertEquals(Theme.LIGHT.accent(), commands(draw(Controls.primaryButton(NAME, "go"), width(w)),
+                    DrawCommand.Box.class).getFirst().fill());
+        }
     }
 
     private static String translated(String path, boolean zh) {
         return switch (path) {
+            case "ui.previous_page" -> zh ? "上一页" : "Previous";
+            case "ui.next_page" -> zh ? "下一页" : "Next";
             case "ui.page" -> zh ? "页" : "Page";
             case "ui.switch_on" -> zh ? "开" : "On";
             case "ui.selected" -> zh ? "已选" : "Selected";
@@ -181,9 +278,9 @@ class ControlsTest {
             Rect rect = switch (command) {
                 case DrawCommand.Box b -> b.rect();
                 case DrawCommand.Line l -> new Rect(l.x(), l.y(),
-                        scope.measure().width(l.text(), l.size(), l.bold()), l.size().pixels());
+                        scope.measure().width(l.runs(), l.size()), l.size().pixels());
                 case DrawCommand.Hit h -> {
-                    assertFalse(scope.resolve().apply(h.name()).isBlank());
+                    assertFalse(scope.plain(h.name()).isBlank());
                     if (h.actionId() == null) { assertNotNull(h.hint()); }
                     else { assertEquals(hits++, h.actionId()); }
                     yield h.rect();

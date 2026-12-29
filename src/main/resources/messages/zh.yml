@@ -39,6 +39,8 @@ command:
     entry: "<yellow><usage>"
     entry_described: "<yellow><usage> <gray>- <description>"
 ui:
+  previous_page: "上一页"
+  next_page: "下一页"
   selected: "已选"
   unselected: "未选"
   page: "页"

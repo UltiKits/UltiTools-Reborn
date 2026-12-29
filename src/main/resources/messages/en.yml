@@ -39,6 +39,8 @@ command:
     entry: "<yellow><usage>"
     entry_described: "<yellow><usage> <gray>- <description>"
 ui:
+  previous_page: "Previous"
+  next_page: "Next"
   selected: "Selected"
   unselected: "Unselected"
   page: "Page"
