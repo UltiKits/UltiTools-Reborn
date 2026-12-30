@@ -57,6 +57,10 @@ final class DataLabels {
         return Node.column(gap, rows);
     }
 
+    static Text singleName(BuildScope scope, Text label) {
+        return name(scope, scope.singleLine(label));
+    }
+
     static Text name(BuildScope scope, Text text) {
         return scope.plain(text).isBlank() ? EMPTY : text;
     }
