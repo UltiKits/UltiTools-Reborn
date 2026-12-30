@@ -1053,9 +1053,10 @@ For a red dot and ring use `b.textColor(0xff0000).border(0xff0000)`. Use `fill` 
 Symbols center inside the padding. Set `textAlign` to START or END to move them horizontally.
 Use `render` for a different symbol and `layout` to move the part.
 A four-column grid of 32 radio options with long labels and a tooltip on every option
-can exceed the 256 KiB page limit. If a page with smooth curves exceeds the limit,
-the framework redraws it with bitmap curves. It falls back to plain text if the
-bitmap page still exceeds the limit.
+can exceed the 256 KiB page limit. If smooth curves push an ordinary page or a directly
+displayed standalone `Form` over its size limit, the framework tries bitmap curves once
+before falling back to the plain view. A `FormPage` over 512 KiB goes straight to the
+plain form or its configured fallback.
 Default graphics reject `bold` and `fontSize`. Apply those to the label instead.
 The panel alone draws the marks in pixels. Plain views keep their localized choice
 states and the tree and accordion prefixes (`+` when closed, `-` when open).
@@ -1160,6 +1161,9 @@ Ordinary pages allow 256 KiB of component JSON. Form roots allow 512 KiB includi
 Drawn labels retain color and bold and show truncated lines on hover. Pages and forms
 use native presentation for italic, underlined or struck-through text to preserve its meaning.
 This version does not expose arbitrary opacity or replacement of the whole plate.
+`Style.builder()` supports margins with `margin` or `marginTop`, `marginRight`, `marginBottom`
+and `marginLeft`, size limits with `minWidth`, `maxWidth`, `minHeight` and `maxHeight`,
+and two-color fills with `horizontalGradient` or `verticalGradient`.
 In custom components use `Style.builder().width(scope.defaultWidth())`. An unweighted
 row child gets zero for automatic sizing, even through a column or automatic box.
 A grid cell, horizontal fill or fixed-width box assigns a new width. Use
@@ -1221,6 +1225,15 @@ Both `dialog-panel.mode` (panel) and `dialog-panel.controls` default to `auto`. 
 Both modes also accept `merged` and `"off"`. Only controls accept `"on"`. YAML accepts
 `off` and `on` with or without quotes. Each unrecognized mode logs one warning on load
 and disables that pack.
+
+Upgrading does not add `dialog-panel` to an existing `config.yml`, but the defaults
+still apply. To disable panels, add the following section and run `/ul reload`.
+
+```yaml
+dialog-panel:
+  mode: "off"
+```
+
 Players can decline. Until the pack loads, including after a download failure, dialogs stay
 plain. Three distinct download failures without a successful load pause offers until a restart
 or a change of mode or mirror URL. Either action also lets players whose download failed
@@ -1410,6 +1423,10 @@ at the top. The vanilla protocol carries no scroll position.
 Each extra button below Submit adds 22 pixels including the two-pixel gap.
 The plate ends after the last button. Each button has a 278 by 15 visible slot
 and a 278 by 20 native click area. These buttons also return edits in native forms.
+With the panel pack, hovering or moving keyboard focus to Submit changes only the top
+and parts of the sides on a default form. Adding `below` buttons, changing the border width,
+corner radii or shadow of `LayoutPart.PLATE`, or customizing the `FormPart.SUBMIT` face hides
+that feedback entirely on Submit and any `below` buttons, though enabled buttons still work.
 Submit, Leave and additional buttons inherit `ButtonPart` before slot sizing.
 Switches inherit `TogglePart`. More specific page and field overrides take precedence.
 
