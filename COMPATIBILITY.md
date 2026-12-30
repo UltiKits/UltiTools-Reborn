@@ -46,7 +46,7 @@ As of `7.13.0`, `mvn -B clean verify` compares against `7.12.2` from Maven Centr
 As of `7.13.1`, `mvn -B clean verify` compares against `7.13.0` from Maven Central.
 As of `7.14.0`, `mvn -B clean verify` compares against `7.13.1` from Maven Central.
 As of `7.14.1`, `mvn -B clean verify` compares against `7.14.0` from Maven Central.
-As of `7.15.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.14.1` from Maven Central.
+As of `7.15.0`, `mvn -B clean verify` compares against `7.14.1` from Maven Central.
 Default build tests and the registry generator reject later versions with comparison disabled or a
 baseline older than 7.0.0. Subsequent releases compare against the previous released baseline.
 
@@ -1210,7 +1210,8 @@ Narrow step lists keep `STEP` and `LABEL` edits. Customized narrow bar charts st
 Existing pages and operator settings need no changes.
 
 As of 7.15.0, upgrading from 7.14.1 can add a resource pack prompt when players join
-the world. Once a non-form framework dialog has opened, the server remembers that use in
+the world. When preparing a `Layout` (including a `FormPage`) or showing a non-form dialog,
+the server records that use in
 `dialog-used` and offers the optional pack once per subsequent eligible connection.
 If offers are enabled when the marker is created, the console logs one INFO message in the
 server language explaining that players already online need to reconnect for the prompt.
@@ -1374,6 +1375,7 @@ visual line is partly clipped. Without the controls pack, the panel keeps light 
 The framework presets the panel width, the 108-pixel Submit and Leave widths and
 three widths each for text fields and sliders. Widened sliders still use white value text
 even with the controls pack. This version does not recolor it.
+At GUI scale 1, a single arrow key press on a native slider can skip a half-step, as in 7.14.1.
 In long runs of sliders, some captions also carry the preceding controls' borders.
 When a border would be out of reach, the packed caption repeats its value outside the
 visible scrolling area to keep the border stationary. The narrator may read this value
@@ -1430,7 +1432,9 @@ The optional Java Edition 26.3 controls pack selects one of eight text colors an
 slider handle colors per panel. It also smooths rounded boxes, shapes, toggles and charts at GUI
 scales 1 through 4. Default form switches keep the 33 by 15 track, 11 by 11 thumb
 and native hit area. The hover highlight follows the straight edges of switch and choice
-rows and fades before their rounded corners. The rim stays visible against a white row. Text fields mask the native square corners.
+rows and fades before their rounded corners. The rim stays visible against a white row.
+On the dark theme, the hover outline on native toggle and choice rows is faint.
+Text fields mask the native square corners.
 Panel corners extend at most four pixels horizontally to cover the Java 26.3 focus
 outline, including on custom plates. The default full-page cover remains square.
 At GUI scale 5 or higher, curves fall back to bitmaps. With the controls pack
