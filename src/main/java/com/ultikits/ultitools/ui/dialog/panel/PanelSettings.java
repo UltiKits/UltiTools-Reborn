@@ -9,15 +9,20 @@ import org.jetbrains.annotations.Nullable;
 
 /** Read-only snapshot. The release tag follows the asset, independently of the running plugin. */
 record PanelSettings(String mode, @Nullable String url, PanelTheme theme, boolean animations) {
+    static final String NO_RELEASE = "No GitHub panel pack on snapshot builds. Set dialog-panel.url or use merged.";
     static final String RELEASE = "https://github.com/UltiKits/UltiTools-Reborn/releases/download/v7.15.0/";
 
     static PanelSettings read(ConfigurationSection config, String version, Consumer<String> warn) {
+        return read(config,version,warn,false);
+    }
+
+    static PanelSettings read(ConfigurationSection config, String version, Consumer<String> warn, boolean local) {
         Object root = config.get("dialog-panel");
         var pack = new Pack("off", null);
         if (root != null && !(root instanceof ConfigurationSection)) {
             warn.accept("Invalid dialog-panel section. Using plain dialogs.");
         } else {
-            pack = Pack.read(config, version, false, warn);
+            pack = Pack.read(config, version, false, warn, local);
         }
         String key = "dialog-panel.animations";
         if (config.contains(key) && !config.isBoolean(key))
@@ -26,7 +31,7 @@ record PanelSettings(String mode, @Nullable String url, PanelTheme theme, boolea
     }
 
     record Pack(String mode, @Nullable String url) {
-        static Pack read(ConfigurationSection config, String version, boolean controls, Consumer<String> warn) {
+        static Pack read(ConfigurationSection config, String version, boolean controls, Consumer<String> warn, boolean local) {
             String key = controls ? "dialog-panel.controls" : "dialog-panel.mode";
             Object value = config.get(key, "auto");
             // YAML reads unquoted on and off as booleans.
@@ -37,21 +42,23 @@ record PanelSettings(String mode, @Nullable String url, PanelTheme theme, boolea
                 warn.accept("Invalid " + key + ". Using off.");
                 return new Pack("off", null);
             }
-            return resolve(config, version, controls, warn, mode);
+            return resolve(config, version, controls, warn, mode, local);
         }
 
         private static Pack resolve(ConfigurationSection config, String version, boolean controls,
-                                    Consumer<String> warn, String mode) {
+                                    Consumer<String> warn, String mode, boolean local) {
             String urlKey = controls ? "dialog-panel.controls-url" : "dialog-panel.url";
             String official = controls ? ControlDelivery.URL : RELEASE + PanelPack.FILE_NAME;
             String address = config.getString(urlKey, "");
+            // An empty source selects a per-connection URL. Null disables delivery.
+            if (address.isEmpty() && local) return new Pack(mode, "");
             String url = address.isEmpty() ? official : mirror(address);
             if (url == null) {
                 warn.accept("Invalid " + urlKey + ". Provide an HTTP(S) link to the matching ZIP.");
                 return new Pack("off", null);
             }
             if (official.equals(url) && version.endsWith("-SNAPSHOT")) {
-                if (!controls) warn.accept("No GitHub panel pack on snapshot builds. Set dialog-panel.url or use merged.");
+                if (!controls) warn.accept(NO_RELEASE);
                 return new Pack(mode, null);
             }
             return new Pack(mode, url);

@@ -1213,6 +1213,30 @@ Narrow step lists keep `STEP` and `LABEL` edits. Customized narrow bar charts st
 `LABEL` and `VALUE` vertically. Neither text list draws tracks or bars.
 Existing pages and operator settings need no changes.
 
+As of 7.15.1, the game server offers the two built-in dialog ZIPs over HTTP on the game port by default.
+This also applies when an older configuration omits `dialog-panel.self-host`. Module authors and external
+plugin developers need no code changes. Author-supplied image packs keep their own hosting.
+The vanilla client sends its name and UUID in cleartext HTTP headers. The expected SHA-1 checks the file
+contents. It provides no privacy. Operators who require HTTPS can set both URLs to HTTPS mirrors.
+
+The server returns the handshake host and port only to that player. Vanilla can send the resolved SRV
+target and port, or a reverse lookup name. The game connection alone cannot prove HTTP reachability.
+Velocity or Bungee forwarding, PROXY protocol, unusable addresses and failure to install Paper's internal
+`ChannelInitializeListenerHolder` hook bypass self-hosting. A release uses the v7.15.0 GitHub assets
+in those cases. On a self-hosted `FAILED_DOWNLOAD` or `INVALID_URL`, it retries that pack once on GitHub
+with the same ID and digest. Declining never triggers a retry. Snapshots can self-host but skip GitHub.
+Each explicit URL overrides its own pack without automatic retries. For a game-only filter or proxy,
+set `dialog-panel.self-host: false` to restore 7.15.0 delivery, or supply reachable mirrors.
+
+A missing GET 200 ticks after acceptance without a download report counts against that host and port,
+as does an explicit download failure. Three distinct players without an intervening self-hosted success
+disable that address for later connections until restart, a late success or eviction from the 256-entry table.
+The username header helps match downloads but cannot authenticate them. A stalled client can keep waiting
+and delay other downloads. The server cannot interrupt that wait by sending another URL.
+Cold downloads use about 2.1 MB per player. The server caps payloads at 10 Mbit/s in aggregate
+(about 34 seconds for 20 players), 32 active requests and four per IP. Shared networks may hit that limit.
+Only two fixed paths are available, with 4 KiB of headers, four seconds to read and 90 seconds to write.
+
 As of 7.15.0, upgrading from 7.14.1 can add a resource pack prompt when players join
 the world. When preparing a `Layout` (including a `FormPage`) or showing a non-form dialog,
 the server records that use in
@@ -1220,7 +1244,7 @@ the server records that use in
 If offers are enabled when the marker is created, the console logs one INFO message in the
 server language explaining that players already online need to reconnect for the prompt.
 If Paper times out waiting for the client, the prompt can appear while the world is still loading.
-Both `dialog-panel.mode` (panel) and `dialog-panel.controls` default to `auto`. Empty
+Both `dialog-panel.mode` (panel) and `dialog-panel.controls` default to `auto`. In 7.15.0, empty
 `url` and `controls-url` select the matching GitHub release assets, skipped on snapshots.
 Both modes also accept `merged` and `"off"`. Only controls accept `"on"`. YAML accepts
 `off` and `on` with or without quotes. Each unrecognized mode logs one warning on load
@@ -1235,7 +1259,7 @@ dialog-panel:
 ```
 
 Players can decline. Until the pack loads, including after a download failure, dialogs stay
-plain. Three distinct download failures without a successful load pause offers until a restart
+plain. Three distinct final download failures without a successful load pause offers until a restart
 or a change of mode or mirror URL. Either action also lets players whose download failed
 receive an offer on their next connection.
 

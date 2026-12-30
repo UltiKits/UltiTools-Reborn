@@ -25,7 +25,8 @@ final class ControlDelivery {
     private Consumer<String> warning;
     private String mode = "auto";
     private String url;
-    private byte[] hash;
+    byte[] hash;
+    PackRoutes routes;
     Plugin plugin;
 
     ControlDelivery() { this(UNKNOWN_PACK_WARNED); }
@@ -52,12 +53,17 @@ final class ControlDelivery {
     }
 
     void reload(ConfigurationSection config, String version, Consumer<String> warn) {
+        reload(config,version,warn,false);
+    }
+
+    void reload(ConfigurationSection config, String version, Consumer<String> warn, boolean local) {
         warning = warn;
-        var pack = PanelSettings.Pack.read(config, version, true, warn);
+        var pack = PanelSettings.Pack.read(config, version, true, warn, local);
         mode = pack.mode();
         String next = pack.url();
         if (!Objects.equals(url, next)) {
             failed.clear();
+            if (routes != null) routes.resetControls();
             offered.clear();
         }
         url = next;
@@ -89,7 +95,8 @@ final class ControlDelivery {
         try {
             if (hash == null) hash = HexFormat.of().parseHex(pack().sha1());
             offered.put(player, false);
-            player.addResourcePack(ID, url, hash.clone(), null, false);
+            if (routes == null) player.addResourcePack(ID, url, hash.clone(), null, false);
+            else if (!routes.send(player,ID,hash,url)) offered.remove(player);
         } catch (IOException | RuntimeException | LinkageError failure) {
             offered.remove(player);
             warn.accept("Cannot offer dialog controls. Using dark controls.");

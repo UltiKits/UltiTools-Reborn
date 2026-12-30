@@ -56,6 +56,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     private final DialogPresenter plain;
     private final Function<PanelTheme, PanelPresenter> renderer;
     private final byte[] hash;
+    final PackRoutes routes;
     final ControlDelivery controls = new ControlDelivery();
     private final PanelMotion motion = new PanelMotion();
     private final Runnable warmup;
@@ -88,8 +89,8 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
                     plugin.getLogger()::warning, new PaperDialogPresenter(), PanelPresenter::new, PanelWarmup::run);
             delivery.announceFirstUse = () -> plugin.getLogger().info(FrameworkMessages.plain(FrameworkKeys.UI_PANEL_FIRST_USE));
             delivery.controls.plugin = plugin;
-            delivery.reload(plugin.getConfig());
             plugin.getServer().getPluginManager().registerEvents(delivery, plugin);
+            delivery.reload(plugin.getConfig());
             return delivery;
         } catch (IOException | RuntimeException | LinkageError unavailable) {
             plugin.getLogger().warning(diagnostic("Dialog panels unavailable. Using plain dialogs.", unavailable));
@@ -111,13 +112,21 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
         this.warn = warn;
         this.plain = plain;
         this.renderer = renderer;
-        hash = HexFormat.of().parseHex(PanelPack.generate().sha1());
+        var base = PanelPack.generate();
+        var overlay = ControlDelivery.pack();
+        hash = HexFormat.of().parseHex(base.sha1());
+        controls.hash = HexFormat.of().parseHex(overlay.sha1());
+        controls.routes = routes = new PackRoutes(base,overlay,version.endsWith("-SNAPSHOT"),this::once);
     }
 
     public void reload(ConfigurationSection config) {
         try {
-            PanelSettings next = PanelSettings.read(config, version, warn);
-            controls.reload(config, version, warn);
+            boolean local = routes.configure(config,controls.plugin);
+            PanelSettings next = PanelSettings.read(config, version, message -> {
+                if (message.equals(PanelSettings.NO_RELEASE)) once(message);
+                else warn.accept(message);
+            },local);
+            controls.reload(config, version, warn, local);
             // Bukkit drops keys with no value, including unquoted hex colors parsed as comments.
             FrameworkConfigFile.written(marker.resolveSibling("config.yml").toFile(), "dialog-panel", "colors")
                     .keySet().forEach(name -> {
@@ -129,6 +138,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
             images.reload(config, next, changed, warn);
             if (started) images.checkKeys(warn);
             if (changed) {
+                routes.reset();
                 connections.replaceAll((player, state) -> State.STOPPED);
                 failedDownloads.clear();
                 downloadFailures = 0;
@@ -186,7 +196,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
                 return;
             }
             connections.put(player, State.WAITING);
-            player.addResourcePack(PanelPack.ID, settings.url(), hash.clone(), null, false);
+            if (!routes.send(player,PanelPack.ID,hash,settings.url())) connections.put(player,State.STOPPED);
         } catch (RuntimeException | LinkageError failure) {
             connections.replace(player, State.STOPPED);
             once("Cannot offer the dialog panel pack. Using plain dialogs.", failure);
@@ -199,6 +209,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
 
     @EventHandler
     public void status(PlayerResourcePackStatusEvent event) {
+        if (routes.consume(event)) return;
         if (!PanelPack.ID.equals(event.getID())) {
             auxiliaryStatus(event);
             return;
@@ -255,6 +266,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
 
     @EventHandler
     public void quit(PlayerQuitEvent event) {
+        routes.quit(event.getPlayer());
         controls.quit(event.getPlayer());
         motion.quit(event.getPlayer());
         images.quit(event.getPlayer());
@@ -382,6 +394,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
 
     @Override
     public void close() {
+        routes.close();
         if (worker != null && worker.isAlive()) {
             worker.interrupt();
             boolean interrupted = false;
