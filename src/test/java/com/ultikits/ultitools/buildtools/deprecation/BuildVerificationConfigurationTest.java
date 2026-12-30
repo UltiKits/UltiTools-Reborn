@@ -434,7 +434,9 @@ class BuildVerificationConfigurationTest {
                     .singleElement();
         }
         List<String> serverCalls = calls(workflowRuns("maven-ci.yml", "demo-server"));
-        assertThat(serverCalls).hasSize(4).containsOnlyOnce(versionQuery);
+        assertThat(serverCalls).hasSize(5).containsOnlyOnce(versionQuery,
+                "-e -B -ntp -Dmaven.repo.local=\"$RUNNER_TEMP/m2\" test -Dtest=PackListenerPaperProbe"
+                        + " -Dmaven.test.additionalClasspath=\"$paper\"");
         assertThat(serverCalls).filteredOn(call -> !versionQuery.equals(call))
                 .allSatisfy(call -> assertThat(call).contains("-Dmaven.repo.local=\"$RUNNER_TEMP/m2\""));
         assertThat(jobs.get("testkit").get("name")).isEqualTo("Test kit build");
