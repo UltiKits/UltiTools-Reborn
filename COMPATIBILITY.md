@@ -1100,7 +1100,7 @@ Use `Layout.<String>builder(title)` and immutable node factories such as `Node.<
 and `Node.target(name, action, child)`. Only grids take a column count.
 `Layout.contentWidth()` and `Layout.contentHeight()` return 288 and 162 pixels.
 Components receive their available width and height through `BuildScope`.
-The content area is 288 by 162 pixels. Both appearances put the left-aligned title
+The ordinary content area is 288 by 162 pixels. Form inputs can scroll beyond it. Both appearances put the left-aligned title
 on the first line and reserve 14 pixels, leaving 148 for the body and optional footer.
 Use `noTitle()` to reclaim those pixels. Style or replace `LayoutPart.TITLE` and
 `LayoutPart.LEAVE` on the builder or theme. The plate width is fixed by the framework.
@@ -1261,7 +1261,7 @@ As of 7.15.0, the optional panel renderer assumes the default client font. A pla
 can shift controls or hide glyphs without notifying the server. Replacing the panel pack while
 a dialog is open can leave extra spacing until it reopens. Forms alone never enable offers.
 
-With a compatible pack, a short `Form` uses the same controls as a `FormPage`.
+With a compatible pack, a `Form` that fits the scrolling canvas uses the same controls as a `FormPage`.
 The icon, status, summary and body appear above the fields. An unthemed standalone
 form keeps the dark dialog palette, including any configured status color. Field keys,
 initial values, validation, cancel results and Escape behavior follow the original form.
@@ -1298,8 +1298,11 @@ plugin calling `Player.showDialog` directly. A late result may cover that dialog
 may dismiss it.
 
 As of 7.15.0, module authors and external plugin developers can opt into experimental
-`FormPage` for one column of text, toggles, sliders and single choices. The header and
-validation message share space with the inputs. The framework canvas fits three labeled single-line fields without introductory content or rules.
+`FormPage` for one column of text, toggles, sliders and single choices. The scrolling canvas allows
+540 pixels through the last field. The title, header, introduction and validation message
+share the first 162 pixels. Without introductory content or rules, twelve single-line fields
+or seventeen toggles fit. Six tall text boxes with a status, summary and validation line
+use 519 pixels. Submit and additional buttons follow the fields outside this budget.
 Both appearances accept multiline text at widths 106, 194 and 282. A limit of 2–3 lines
 uses a 38-pixel box and a higher limit uses 56 pixels. Existing text gets extra wrapping space and
 excess explicit line breaks prompt correction. Scroll manually if the fourth or sixth
@@ -1307,7 +1310,12 @@ visual line is partly clipped. Without the controls pack, the panel keeps light 
 The framework presets the panel width, the 108-pixel Submit and Leave widths and
 three widths each for text fields and sliders. Widened sliders still use white value text
 even with the controls pack. This version does not recolor it.
-On canvas overflow the framework warns once with the first overflowing field and available space. Without a
+In long runs of sliders, some captions also carry the preceding controls' borders.
+When a border would be out of reach, the packed caption repeats its value outside the
+visible scrolling area to keep the border stationary. The narrator may read this value
+twice. The client still sends one number per slider. The native fallback uses ordinary labels.
+On canvas overflow the framework logs the required height and limit once per owner
+(a warning for `FormPage`, `FINE` for `Form`). Without a
 compatible pack or when rendering exceeds the layout limits, the original form opens
 unless a fallback was supplied for first display or a button redraw. If a retry cannot be drawn, the original
 form retains the submitted values and validation error. Hover Leave for shortened labels.
@@ -1320,7 +1328,8 @@ again to type. Long text scrolls to the end and edits made after the click may b
 requires `allowDiscardOnNavigation()` because it loses unsaved edits. Without consent, the native
 fallback shows header actions and their hints as text and logs a warning once per owner. Both presentations include
 header text, status, summary and body. A `below` button with a null action keeps its disabled row
-on the panel and appears as text without the pack. Re-enabling it starts a fresh click sequence.
+on the panel and appears as text without the pack. Java 26.3 gives each disabled panel
+button one invisible Tab stop. The dialog protocol has no switch to skip it. Re-enabling it starts a fresh click sequence.
 Existing forms and server settings need no changes.
 
 Submit sits inside the plate below the fields. Leave stays in the footer and

@@ -128,6 +128,83 @@ class FormPageInputsTest {
         }
     }
 
+    @Test void longSliderRunsOnlyReferenceRegisteredMasks() {
+        var label = Component.text("X");
+        var name = Text.literal(label);
+        var scope = BuildScope.of(Theme.LIGHT,288,java.util.Locale.ENGLISH,LayoutFonts.INSTANCE,_ -> label);
+        var files = new java.util.HashMap<String,byte[]>();
+        LayoutSprites.INSTANCE.write(files,new java.util.TreeMap<>());
+        for (int lines : List.of(1,3,6)) for (int n=1;n<=13;n++) for (boolean text : List.of(false,true)) {
+            var form = Form.builder(name).input(TextInput.builder("start",name).maxLines(lines).build());
+            for (int i=0;i<n;i++) form.input(SliderInput.builder("qty"+i,name,1,10).build());
+            if (text) form.input(TextInput.builder("end",name).build());
+            var original = form.build();
+            var panel = FormPage.of(original,_ -> 1).style(FormPart.TRACK,(s,_) -> s.width(text ? 266 : 110)).build();
+            var drawing = Drawing.layout(panel,scope.locale(),scope.measure(),scope.resolve());
+            var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,LayoutSprites.INSTANCE,false);
+            var page = renderer.compile(panel,drawing,com.ultikits.ultitools.ui.dialog.layout.LayoutHits.of(drawing,2,null),
+                    scope,label,_ -> {});
+            var leave = new DialogModel.Button(label,null,new ButtonRole.Cancel());
+            var submit = new DialogModel.Button(label,null,new ButtonRole.Submit());
+            var model = new DialogModel(label,List.of(),DialogMapper.inputs(original,null,scope.resolve()),List.of(submit),
+                    leave,DialogModel.Kind.MULTI_ACTION,true);
+            var result = FormPageInputs.packed(model,page,leave,Theme.LIGHT,(FormPage<Integer>)panel.root(),
+                    scope,renderer,new java.util.ArrayList<>());
+            var matcher = java.util.regex.Pattern.compile("ultitools:(l[0-9]+/fc[0-9_]+)").matcher(result.toString());
+            int masks = 0;
+            while (matcher.find()) {
+                masks++;
+                assertTrue(files.containsKey("assets/ultitools/font/"+matcher.group(1)+".json"),matcher.group());
+            }
+            assertTrue(masks>n);
+        }
+    }
+
+    @Test void anchorFormatKeepsTheSecondNumberBeyondTheScrollClip() {
+        var label = Component.text("X");
+        var name = Text.literal(label);
+        var scope = BuildScope.of(Theme.LIGHT,288,java.util.Locale.ENGLISH,LayoutFonts.INSTANCE,_ -> label);
+        var submit = new DialogModel.Button(label,null,new ButtonRole.Submit());
+        var action = new PanelLayout.Action(label,null,submit.role(),108);
+        var page = new PanelLayout.Page(label,label,300,List.of(action),action,1,true,false);
+        assertEquals(15,Float.toString(-1.14411314E-10f).length());
+        for (int width : List.of(110,178,266)) for (int count=1;count<=16;count++) {
+            var builder = Form.builder(name);
+            for (int i=0;i<count;i++) builder.input(SliderInput.builder("s"+i,name,-100,100).step(.5).build());
+            var form = builder.build();
+            var panel = FormPage.of(form,_ -> 1).style(FormPart.TRACK,(s,_) -> s.width(width)).build();
+            var model = new DialogModel(label,List.of(),DialogMapper.inputs(form,null,scope.resolve()),List.of(submit),
+                    submit,DialogModel.Kind.MULTI_ACTION,true);
+            var packed = FormPageInputs.packed(model,page,submit,Theme.LIGHT,(FormPage<Integer>)panel.root(),scope,
+                    new LayoutRenderer(LayoutFonts.INSTANCE,LayoutSprites.INSTANCE,false),new java.util.ArrayList<>());
+            for (int i=0;i<count;i++) {
+                var range = (DialogModel.Range)packed.inputs().get(i);
+                // Four tracks reach Submit (36,66,96,126). Repeat only at the next unreachable track.
+                if (i==0 || (count-i)%4!=0) assertEquals("%2$s%1$s",range.labelFormat());
+                else verifyAnchor(range);
+            }
+        }
+    }
+
+    private static void verifyAnchor(DialogModel.Range range) {
+        String format = range.labelFormat();
+        assertEquals("%2$s%1$s%2$s",format.stripTrailing());
+        int padding = (format.length()-format.stripTrailing().length())*4;
+        int move = range.label().children().getLast().children().stream()
+                .map(c -> ((net.kyori.adventure.text.TranslatableComponent)c).key())
+                .mapToInt(key -> Integer.parseInt(key.substring(key.lastIndexOf('.')+1))).sum()/4;
+        int width = range.panelWidth();
+        // The outer scissor follows the centered column. Window width cancels and scroll only translates Y.
+        for (int digits=1;digits<=90;digits++) {
+            int total = 2*digits+move+padding;
+            assertTrue(total<=width-4,"must not start horizontal scrolling");
+            int first = -total/2;
+            assertTrue(first >= (width==110 ? 55 : 2-width/2),"first value fits");
+            int secondEnd = first+digits+move+digits+1; // include shadow
+            for (int scale=1;scale<=4;scale++) assertTrue(secondEnd*scale < -160*scale);
+        }
+    }
+
     @Test void mixedFieldsUseTheNextFixedLabelForEachMask() {
         var title = Text.plain("Title");
         var line = TextInput.builder("line",title).build();

@@ -626,14 +626,14 @@ class LayoutClickTest {
     @Test void frameworkCapacityWarnsOnceAndKeepsNativeInputs() {
         var logger = packedLogger();
         var fields = Form.builder(title);
-        for (int i=0;i<4;i++) fields.input(TextInput.builder("f"+i,title).build());
+        for (int i=0;i<13;i++) fields.input(TextInput.builder("f"+i,title).build());
         var layout = FormPage.of(fields.build(),r -> 1).build();
         for (int i=0;i<2;i++) {
             var frame = backend.prepare(session,layout,UiPage.Labels.DEFAULT);
             assertThat(frame.drawing()).isNull();
-            assertThat(frame.model().inputs()).hasSize(4);
+            assertThat(frame.model().inputs()).hasSize(13);
         }
-        verify(logger).warning(matches(".*framework.*row 4.*33.*remaining 5.*"));
+        verify(logger).warning(matches(".*577 pixels.*limit 540.*"));
     }
 
     @Test void decoratedContentKeepsFormattingByUsingNativeText() {

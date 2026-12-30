@@ -129,11 +129,18 @@ public record DialogModel(Component title, List<Component> body, List<Input> inp
      * @param start inclusive minimum
      * @param end inclusive maximum
      * @param step positive increment
+     * @param labelFormat client value and caption order for packed sliders
      * @param panelWidth width of the panel slider
      * @param initial initial value
      */
     @ApiStatus.Internal
-    public record Range(String key, Component label, float start, float end, float step, float initial, int panelWidth) implements Input {
+    public record Range(String key, Component label, float start, float end, float step, float initial,
+                        int panelWidth, String labelFormat) implements Input {
+        static final String DEFAULT_FORMAT = "%2$s%1$s";
+
+        public Range(String key, Component label, float start, float end, float step, float initial, int panelWidth) {
+            this(key,label,start,end,step,initial,panelWidth,DEFAULT_FORMAT);
+        }
         public Range(String key, Component label, float start, float end, float step, float initial) {
             this(key,label,start,end,step,initial,128);
         }

@@ -1,5 +1,7 @@
 package com.ultikits.ultitools.ui.dialog.layout;
 
+import com.ultikits.ultitools.ui.SliderInput;
+import com.ultikits.ultitools.ui.TextInput;
 import com.ultikits.ultitools.ui.dialog.panel.PanelTheme;
 import com.ultikits.ultitools.ui.layout.FormPage;
 import com.ultikits.ultitools.ui.layout.Theme;
@@ -13,6 +15,10 @@ import org.jetbrains.annotations.ApiStatus;
  * A slider value changes width, so the next fixed label carries masks for the whole run. */
 @ApiStatus.Internal
 public final class ControlSkin {
+    private static final Map<Integer,List<Integer>> OFFSETS = Map.of(
+            20,List.of(30,36,60,66,90,96,126),
+            38,List.of(48,54,78,84,114),
+            56,List.of(66,72,102,132));
     private static final String FONT = LayoutSprites.BASE + "fc";
     private final LayoutRow row = new LayoutRow(LayoutSprites.INSTANCE, 0, false);
     private final Theme theme;
@@ -36,10 +42,29 @@ public final class ControlSkin {
             lang.put("u2c"+n,code);
         }
         // Caption or button, plus 30 pixels for each intervening slider that still fits.
-        fields(files,chars,20,30,36,60,66,90,96,126);
-        fields(files,chars,38,48,54,78,84,114);
-        fields(files,chars,56,66,72,102,132);
+        OFFSETS.forEach((height,offsets) -> fields(files,chars,height,offsets));
         LayoutSprites.font(files,"fc6",List.of(provider("faces",20,6,chars.substring(56,62))));
+    }
+
+    // Walk back from Submit. Normally a fixed caption carries all preceding slider masks.
+    // If the next mask is out of range, make the intervening slider another fixed anchor.
+    public static BitSet anchors(FormPage<?> root) {
+        var fields = root.form().inputs();
+        var anchors = new BitSet();
+        int next = fields.size();
+        for (int i=next-1; i>=0; i--) {
+            var field = fields.get(i);
+            if (field instanceof TextInput || field instanceof SliderInput) {
+                int height = field instanceof TextInput t ? FormPage.boxHeight(t.maxLines()) : 20;
+                boolean caption = next<fields.size() && fields.get(next) instanceof TextInput;
+                if (!OFFSETS.get(height).contains(30*(next-i)+(caption ? 0 : 6)+height-20)) {
+                    next = i+1;
+                    anchors.set(next);
+                }
+            }
+            if (!(field instanceof SliderInput)) next = i;
+        }
+        return anchors;
     }
 
     private static String sheet(Map<String,byte[]> files,String name) {
@@ -51,7 +76,7 @@ public final class ControlSkin {
         return height == 20 ? "fc"+delta : "fc"+height+"_"+delta;
     }
 
-    private static void fields(Map<String,byte[]> files,StringBuilder chars,int height,int... offsets) {
+    private static void fields(Map<String,byte[]> files,StringBuilder chars,int height,List<Integer> offsets) {
         String strips = height == 20 ? chars.substring(54,56)+chars.substring(62,64) : chars.substring(62);
         for (int delta : offsets) {
             // Transparent padding only up to the required ascent. Reuse the original tallest sheet.
@@ -139,9 +164,12 @@ public final class ControlSkin {
                 mask(65,delta,Math.min(x,end-strip),strip,theme.background(),height);
             // The last four rows of the count overlap the next widget. Restore
             // the whole top of the separate value box, even for partial overlap.
-            if (countOverlapsValue(page,index+1))
-                for (int x=center+78; x<center+134; x+=strip)
-                    mask(65,delta,Math.min(x,center+134-strip),strip,valueBackground(theme),height);
+            if (countOverlapsValue(page,index+1)) {
+                boolean anchor = anchors(page).get(index+1);
+                int right = center+(anchor ? 148 : 134);
+                for (int x=center+(anchor ? 56 : 78); x<right; x+=strip)
+                    mask(65,delta,Math.min(x,right-strip),strip,valueBackground(theme),height);
+            }
         }
     }
 

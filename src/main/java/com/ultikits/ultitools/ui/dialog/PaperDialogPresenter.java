@@ -202,7 +202,7 @@ public final class PaperDialogPresenter implements DialogPresenter {
             case DialogModel.Range range -> {
                 var builder = DialogInput.numberRange(range.key(), range.label(), range.start(), range.end())
                     .step(range.step()).initial(range.initial());
-                if (packed) builder.width(range.panelWidth()).labelFormat("%2$s%1$s");
+                if (packed) builder.width(range.panelWidth()).labelFormat(range.labelFormat());
                 yield builder.build();
             }
             default -> throw new IllegalArgumentException("Unsupported dialog input");

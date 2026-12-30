@@ -56,6 +56,21 @@ class FrameworkKeysCatalogueTest {
     }
 
     @ParameterizedTest
+    @CsvSource({"en, 577 pixels, limit 540", "zh, 577 像素, 上限为 540"})
+    void formHeightIncludesBothBounds(String language, String actual, String limit) {
+        Locale locale = Locale.forLanguageTag(language);
+        try (var engine = new TextEngine(new FixedLocaleResolver(locale, Optional.empty()), Logger.getAnonymousLogger())) {
+            var catalogue = new CatalogueLoader().load(MessageKey.FRAMEWORK_NAMESPACE, Locale.ENGLISH,
+                    FrameworkKeys.class.getProtectionDomain().getCodeSource().getLocation()).catalogue();
+            engine.publish(catalogue, new Object());
+            var messages = engine.messagesFor(MessageKey.FRAMEWORK_NAMESPACE);
+            var notice = Text.of(FrameworkKeys.UI_FORM_HEIGHT, Arg.string("owner","Shop"),
+                    Arg.string("actual","577"), Arg.string("limit","540"));
+            assertThat(messages.plain(notice)).contains("Shop", actual, limit);
+        }
+    }
+
+    @ParameterizedTest
     @CsvSource({"en, <locale>", "zh, <语言>"})
     void legacyFolderNoticeDisplaysTheLocalePlaceholderLiterally(String language, String placeholder) {
         Locale locale = Locale.forLanguageTag(language);

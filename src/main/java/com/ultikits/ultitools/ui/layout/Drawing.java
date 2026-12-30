@@ -36,7 +36,8 @@ public record Drawing<A>(List<DrawCommand> commands, List<A> actions, int height
     public static <A> Drawing<A> layout(Layout<A> page, Locale locale, TextMeasure measure,
                                         Function<Text, Component> resolve) {
         var scope = BuildScope.of(page.theme(), Layout.contentWidth(), locale, measure, resolve);
-        return new LayoutEngine<A>(scope, Layout.contentHeight()).page(page);
+        int height = page.root() instanceof FormPage<?> ? FormPage.CANVAS_HEIGHT : Layout.contentHeight();
+        return new LayoutEngine<A>(scope, height).page(page);
     }
 
     /** Records just one subtree at the origin within the scope's width and the supplied height.

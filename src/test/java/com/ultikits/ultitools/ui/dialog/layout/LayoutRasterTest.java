@@ -125,7 +125,7 @@ class LayoutRasterTest {
     }
 
     private BufferedImage raster(Component body, int rows) {
-        var page = new BufferedImage(320,210,BufferedImage.TYPE_INT_RGB);
+        var page = new BufferedImage(320,620,BufferedImage.TYPE_INT_RGB);
         // FocusableTextWidget draws its 1px outline before drawing the centered text.
         int height = rows*9+8;
         rectangle(page,10,6,300,1,PAPER);
@@ -317,6 +317,97 @@ class LayoutRasterTest {
         if (side < cut) return 0;
         if (edge == 0 || side == cut || edge == 1 && side == 3) return theme.border();
         return theme.background();
+    }
+
+    // Baseline from 339d6e41. Cover every sequence of native field heights that fit the
+    // original canvas, including the gap to Submit, the last button and the bottom shadow.
+    @Test void shortFormPixelsMatchTheOriginalCanvas() throws Exception {
+        var digest = java.security.MessageDigest.getInstance("SHA-256");
+        shortFormPixels(digest,"",18);
+        assertEquals("516e90015f5f8fed81bff987510a1c237bddd2cb0fcf041d81fea2f92fd8c168",HexFormat.of().formatHex(digest.digest()));
+    }
+
+    private void shortFormPixels(java.security.MessageDigest digest, String fields, int height) {
+        for (int lines : List.of(0,1,3,6)) {
+            int next = height + switch (lines) { case 0 -> 30; case 1 -> 43; case 3 -> 61; default -> 79; };
+            if (next <= 162) shortFormPixels(digest,fields+lines,next);
+        }
+        if (fields.isEmpty()) return;
+        for (var theme : List.of(Theme.LIGHT,Theme.DARK)) for (int plate=0;plate<3;plate++) {
+            var pixels = formPixels(fields,theme,plate);
+            var buffer = java.nio.ByteBuffer.allocate(pixels.length*4);
+            buffer.asIntBuffer().put(pixels);
+            digest.update(buffer.array());
+        }
+    }
+
+    @Test void tallFormsKeepTheSameBottomPixels() {
+        for (var theme : List.of(Theme.LIGHT,Theme.DARK)) for (int plate=0;plate<3;plate++) {
+            int[] shortForm = formPixels("6",theme,plate);
+            int[] tallForm = formPixels("666666",theme,plate);
+            int size = (10+20+(plate==0 ? 0 : 44)+4)*320;
+            assertArrayEquals(Arrays.copyOfRange(shortForm,shortForm.length-size,shortForm.length),
+                    Arrays.copyOfRange(tallForm,tallForm.length-size,tallForm.length),"plate "+plate);
+        }
+    }
+
+    private int[] formPixels(String fields, Theme theme, int plate) {
+        var form = Form.builder(layout.title());
+        for (int i=0;i<fields.length();i++) {
+            int lines = fields.charAt(i)-'0';
+            form.input(lines==0 ? SliderInput.builder("s"+i,layout.title(),1,10).build()
+                    : TextInput.builder("t"+i,layout.title()).maxLines(lines).build());
+        }
+        var builder = FormPage.of(form.build(),_ -> 1).theme(theme);
+        if (plate>0) builder.below("add",Controls.button(layout.title(),2)).below("reset",Controls.button(layout.title(),3));
+        if (plate==2) builder.style(LayoutPart.PLATE,(s,_) -> s.fill(INK).border(EDGE).borderWidth(2).radius(6).shadow(true));
+        var panel = builder.build();
+        var local = BuildScope.of(theme,288,Locale.ENGLISH,LayoutFonts.INSTANCE,_ -> Component.text("X"));
+        var drawing = Drawing.layout(panel,local.locale(),local.measure(),local.resolve());
+        var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,sprites);
+        var page = renderer.compile(panel,drawing,LayoutHits.of(drawing,2,null),local,Component.text("Leave"),_ -> {});
+        var image = raster(page.body(),2);
+        int top = drawing.height()+18;
+        var buttons = new ArrayList<Component>();
+        buttons.add(page.actions().getFirst().label());
+        for (var node : ((FormPage<Integer>)panel.root()).controls().values())
+            buttons.add(renderer.control(node,local,new ArrayList<>()));
+        for (int i=0;i<buttons.size();i++) {
+            int width = i==0 ? 108 : 278;
+            rectangle(image,160-width/2,top+6+22*i,width,20,PAPER);
+            rectangle(image,161-width/2,top+7+22*i,width-2,18,INK);
+            paintSubmit(image,buttons.get(i),top+22*i);
+        }
+        return image.getRGB(0,6,320,top+20+22*(buttons.size()-1)+4,null,0,320);
+    }
+
+    @Test void scrollingPlateAndFieldsCoverEveryRowThroughTheLastGap() {
+        for (int lines : List.of(0,1,2,6)) {
+            var builder = Form.builder(layout.title());
+            for (int i=0;i<(lines==0 ? 16 : 6); i++) {
+                String key = "f"+i;
+                builder.input(lines==0 ? SliderInput.builder(key,layout.title(),1,10).build()
+                        : TextInput.builder(key,layout.title()).maxLines(lines).build());
+            }
+            var panel = FormPage.of(builder.build(),r -> 1).header(Node.text(layout.title()),19)
+                    .style(LayoutPart.PLATE,(s,_) -> s.fill(INK).border(EDGE).radius(6).shadow(true))
+                    .below("add",Controls.button(layout.title(),2)).build();
+            var drawing = Drawing.layout(panel,scope.locale(),scope.measure(),scope.resolve());
+            var page = new LayoutRenderer(LayoutFonts.INSTANCE,sprites).compile(panel,drawing,
+                    LayoutHits.of(drawing,2,null),scope,Component.text("Leave"),_ -> {});
+            var image = raster(page.body(),4);
+            for (int y=20;y<drawing.height()+18;y++) {
+                assertEquals(EDGE,image.getRGB(6,6+y)&0xffffff,"edge "+y);
+                assertEquals(INK,image.getRGB(14,6+y)&0xffffff,"fill "+y);
+            }
+            for (var command : drawing.commands()) if (command instanceof NativeControl c) {
+                var r = c.rect();
+                int start = 14+r.y();
+                for (int y=start+(lines==0 ? 0 : 13);y<start+r.height();y++)
+                    assertEquals(lines==0 ? 0xb8d6f7 : PAPER,image.getRGB(160,y)&0xffffff,"field "+y);
+            }
+            com.ultikits.ultitools.ui.dialog.DialogBackend.checkFormLayout(panel,drawing,scope);
+        }
     }
 
     @Test void fieldBackingFollowsNativeCoordinates() throws IOException {

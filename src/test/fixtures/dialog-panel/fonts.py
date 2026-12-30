@@ -231,8 +231,16 @@ for row in range(3):
         paint.paste((255, 255), (x, y, x+(1 << col), y+(1 << row)))
 paint.save(dest / "paint.png", compress_level=9)
 
-under = Image.new("LA", (15*16, 15*24))
-for i in range(225):
-    x, y = i%15*16, i//15*24 + i//25
-    under.paste((255, 255), (x, y, x+(1 << (i%5)), y+(1 << (i//5%5))))
-under.save(dest / "under.png", compress_level=9)
+# Only 16-high strokes continue below the ordinary canvas. Pack their
+# narrow cells separately to avoid decoding 16 columns for a 1px stroke.
+for name, first, last, rows, cell in [
+        ("under", 0, 5, range(4), 16), ("narrow", 0, 3, [4], 24), ("wide", 3, 5, [4], 24)]:
+    pitch = 1 << (last-1)
+    sheet = Image.new("LA", (pitch*(last-first)*len(rows), 9*cell))
+    for offset in range(9):
+        for row, power in enumerate(rows):
+            for col in range(first, last):
+                x = (row*(last-first)+col-first)*pitch
+                y = offset*(cell+1)
+                sheet.paste((255, 255), (x, y, x+(1 << col), y+(1 << power)))
+    sheet.save(dest / (name + ".png"), compress_level=9)

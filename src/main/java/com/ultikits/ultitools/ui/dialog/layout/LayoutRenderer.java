@@ -224,9 +224,6 @@ public final class LayoutRenderer {
 
     private int rowCount(boolean form, Drawing<?> drawing, LayoutHits hits) {
         int count = hits.rows();
-        if (count > 18 && shift>=9) throw new Failure("top",
-                "A short top target cannot extend to 8 pixels without overlapping another region.");
-        if (count > 18) throw new Failure("rows","Layout exceeds 18 rows");
         // Native fields follow the message with a 10px gap. Only the plate spans the input rows.
         if (form) {
             if (shift != 0) throw new Failure("control","Form header requires vertical shift");
@@ -234,6 +231,9 @@ public final class LayoutRenderer {
                     .map(NativeControl.class::cast).findFirst().orElseThrow();
             count = (first.rect().y() - 10) / 9;
         }
+        if (count > 18 && shift>=9) throw new Failure("top",
+                "A short top target cannot extend to 8 pixels without overlapping another region.");
+        if (count > 18) throw new Failure("rows","Layout exceeds 18 rows");
         return count;
     }
 
@@ -251,7 +251,7 @@ public final class LayoutRenderer {
             for (var r : area) clicks(r.x(),r.y()+shift,r.width(),r.height(),event);
         });
         if (!layout.contentFill()) coverFocusOutline(bottomRow,layout.controlTheme().background());
-        else if (styled(layout)) {
+        else if (styled(layout) || height > Layout.contentHeight()) {
             var style = layout.parts().style(layout.theme(),LayoutPart.PLATE,layout.partState());
             boolean form = layout.root() instanceof FormPage<?>;
             int total = form ? height+38+22*((FormPage<?>)layout.root()).controls().size() : count*9+8;
@@ -267,15 +267,19 @@ public final class LayoutRenderer {
         // Replace the rounded rim with straight sides through the 10px gap before Submit.
         // The plate can overhang the last field by 0..8px. A 16px strip covers every rim.
         int dy = drawing.height()+8+10-16-4;
-        if (layout.contentFill() && !styled(layout)) {
+        if (drawing.height() <= Layout.contentHeight() && layout.contentFill() && !styled(layout)) {
             band(rows[0],-154,-153,dy,16,layout.controlTheme().border());
             band(rows[0],153,154,dy,16,layout.controlTheme().border());
             band(rows[0],-153,153,dy,16,layout.controlTheme().background());
         }
         var root = (FormPage<?>)layout.root();
+        var anchors = ControlSkin.anchors(root);
         int index = 0;
         for (var command : drawing.commands())
-            if (command instanceof NativeControl c) backing(rows[0],root,index++,c,layout.theme());
+            if (command instanceof NativeControl c) {
+                backing(rows[0],root,index,c,layout.theme(),anchors.get(index));
+                index++;
+            }
     }
 
     private void paintCommands(Drawing<?> drawing, BuildScope scope, Consumer<String> warn, boolean form) {
@@ -311,7 +315,7 @@ public final class LayoutRenderer {
 
     // The controls shader exposes this part of the scrolling plate. The main pack
     // alone keeps the opaque native widget and its translucent label overlay.
-    private void backing(LayoutRow row, FormPage<?> root, int index, NativeControl c, Theme theme) {
+    private void backing(LayoutRow row, FormPage<?> root, int index, NativeControl c, Theme theme, boolean anchor) {
         var r = c.rect();
         int half = r.width()/2;
         int caption = 0;
@@ -324,7 +328,7 @@ public final class LayoutRenderer {
             if (half==55) {
                 // The count mask paints the first four rows when it overlaps this box.
                 boolean overlap = ControlSkin.countOverlapsValue(root,index);
-                band(row,78,134,r.y()+(overlap ? 8 : 6),16,ControlSkin.valueBackground(theme));
+                band(row,anchor ? 56 : 78,anchor ? 148 : 134,r.y()+(overlap ? 8 : 6),16,ControlSkin.valueBackground(theme));
             }
         } else return;
         int end = r.y()+4+r.height();
