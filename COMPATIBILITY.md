@@ -1052,7 +1052,10 @@ default (surface for a checked box). Set `border` independently for the outline.
 For a red dot and ring use `b.textColor(0xff0000).border(0xff0000)`. Use `fill` for the background.
 Symbols center inside the padding. Set `textAlign` to START or END to move them horizontally.
 Use `render` for a different symbol and `layout` to move the part.
-Dense grids such as 32 radio options in four columns can exceed 256 KiB and fall back to plain text.
+A four-column grid of 32 radio options with long labels and a tooltip on every option
+can exceed the 256 KiB page limit. If a page with smooth curves exceeds the limit,
+the framework redraws it with bitmap curves. It falls back to plain text if the
+bitmap page still exceeds the limit.
 Default graphics reject `bold` and `fontSize`. Apply those to the label instead.
 The panel alone draws the marks in pixels. Plain views keep their localized choice
 states and the tree and accordion prefixes (`+` when closed, `-` when open).
