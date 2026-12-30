@@ -1014,6 +1014,11 @@ Separator, Alert and EmptyState using existing layout nodes. Set a key or hint o
 an Alert or EmptyState after supplying an action. Use labels for essential information
 since plain dialogs omit decorative icons and colors.
 
+As of 7.15.0, Accordion and ButtonGroup take stable GroupItem IDs. Page state owns
+expanded and selected IDs. Pass the clicked ID to toggle on a view constructed from
+the latest state. A second click closes an open section and retains a single button
+selection. Plain views mark expanded sections and selected buttons in their labels.
+
 As of 7.15.0, data views use top-level part enums in `ui.layout`, just like controls.
 For example, use `TablePart.CELL` for table cells and `ChartPart.MARKER` for chart markers.
 Both module authors and connected plugins can import these types directly.

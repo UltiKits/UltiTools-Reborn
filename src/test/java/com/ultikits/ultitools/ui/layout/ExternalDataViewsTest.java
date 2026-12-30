@@ -24,12 +24,15 @@ class ExternalDataViewsTest {
                 public static List<UiComponent<String>> views() {
                     var x = Text.plain("Example");
                     var badge = Badge.<String>of(x);
+                    var trigger = GroupItem.of("a",x,"a");
                     var card = SelectCard.of(x, "go").selected(true).detail(x);
                     var sun = UiIcon.head(new java.util.UUID(0, 1));
                     var moon = UiIcon.head(new java.util.UUID(0, 2));
                     var date = LocalDate.of(2024, 2, 29);
                     var series = List.of(Chart.Entry.of(x,1,255), Chart.Entry.of(x,2,128));
                     return List.of(
+                        Accordion.of(List.of(Accordion.Section.of(trigger,Node.text(x)))).expanded(Set.of("a")),
+                        ButtonGroup.of(List.of(trigger)).single("a"),
                         badge, Card.<String>builder().content(badge).build(), Separator.horizontal(x),
                         Alert.<String>builder(x).action(x,"go").build(), EmptyState.<String>builder(x).build(),
                         Chart.<String>line(series).lineWidth(2), Chart.pie(series), Chart.<String>ring(series).innerDiameter(32), Skeleton.of(x), Spinner.of(x),
@@ -68,6 +71,7 @@ class ExternalDataViewsTest {
             String header = "package " + pkg + ";\nimport " + API + ".*;\n";
             if (!pkg.equals("reference")) {
                 for (String name : List.of("Controls", "TargetKeys", "DataLabels", "PopupMenu", "SelectCard", "Table", "DatePicker",
+                        "GroupItem", "GroupSelection", "Accordion", "ButtonGroup", "AccordionPart", "ButtonGroupPart",
                         "DisplayFrame", "Badge", "Card", "Separator", "Alert", "EmptyState",
                         "BadgePart", "CardPart", "SeparatorPart", "AlertPart", "EmptyStatePart",
                         "TreeList", "StepBar", "ProgressBar", "BarChart", "Tooltip", "PixelArt", "Chart", "Skeleton", "Spinner",

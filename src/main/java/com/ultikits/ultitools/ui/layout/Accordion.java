@@ -1,0 +1,129 @@
+package com.ultikits.ultitools.ui.layout;
+
+import com.ultikits.ultitools.text.Text;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Function;
+import org.jetbrains.annotations.ApiStatus;
+
+/** One collapsible section or a group. The default permits one open section.
+ * Keep expanded IDs in page state. Reduce toggle actions against that state on every click.
+ * In layout, HEADER and wrapBody bind the trigger. CONTENT is separate and only present when open.
+ * <pre>{@code
+ * var header = GroupItem.of("a", Text.plain("Details"), "a");
+ * var section = Accordion.Section.of(header, Node.text(Text.plain("In stock")));
+ * var view = Accordion.of(List.of(section)).expanded(Set.of("a"));
+ * }</pre>
+ * @since 7.15.0 */
+@ApiStatus.Experimental
+public final class Accordion<A> extends DataComponent<A,AccordionPart,GroupItem<?>,Accordion<A>> {
+    private final List<Section<A>> sections;
+    private final GroupSelection expansion;
+
+    /** The content can contain its own independent buttons.
+     * Example: {@code Accordion.Section.of(GroupItem.of("a", title, "a"), Node.text(detail))}.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental
+    public static final class Section<A> {
+        private final GroupItem<A> header;
+        private final Node<A> content;
+
+        private Section(GroupItem<A> header, Node<A> content) {
+            this.header = Objects.requireNonNull(header);
+            this.content = Objects.requireNonNull(content);
+        }
+
+        /** @since 7.15.0 */
+        @ApiStatus.Experimental public static <A> Section<A> of(GroupItem<A> header, Node<A> content) {
+            return new Section<>(header,content);
+        }
+    }
+
+    private Accordion(List<Section<A>> sections, GroupSelection.Mode mode, Set<String> ids,
+                      Edits<A,AccordionPart,GroupItem<?>> edits) {
+        super(edits);
+        this.sections = sections;
+        this.expansion = new GroupSelection(sections.stream().map(s -> s.header).toList(),mode,ids);
+    }
+
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental public static <A> Accordion<A> of(List<Section<A>> sections) {
+        return new Accordion<>(List.copyOf(sections),GroupSelection.Mode.SINGLE,Set.of(),p -> p);
+    }
+
+    /** Allow independent expansion of any number of sections.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental public Accordion<A> multiple() {
+        return new Accordion<>(sections,GroupSelection.Mode.MULTIPLE,expansion.active(),edits);
+    }
+
+    /** @since 7.15.0 */
+    @ApiStatus.Experimental public Accordion<A> expanded(Set<String> ids) {
+        return new Accordion<>(sections,expansion.mode(),ids,edits);
+    }
+
+    /** Returns the next expanded IDs without mutating the view.
+     * @since 7.15.0 */
+    @ApiStatus.Experimental public Set<String> toggle(String id) { return expansion.toggle(id,true); }
+
+    @Override protected Accordion<A> copy(Edits<A,AccordionPart,GroupItem<?>> edits) {
+        return new Accordion<>(sections,expansion.mode(),expansion.active(),edits);
+    }
+
+    @Override protected PartComponent<A,AccordionPart,ItemState<GroupItem<?>>> defaults() {
+        return PartComponent.<A,AccordionPart,ItemState<GroupItem<?>>>builder("Accordion")
+                .arrangeable().repeated().plain(this::defaultPlain).packed(this::packed).build();
+    }
+
+    @Override protected Node<A> defaultPlain(BuildScope scope) {
+        var lines = new ArrayList<Node<A>>();
+        for (var section : sections) {
+            boolean open = expansion.active().contains(section.header.id());
+            lines.add(section.header.plain(scope,open ? "- " : "+ "));
+            if (open) lines.add(section.content);
+        }
+        return Node.column(0,lines);
+    }
+
+    private Node<A> packed(BuildScope scope, PartComponent<A,AccordionPart,ItemState<GroupItem<?>>> parts) {
+        var nodes = new ArrayList<Node<A>>();
+        for (var section : sections) {
+            int index = nodes.size();
+            UiComponent<A> item = local -> section(local,parts,section,index);
+            nodes.add(item);
+        }
+        return parts.arrangeItems(scope,true,nodes,() -> Node.column(3,nodes));
+    }
+
+    private Node<A> section(BuildScope scope, PartComponent<A,AccordionPart,ItemState<GroupItem<?>>> parts,
+                            Section<A> section, int index) {
+        var trigger = section.header;
+        var name = trigger.name(scope);
+        boolean open = expansion.active().contains(trigger.id());
+        boolean enabled = trigger.action() != null;
+        var state = ItemState.<GroupItem<?>>builder(trigger).row(index).expanded(open)
+                .enabled(enabled).clickable(true).build();
+        var theme = scope.theme();
+        var base = Style.builder().width(scope.defaultWidth()).padding(4).radius(3).fill(theme.surface())
+                .border(open ? theme.accent() : theme.border()).textColor(enabled ? theme.text() : theme.muted()).build();
+        var marker = parts.part(AccordionPart.MARKER,state,enabled,Style.builder().bold(true).build(),
+                Node.text(Text.plain(open ? "-" : "+")));
+        var label = parts.part(AccordionPart.LABEL,state,enabled,Style.builder().build(),
+                Node.<A>text(name).overflow(Node.Overflow.ELLIPSIS));
+        Function<Node<A>,Node<A>> wrap = child -> trigger.target(name,parts.part(AccordionPart.HEADER,state,enabled,base,child));
+        var header = wrap.apply(Node.row(4,marker,DataLabels.share(scope,label)));
+        var nodes = new EnumMap<AccordionPart,Node<A>>(AccordionPart.class);
+        nodes.put(AccordionPart.HEADER,header);
+        nodes.put(AccordionPart.LABEL,label);
+        nodes.put(AccordionPart.MARKER,marker);
+        if (open) {
+            nodes.put(AccordionPart.CONTENT,parts.part(AccordionPart.CONTENT,state,true,
+                    Style.builder().padding(4).build(),section.content));
+        }
+        return parts.arrange(scope,state,true,nodes,wrap,() -> open
+                ? Node.column(0,header,nodes.get(AccordionPart.CONTENT)) : header);
+    }
+}
