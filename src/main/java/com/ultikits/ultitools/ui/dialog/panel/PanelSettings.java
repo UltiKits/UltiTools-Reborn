@@ -30,6 +30,18 @@ record PanelSettings(String mode, @Nullable String url, PanelTheme theme, boolea
         return new PanelSettings(pack.mode(), pack.url(), readTheme(config, warn), config.getBoolean(key, true));
     }
 
+    static boolean selfHost(ConfigurationSection config, Consumer<String> warn) {
+        if (config.contains("dialog-panel") && !config.isConfigurationSection("dialog-panel")) return false;
+        Object value = config.get("dialog-panel.self-host",true);
+        if (value instanceof Boolean flag) return flag;
+        if (value instanceof String text) {
+            if ("off".equalsIgnoreCase(text) || "false".equalsIgnoreCase(text)) return false;
+            if ("on".equalsIgnoreCase(text) || "true".equalsIgnoreCase(text)) return true;
+        }
+        warn.accept("Invalid dialog-panel.self-host. Use true, false, on or off. Defaulting to true.");
+        return true;
+    }
+
     record Pack(String mode, @Nullable String url) {
         static Pack read(ConfigurationSection config, String version, boolean controls, Consumer<String> warn, boolean local) {
             String key = controls ? "dialog-panel.controls" : "dialog-panel.mode";
