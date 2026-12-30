@@ -8,18 +8,15 @@ final class SelectionMarks {
     private SelectionMarks() {}
 
     static <A, P extends Enum<P> & Part<ControlState>> Node<A> choice(
-            BuildScope scope, PartComponent<A, P, ControlState> parts, P part, ControlState state, int advance) {
+            BuildScope scope, PartComponent<A, P, ControlState> parts, P part, ControlState state, Style frame, int advance) {
         Theme theme = scope.theme();
         boolean checkbox = part == CheckboxPart.MARK;
-        int ink = state.enabled() ? theme.accent() : theme.muted();
+        int ink = ink(theme, state.enabled(), frame, null);
         var base = choiceStyle(checkbox, state.selected(), advance, ink, theme.surface());
         Style style = graphic(scope, parts, part, state, base);
-        int color = Objects.requireNonNullElse(style.textColor(), ink);
-        if (Objects.equals(style.border(), ink) && color != ink) {
-            style = style.toBuilder().border(color).build();
-        }
+        int color = Objects.requireNonNullElse(style.textColor(), checkbox && state.selected() ? theme.surface() : ink);
         Node<A> symbol = state.selected() ? selected(checkbox, color) : Node.space(8, 8);
-        return parts.resolvedPart(part, state, state.clickable(), style, symbol);
+        return parts.resolvedPart(part, state, state.clickable(), style, align(style, 8, symbol));
     }
 
     private static Style.Builder choiceStyle(boolean checkbox, boolean selected, int advance, int ink, int surface) {
@@ -33,12 +30,25 @@ final class SelectionMarks {
 
     static <A, S, P extends Enum<P> & Part<S>> Style graphic(BuildScope scope, PartComponent<A, P, S> parts,
                                                               P part, S state, Style.Builder base) {
-        var style = parts.resolve(scope, part, state, base.build());
-        if (!parts.replaces(part) && (style.fontSize() != null || style.bold() != null)) {
-            throw new IllegalArgumentException(part.getDeclaringClass().getSimpleName() + "." + part
-                    + " is a graphic. Use textColor or render a label instead of setting fontSize or bold.");
-        }
-        return style;
+        return parts.graphic(scope, part, state, base.build());
+    }
+
+    static int ink(Theme theme, boolean enabled, Style frame, Integer defaultText) {
+        Integer color = frame.textColor();
+        if (color != null && !color.equals(defaultText)) return color;
+        return enabled ? theme.accent() : theme.muted();
+    }
+
+    static <A> Node<A> align(Style style, int width, Node<A> symbol) {
+        int w = Math.max(width, Math.max(style.width(), style.minWidth()) - style.paddingLeft() - style.paddingRight());
+        int h = Math.max(8, Math.max(style.height(), style.minHeight()) - style.paddingTop() - style.paddingBottom());
+        if (w == width && h == 8) return symbol;
+        int x = switch (Objects.requireNonNullElse(style.textAlign(), Node.Alignment.CENTER)) {
+            case START -> 0;
+            case END -> w - width;
+            default -> (w - width) / 2;
+        };
+        return Node.stack(w, h, List.of(Node.at(x, (h - 8) / 2, symbol)));
     }
 
     private static <A> Node<A> selected(boolean checkbox, int color) {

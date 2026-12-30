@@ -1044,9 +1044,15 @@ ring and a dot, and tree and accordion chevrons point right when closed and down
 Disabled marks use the muted theme color. A vertical bar marks tree selection.
 Every tree row reserves 12 pixels before the label, including leaves. At narrow widths
 the label may shorten earlier. Its full name remains available on hover.
-Use `style` on `CheckboxPart.MARK`, `RadioPart.MARK`, `TreeListPart.SELECTION`,
-`TreeListPart.EXPANDER` or `AccordionPart.MARKER` to change the background or tint (`textColor`). Use `border`
-for a separate outline, `render` for a different symbol and `layout` to move it.
+Radio, tree and accordion marks follow a changed parent text color. Otherwise they
+use the accent when enabled and the muted color when disabled. On `CheckboxPart.MARK`,
+`RadioPart.MARK`, `TreeListPart.SELECTION`, `TreeListPart.EXPANDER` and `AccordionPart.MARKER`,
+`textColor` controls only the check, dot, bar or arrow. Clearing it restores the state
+default (surface for a checked box). Set `border` independently for the outline.
+For a red dot and ring use `b.textColor(0xff0000).border(0xff0000)`. Use `fill` for the background.
+Symbols center inside the padding. Set `textAlign` to START or END to move them horizontally.
+Use `render` for a different symbol and `layout` to move the part.
+Dense grids such as 32 radio options in four columns can exceed 256 KiB and fall back to plain text.
 Default graphics reject `bold` and `fontSize`. Apply those to the label instead.
 The panel alone draws the marks in pixels. Plain views keep their localized choice
 states and the tree and accordion prefixes (`+` when closed, `-` when open).

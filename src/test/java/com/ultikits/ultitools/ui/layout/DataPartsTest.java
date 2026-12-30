@@ -269,13 +269,18 @@ class DataPartsTest {
         var actual = Drawing.record(view,BuildScope.of(theme,scope.width(),scope.locale(),scope.measure(),scope.resolve()),180);
         assertEquals(expected.actions(),actual.actions());
         assertEquals(expected.height(),actual.height());
-        assertEquals(geometry(expected),geometry(actual),part.name());
+        boolean tree = part.equals(TreeListPart.ROW);
+        assertEquals(geometry(expected, tree),geometry(actual, tree),part.name());
     }
 
-    private static List<DrawCommand> geometry(Drawing<String> drawing) {
+    private static List<DrawCommand> geometry(Drawing<String> drawing, boolean tree) {
         return drawing.commands().stream().map(command -> switch (command) {
             case DrawCommand.Line l -> new DrawCommand.Line(l.runs().stream()
                     .map(r -> new DrawCommand.Run(r.text(),0,r.bold())).toList(),l.x(),l.y(),l.size());
+            case DrawCommand.Box b when tree && b.fill() != null -> new DrawCommand.Box(b.rect(), 0,
+                    b.gradientEnd(), b.horizontalGradient(), b.border(), b.borderWidth(), b.topLeftRadius(),
+                    b.topRightRadius(), b.bottomRightRadius(), b.bottomLeftRadius(), b.shadow(), b.shadowColor(),
+                    b.shadowOffsetX(), b.shadowOffsetY());
             case DrawCommand.Sprite s -> new DrawCommand.Sprite(s.id(),s.rect(),0);
             default -> command;
         }).toList();

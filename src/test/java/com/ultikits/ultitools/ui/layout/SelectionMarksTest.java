@@ -16,6 +16,60 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SelectionMarksTest {
+    private static List<DrawCommand.Box> boxes(Node<Integer> view) {
+        return Drawing.record(view, scope(Theme.LIGHT, LayoutFonts.INSTANCE), 80).commands().stream()
+                .filter(DrawCommand.Box.class::isInstance).map(DrawCommand.Box.class::cast).toList();
+    }
+
+    private static Accordion<Integer> fold() {
+        return Accordion.of(List.of(Accordion.Section.of(GroupItem.of("a", TITLE, 1), Node.<Integer>text(TITLE))));
+    }
+
+    @Test void treeInheritsCustomRowInk() {
+        var tree = TreeList.of(List.of(ROOT), 1).selected("a")
+                .style(TreeListPart.ROW, (b,s) -> b.fill(Theme.LIGHT.accent()).textColor(42));
+        for (var p : List.of(TreeListPart.SELECTION, TreeListPart.EXPANDER))
+            assertEquals(42, boxes(tree.layout(c -> c.get(p))).getFirst().fill());
+    }
+
+    @Test void accordionInheritsCustomHeaderInk() {
+        var header = fold().style(AccordionPart.HEADER, (b,s) -> b.fill(Theme.LIGHT.accent()).textColor(42));
+        assertEquals(42, boxes(header.layout(c -> c.get(AccordionPart.MARKER))).getFirst().fill());
+    }
+
+    @Test void radioInheritsCustomBodyInk() {
+        var radio = Controls.radio(List.of(TITLE), 0, i -> 1)
+                .style(RadioPart.BODY, (b,s) -> b.fill(Theme.LIGHT.accent()).textColor(42));
+        var mark = boxes(radio.layout(c -> c.get(RadioPart.MARK)));
+        assertEquals(42, mark.getFirst().border());
+        assertEquals(42, mark.getLast().fill());
+    }
+
+    @Test void outlineAndInkAreIndependentAndDotAlignsInsidePadding() {
+        var radio = Controls.radio(List.of(TITLE), 0, i -> 1).layout(c -> c.get(RadioPart.MARK));
+        for (var align : List.of(Node.Alignment.CENTER, Node.Alignment.END)) {
+            var mark = boxes(radio.style(RadioPart.MARK, (b,s) -> b.width(14).height(14).padding(1)
+                    .textAlign(align).border(Theme.LIGHT.accent()).textColor(42)));
+            assertEquals(Theme.LIGHT.accent(), mark.getFirst().border());
+            assertEquals(42, mark.getLast().fill());
+            assertEquals(new Rect(align == Node.Alignment.CENTER ? 5 : 7, 5, 4, 4), mark.getLast().rect());
+        }
+    }
+
+    @Test void clearingCheckTintRestoresSurface() {
+        var check = Controls.checkbox(TITLE, true, b -> 1).style(CheckboxPart.MARK, (b,s) -> b.textColor(null));
+        assertEquals(Theme.LIGHT.surface(), boxes(check).getLast().fill());
+    }
+
+    @Test void paddedArrowAndThemeTextReplacementFit() {
+        var padded = fold().style(AccordionPart.MARKER, (b,s) -> b.padding(1));
+        var theme = Theme.LIGHT.toBuilder().style(CheckboxPart.MARK, (b,s) -> b.bold(true))
+                .render(CheckboxPart.MARK, c -> Node.text(TITLE)).build();
+        assertAll(() -> assertFalse(boxes(padded).isEmpty()), () -> assertTrue(Drawing.record(
+                Controls.checkbox(TITLE, true, b -> 1).layout(c -> c.get(CheckboxPart.MARK)),
+                scope(theme, LayoutFonts.INSTANCE), 16).commands().stream().anyMatch(DrawCommand.Line.class::isInstance)));
+    }
+
     private static final Text TITLE = Text.plain("Files");
     private static final TreeList.Entry<Integer> ROOT = TreeList.Entry.of("a", TITLE, 1,
             List.of(TreeList.Entry.of("b", TITLE, 2)));
@@ -86,7 +140,7 @@ class SelectionMarksTest {
             var pixels = new java.util.HashSet<String>();
             for (var rect : bars.subList(1, bars.size())) {
                 for (int x = rect.x(); x < rect.x() + rect.width(); x++) {
-                    for (int y = rect.y(); y < rect.y() + rect.height(); y++) pixels.add((x-3) + "," + (y-3));
+                    for (int y = rect.y(); y < rect.y() + rect.height(); y++) pixels.add((x-4) + "," + (y-3));
                 }
             }
             assertEquals(7, pixels.size());

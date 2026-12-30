@@ -113,14 +113,16 @@ public final class Accordion<A> extends DataComponent<A,AccordionPart,GroupItem<
         var theme = scope.theme();
         var base = Style.builder().width(scope.defaultWidth()).padding(4).radius(3).fill(theme.surface())
                 .border(open ? theme.accent() : theme.border()).textColor(enabled ? theme.text() : theme.muted()).build();
-        int ink = enabled ? theme.accent() : theme.muted();
+        var frame = parts.resolve(scope, AccordionPart.HEADER, state, base);
+        int ink = SelectionMarks.ink(theme, enabled, frame, base.textColor());
         var markerStyle = SelectionMarks.graphic(scope, parts, AccordionPart.MARKER, state,
-                Style.builder().width(8).textColor(ink));
+                Style.builder().minWidth(8).textColor(ink));
         var marker = parts.resolvedPart(AccordionPart.MARKER, state, enabled, markerStyle,
-                SelectionMarks.chevron(open, Objects.requireNonNullElse(markerStyle.textColor(), ink)));
+                SelectionMarks.align(markerStyle, 7,
+                        SelectionMarks.chevron(open, Objects.requireNonNullElse(markerStyle.textColor(), ink))));
         var label = parts.part(AccordionPart.LABEL,state,enabled,Style.builder().build(),
                 Node.<A>text(name).overflow(Node.Overflow.ELLIPSIS));
-        Function<Node<A>,Node<A>> wrap = child -> trigger.target(name,parts.part(AccordionPart.HEADER,state,enabled,base,child));
+        Function<Node<A>,Node<A>> wrap = child -> trigger.target(name,parts.resolvedPart(AccordionPart.HEADER,state,enabled,frame,child));
         var header = wrap.apply(Node.row(4,marker,DataLabels.share(scope,label)));
         var nodes = new EnumMap<AccordionPart,Node<A>>(AccordionPart.class);
         nodes.put(AccordionPart.HEADER,header);
