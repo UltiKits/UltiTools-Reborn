@@ -1038,6 +1038,19 @@ Custom component builders that call `arrange` must declare `.arrangeable()` to e
 `.layout(...)`. Use `target(title, action, child)` for a single action.
 Use `target(title, action, child, suffix, repeatLabel)` for a key suffix or repeated actions.
 Pass a repeat label for an automatic key prefix, or null to use only an explicitly set key.
+
+With the panel pack, checkboxes draw a rounded box and a check, radio options draw a
+ring and a dot, and tree branches point right when closed and down when open.
+Two small blocks identify disabled rows. A vertical bar marks tree selection.
+Every tree row reserves 12 pixels before the label, including leaves. At narrow widths
+the label may shorten earlier. Its full name remains available on hover.
+Use `style` on `CheckboxPart.MARK`, `RadioPart.MARK`, `TreeListPart.SELECTION` or
+`TreeListPart.EXPANDER` to change the background or tint (`textColor`). Use `border`
+for a separate outline, `render` for a different symbol and `layout` to move it.
+Default graphics reject `bold` and `fontSize`. Apply those to the label instead.
+The panel alone draws the marks in pixels. Plain views keep their localized choice
+states and tree prefixes.
+
 Data views are immutable. Use factories such as `Table.of` and `TreeList.Entry.of`.
 The methods `style`, `render`, `items`, `layout` and `plain` keep the concrete view type.
 A styled card can be passed directly to a list or menu. To arrange cells or weekday

@@ -308,32 +308,15 @@ class DataPartsTest {
                         && r.y() <= 32 && r.y()+r.height() > 32);
     }
 
-    // Prefixes are independently styled now. Compare occupied cells instead of counting text commands.
-    @Test void treePixelsAndHitBoxesMatchOneLineRows() {
-        var label = Text.literal(Component.text("* - ").append(Component.text("X")));
-        Node<String> old = Node.column(0, Node.target(label, "go", Canvas.<String>builder(196,14).at(0,3,Node.<String>text(label).size(FontSize.BODY).color(S.theme().accent()).bold(true).overflow(Node.Overflow.ELLIPSIS)).build()).key("a"),
-                Canvas.<String>builder(196,14).at(6,3,Node.<String>text(X).size(FontSize.BODY).color(S.theme().muted()).bold(false).overflow(Node.Overflow.ELLIPSIS)).build());
-        var expected = Drawing.record(old,S,180);
-        assertEquals(-153125884,expected.commands().toString().hashCode());
+    @Test void treeRowsReserveBothMarksEvenForLeaves() {
         var actual = Drawing.record(TREE,S,180);
-        assertEquals(expected.height(),actual.height());
-        assertEquals(expected.actions(),actual.actions());
-        assertEquals(expected.commands().getFirst(),actual.commands().getFirst());
-        assertArrayEquals(treeRaster(expected),treeRaster(actual));
-    }
-
-    private static int[] treeRaster(Drawing<String> d) {
-        var pixels = new int[S.width()*d.height()];
-        for (var c : d.commands()) if (c instanceof DrawCommand.Line line) {
-            int x = line.x();
-            for (var run : line.runs()) for (char ch : run.text().toCharArray()) {
-                int ink = ch == 32 ? 0 : Objects.hash(ch,run.bold(),run.color());
-                for (int y=line.y(); y<line.y()+line.size().pixels(); y++)
-                    Arrays.fill(pixels,y*S.width()+x,y*S.width()+x+6,ink);
-                x += 6;
-            }
-        }
-        return pixels;
+        assertEquals(28, actual.height());
+        assertEquals(List.of("go"), actual.actions());
+        var hit = assertInstanceOf(DrawCommand.Hit.class, actual.commands().getFirst());
+        assertEquals("* - X", S.plain(hit.name()));
+        assertEquals(new Rect(0,0,196,14), hit.rect());
+        assertEquals(List.of(12,18), actual.commands().stream().filter(DrawCommand.Line.class::isInstance)
+                .map(c -> ((DrawCommand.Line)c).x()).toList());
     }
 
     @Test void treeRoundingCostsAtMostOneCharacterAndPreservesTheFullHint() {
@@ -344,7 +327,8 @@ class DataPartsTest {
         for (int w=24; w<=64; w++) {
             var scope = BuildScope.of(S.theme(),w,S.locale(),
                     com.ultikits.ultitools.ui.dialog.layout.LayoutFonts.INSTANCE,S.resolve());
-            var old = Drawing.record(Node.<String>text(name).size(FontSize.BODY).bold(true).overflow(Node.Overflow.ELLIPSIS),scope,14);
+            var textScope = BuildScope.of(S.theme(),w-12,S.locale(),scope.measure(),S.resolve());
+            var old = Drawing.record(Node.<String>text(root.label()).size(FontSize.BODY).bold(true).overflow(Node.Overflow.ELLIPSIS),textScope,14);
             var row = Drawing.record(tree.style(TreeListPart.LABEL,(b,x) -> b),scope,14);
             var hit = assertInstanceOf(DrawCommand.Hit.class,row.commands().getFirst());
             String shown = shown(row), prior = shown(old).replace(" ", "");
