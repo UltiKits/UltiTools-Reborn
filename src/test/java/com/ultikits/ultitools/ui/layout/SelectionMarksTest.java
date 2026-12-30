@@ -16,6 +16,10 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SelectionMarksTest {
+    private static final Text TITLE = Text.plain("Files");
+    private static final TreeList.Entry<Integer> ROOT = TreeList.Entry.of("a", TITLE, 1,
+            List.of(TreeList.Entry.of("b", TITLE, 2)));
+
     private static List<DrawCommand.Box> boxes(Node<Integer> view) {
         return Drawing.record(view, scope(Theme.LIGHT, LayoutFonts.INSTANCE), 80).commands().stream()
                 .filter(DrawCommand.Box.class::isInstance).map(DrawCommand.Box.class::cast).toList();
@@ -69,10 +73,6 @@ class SelectionMarksTest {
                 Controls.checkbox(TITLE, true, b -> 1).layout(c -> c.get(CheckboxPart.MARK)),
                 scope(theme, LayoutFonts.INSTANCE), 16).commands().stream().anyMatch(DrawCommand.Line.class::isInstance)));
     }
-
-    private static final Text TITLE = Text.plain("Files");
-    private static final TreeList.Entry<Integer> ROOT = TreeList.Entry.of("a", TITLE, 1,
-            List.of(TreeList.Entry.of("b", TITLE, 2)));
 
     private static BuildScope scope(Theme theme, TextMeasure measure) {
         return BuildScope.of(theme, 288, Locale.ENGLISH, measure, t -> ((Text.Literal)t).component());
