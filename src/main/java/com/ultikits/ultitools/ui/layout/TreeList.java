@@ -12,6 +12,7 @@ import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
 /** A depth-first page of visible entries. Keep expansion, selection and one-based page in page state.
+ * After indentation the default row reserves 14 pixels for selection, the chevron and spacing, even on leaves.
  * Reserve 14 pixels per row and use {@link #page()} and {@link #pageCount()} for navigation.
  * <pre>{@code
  * var file = TreeList.Entry.of("a", Text.plain("Notes"), "read", List.of());
@@ -245,7 +246,7 @@ public final class TreeList<A> extends DataComponent<A, TreeListPart, TreeList.E
             boolean selection = piece == TreeListPart.SELECTION;
             int width = selection ? 3 : 9;
             var style = SelectionMarks.graphic(scope, parts, piece, state,
-                    Style.builder().width(width).textColor(ink));
+                    Style.builder().width(width).marginRight(selection ? 0 : 2).textColor(ink));
             int color = Objects.requireNonNullElse(style.textColor(), ink);
             Node<A> mark = treeMark(state, selection, color);
             var node = parts.resolvedPart(piece, state, state.enabled(), style, SelectionMarks.align(style, selection ? 2 : 7, mark));

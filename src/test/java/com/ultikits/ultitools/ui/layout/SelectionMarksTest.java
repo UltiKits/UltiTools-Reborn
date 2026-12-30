@@ -90,6 +90,7 @@ class SelectionMarksTest {
                         .map(DrawCommand.Line.class::cast).toList();
                 assertEquals(8, lines.size());
                 assertTrue(lines.stream().allMatch(l -> l.runs().getFirst().text().equals("Files")));
+                assertEquals(14, lines.get(3).x());
                 assertEquals(lines.get(3).x(), lines.get(4).x());
                 assertEquals(lines.get(3).x(), lines.get(5).x());
                 assertEquals(List.of(4,0,1,3,1,2,3), d.actions());

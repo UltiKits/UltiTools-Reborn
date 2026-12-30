@@ -105,7 +105,7 @@ released digests when bumping the content version.
   and a ninth transparent tag pixel. Opposite fractional moves encode the
   corner side, clipping, radius, depth and vertical direction without drift.
 - The base v2 ZIP with these masks has SHA-1
-  `57f849ff0544bc43db183939d46adfd0b7a8eca4` and occupies 2,082,233 bytes.
+  `bc3b3047b6bd4e665b6e66d605d3b9a1501ffd0a` and occupies 2,082,235 bytes.
   Its 7,994 providers include 7,872 bitmap providers. Counting PNG dimensions
   once per provider gives 73,932,628 decoded RGBA bytes for bundled bitmaps
   and 80,027,476 bytes including vanilla textures from the 26.3 client.

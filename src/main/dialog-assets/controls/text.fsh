@@ -111,7 +111,9 @@ bool skinFragment(ivec2 at, ivec2 size, int scale, inout vec4 color) {
                 a = cover(d,scale);
                 float hover = smoothstep(4.0,7.0,max(edge.x,edge.y));
                 float shade = mix(rim,1.0,inner);
-                float opacity = mix(1.0,shade,hover);
+                // Match the bitmap rim. Preserve the surface contribution over black
+                // while admitting only 30/255 of the native white highlight.
+                float opacity = mix(1.0,225.0/255.0,hover*(1.0-inner));
                 a *= opacity;
                 tint *= shade/opacity;
             }

@@ -7,6 +7,8 @@ import com.ultikits.ultitools.ui.dialog.panel.PanelDelivery;
 import com.ultikits.ultitools.ui.layout.Theme;
 import com.ultikits.ultitools.ui.layout.Controls;
 import com.ultikits.ultitools.ui.layout.FormPart;
+import com.ultikits.ultitools.ui.layout.Shape;
+import com.ultikits.ultitools.ui.layout.TextMeasure;
 import net.kyori.adventure.text.format.TextDecoration;
 import io.papermc.paper.dialog.DialogResponseView;
 import java.util.List;
@@ -95,7 +97,9 @@ class SimpleFormPanelTest {
 
     private String body() { return GsonComponentSerializer.gson().serialize(shown.body().getFirst()); }
 
-    @Test void tallFormKeepsItsPanelAndDraftOnRetry() {
+    @ParameterizedTest @ValueSource(booleans={false,true})
+    void tallFormKeepsItsPanelAndDraftOnRetry(boolean smooth) {
+        when(delivery.curves(viewer)).thenReturn(smooth);
         var field = TextInput.builder("name",title).maxLines(2).build();
         var form = Form.builder(title).status(Text.plain("Ready")).summary(Text.plain("Order"))
                 .input(field).check(field,s -> s.equals("ok"),Text.plain("Try again"));
@@ -105,6 +109,7 @@ class SimpleFormPanelTest {
         var session = open(form.build());
         assertThat(packed).isTrue();
         assertThat(body()).contains("Ready","Order");
+        assertThat(body().contains("/rim")).isEqualTo(smooth);
         var response = mock(DialogResponseView.class);
         when(response.getText("i0")).thenReturn("Ada");
         for (int i : List.of(1,4,5)) when(response.getText("i"+i)).thenReturn("false");
@@ -115,6 +120,7 @@ class SimpleFormPanelTest {
         assertThat(session.isOpen()).isTrue();
         assertThat(packed).isTrue();
         assertThat(body()).contains("Try again","Order");
+        assertThat(body().contains("/rim")).isEqualTo(smooth);
         assertThat(((DialogModel.Text)shown.inputs().getFirst()).initial()).isEqualTo("Ada");
     }
 
@@ -131,7 +137,10 @@ class SimpleFormPanelTest {
     }
 
     private Form choices(int count, int options) {
-        var builder = Form.builder(title);
+        return choices(count, options, Form.builder(title));
+    }
+
+    private Form choices(int count, int options, Form.Builder builder) {
         var items = java.util.stream.IntStream.range(0,options)
                 .mapToObj(i -> ChoiceOption.of(i,Text.plain("Option "+i))).toList();
         for (int i=0;i<count;i++) builder.input(ChoiceInput.of("f"+i,title,items));
@@ -151,6 +160,41 @@ class SimpleFormPanelTest {
         open(choices(17,10));
         assertThat(packed).isTrue();
         assertThat(shown.inputs()).hasSize(17);
+    }
+
+    @Test void standaloneFormUsesTheSmallerSmoothPlateWhenAvailable() {
+        when(delivery.curves(viewer)).thenReturn(true);
+        open(choices(17,12));
+        assertThat(packed).isTrue();
+        assertThat(shown.inputs()).hasSize(17);
+        assertThat(body()).contains("/rim");
+        verify(logger,never()).fine(contains("native form"));
+    }
+
+    @Test void oversizedSmoothFacesRetryOnceWithTheBitmapThemeBeforeGoingNative() {
+        when(delivery.curves(viewer)).thenReturn(true);
+        var passes = new java.util.ArrayList<Boolean>();
+        var theme = Theme.LIGHT.toBuilder().render(FormPart.CHOICE, ctx -> {
+            boolean smooth = ctx.scope().measure() instanceof TextMeasure.Curves;
+            if (passes.isEmpty() || passes.getLast() != smooth) passes.add(smooth);
+            return smooth ? Shape.check().size(12).build() : ctx.content();
+        }).build();
+        open(choices(17,10,Form.builder(title).theme(theme)));
+        assertThat(packed).isTrue();
+        assertThat(body()).doesNotContain("/rim");
+        assertThat(shown.inputs()).hasSize(17);
+        assertThat(passes).containsExactly(true,false);
+        verify(logger,never()).fine(contains("native form"));
+    }
+
+    @Test void retryExhaustionReportsTheNativeFallbackOnlyOnce() {
+        when(delivery.curves(viewer)).thenReturn(true);
+        for (int n=0;n<2;n++) {
+            open(choices(17,20));
+            assertThat(packed).isFalse();
+            assertThat(shown.inputs()).hasSize(17);
+        }
+        verify(logger).fine(contains("limit 524288 bytes"));
     }
 
     @Test void sizeFallbackReportsOnlyCountsOncePerOwner() {

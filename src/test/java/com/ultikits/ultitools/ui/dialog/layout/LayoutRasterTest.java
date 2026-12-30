@@ -64,9 +64,12 @@ class LayoutRasterTest {
         }
     }
 
-    // The 150/255 face mask leaves the black native button rim visible.
+    // Composite the tinted face mask over the black native button rim.
     private static int faceColor(int pixel, int color) {
-        return (pixel >>> 24) == 150 ? LayoutPaint.blend(0,color,150,255) : color;
+        int alpha = pixel >>> 24;
+        if (alpha != 225) return color;
+        int tint = pixel & 255;
+        return LayoutPaint.blend(0,color,tint * alpha / 255,255);
     }
 
     private Map<Integer,Glyph> font(String name) {

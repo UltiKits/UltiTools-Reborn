@@ -11,6 +11,17 @@ class SkinAtlasTest {
         for (int i=0; i<6; i++) assertEquals(0x5dad00+i,image.getRGB(i*139+(i==0 || i==3 ? 138 : 0),0));
     }
 
+    @Test void bitmapRimStaysVisibleOverBothNativeButtonStates() throws IOException {
+        var image = ImageIO.read(getClass().getResource("/dialog-assets/control-faces.png"));
+        for (int x : new int[]{278, 555}) {
+            var pixel = new java.awt.Color(image.getRGB(x, 10), true);
+            int normal = Math.round(pixel.getRed() * pixel.getAlpha() / 255f);
+            int hover = normal + 255 - pixel.getAlpha();
+            assertEquals(150, normal);
+            assertTrue(hover > normal && hover < 230, "Hovered rim: " + hover);
+        }
+    }
+
     @Test void allThreePlateLayersCarryDistinctTags() throws IOException {
         for (int n=1; n<=18; n++) {
             var image = ImageIO.read(getClass().getResource("/dialog-assets/plate/"+n+".png"));

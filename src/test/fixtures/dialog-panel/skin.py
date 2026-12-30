@@ -44,6 +44,12 @@ for n in range(1, 19):
 faces = Image.open(root / "control-faces.png").convert("RGBA")
 image = Image.new("RGBA", (139*8, 20), clear)
 image.paste(faces.crop((0, 0, 139*6, 20)))
+# Preserve the old 150/255 surface contribution over black. The higher
+# opacity leaves only 30/255 of the native white hover rim visible.
+for x in range(139*2, 139*4):
+    for y in range(20):
+        if image.getpixel((x, y))[3] == 150:
+            image.putpixel((x, y), (170, 170, 170, 225))
 for i in range(8):
     x = 139*i
     if i >= 6:

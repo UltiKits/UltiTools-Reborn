@@ -1042,7 +1042,7 @@ Pass a repeat label for an automatic key prefix, or null to use only an explicit
 With the panel pack, checkboxes draw a rounded box and a check, radio options draw a
 ring and a dot, and tree and accordion chevrons point right when closed and down when open.
 Disabled marks use the muted theme color. A vertical bar marks tree selection.
-Every tree row reserves 12 pixels before the label, including leaves. At narrow widths
+By default, every tree row reserves 14 pixels after indentation and before the label, including leaves. At narrow widths
 the label may shorten earlier. Its full name remains available on hover.
 Radio, tree and accordion marks follow a changed parent text color. Otherwise they
 use the accent when enabled and the muted color when disabled. On `CheckboxPart.MARK`,
@@ -1356,11 +1356,14 @@ With both packs active, the visible part of a field or slider keeps its backgrou
 when scrolling clips the top or bottom.
 
 Both standalone `Form` and `FormPage` roots have a separate 512 KiB component JSON limit.
-It includes the drawing, buttons, tooltips, options and field values. With the default plate
+It includes the drawing, buttons, tooltips, options and field values. With only the panel pack, the default plate
 and short labels, twelve single-line fields with four `below` buttons use about 251 KiB.
 Ten choices with ten options each use about 288 KiB, seventeen with five each about 277 KiB
-and seventeen with ten each about 455 KiB with the panel pack alone.
+and seventeen with ten each about 455 KiB.
 Seventeen choices with twelve short options each can exceed the limit even at 528 pixels.
+With both packs, the same standalone form can fit because the smooth plate uses fewer bytes.
+A standalone form tries the bitmap panel once if smooth drawing exceeds the size limit
+or fails to encode a curve. Keep theme callbacks free of side effects as they can run again.
 Custom styles or longer values on redraw can also push a form over the limit.
 Size fallback logs the measured bytes and limit once per owner at the same level as height overflow.
 
@@ -1427,7 +1430,7 @@ The optional Java Edition 26.3 controls pack selects one of eight text colors an
 slider handle colors per panel. It also smooths rounded boxes, shapes, toggles and charts at GUI
 scales 1 through 4. Default form switches keep the 33 by 15 track, 11 by 11 thumb
 and native hit area. The hover highlight follows the straight edges of switch and choice
-rows and fades before their rounded corners. Text fields mask the native square corners.
+rows and fades before their rounded corners. The rim stays visible against a white row. Text fields mask the native square corners.
 Panel corners extend at most four pixels horizontally to cover the Java 26.3 focus
 outline, including on custom plates. The default full-page cover remains square.
 At GUI scale 5 or higher, curves fall back to bitmaps. With the controls pack
