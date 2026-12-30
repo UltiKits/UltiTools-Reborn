@@ -43,6 +43,8 @@ import static com.ultikits.ultitools.ui.Layout.contentWidth;
  * Supply a unique key per instance when names coincide or rapid clicks will be dropped.
  * Pages and steppers append the
  * direction, as do compact quantity controls. Numbered segments append the value.
+ * Checkbox and radio MARK use textColor for the check or dot and border for the outline.
+ * Set both to red for a red symbol and outline. Null textColor restores the state default.
  * Tabs and radio append the zero-based
  * index to an explicit key. Change that key when reordering choices.
  * @since 7.15.0
@@ -114,10 +116,11 @@ public final class Controls {
             PartComponent<A, P, ControlState> p, ControlState st, P body, P label, P mark, String prefix,
             boolean selected, boolean enabled) {
         Theme theme = scope.theme();
-        boolean highlighted = selected && (enabled || mark == null);
+        boolean highlighted = selected && mark == null;
         int ink = cellInk(theme, enabled, highlighted);
         Map<P, Node<A>> nodes = new java.util.HashMap<>();
         var base = surface(theme, selected, highlighted);
+        if (body == RadioPart.BODY && selected && !enabled) base.border(theme.muted());
         if (body == ButtonPart.BODY) styleButton(base, scope, highlighted, st.tone());
         Style frame = body == null ? Style.builder().build() : p.resolve(scope, body, st, base.build());
         var type = PartComponent.inherit(Style.builder().textColor(ink), frame).build();
@@ -126,13 +129,10 @@ public final class Controls {
         nodes.put(label, text);
         Node<A> content = body == ButtonPart.BODY && frame.width() == 0 ? text : centered(text);
         if (mark != null) {
-            // At the minimum radio width the separator can crowd out the ellipsis.
-            UiComponent<A> marker = local -> {
-                int needed = local.width(Text.plain(prefix + "…"), FontSize.BODY, false);
-                var symbol = Text.plain(needed > local.width() ? prefix.stripTrailing() : prefix);
-                return Node.<A>text(symbol).overflow(Node.Overflow.ELLIPSIS);
-            };
-            nodes.put(mark, p.part(mark, st, st.clickable(), type, marker));
+            int advance = scope.width(Text.plain(prefix), FontSize.BODY, false);
+            int limit = scope.width() - frame.paddingLeft() - frame.paddingRight()
+                    - scope.width(Text.plain("…"), FontSize.BODY, false);
+            nodes.put(mark, SelectionMarks.choice(scope, p, mark, st, frame, Math.min(advance, limit)));
             content = Node.row(0, nodes.get(mark), Node.flexible(text));
         }
         Function<Node<A>, Node<A>> wrap = child -> body == null ? child :
