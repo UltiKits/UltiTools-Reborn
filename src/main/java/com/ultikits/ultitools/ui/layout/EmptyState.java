@@ -6,6 +6,7 @@ import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
 /** A centered placeholder. Set key and hint on the built action view.
+ * Rapid clicks are dropped by default. To preserve them, set a unique {@code key} and change it for each new record.
  * <pre>{@code
  * var view = EmptyState.<String>builder(Text.plain("Inventory")).action(Text.plain("Refresh"), "refresh").build();
  * }</pre>

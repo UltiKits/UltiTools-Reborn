@@ -101,7 +101,7 @@ def check():
         counts.append(len(sweep(720, 18, [field]*((540-18)//step))))
         print(field, "differences (short, short + 4 buttons, tall)", counts, flush=True)
         failures += sum(counts)
-    print("distinct positions", mismatch.cache_info().currsize, "differences", failures)
+    print("differences", failures)
     assert not failures, failures
 
 

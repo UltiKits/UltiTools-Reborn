@@ -988,7 +988,13 @@ With the pack loaded, a panel covers the native focus outline and retains Escape
 and a separate Leave button. Each page accepts one answer. For rapid repeats
 on a layout target or a form button below the inputs, keep its unique key and visible
 position unchanged and finish the action immediately. A click sent from an earlier
-page then runs the current page's action. For form buttons, reuse the same `Form`
+page then runs the current page's action. On panels without form inputs, a change
+in the number of rendered text rows preserves the target only if both panels have
+at most 13 rows (117 pixels including any alignment shift). If either has 14 or
+more rows, changing the row count can move the whole panel on a small screen.
+The 300 ms guard then applies even to a stationary accordion header. Changes to
+the alignment shift or visible target area also restore the guard. Layout targets
+on forms still require the same row count. For form buttons, reuse the same `Form`
 instance for that record. A new record needs a new form.
 If two clicks arrive in the same tick before a redraw, a layout accepts only the first.
 The next target is still unknown. Form buttons can queue up to 64 clicks against the
@@ -1048,7 +1054,11 @@ Buttons, cards and dropdown triggers take their content width in a row and fill
 their column. For example, `Node.row(4, yes, no)` leaves space after the buttons.
 Use `Node.fill` to share the remaining space. Setting `ButtonPart.BODY` width to
 zero still requests content width even in a column. Use `key` and `hint` to name
-action targets and provide hover text. Pages, steppers and quantity bars assign
+action targets and provide hover text. Ordinary `Controls.button` buttons and
+actions in `Alert` and `EmptyState` do not preserve rapid clicks by default.
+For repeats, set a unique `key` on the built component and change it when the
+record changes, even if the caption and action value stay the same.
+Pages, steppers and quantity bars assign
 stable keys using the control type and displayed name. Explicit keys replace that
 prefix. Pages and steppers append the direction. Quantity bars append the value
 for numbered segments and the direction for compact controls.

@@ -39,8 +39,9 @@ import static com.ultikits.ultitools.ui.Layout.contentWidth;
  *     Node.fill(Controls.button(Text.plain("Back"), "back")),
  *     Node.fill(Controls.button(Text.plain("Buy"), "buy", Tone.PRIMARY)));
  * }</pre>
- * Repeat keys use the control type and displayed name. Supply a unique key per instance
- * when names coincide or rapid clicks will be dropped. Pages and steppers append the
+ * Only pages, steppers and quantity bars derive repeat keys from the control type and displayed name.
+ * Supply a unique key per instance when names coincide or rapid clicks will be dropped.
+ * Pages and steppers append the
  * direction, as do compact quantity controls. Numbered segments append the value.
  * Tabs and radio append the zero-based
  * index to an explicit key. Change that key when reordering choices.
@@ -59,6 +60,7 @@ public final class Controls {
     private Controls() {}
 
     /** A button that fills its column and fits its name in a row. A null action disables it.
+     * Rapid clicks are dropped by default. To preserve them, set a unique {@code key} and change it for each new record.
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public static <A> PartComponent<A, ButtonPart, ControlState> button(Text name, @Nullable A action) {
@@ -66,6 +68,7 @@ public final class Controls {
     }
 
     /** Themed button with a centered name. Set ButtonPart.BODY width to zero to fit the name even in columns. A null action disables it.
+     * Rapid clicks are dropped by default. To preserve them, set a unique {@code key} and change it for each new record.
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public static <A> PartComponent<A, ButtonPart, ControlState> button(Text name, @Nullable A action, Tone tone) {
