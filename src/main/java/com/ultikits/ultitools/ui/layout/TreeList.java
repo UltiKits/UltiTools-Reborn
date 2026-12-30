@@ -289,11 +289,7 @@ public final class TreeList<A> extends DataComponent<A, TreeListPart, TreeList.E
 
     private Node<A> treeMark(ItemState<Entry<?>> state, boolean selection, int color) {
         if (!selection) return state.data().children().isEmpty() ? Node.space(7, 8)
-                : SelectionMarks.triangle(state.expanded(), color);
-        if (!state.enabled()) {
-            return Node.stack(2, 8, List.of(Node.at(0, 0, SelectionMarks.bar(2, 2, color)),
-                    Node.at(0, 4, SelectionMarks.bar(2, state.selected() ? 4 : 2, color))));
-        }
+                : SelectionMarks.chevron(state.expanded(), color);
         return state.selected() ? SelectionMarks.bar(2, 8, color) : Node.space(2, 8);
     }
 

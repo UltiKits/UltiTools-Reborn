@@ -1040,8 +1040,8 @@ Use `target(title, action, child, suffix, repeatLabel)` for a key suffix or repe
 Pass a repeat label for an automatic key prefix, or null to use only an explicitly set key.
 
 With the panel pack, checkboxes draw a rounded box and a check, radio options draw a
-ring and a dot, and tree branches point right when closed and down when open.
-Two small blocks identify disabled rows. A vertical bar marks tree selection.
+ring and a dot, and tree chevrons point right when closed and down when open.
+Disabled marks use the muted theme color. A vertical bar marks tree selection.
 Every tree row reserves 12 pixels before the label, including leaves. At narrow widths
 the label may shorten earlier. Its full name remains available on hover.
 Use `style` on `CheckboxPart.MARK`, `RadioPart.MARK`, `TreeListPart.SELECTION` or

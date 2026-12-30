@@ -118,6 +118,7 @@ public final class Controls {
         int ink = cellInk(theme, enabled, highlighted);
         Map<P, Node<A>> nodes = new java.util.HashMap<>();
         var base = surface(theme, selected, highlighted);
+        if (body == RadioPart.BODY && selected && !enabled) base.border(theme.muted());
         if (body == ButtonPart.BODY) styleButton(base, scope, highlighted, st.tone());
         Style frame = body == null ? Style.builder().build() : p.resolve(scope, body, st, base.build());
         var type = PartComponent.inherit(Style.builder().textColor(ink), frame).build();

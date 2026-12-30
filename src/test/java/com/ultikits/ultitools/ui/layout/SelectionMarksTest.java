@@ -83,7 +83,46 @@ class SelectionMarksTest {
             var bars = drawing.commands().stream().filter(DrawCommand.Box.class::isInstance)
                     .map(c -> ((DrawCommand.Box)c).rect()).toList();
             assertEquals(new Rect(0, 3, 2, 8), bars.getFirst());
-            assertEquals(open ? new Rect(3, 5, 7, 1) : new Rect(4, 3, 1, 7), bars.get(1));
+            var pixels = new java.util.HashSet<String>();
+            for (var rect : bars.subList(1, bars.size())) {
+                for (int x = rect.x(); x < rect.x() + rect.width(); x++) {
+                    for (int y = rect.y(); y < rect.y() + rect.height(); y++) pixels.add((x-3) + "," + (y-3));
+                }
+            }
+            assertEquals(7, pixels.size());
+            for (int i=0; i<7; i++) {
+                int tip = 5 - Math.abs(i-3);
+                assertTrue(pixels.contains(open ? i + "," + tip : tip + "," + i));
+            }
+        }
+    }
+
+    @Test void disabledSelectionUsesMutedOutlinesWithoutExtraBlocks() {
+        var s = scope(Theme.DARK, LayoutFonts.INSTANCE);
+        var radio = Controls.<Integer>radio(List.of(TITLE), 0, null);
+        var drawing = Drawing.record(radio, s, 14);
+        var boxes = drawing.commands().stream().filter(DrawCommand.Box.class::isInstance)
+                .map(DrawCommand.Box.class::cast).toList();
+        assertEquals(3, boxes.size());
+        assertEquals(s.theme().muted(), boxes.getFirst().border());
+        assertEquals(s.theme().muted(), boxes.get(1).border());
+        assertEquals(s.theme().muted(), boxes.getLast().fill());
+        assertTrue(drawing.actions().isEmpty());
+    }
+
+    @Test void everyRoundedMarkAndStrokeEmitsCurveGlyphs() {
+        var tree = TreeList.of(List.of(ROOT), 1).layout(c -> c.get(TreeListPart.EXPANDER));
+        var checkbox = Controls.checkbox(TITLE, true, b -> 1).layout(c -> c.get(CheckboxPart.MARK));
+        var ring = Controls.radio(List.of(TITLE), -1, i -> 1).layout(c -> c.get(RadioPart.MARK));
+        var dot = Controls.radio(List.of(TITLE), 0, i -> 1).layout(c -> c.get(RadioPart.MARK))
+                .style(RadioPart.MARK, (b, state) -> b.border(null));
+        var outline = Controls.checkbox(TITLE, false, b -> 1).layout(c -> c.get(CheckboxPart.MARK));
+        var check = checkbox.style(CheckboxPart.MARK, (b, state) -> b.radius(0));
+        for (var mark : List.<Node<Integer>>of(tree, tree.expanded(Set.of("a")), outline, check, ring, dot)) {
+            var pixel = scope(Theme.LIGHT, LayoutFonts.INSTANCE);
+            var smooth = scope(Theme.LIGHT, LayoutFonts.CURVES);
+            assertFalse(compile(mark, pixel).contains("/edges"));
+            assertTrue(compile(mark, smooth).contains("/edges"));
         }
     }
 
@@ -94,18 +133,21 @@ class SelectionMarksTest {
         var radio = Controls.radio(roots.stream().limit(10).map(TreeList.Entry::label).toList(), 1, i -> i);
         for (var measure : measures()) {
             var s = scope(Theme.LIGHT, measure);
-            for (int i=1; i<=tree.pageCount(); i++) { compile(tree.page(i), s); }
-            compile(radio, s);
+            for (int i=1; i<=tree.pageCount(); i++) { assertTrue(bytes(compile(tree.page(i), s)) <= 256 * 1024); }
+            assertTrue(bytes(compile(radio, s)) <= 256 * 1024);
         }
     }
 
-    private static void compile(Node<Integer> node, BuildScope s) {
+    private static String compile(Node<Integer> node, BuildScope s) {
         var layout = Layout.<Integer>builder(TITLE).noTitle().appearance(Layout.Appearance.FULL).root(node).build();
         var drawing = Drawing.layout(layout, s.locale(), s.measure(), s.resolve());
         var renderer = new LayoutRenderer(LayoutFonts.INSTANCE, LayoutSprites.INSTANCE);
         var page = renderer.compile(layout,drawing,LayoutHits.of(drawing,18,null),s,
                 net.kyori.adventure.text.Component.text("Leave"), msg -> fail(msg));
-        int bytes = GsonComponentSerializer.gson().serialize(page.body()).getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
-        assertTrue(bytes <= 256 * 1024);
+        return GsonComponentSerializer.gson().serialize(page.body());
+    }
+
+    private static int bytes(String json) {
+        return json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
     }
 }
