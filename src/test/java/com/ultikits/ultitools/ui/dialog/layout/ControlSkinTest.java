@@ -33,8 +33,9 @@ class ControlSkinTest {
             int side = n%2 == 0 ? x : 138-x;
             int pad = LayoutPaint.pad(4,depth);
             if (n < 58) return side < pad ? 255 : 0;
-            return side < pad ? 0 : depth == 0 || side == 0 ? 150 : 255;
+            return side < pad ? 0 : depth == 0 || side == 0 ? 225 : 255;
         }
+        if (n >= 67) return (y == 1 || y == 18) && x == (n == 67 ? 1 : 137) ? 255 : 0;
         if (n >= 62) return x >= 88 ? 0 : n == 62 ? (depth == 0 ? 0 : 38) : (depth == 0 ? 205 : 0);
         int radius = n == 60 ? 7 : 5;
         int dx = Math.max(0, Math.abs(x-16)-(n == 60 ? 9 : 0));
@@ -46,7 +47,7 @@ class ControlSkinTest {
     private static final Sheet[] SHEETS = {
         new Sheet("caps",9,133,java.util.stream.IntStream.range(0,54).toArray()),
         new Sheet("masks",110,133,new int[]{54,55,62,63}),
-        new Sheet("faces",139,20,new int[]{56,57,58,59,60,61})
+        new Sheet("faces",139,20,new int[]{56,57,58,59,60,61,67,68})
     };
 
     public static void main(String[] args) throws Exception {
@@ -54,9 +55,11 @@ class ControlSkinTest {
     }
 
     private static void generate(Sheet sheet) throws Exception {
-        byte[] white = {-1,-1,-1,-1,-1,-1};
-        byte[] opacity = {0,38,48,(byte)150,(byte)205,-1};
-        var palette = new IndexColorModel(4,6,white,white,white,opacity);
+        // 170 × 225 / 255 = 150 over the black rim. White hover adds 30.
+        boolean faces = sheet.name.equals("faces");
+        byte[] gray = {-1,-1,-1,faces ? (byte)170 : -1,-1,-1};
+        byte[] opacity = {0,38,48,(byte)(faces ? 225 : 150),(byte)205,-1};
+        var palette = new IndexColorModel(4,6,gray,gray,gray,opacity);
         var image = new BufferedImage(sheet.width*sheet.tiles.length,sheet.height,BufferedImage.TYPE_BYTE_BINARY,palette);
         for (int i=0; i<sheet.tiles.length; i++) for (int y=0; y<20; y++) for (int x=0; x<sheet.width; x++) {
             int a = alpha(sheet.tiles[i],x,y);

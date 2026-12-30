@@ -34,12 +34,15 @@ public final class LayoutRenderer {
     private int shift;
     private final boolean animations;
     private boolean control;
+    private boolean smoothPlate;
     private long windowBytes;
     private int controlCenter = 10;
     private com.ultikits.ultitools.ui.layout.Style actionPlate;
     private int extraRows;
 
     private final Set<Component> clipped = new LinkedHashSet<>();
+
+    boolean smoothPlate() { return smoothPlate; }
 
     /** Simple forms have no interactive header. Its passive hits carry the original shortened text. */
     public void collectClippedLabels(Drawing<?> drawing, BuildScope scope) {
@@ -90,7 +93,8 @@ public final class LayoutRenderer {
     }
 
     /** The native title anchors the plate independently of the scroll position. */
-    public Component windowPlate(com.ultikits.ultitools.ui.layout.Style style, Theme theme) {
+    public Component windowPlate(com.ultikits.ultitools.ui.layout.Style style, Theme theme, boolean smooth) {
+        smoothPlate = smooth;
         var row = new LayoutRow(sprites,0,false);
         new PlatePaint(this,style,theme,18,-4,22,5,row).paint();
         return row.finish();
@@ -184,6 +188,7 @@ public final class LayoutRenderer {
     public PanelLayout.Page compile(Layout<?> layout, Drawing<?> drawing, LayoutHits hits, BuildScope scope,
                                     Component leave, Consumer<String> warn) {
         clipped.clear();
+        smoothPlate = scope.measure() instanceof TextMeasure.Curves;
         actionPlate = null;
         shift = hits.shift();
         boolean form = layout.root() instanceof FormPage<?>;
@@ -384,8 +389,9 @@ public final class LayoutRenderer {
             var style = layout.parts().style(theme,LayoutPart.PLATE,layout.partState());
             new PlatePaint(this,style,theme,end+22*extraRows,end-5,extraRows==0 ? end+4 : end,end-14,row).paint();
         } else if (standard) {
-            band(row,-150,150,9,4,layout.controlTheme().background());
-            band(row,-150,150,13,1,layout.controlTheme().border());
+            int half = smoothPlate ? 138 : 150;
+            band(row,-half,half,9,4,layout.controlTheme().background());
+            band(row,-half,half,13,1,layout.controlTheme().border());
         }
     }
 

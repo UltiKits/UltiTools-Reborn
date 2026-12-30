@@ -26,11 +26,14 @@ final class WindowParts {
     private final LayoutPart.State page;
     private final BuildScope scope;
     private final Style plate;
+    private final boolean smoothPlate;
 
     private int headingWidth;
 
     WindowParts(PanelLayout panel, DialogModel model, BuildScope viewer, boolean form) {
         this.panel = panel;
+        // Only the title band uses the viewer's curve support. Keep native row metrics.
+        smoothPlate = viewer != null && viewer.measure() instanceof TextMeasure.Curves;
         page = new LayoutPart.State(Text.literal(model.title()));
         // A form here has already failed its own preflight. Never retry its callbacks.
         Theme theme = form || model.theme() == null ? panel.theme().formTheme() : model.theme();
@@ -95,7 +98,7 @@ final class WindowParts {
         if (plate.border()!=null && plate.borderWidth()>0)
             result.append(panel.decoration("frame","border").color(TextColor.color(plate.border())));
         if (!plate.equals(Style.builder().fill(plate.fill()).border(plate.border()).build()))
-            result.append(panel.space(162),renderer.windowPlate(plate,scope.theme()),panel.space(-162));
+            result.append(panel.space(162),renderer.windowPlate(plate,scope.theme(),smoothPlate),panel.space(-162));
     }
 
     private Node<Void> withIcon(UiIcon icon, Node<Void> content) {

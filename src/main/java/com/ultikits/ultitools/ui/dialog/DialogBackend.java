@@ -84,18 +84,17 @@ public final class DialogBackend implements UiBackend {
         try {
             PanelPresenter.checkFormText(plain);
             var theme = plain.theme() == null ? delivery.formTheme() : PageParts.simpleFormTheme(plain.theme());
-            var scope = layoutScope(theme, viewer, false);
             var layout = FormPage.of(form, Function.<FormResponse>identity()).theme(theme).build();
             if (retry != null && retry.error() != null) layout = displayLayout(layout,retry);
+            var scope = layoutScope(theme, viewer, true);
+            DialogModel model;
+            try {
+                model = compileForm(owner, layout, scope, plain);
+            } catch (LayoutRenderer.FormSize | LayoutRenderer.Failure failure) {
+                if (!retryAsBitmap(scope, failure)) throw failure;
+                model = compileForm(owner, layout, layoutScope(theme, viewer, false), plain);
+            }
             var root = (FormPage<FormResponse>) layout.root();
-            var drawing = Drawing.layout(layout, scope.locale(), scope.measure(), scope.resolve());
-            root.checkDrawing(drawing);
-            var renderer = new LayoutRenderer(LayoutFonts.INSTANCE, LayoutSprites.INSTANCE);
-            var leave = plain.exit() == null ? plain.buttons().getLast() : plain.exit();
-            var page = renderer.compile(layout, drawing, LayoutHits.of(drawing, 1, null), scope, leave.label(),
-                    message -> report(owner, message.startsWith("Icon") ? "alignment" : "large", message));
-            renderer.collectClippedLabels(drawing,scope);
-            var model = FormPageInputs.packed(plain, page, leave, layout.controlTheme(), root, scope, renderer, new ArrayList<>());
             if (model.exit().tooltip() == null) return new FormPanel(model, root.band(theme));
             nativeForm(owner, "clipped label");
         } catch (PageParts.CallbackFailure failure) {
@@ -117,6 +116,24 @@ public final class DialogBackend implements UiBackend {
         return null;
     }
 
+    private DialogModel compileForm(String owner, Layout<FormResponse> layout, BuildScope scope, DialogModel plain) {
+        var root = (FormPage<FormResponse>) layout.root();
+        var drawing = Drawing.layout(layout, scope.locale(), scope.measure(), scope.resolve());
+        root.checkDrawing(drawing);
+        var renderer = new LayoutRenderer(LayoutFonts.INSTANCE, LayoutSprites.INSTANCE);
+        var leave = plain.exit() == null ? plain.buttons().getLast() : plain.exit();
+        var page = renderer.compile(layout, drawing, LayoutHits.of(drawing, 1, null), scope, leave.label(),
+                message -> report(owner, message.startsWith("Icon") ? "alignment" : "large", message));
+        renderer.collectClippedLabels(drawing,scope);
+        return FormPageInputs.packed(plain, page, leave, layout.controlTheme(), root, scope, renderer, new ArrayList<>());
+    }
+
+    private static boolean retryAsBitmap(BuildScope scope, Throwable failure) {
+        return scope.measure() instanceof TextMeasure.Curves &&
+                (failure instanceof LayoutRenderer.FormSize || failure instanceof LayoutRenderer.Failure known &&
+                        ("curve".equals(known.kind()) || "size".equals(known.kind())));
+    }
+
     private static String heightMessage(String owner, FormPage.Overflow overflow) {
         var key = overflow.oversizedHeaderHeight() == 0 ? FrameworkKeys.UI_FORM_HEIGHT : FrameworkKeys.UI_FORM_BOTH_HEIGHTS;
         String message = FrameworkMessages.plain(key, Arg.string("owner",owner),
@@ -134,7 +151,7 @@ public final class DialogBackend implements UiBackend {
         if (panel != null) presentForm(viewer, panel.model(), ticket, panel.band());
         else if (presenter instanceof DialogPresenter.Capture capture) { capture.present(viewer, model, ticket, content); }
         else if (presenter instanceof PanelDelivery delivery && !(content instanceof Form) && model.theme()!=null) {
-            delivery.show(viewer,model,ticket,() -> layoutScope(model.theme(),viewer,false));
+            delivery.show(viewer,model,ticket,() -> layoutScope(model.theme(),viewer,true));
         } else { presenter.show(viewer, model, ticket); }
     }
 
@@ -397,8 +414,7 @@ public final class DialogBackend implements UiBackend {
         } catch (RuntimeException | LinkageError failure) {
             if (failure instanceof LayoutRenderer.Failure known) {
                 // Rebuild the drawing and its hit map together, before sending anything.
-                if (scope.measure() instanceof TextMeasure.Curves &&
-                        ("curve".equals(known.kind()) || "size".equals(known.kind())))
+                if (retryAsBitmap(scope, known))
                     return prepare(session,original,labels,retry,false);
                 report(owner, failureSite("renderer/" + known.kind(), known), "Using plain layout. " + known.getMessage());
             } else {

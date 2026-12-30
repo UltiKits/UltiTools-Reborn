@@ -160,6 +160,23 @@ class WindowPartsTest {
                 "#%06x".formatted(theme.danger())).doesNotContain("wrong","unknown");
     }
 
+    @ParameterizedTest @EnumSource(DialogModel.Kind.class)
+    void roundedTitlePlateUsesTheViewerCurveCapability(DialogModel.Kind kind) {
+        var theme = Theme.DARK.toBuilder().style(LayoutPart.PLATE,(s,st) ->
+                s.radius(6).borderWidth(2).shadowOffsetY(-4)).build();
+        var model = window(kind,theme);
+        var plain = BuildScope.of(theme,288,Locale.US,LayoutFonts.INSTANCE,text -> title);
+        var smooth = BuildScope.of(theme,288,Locale.US,LayoutFonts.CURVES,text -> title);
+        var bitmap = renderer.layout(model,plain).page();
+        var curved = renderer.layout(model,smooth).page();
+        assertThat(bitmap.title()).isEqualTo(renderer.layout(model).page().title());
+        assertThat(json(bitmap.title())).doesNotContain("/rim");
+        assertThat(json(curved.title())).contains("/rim");
+        assertThat(curved.actions()).isEqualTo(bitmap.actions());
+        assertThat(curved.exit()).isEqualTo(bitmap.exit());
+        assertThat(json(renderer.layout(window(kind,Theme.DARK),smooth).page().title())).doesNotContain("/rim");
+    }
+
     @Test void stylesThePlateMaskIncludingItsShadow() {
         var theme = Theme.DARK.toBuilder().style(LayoutPart.PLATE,(s,st) ->
                 s.radius(4).borderWidth(2).shadowColor(0x357924)).build();

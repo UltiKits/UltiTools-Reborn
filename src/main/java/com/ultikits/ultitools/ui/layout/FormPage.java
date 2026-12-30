@@ -31,7 +31,7 @@ import org.jetbrains.annotations.Nullable;
  * The header, title, introductory text and validation share the ordinary 162-pixel drawing area.
  * The separate 512 KiB component JSON limit includes buttons, tooltips, options and current field values.
  * With short labels and the default plate, twelve single-line fields with four additional buttons use
- * about 270 KiB, ten choices with ten options each 347 KiB and seventeen with five each 329 KiB.
+ * about 251 KiB, ten choices with ten options each 288 KiB and seventeen with five each 277 KiB.
  * Larger forms use the fallback.
  * Supply server-localized labels. Client-side translations can appear as keys on the drawn page.
  * An explicit fallback applies on first display and button redraws. If a validation retry cannot be drawn,

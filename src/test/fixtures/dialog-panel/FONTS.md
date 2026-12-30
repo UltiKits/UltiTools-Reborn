@@ -98,8 +98,14 @@ released digests when bumping the content version.
   8 pixels high in 16 by 16 cells. The 16-pixel-high strips extend through row 60.
   Widths 1, 2 and 4 share `narrow.png` (4 by 24 cells), widths 8 and 16 share
   `wide.png` (16 by 24 cells). The scrolling plate reuses those strips below the header.
+- Run `skin.py` after generating the bitmap sheets. It stores layer identifiers
+  in transparent texels. The controls fragment shader reads them at GUI scales
+  1 to 4. The bitmap provider still measures advances from alpha alone.
+  Custom plate corners use the rim font, with an 8-pixel fallback scanline
+  and a ninth transparent tag pixel. Opposite fractional moves encode the
+  corner side, clipping, radius, depth and vertical direction without drift.
 - The base v2 ZIP with these masks has SHA-1
-  `4bcb84b2986c3a6f9e8df40ae7aaed3c4a45e5f4` and occupies 2,080,156 bytes.
-  Its 7,822 providers include 7,701 bitmap providers. Counting PNG dimensions
-  once per provider gives 73,338,204 decoded RGBA bytes for bundled bitmaps
-  and 79,433,052 bytes including vanilla textures from the 26.3 client.
+  `bc3b3047b6bd4e665b6e66d605d3b9a1501ffd0a` and occupies 2,082,235 bytes.
+  Its 7,994 providers include 7,872 bitmap providers. Counting PNG dimensions
+  once per provider gives 73,932,628 decoded RGBA bytes for bundled bitmaps
+  and 80,027,476 bytes including vanilla textures from the 26.3 client.

@@ -36,14 +36,14 @@ public final class ControlSkin {
         // from the two shared straight strips and the single-ascent button faces.
         sheet(files,"faces");
         var chars = new StringBuilder();
-        for (int n=0; n<67; n++) {
+        for (int n=0; n<69; n++) {
             String code = Character.toString(0xe000+n);
             chars.append(code);
             lang.put("u2c"+n,code);
         }
         // Caption or button, plus 30 pixels for each intervening slider that still fits.
         OFFSETS.forEach((height,offsets) -> fields(files,chars,height,offsets));
-        LayoutSprites.font(files,"fc6",List.of(provider("faces",20,6,chars.substring(56,62))));
+        LayoutSprites.font(files,"fc6",List.of(provider("faces",20,6,chars.substring(56,62)+chars.substring(67))));
     }
 
     // Walk back from Submit. Normally a fixed caption carries all preceding slider masks.
@@ -77,14 +77,12 @@ public final class ControlSkin {
     }
 
     private static void fields(Map<String,byte[]> files,StringBuilder chars,int height,List<Integer> offsets) {
-        String strips = height == 20 ? chars.substring(54,56)+chars.substring(62,64) : chars.substring(62);
+        String strips = height == 20 ? chars.substring(54,56)+chars.substring(62,64) : chars.substring(62,67);
         for (int delta : offsets) {
             // Transparent padding only up to the required ascent. Reuse the original tallest sheet.
             String suffix = delta == 126 ? "" : height+"_"+delta;
             int cell = 7+delta;
-            // Radii 1 and 3 rasterize identically to 0 and 2 at this resolution.
-            String caps = suffix.isEmpty() ? chars.substring(0,54)
-                    : chars.substring(0,6)+chars.substring(12,18)+chars.substring(24,54);
+            String caps = suffix.isEmpty() ? chars.substring(0,54) : chars.substring(0,4)+chars.substring(6,54);
             LayoutSprites.font(files,font(height,delta),List.of(
                     provider(sheet(files,"caps"+suffix),cell,delta,caps),
                     provider(sheet(files,"masks"+suffix),cell,delta,strips)));
@@ -106,9 +104,8 @@ public final class ControlSkin {
     }
 
     private void mask(int n, int delta, int x, int width, int color, int height) {
-        if (width == 0) return;
         var tile = new LayoutSprites.Tile(Key.key("ultitools",LayoutSprites.BASE+font(height,delta)),"u2c"+n,(width+1)*4,width,delta == 6 ? 20 : 7+delta);
-        row.paint(x*4,tile,TextColor.color(pigment(color)));
+        row.paint(x*4,tile,TextColor.color(n >= 67 ? color : pigment(color)));
     }
 
     static boolean countOverlapsValue(FormPage<?> page, int slider) {
@@ -142,10 +139,10 @@ public final class ControlSkin {
         int cut = LayoutPaint.pad(radius,0);
         for (int i=0; i<2; i++) {
             int x = left+(width-9)*i;
-            int n = (radius < 4 ? radius & ~1 : radius)*6+i;
+            int n = radius*6+i;
             mask(n,delta,x,9-i,page.background(index,theme.accent()),height);
             for (int pass=0; pass<passes; pass++) mask(n+2,delta,x,9,page.border(index,theme.border()),height);
-            mask(n+4,delta,x,cut == 0 ? 0 : i == 0 ? cut : 9,theme.background(),height);
+            if (radius > 0) mask(n+4,delta,x,cut == 0 ? 0 : i == 0 ? cut : 9,theme.background(),height);
         }
     }
 
@@ -189,10 +186,8 @@ public final class ControlSkin {
             mask(56+i,6,x,i == 0 ? LayoutPaint.pad(4,0) : 139,theme.background());
             mask(58+i,6,x,139,theme.surface());
             // The inset corner is over the native fill. Match the face's 150/255 tint over black.
-            int corner = (i == 0 ? -138 : 137) * 4;
-            var rim = TextColor.color(LayoutPaint.blend(0,pigment(theme.surface()),150,255));
-            row.paint(corner,LayoutSprites.INSTANCE.under(1,1,-5),rim);
-            row.paint(corner,LayoutSprites.INSTANCE.under(1,1,12),rim);
+            // The overlay computes this tint along the whole curve and hides this bitmap.
+            mask(67+i,6,x,i == 0 ? 2 : 138,LayoutPaint.blend(0,pigment(theme.surface()),150,255));
         }
     }
 

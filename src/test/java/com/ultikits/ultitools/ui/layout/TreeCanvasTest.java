@@ -97,6 +97,20 @@ class TreeCanvasTest {
         assertEquals(List.of(Node.at(4, 5, Node.text(NAME))), first.layers());
     }
 
+    @Test void treeShortensOnlyWhenTheLabelWouldEnterTheChevronGap() {
+        var tree = TreeList.of(List.of(ROOT, TreeList.Entry.of("leaf", NAME, "pick", List.of())), 2);
+        for (int width : List.of(24, 25, 26)) {
+            var drawing = Drawing.record(tree, SCOPE.withSize(width, 28), 28);
+            var hits = drawing.commands().stream().filter(DrawCommand.Hit.class::isInstance)
+                    .map(DrawCommand.Hit.class::cast).toList();
+            assertEquals(2, hits.size());
+            for (var hit : hits) {
+                if (width < 26) assertEquals(hit.name(), hit.hint());
+                else assertNull(hit.hint());
+            }
+        }
+    }
+
     @Test void deepTreeUsesBoundedIndent() {
         var ids = new HashSet<String>();
         var entry = LEAF;
@@ -109,7 +123,7 @@ class TreeCanvasTest {
         var target = (Node.Target<String>) column.children().getFirst();
         assertEquals("child", target.key());
         var drawn = Drawing.record(tree, SCOPE, 14);
-        assertEquals(36 + 12, assertInstanceOf(DrawCommand.Line.class, drawn.commands().getLast()).x());
+        assertEquals(36 + 14, assertInstanceOf(DrawCommand.Line.class, drawn.commands().getLast()).x());
         assertThrows(IllegalArgumentException.class, () -> tree.build(
                 BuildScope.of(Theme.LIGHT, 23, Locale.ENGLISH, SCOPE.measure(), SCOPE.resolve())));
     }
@@ -218,7 +232,7 @@ class TreeCanvasTest {
         var lines = drawing.commands().stream().filter(DrawCommand.Line.class::isInstance)
                 .map(DrawCommand.Line.class::cast).toList();
         assertEquals(3, lines.size());
-        assertEquals(18, lines.get(1).x());
+        assertEquals(20, lines.get(1).x());
         assertEquals(17, lines.get(1).y());
         assertTrue(lines.get(1).runs().getFirst().bold());
         assertEquals(Theme.LIGHT.accent(), lines.get(1).runs().getFirst().color());
@@ -256,12 +270,12 @@ class TreeCanvasTest {
     }
 
     @Test void narrowTreeEllipsizesBilingualLabelsButKeepsFullActionNames() {
-        var narrow = BuildScope.of(Theme.LIGHT, 24, Locale.CHINESE, SCOPE.measure(), SCOPE.resolve());
+        var narrow = BuildScope.of(Theme.LIGHT, 26, Locale.CHINESE, SCOPE.measure(), SCOPE.resolve());
         for (String label : List.of("目录", "File", "文件".repeat(500), "File".repeat(500))) {
             var entry = TreeList.Entry.of("id", Text.plain(label), "open", List.of());
             var tree = TreeList.of(List.of(entry), Set.of(), null, 1, 1);
             var drawing = Drawing.record(tree, narrow, 14);
-            inside(drawing, 24, 14);
+            inside(drawing, 26, 14);
             var hit = assertInstanceOf(DrawCommand.Hit.class, drawing.commands().getFirst());
             assertEquals(label, narrow.plain(hit.name()));
             if (label.length() > 2) { assertEquals(label, narrow.plain(hit.hint())); }

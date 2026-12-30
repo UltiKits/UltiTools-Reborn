@@ -320,7 +320,7 @@ class DataPartsTest {
         var hit = assertInstanceOf(DrawCommand.Hit.class, actual.commands().getFirst());
         assertEquals("* - X", S.plain(hit.name()));
         assertEquals(new Rect(0,0,196,14), hit.rect());
-        assertEquals(List.of(12,18), actual.commands().stream().filter(DrawCommand.Line.class::isInstance)
+        assertEquals(List.of(14,20), actual.commands().stream().filter(DrawCommand.Line.class::isInstance)
                 .map(c -> ((DrawCommand.Line)c).x()).toList());
     }
 
@@ -332,7 +332,7 @@ class DataPartsTest {
         for (int w=24; w<=64; w++) {
             var scope = BuildScope.of(S.theme(),w,S.locale(),
                     com.ultikits.ultitools.ui.dialog.layout.LayoutFonts.INSTANCE,S.resolve());
-            var textScope = BuildScope.of(S.theme(),w-12,S.locale(),scope.measure(),S.resolve());
+            var textScope = BuildScope.of(S.theme(),w-14,S.locale(),scope.measure(),S.resolve());
             var old = Drawing.record(Node.<String>text(root.label()).size(FontSize.BODY).bold(true).overflow(Node.Overflow.ELLIPSIS),textScope,14);
             var row = Drawing.record(tree.style(TreeListPart.LABEL,(b,x) -> b),scope,14);
             var hit = assertInstanceOf(DrawCommand.Hit.class,row.commands().getFirst());
