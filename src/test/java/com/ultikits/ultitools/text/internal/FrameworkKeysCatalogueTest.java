@@ -67,6 +67,10 @@ class FrameworkKeysCatalogueTest {
             var notice = Text.of(FrameworkKeys.UI_FORM_HEIGHT, Arg.string("owner","Shop"),
                     Arg.string("actual","577"), Arg.string("limit","540"));
             assertThat(messages.plain(notice)).contains("Shop", actual, limit);
+            var both = Text.of(FrameworkKeys.UI_FORM_BOTH_HEIGHTS, Arg.string("owner","Shop"),
+                    Arg.string("actual","577"), Arg.string("limit","540"),
+                    Arg.string("header","171"), Arg.string("header_limit","162"));
+            assertThat(messages.plain(both)).contains("Shop", actual, limit, "171", "162");
         }
     }
 

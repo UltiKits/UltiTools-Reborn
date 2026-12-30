@@ -323,7 +323,7 @@ class FormPageInputsTest {
     }
 
     @Test void longTooltipCountsAgainstPageBudget() {
-        var huge = Component.text("A".repeat(262144));
+        var huge = Component.text("A".repeat(524288));
         assertThrows(IllegalArgumentException.class, () -> packed(huge));
     }
 

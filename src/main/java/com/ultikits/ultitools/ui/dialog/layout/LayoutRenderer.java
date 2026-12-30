@@ -170,6 +170,17 @@ public final class LayoutRenderer {
         public String kind() { return kind; }
     }
 
+    /** Component totals only. The native fallback can log these without exposing field contents. */
+    @ApiStatus.Internal
+    public static final class FormSize extends IllegalArgumentException {
+        private static final long serialVersionUID = 1L;
+        public static final int LIMIT = 512 * 1024;
+
+        public FormSize(long actual, String breakdown) {
+            super("Form size " + actual + " bytes, limit " + LIMIT + " bytes. " + breakdown);
+        }
+    }
+
     public PanelLayout.Page compile(Layout<?> layout, Drawing<?> drawing, LayoutHits hits, BuildScope scope,
                                     Component leave, Consumer<String> warn) {
         clipped.clear();
@@ -193,7 +204,7 @@ public final class LayoutRenderer {
         Component exitLabel = exit(layout,scope,leave);
         var message = body.build();
         // Repeated hover text can be much larger than the packet budget. Never expand it as one string.
-        checkSize(title, message, exitLabel, count, warn);
+        checkSize(title, message, exitLabel, count, form, warn);
         var tooltip = clipped.isEmpty() ? null : Component.join(JoinConfiguration.newlines(),clipped);
         var action = new PanelLayout.Action(exitLabel,tooltip,new ButtonRole.Cancel(),108);
         if (form) {
@@ -297,7 +308,7 @@ public final class LayoutRenderer {
                 + " At any spacing, 16-pixel item sprites stay within 1 pixel of the requested position.");
     }
 
-    private void checkSize(Component title, Component message, Component exitLabel, int count, Consumer<String> warn) {
+    private void checkSize(Component title, Component message, Component exitLabel, int count, boolean form, Consumer<String> warn) {
         var totals = new HashMap<String,Long>();
         totals.put("title",(long)bytes(title));
         totals.put("leave",(long)bytes(exitLabel));
@@ -305,6 +316,11 @@ public final class LayoutRenderer {
         long bytes = totals.get("title")+totals.get("leave")+bytes(message.children(List.of(Component.newline())))
                 - bytes(Component.newline()) + (long)(count-1)*(bytes(Component.newline())+2);
         for (var row : rows) bytes += row.account(totals,sizes);
+        if (form) {
+            // FormPageInputs checks the full total after adding the native fields and buttons.
+            if (bytes > FormSize.LIMIT) throw new FormSize(bytes, "Drawing only. " + totals);
+            return;
+        }
         if (bytes > 160 * 1024) {
             String largest = Collections.max(totals.entrySet(),Map.Entry.comparingByValue()).getKey();
             String detail = "Layout size " + bytes + " bytes, largest category " + largest + " (" + totals.get(largest) + " bytes), " + totals;

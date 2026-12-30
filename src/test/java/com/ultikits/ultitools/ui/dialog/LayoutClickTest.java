@@ -623,6 +623,28 @@ class LayoutClickTest {
         return logger;
     }
 
+    private Form dozenFields() {
+        var fields = Form.builder(title);
+        for (int i=0;i<12;i++) fields.input(TextInput.builder("f"+i,title).build());
+        return fields.build();
+    }
+
+    @Test void fullHeightFormAllowsFourExtraButtons() {
+        packedLogger();
+        var page = FormPage.of(dozenFields(),r -> 1);
+        for (int i=0;i<4;i++) page.below("b"+i,Controls.button(title,i+2));
+        var frame = backend.prepare(session,page.build(),UiPage.Labels.DEFAULT);
+        assertThat(frame.drawing()).isNotNull();
+        assertThat(frame.model().inputs()).hasSize(12);
+    }
+
+    @Test void bothHeightLimitsAppearInOneWarning() {
+        var logger = packedLogger();
+        var page = FormPage.of(dozenFields(),r -> 1).header(Node.text(title),149).build();
+        assertThat(backend.prepare(session,page,UiPage.Labels.DEFAULT).drawing()).isNull();
+        verify(logger).warning(matches(".*687 pixels.*limit 540.*171 pixels.*limit 162.*"));
+    }
+
     @Test void frameworkCapacityWarnsOnceAndKeepsNativeInputs() {
         var logger = packedLogger();
         var fields = Form.builder(title);

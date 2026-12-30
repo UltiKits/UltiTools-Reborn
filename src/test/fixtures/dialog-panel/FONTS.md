@@ -99,7 +99,7 @@ released digests when bumping the content version.
   Widths 1, 2 and 4 share `narrow.png` (4 by 24 cells), widths 8 and 16 share
   `wide.png` (16 by 24 cells). The scrolling plate reuses those strips below the header.
 - The base v2 ZIP with these masks has SHA-1
-  `90ff9e187752334333fe862005ea9437ff12938e` and occupies 1,791,075 bytes.
-  Its 7,235 providers include 7,186 bitmap providers. Their decoded RGBA
-  images occupy 16,197,764 bytes, counting each provider's PNG dimensions
-  once, including vanilla textures from the 26.3 client.
+  `4bcb84b2986c3a6f9e8df40ae7aaed3c4a45e5f4` and occupies 2,080,156 bytes.
+  Its 7,822 providers include 7,701 bitmap providers. Counting PNG dimensions
+  once per provider gives 73,338,204 decoded RGBA bytes for bundled bitmaps
+  and 79,433,052 bytes including vanilla textures from the 26.3 client.

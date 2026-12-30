@@ -258,7 +258,8 @@ final class FormPageInputs {
                     size += bytes(PaperDialogPresenter.label(option.display(), option.detail()));
             }
         }
-        if (size > 262144) throw new IllegalArgumentException("Form page exceeds 256 KiB: body=" + bytes(page.body())
+        if (size > LayoutRenderer.FormSize.LIMIT)
+            throw new LayoutRenderer.FormSize(size, "body=" + bytes(page.body())
                 + ", title and buttons=" + (faces-bytes(page.body())) + ", tooltips=" + tips
                 + ", fields=" + (size-faces-tips) + " bytes");
     }

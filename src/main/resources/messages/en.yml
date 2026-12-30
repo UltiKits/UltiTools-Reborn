@@ -39,6 +39,7 @@ command:
     entry: "<yellow><usage>"
     entry_described: "<yellow><usage> <gray>- <description>"
 ui:
+  form_both_heights: "Form panel unavailable for <owner>. It needs <actual> pixels, limit <limit>. The header needs <header> pixels, limit <header_limit>. Shorten the header and check the total height again."
   form_height: "Form panel unavailable for <owner>. It needs <actual> pixels, limit <limit>. Shorten the header or split the form."
   panel_first_use: "Players will now be offered the optional dialog resource pack when they join. Players already online need to reconnect."
   previous_page: "Previous"

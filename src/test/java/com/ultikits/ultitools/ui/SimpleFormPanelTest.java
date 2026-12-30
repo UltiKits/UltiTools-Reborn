@@ -130,8 +130,32 @@ class SimpleFormPanelTest {
         assertThat(shown.inputs()).hasSize(6);
     }
 
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(floats={-10.5f,-9,9,10,-1.14411314E-10f})
+    private Form choices(int count, int options) {
+        var builder = Form.builder(title);
+        var items = java.util.stream.IntStream.range(0,options)
+                .mapToObj(i -> ChoiceOption.of(i,Text.plain("Option "+i))).toList();
+        for (int i=0;i<count;i++) builder.input(ChoiceInput.of("f"+i,title,items));
+        return builder.build();
+    }
+
+    @ParameterizedTest @ValueSource(ints={10,17})
+    void longChoiceListsFitFormBudget(int count) {
+        open(choices(count,count==10 ? 10 : 5));
+        assertThat(packed).isTrue();
+        assertThat(shown.inputs()).hasSize(count);
+    }
+
+    @Test void sizeFallbackReportsOnlyCountsOncePerOwner() {
+        open(choices(17,10));
+        assertThat(packed).isFalse();
+        assertThat(shown.inputs()).hasSize(17);
+        open(choices(17,11));
+        verify(logger).fine(matches(".*size [0-9]{6} bytes, limit 524288 bytes.*"));
+        verify(logger,never()).fine(contains("Option"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(floats={-10.5f,-9,9,10,-1.14411314E-10f})
     void longSliderRunReturnsTheNumericResponseOnce(float value) {
         var builder = Form.builder(title);
         var changed = Math.abs(value)<1

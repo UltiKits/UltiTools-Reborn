@@ -6,6 +6,7 @@ import org.jetbrains.annotations.ApiStatus;
 /** Framework message keys; literal references elsewhere are checked against the same catalogues. */
 @ApiStatus.Internal
 public final class FrameworkKeys {
+    public static final MessageKey UI_FORM_BOTH_HEIGHTS = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ui.form_both_heights");
     public static final MessageKey UI_FORM_HEIGHT = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ui.form_height");
     public static final MessageKey UI_PANEL_FIRST_USE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ui.panel_first_use");
     public static final MessageKey UI_OK = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ui.ok");

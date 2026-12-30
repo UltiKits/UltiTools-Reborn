@@ -1005,7 +1005,7 @@ Labels wrap or truncate after at most 1,024 character clusters per line, even fo
 invisible text. Truncated labels keep the full text on hover.
 With merged panels or an active automatic offer after first use, UltiTools warms up
 cards, controls, icons and a native dialog once without showing it to a player.
-Server owners need no new setting. Above 160 KiB of component JSON the server warns
+Server owners need no new setting. For ordinary pages, above 160 KiB of component JSON the server warns
 once per owner. Above 256 KiB or if the drawing cannot be rendered safely, the
 session uses the plain page. An oversized component is still a layout error.
 
@@ -1109,7 +1109,7 @@ components report their path and the required and available space. Colors use 0x
 The default 7-pixel corners and 1-pixel border use the same tiles for a PLATE fill
 as for Theme.background. Custom geometry and shadows cost more. In a blank panel
 with a title, serialized body size rose from 2,000 to 106,827 bytes with shadow enabled.
-The 256 KiB limit includes buttons, tooltips and fields. The error lists their costs.
+Ordinary pages allow 256 KiB of component JSON. Form roots allow 512 KiB including buttons, tooltips and fields.
 Drawn labels retain color and bold and show truncated lines on hover. Pages and forms
 use native presentation for italic, underlined or struck-through text to preserve its meaning.
 This version does not expose arbitrary opacity or replacement of the whole plate.
@@ -1261,7 +1261,7 @@ As of 7.15.0, the optional panel renderer assumes the default client font. A pla
 can shift controls or hide glyphs without notifying the server. Replacing the panel pack while
 a dialog is open can leave extra spacing until it reopens. Forms alone never enable offers.
 
-With a compatible pack, a `Form` that fits the scrolling canvas uses the same controls as a `FormPage`.
+With a compatible pack, a `Form` within the height and size limits can use the same controls as a `FormPage`.
 The icon, status, summary and body appear above the fields. An unthemed standalone
 form keeps the dark dialog palette, including any configured status color. Field keys,
 initial values, validation, cancel results and Escape behavior follow the original form.
@@ -1302,7 +1302,16 @@ As of 7.15.0, module authors and external plugin developers can opt into experim
 540 pixels through the last field. The title, header, introduction and validation message
 share the first 162 pixels. Without introductory content or rules, twelve single-line fields
 or seventeen toggles fit. Six tall text boxes with a status, summary and validation line
-use 519 pixels. Submit and additional buttons follow the fields outside this budget.
+use 519 pixels. Submit and additional buttons follow the fields and do not count toward height.
+
+Both standalone `Form` and `FormPage` roots have a separate 512 KiB component JSON limit.
+It includes the drawing, buttons, tooltips, options and field values. With the default plate
+and short labels, twelve single-line fields with four `below` buttons use about 270 KiB.
+Ten choices with ten options each use about 347 KiB, seventeen with five each about 329 KiB
+and seventeen with ten each about 553 KiB. The last example falls back even at 528 pixels.
+Custom styles or longer values on redraw can also push a form over the limit.
+Size fallback logs the measured bytes and limit once per owner at the same level as height overflow.
+
 Both appearances accept multiline text at widths 106, 194 and 282. A limit of 2–3 lines
 uses a 38-pixel box and a higher limit uses 56 pixels. Existing text gets extra wrapping space and
 excess explicit line breaks prompt correction. Scroll manually if the fourth or sixth
@@ -1313,8 +1322,10 @@ even with the controls pack. This version does not recolor it.
 In long runs of sliders, some captions also carry the preceding controls' borders.
 When a border would be out of reach, the packed caption repeats its value outside the
 visible scrolling area to keep the border stationary. The narrator may read this value
-twice. The client still sends one number per slider. The native fallback uses ordinary labels.
-On canvas overflow the framework logs the required height and limit once per owner
+twice. On 110-pixel tracks these rows use a 92-pixel value box instead of 56 to fit
+right-aligned numbers, including scientific notation. Their captions stay fixed while
+neighboring captions shift with the width of the value. The client still sends one number per slider. The native fallback uses ordinary labels.
+On canvas overflow the framework logs all exceeded height limits and measured heights once per owner
 (a warning for `FormPage`, `FINE` for `Form`). Without a
 compatible pack or when rendering exceeds the layout limits, the original form opens
 unless a fallback was supplied for first display or a button redraw. If a retry cannot be drawn, the original

@@ -105,6 +105,9 @@ public final class DialogBackend implements UiBackend {
         } catch (FormPage.Overflow overflow) {
             if (reported.add(new Warning(owner, "native/height")))
                 logger.fine(heightMessage(owner, overflow));
+        } catch (LayoutRenderer.FormSize size) {
+            if (reported.add(new Warning(owner, "native/size")))
+                logger.fine("Using native form for " + owner + " due to " + size.getMessage());
         } catch (IllegalArgumentException | LayoutRenderer.Failure unavailable) {
             nativeForm(owner, unavailable instanceof LayoutRenderer.Failure known ? known.kind() : "layout or text does not fit ("+unavailable.getClass().getSimpleName()+")");
         } catch (RuntimeException | LinkageError failure) {
@@ -115,9 +118,11 @@ public final class DialogBackend implements UiBackend {
     }
 
     private static String heightMessage(String owner, FormPage.Overflow overflow) {
-        var key = FrameworkKeys.UI_FORM_HEIGHT;
+        var key = overflow.oversizedHeaderHeight() == 0 ? FrameworkKeys.UI_FORM_HEIGHT : FrameworkKeys.UI_FORM_BOTH_HEIGHTS;
         String message = FrameworkMessages.plain(key, Arg.string("owner",owner),
-                Arg.string("actual",Long.toString(overflow.actual())),Arg.string("limit",Integer.toString(overflow.limit())));
+                Arg.string("actual",Long.toString(overflow.actual())),Arg.string("limit",Integer.toString(overflow.limit())),
+                Arg.string("header",Integer.toString(overflow.oversizedHeaderHeight())),
+                Arg.string("header_limit",Integer.toString(Layout.contentHeight())));
         return message.equals(key.toString()) ? "Using native form for "+owner+" due to "+overflow.getMessage() : message;
     }
 
@@ -319,6 +324,8 @@ public final class DialogBackend implements UiBackend {
     private void reportLayout(String owner, Throwable failure) {
         if (failure instanceof FormPage.Overflow overflow)
             report(owner, "layout/height", heightMessage(owner, overflow));
+        else if (failure instanceof LayoutRenderer.FormSize size)
+            report(owner, "layout/size", "Using plain layout. " + size.getMessage());
         else report(owner, failureSite("layout", failure), "Using plain layout. " + failure);
     }
 

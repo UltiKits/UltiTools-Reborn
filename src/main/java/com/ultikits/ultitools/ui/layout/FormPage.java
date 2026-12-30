@@ -27,13 +27,16 @@ import org.jetbrains.annotations.Nullable;
  * Edits typed after the last click cannot be recovered from its response. Navigation replaces the controls and discards unsaved edits.
  * Both views include the form status, summary, body, header text and additional buttons.
  * The scrolling form canvas is 540 pixels (60 nine-pixel rows), allowing six 69-pixel fields,
- * six 10-pixel gaps and 66 pixels of heading and validation. Submit and subsequent buttons are separate.
+ * six 10-pixel gaps and 66 pixels of heading and validation. Submit and subsequent buttons do not count toward height.
  * The header, title, introductory text and validation share the ordinary 162-pixel drawing area.
- * Larger forms open with native controls.
+ * The separate 512 KiB component JSON limit includes buttons, tooltips, options and current field values.
+ * With short labels and the default plate, twelve single-line fields with four additional buttons use
+ * about 270 KiB, ten choices with ten options each 347 KiB and seventeen with five each 329 KiB.
+ * Larger forms use the fallback.
  * Supply server-localized labels. Client-side translations can appear as keys on the drawn page.
  * An explicit fallback applies on first display and button redraws. If a validation retry cannot be drawn,
  * the original form reopens with the submitted values and error.
- * With no introductory content or rules, both appearances fit twelve labeled single-line fields (33 pixels each),
+ * With no introductory content or rules, the height limit allows twelve labeled single-line fields (33 pixels each),
  * or seventeen toggles, sliders or choices. Fields of 2-3 lines use 38 pixels and longer fields use 56.
  * Hover Leave for shortened captions. Submit follows the fields. Both appearances share all controls.
  * A panel adds 30 pixels after the fields. At 174 pixels of scroll space, a form without a
@@ -64,13 +67,18 @@ public final class FormPage<A> implements UiComponent<A> {
         private static final long serialVersionUID = 1L;
         private final long actual;
         private final int limit;
+        private final int oversizedHeaderHeight;
 
-        private Overflow(long actual, int limit) {
-            super("FormPage needs " + actual + " pixels, limit " + limit + ". Shorten the header or split the form.");
+        private Overflow(long actual, int limit, int oversizedHeaderHeight) {
+            super("FormPage needs " + actual + " pixels, limit " + limit + ". "
+                    + (oversizedHeaderHeight == 0 ? "" : "Header needs " + oversizedHeaderHeight + " pixels, limit " + Layout.contentHeight() + ". ")
+                    + "Shorten the header or split the form.");
+            this.oversizedHeaderHeight = oversizedHeaderHeight;
             this.actual = actual;
             this.limit = limit;
         }
 
+        public int oversizedHeaderHeight() { return oversizedHeaderHeight; }
         public long actual() { return actual; }
         public int limit() { return limit; }
     }
@@ -435,8 +443,9 @@ public final class FormPage<A> implements UiComponent<A> {
         int headerPixels = top + y - GAP;
         long actual = headerPixels;
         for (var field : form.inputs()) actual += GAP + height(field);
-        if (actual > CANVAS_HEIGHT) throw new Overflow(actual, CANVAS_HEIGHT);
-        if (headerPixels > Layout.contentHeight()) throw new Overflow(headerPixels, Layout.contentHeight());
+        boolean tallHeader = headerPixels > Layout.contentHeight();
+        if (actual > CANVAS_HEIGHT) throw new Overflow(actual, CANVAS_HEIGHT, tallHeader ? headerPixels : 0);
+        if (tallHeader) throw new Overflow(headerPixels, Layout.contentHeight(), 0);
         if (error != null) {
             layers.add(Node.at(0, y - GAP - LINE, Node.box(Style.builder().width(width).height(LINE).build(),
                     Node.<A>text(error).size(FontSize.BODY).color(scope.theme().danger()).bold(false))));
