@@ -10,6 +10,7 @@ import org.jetbrains.annotations.Nullable;
 
 /** Adjacent action buttons. Use single or multiple to display selection from page state.
  * Pass item IDs as actions and reduce each click against the latest page state.
+ * Selections and toggles ignore IDs that are no longer present.
  * <pre>{@code
  * var a = GroupItem.of("a", Text.plain("List"), "a");
  * var b = GroupItem.of("b", Text.plain("Grid"), "b");
@@ -30,8 +31,9 @@ public final class ButtonGroup<A> extends DataComponent<A,ButtonGroupPart,GroupI
 
     /** Start in action mode with no selection.
      * @since 7.15.0 */
-    @ApiStatus.Experimental public static <A> ButtonGroup<A> of(List<GroupItem<A>> items) {
-        var buttons = List.copyOf(items);
+    @SuppressWarnings("unchecked") // Immutable snapshots only produce actions of type A.
+    @ApiStatus.Experimental public static <A> ButtonGroup<A> of(List<? extends GroupItem<? extends A>> items) {
+        var buttons = (List<GroupItem<A>>) (List<?>) List.copyOf(items);
         return new ButtonGroup<>(buttons,new GroupSelection(buttons,GroupSelection.Mode.ACTIONS,Set.of()),p -> p);
     }
 
@@ -81,7 +83,8 @@ public final class ButtonGroup<A> extends DataComponent<A,ButtonGroupPart,GroupI
             UiComponent<A> item = local -> face(local,parts,button,index);
             nodes.add(item);
         }
-        return parts.arrangeItems(scope,true,nodes,() -> Node.row(0,nodes.stream().map(Node::fill).toList()));
+        return parts.arrangeItems(scope,true,nodes,() -> scope.defaultWidth() == 0
+                ? Node.row(0,nodes) : Node.row(0,nodes.stream().map(Node::fill).toList()));
     }
 
     private Node<A> face(BuildScope scope, PartComponent<A,ButtonGroupPart,ItemState<GroupItem<?>>> parts,

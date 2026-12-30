@@ -7,6 +7,7 @@ import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
 /** An immutable button or section trigger. The ID doubles as the stable click key by default.
+ * Keep keys unique across the page and change the key when the action changes meaning.
  * Example: {@code var item = GroupItem.of("a", Text.plain("Details"), "a").key("faq.a");}
  * @since 7.15.0 */
 @ApiStatus.Experimental
@@ -52,7 +53,7 @@ public final class GroupItem<A> {
     String key() { return key; }
 
     Text name(BuildScope scope) {
-        return DataLabels.name(scope,scope.singleLine(label));
+        return DataLabels.singleName(scope,label);
     }
 
     Node<A> plain(BuildScope scope, String marker) {

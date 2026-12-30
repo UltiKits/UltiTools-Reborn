@@ -88,7 +88,10 @@ public final class Alert {
             if (icon != null) lines.add(icon);
             lines.add(Node.text(title));
             if (description != null) lines.add(Node.text(description));
-            if (label != null) lines.add(parts.target(label,action,Node.text(label)));
+            if (label != null) {
+                var name = DataLabels.singleName(scope,label);
+                lines.add(parts.target(name,action,Node.text(name)));
+            }
             return Node.column(0,lines);
         }
     }

@@ -1012,12 +1012,15 @@ session uses the plain page. An oversized component is still a layout error.
 As of 7.15.0, modules and connected plugins can compose optional Card slots, Badge,
 Separator, Alert and EmptyState using existing layout nodes. Set a key or hint on
 an Alert or EmptyState after supplying an action. Use labels for essential information
-since plain dialogs omit decorative icons and colors.
+since plain dialogs omit decorative icons, colors and unlabeled rules. In a row,
+wrap a horizontal separator in `Node.fill(rule)` to assign its width.
 
 As of 7.15.0, Accordion and ButtonGroup take stable GroupItem IDs. Page state owns
 expanded and selected IDs. Pass the clicked ID to toggle on a view constructed from
 the latest state. A second click closes an open section and retains a single button
 selection. Plain views mark expanded sections and selected buttons in their labels.
+Removed IDs are ignored. Keep click keys unique across the page and change the key
+when the action changes meaning. The default key is the item ID.
 
 As of 7.15.0, data views use top-level part enums in `ui.layout`, just like controls.
 For example, use `TablePart.CELL` for table cells and `ChartPart.MARKER` for chart markers.

@@ -12,6 +12,7 @@ import org.jetbrains.annotations.ApiStatus;
 /** One collapsible section or a group. The default permits one open section.
  * Keep expanded IDs in page state. Reduce toggle actions against that state on every click.
  * In layout, HEADER and wrapBody bind the trigger. CONTENT is separate and only present when open.
+ * Selections and toggles ignore IDs that are no longer present.
  * <pre>{@code
  * var header = GroupItem.of("a", Text.plain("Details"), "a");
  * var section = Accordion.Section.of(header, Node.text(Text.plain("In stock")));
@@ -37,8 +38,9 @@ public final class Accordion<A> extends DataComponent<A,AccordionPart,GroupItem<
         }
 
         /** @since 7.15.0 */
-        @ApiStatus.Experimental public static <A> Section<A> of(GroupItem<A> header, Node<A> content) {
-            return new Section<>(header,content);
+        @SuppressWarnings("unchecked") // The immutable header only supplies an action.
+        @ApiStatus.Experimental public static <A> Section<A> of(GroupItem<? extends A> header, Node<A> content) {
+            return new Section<>((GroupItem<A>) header,content);
         }
     }
 
@@ -50,8 +52,9 @@ public final class Accordion<A> extends DataComponent<A,AccordionPart,GroupItem<
     }
 
     /** @since 7.15.0 */
-    @ApiStatus.Experimental public static <A> Accordion<A> of(List<Section<A>> sections) {
-        return new Accordion<>(List.copyOf(sections),GroupSelection.Mode.SINGLE,Set.of(),p -> p);
+    @SuppressWarnings("unchecked") // Immutable snapshots only produce actions of type A.
+    @ApiStatus.Experimental public static <A> Accordion<A> of(List<? extends Section<? extends A>> sections) {
+        return new Accordion<>((List<Section<A>>) (List<?>) List.copyOf(sections),GroupSelection.Mode.SINGLE,Set.of(),p -> p);
     }
 
     /** Allow independent expansion of any number of sections.
@@ -109,7 +112,8 @@ public final class Accordion<A> extends DataComponent<A,AccordionPart,GroupItem<
         var theme = scope.theme();
         var base = Style.builder().width(scope.defaultWidth()).padding(4).radius(3).fill(theme.surface())
                 .border(open ? theme.accent() : theme.border()).textColor(enabled ? theme.text() : theme.muted()).build();
-        var marker = parts.part(AccordionPart.MARKER,state,enabled,Style.builder().bold(true).build(),
+        var marker = parts.part(AccordionPart.MARKER,state,enabled,Style.builder().width(8)
+                .textAlign(Node.Alignment.CENTER).bold(true).build(),
                 Node.text(Text.plain(open ? "-" : "+")));
         var label = parts.part(AccordionPart.LABEL,state,enabled,Style.builder().build(),
                 Node.<A>text(name).overflow(Node.Overflow.ELLIPSIS));
@@ -121,7 +125,7 @@ public final class Accordion<A> extends DataComponent<A,AccordionPart,GroupItem<
         nodes.put(AccordionPart.MARKER,marker);
         if (open) {
             nodes.put(AccordionPart.CONTENT,parts.part(AccordionPart.CONTENT,state,true,
-                    Style.builder().padding(4).build(),section.content));
+                    Style.builder().width(scope.defaultWidth()).padding(4).build(),section.content));
         }
         return parts.arrange(scope,state,true,nodes,wrap,() -> open
                 ? Node.column(0,header,nodes.get(AccordionPart.CONTENT)) : header);

@@ -23,24 +23,20 @@ final class GroupSelection {
             if (entry.action() == null) disabled.add(entry.id());
         }
         this.mode = mode;
-        this.active = Set.copyOf(active);
-        for (var id : active) requireItem(id);
-        if (mode == Mode.SINGLE && active.size() > 1) {
+        var retained = new HashSet<>(Set.copyOf(active));
+        retained.retainAll(ids);
+        this.active = Set.copyOf(retained);
+        if (mode == Mode.SINGLE && this.active.size() > 1) {
             throw new IllegalArgumentException("Single mode accepts at most one ID. Call multiple() before expanded()");
         }
-    }
-
-    private void requireItem(String id) {
-        if (!ids.contains(id)) throw new IllegalArgumentException("Unknown group ID " + id + ". Use a GroupItem.id from this group");
     }
 
     Mode mode() { return mode; }
     Set<String> active() { return active; }
 
     Set<String> toggle(String id, boolean collapsible) {
-        requireItem(id);
         if (mode == Mode.ACTIONS) throw new IllegalArgumentException("ButtonGroup.toggle needs single(id) or multiple(ids)");
-        if (disabled.contains(id)) return active;
+        if (!ids.contains(id) || disabled.contains(id)) return active;
         if (mode == Mode.SINGLE) return collapsible && active.contains(id) ? Set.of() : Set.of(id);
         var updated = new HashSet<>(active);
         if (!updated.add(id)) updated.remove(id);

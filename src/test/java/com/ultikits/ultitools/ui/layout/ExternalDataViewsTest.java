@@ -25,6 +25,10 @@ class ExternalDataViewsTest {
                     var x = Text.plain("Example");
                     var badge = Badge.<String>of(x);
                     var trigger = GroupItem.of("a",x,"a");
+                    ButtonGroup<CharSequence> buttons = ButtonGroup.of(List.of(trigger));
+                    var section = Accordion.Section.of(trigger,Node.<String>text(x));
+                    Accordion<CharSequence> sections = Accordion.of(List.of(section));
+                    Accordion.Section<CharSequence> mixed = Accordion.Section.of(trigger,Node.<CharSequence>text(x));
                     var card = SelectCard.of(x, "go").selected(true).detail(x);
                     var sun = UiIcon.head(new java.util.UUID(0, 1));
                     var moon = UiIcon.head(new java.util.UUID(0, 2));

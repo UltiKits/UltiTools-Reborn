@@ -4,7 +4,9 @@ import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Choice;
 import com.ultikits.ultitools.ui.Layout;
 import com.ultikits.ultitools.ui.dialog.LayoutFallback;
+import com.ultikits.ultitools.ui.dialog.layout.LayoutFonts;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import static com.ultikits.ultitools.ui.layout.DataPartsTest.S;
@@ -42,15 +44,44 @@ class DisclosurePartsTest {
         for (String click : List.of("a","b","a")) ids = GROUP.multiple(ids).toggle(click);
         assertEquals(Set.of("b"),ids);
         assertThrows(IllegalArgumentException.class,() -> FAQ.expanded(Set.of("a","b")));
-        assertThrows(IllegalArgumentException.class,() -> GROUP.single("bad"));
         assertThrows(IllegalArgumentException.class,() -> ButtonGroup.of(List.of(FIRST,FIRST)));
         assertThrows(IllegalArgumentException.class,() -> ButtonGroup.of(List.of(FIRST)).toggle("a"));
-        assertThrows(IllegalArgumentException.class,() -> FAQ.toggle("bad"));
+    }
+
+    @Test void removedItemsAreIgnored() {
+        assertEquals(Set.of(),GROUP.single("gone").toggle("gone"));
+        assertEquals(Set.of("a"),GROUP.multiple(Set.of("a","gone")).toggle("gone"));
+        assertEquals(Set.of("a"),FAQ.expanded(Set.of("a","gone")).toggle("gone"));
+        assertEquals(Set.of("b"),FAQ.multiple().expanded(Set.of("gone")).toggle("b"));
+    }
+
+    @Test void intrinsicDisclosureRows() {
+        for (var view : List.<UiComponent<String>>of(FAQ,GROUP)) {
+            assertEquals(List.of("a","b"),Drawing.record(Node.row(4,view,Node.text(DataPartsTest.X)),S,162).actions());
+            assertEquals(List.of("a","b"),Drawing.record(Node.row(4,Card.<String>builder().content(view).build(),Node.text(DataPartsTest.X)),S,162).actions());
+        }
+    }
+
+    @Test void headersAlignAcrossExpansionStates() {
+        var scope = BuildScope.of(Theme.LIGHT,196,Locale.ENGLISH,LayoutFonts.INSTANCE,S.resolve());
+        var labels = Drawing.record(FAQ,scope,162).commands().stream()
+                .filter(DrawCommand.Line.class::isInstance).map(DrawCommand.Line.class::cast)
+                .filter(line -> Set.of("Overview","Details").contains(line.runs().getFirst().text())).toList();
+        assertEquals(2,labels.size());
+        assertEquals(labels.getFirst().x(),labels.getLast().x());
+    }
+
+    @Test void expandedBackgroundSpansHeaderWidth() {
+        var view = FAQ.style(AccordionPart.CONTENT,(b,state) -> b.fill(0x123456));
+        assertTrue(Drawing.record(view,S,162).commands().stream().anyMatch(c -> c instanceof DrawCommand.Box box
+                && Integer.valueOf(0x123456).equals(box.fill()) && box.rect().width() == S.width()));
     }
 
     @Test void rearrangedDisabledAndEmpty() {
         var disabled = GroupItem.<String>of("off",Text.plain("Unavailable"),null);
         var single = Accordion.of(List.of(Accordion.Section.of(disabled,Controls.button(Text.plain("Open"),"go"))));
+        assertEquals(Set.of(),single.toggle("off"));
+        assertEquals(Set.of("a"),ButtonGroup.of(List.of(FIRST,disabled)).single("a").toggle("off"));
         assertTrue(Drawing.record(single,S,162).actions().isEmpty());
         assertEquals(List.of("go"), Drawing.record(single.expanded(Set.of("off")),S,162).actions());
         assertTrue(Drawing.record(ButtonGroup.of(List.of(disabled)),S,162).actions().isEmpty());
