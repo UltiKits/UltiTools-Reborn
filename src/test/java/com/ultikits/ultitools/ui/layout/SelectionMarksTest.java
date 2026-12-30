@@ -126,6 +126,43 @@ class SelectionMarksTest {
         }
     }
 
+    @Test void accordionUsesTheSameChevronsWithoutMovingTheTrigger() {
+        var s = scope(Theme.DARK, LayoutFonts.INSTANCE);
+        var smooth = scope(Theme.DARK, LayoutFonts.CURVES);
+        var section = Accordion.Section.of(GroupItem.of("a", TITLE, 1), Node.<Integer>text(TITLE));
+        var accordion = Accordion.of(List.of(section));
+        for (boolean open : List.of(false, true)) {
+            var view = accordion.expanded(open ? Set.of("a") : Set.of());
+            var drawing = Drawing.record(view, s, 80);
+            var hit = assertInstanceOf(DrawCommand.Hit.class, drawing.commands().getFirst());
+            assertEquals(new Rect(0, 0, 288, 16), hit.rect());
+            var line = drawing.commands().stream().filter(DrawCommand.Line.class::isInstance)
+                    .map(DrawCommand.Line.class::cast).findFirst().orElseThrow();
+            assertEquals(16, line.x());
+            var marker = view.layout(c -> c.get(AccordionPart.MARKER));
+            assertEquals(Drawing.record(SelectionMarks.<Integer>chevron(open, s.theme().accent()), s, 8).commands(),
+                    Drawing.record(marker, s, 8).commands());
+            assertTrue(compile(marker, smooth).contains("/edges"));
+            assertFalse(compile(marker, s).contains("/edges"));
+        }
+        assertThrows(IllegalArgumentException.class, () -> Drawing.record(
+                accordion.style(AccordionPart.MARKER, (b, state) -> b.bold(true)), s, 80));
+        assertThrows(IllegalArgumentException.class, () -> Drawing.record(
+                accordion.style(AccordionPart.MARKER, (b, state) -> b.fontSize(FontSize.SMALL)), s, 80));
+    }
+
+    @Test void disabledAccordionMarkerUsesMutedInkUnlessStyled() {
+        var s = scope(Theme.LIGHT, LayoutFonts.INSTANCE);
+        var item = GroupItem.<Integer>of("off", TITLE, null);
+        var view = Accordion.of(List.of(Accordion.Section.of(item, Node.<Integer>text(TITLE))))
+                .layout(c -> c.get(AccordionPart.MARKER));
+        var edited = view.style(AccordionPart.MARKER, (b, state) -> b.textColor(42));
+        assertEquals(Drawing.record(SelectionMarks.<Integer>chevron(false, s.theme().muted()), s, 8).commands(),
+                Drawing.record(view, s, 8).commands());
+        assertEquals(Drawing.record(SelectionMarks.<Integer>chevron(false, 42), s, 8).commands(),
+                Drawing.record(edited, s, 8).commands());
+    }
+
     @Test void largeListsFitPackedPages() {
         var roots = IntStream.range(0,50).mapToObj(i -> TreeList.Entry.of("f"+i, Text.plain("Folder "+i), i,
                 List.of(TreeList.Entry.of("child"+i, TITLE, i)))).toList();

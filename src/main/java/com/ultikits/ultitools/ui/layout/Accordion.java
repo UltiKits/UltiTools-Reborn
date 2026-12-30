@@ -1,6 +1,5 @@
 package com.ultikits.ultitools.ui.layout;
 
-import com.ultikits.ultitools.text.Text;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -114,9 +113,11 @@ public final class Accordion<A> extends DataComponent<A,AccordionPart,GroupItem<
         var theme = scope.theme();
         var base = Style.builder().width(scope.defaultWidth()).padding(4).radius(3).fill(theme.surface())
                 .border(open ? theme.accent() : theme.border()).textColor(enabled ? theme.text() : theme.muted()).build();
-        var marker = parts.part(AccordionPart.MARKER,state,enabled,Style.builder().width(8)
-                .textAlign(Node.Alignment.CENTER).bold(true).build(),
-                Node.text(Text.plain(open ? "-" : "+")));
+        int ink = enabled ? theme.accent() : theme.muted();
+        var markerStyle = SelectionMarks.graphic(scope, parts, AccordionPart.MARKER, state,
+                Style.builder().width(8).textColor(ink));
+        var marker = parts.resolvedPart(AccordionPart.MARKER, state, enabled, markerStyle,
+                SelectionMarks.chevron(open, Objects.requireNonNullElse(markerStyle.textColor(), ink)));
         var label = parts.part(AccordionPart.LABEL,state,enabled,Style.builder().build(),
                 Node.<A>text(name).overflow(Node.Overflow.ELLIPSIS));
         Function<Node<A>,Node<A>> wrap = child -> trigger.target(name,parts.part(AccordionPart.HEADER,state,enabled,base,child));

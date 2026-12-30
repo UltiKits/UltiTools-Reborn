@@ -1040,16 +1040,16 @@ Use `target(title, action, child, suffix, repeatLabel)` for a key suffix or repe
 Pass a repeat label for an automatic key prefix, or null to use only an explicitly set key.
 
 With the panel pack, checkboxes draw a rounded box and a check, radio options draw a
-ring and a dot, and tree chevrons point right when closed and down when open.
+ring and a dot, and tree and accordion chevrons point right when closed and down when open.
 Disabled marks use the muted theme color. A vertical bar marks tree selection.
 Every tree row reserves 12 pixels before the label, including leaves. At narrow widths
 the label may shorten earlier. Its full name remains available on hover.
-Use `style` on `CheckboxPart.MARK`, `RadioPart.MARK`, `TreeListPart.SELECTION` or
-`TreeListPart.EXPANDER` to change the background or tint (`textColor`). Use `border`
+Use `style` on `CheckboxPart.MARK`, `RadioPart.MARK`, `TreeListPart.SELECTION`,
+`TreeListPart.EXPANDER` or `AccordionPart.MARKER` to change the background or tint (`textColor`). Use `border`
 for a separate outline, `render` for a different symbol and `layout` to move it.
 Default graphics reject `bold` and `fontSize`. Apply those to the label instead.
 The panel alone draws the marks in pixels. Plain views keep their localized choice
-states and tree prefixes.
+states and the tree and accordion prefixes (`+` when closed, `-` when open).
 
 Data views are immutable. Use factories such as `Table.of` and `TreeList.Entry.of`.
 The methods `style`, `render`, `items`, `layout` and `plain` keep the concrete view type.
