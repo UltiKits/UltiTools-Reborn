@@ -76,8 +76,12 @@ class DisplayPartsTest {
 
     @Test void intrinsicDisplayRows() {
         for (var view : List.of(ALERT,EMPTY,CARD,BADGE,Separator.<String>vertical(20))) {
-            Drawing.record(Node.row(4,view,Node.text(TITLE)),S,162);
-            Drawing.record(Node.row(4,Card.<String>builder().content(view).build(),Node.text(TITLE)),S,162);
+            assertTrue(Drawing.record(Node.row(4,view,Node.text(DataPartsTest.X)),S,162)
+                    .commands().stream().anyMatch(c -> c instanceof DrawCommand.Line line
+                            && "X".equals(line.runs().getFirst().text())));
+            assertTrue(Drawing.record(Node.row(4,Card.<String>builder().content(view).build(),Node.text(DataPartsTest.X)),S,162)
+                    .commands().stream().anyMatch(c -> c instanceof DrawCommand.Line line
+                            && "X".equals(line.runs().getFirst().text())));
         }
     }
 
