@@ -22,7 +22,7 @@ class PackListenerPaperProbe {
     @CsvSource({"true,true","true,false","false,true","false,false"})
     void paperDispatchesOtherTrafficIntact(boolean neighborFirst, boolean addLast) throws Exception {
         var listener = Class.forName("io.papermc.paper.network.ChannelInitializeListener");
-        var holder = Class.forName(listener.getName()+"Holder");
+        var holder = Class.forName("io.papermc.paper.network.ChannelInitializeListenerHolder");
         var key = Key.key("neighbor:requests");
         var received = new ByteArrayOutputStream();
         var neighbor = mock(listener, invocation -> {
