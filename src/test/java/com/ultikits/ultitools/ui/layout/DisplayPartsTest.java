@@ -73,4 +73,39 @@ class DisplayPartsTest {
         Drawing.record(Separator.horizontal(longText),S.withSize(48,162),162);
         assertEquals(List.of("reset"), Drawing.record(ALERT.render(AlertPart.ACTION,c -> Node.text(TITLE)),S,162).actions());
     }
+
+    @Test void intrinsicDisplayRows() {
+        for (var view : List.of(ALERT,EMPTY,CARD,BADGE,Separator.<String>vertical(20))) {
+            Drawing.record(Node.row(4,view,Node.text(TITLE)),S,162);
+            Drawing.record(Node.row(4,Card.<String>builder().content(view).build(),Node.text(TITLE)),S,162);
+        }
+    }
+
+    @Test void horizontalRulesNeedAssignedRowWidth() {
+        for (var rule : List.of(SEP,Separator.<String>horizontal())) {
+            var error = assertThrows(IllegalArgumentException.class,
+                    () -> Drawing.record(Node.row(4,rule,Node.text(TITLE)),S,162));
+            assertTrue(error.getMessage().contains("Node.fill"),error::getMessage);
+            Drawing.record(Node.row(4,Node.fill(rule),Node.text(TITLE)),S,162);
+        }
+    }
+
+    @Test void decorativeRulesDoNotConsumePlainEntries() {
+        for (var rule : List.of(Separator.horizontal(),Separator.vertical(20)))
+            assertTrue(Drawing.record(rule.buildPlain(S),S,162).commands().isEmpty());
+    }
+
+    @Test void statusAndActionNamesStayOnOneLine() {
+        for (var name : List.of(Text.plain("a\nb"),Text.plain("  "))) {
+            var expected = S.plain(name).isBlank() ? "—" : S.plain(S.singleLine(name));
+            for (var view : List.of(Badge.<String>of(name),Alert.<String>builder(TITLE).action(name,"go").build(),
+                    EmptyState.<String>builder(TITLE).action(name,"go").build())) {
+                for (var node : List.of(view,view.buildPlain(S))) {
+                    var lines = Drawing.record(node,S,162).commands().stream().filter(DrawCommand.Line.class::isInstance)
+                            .map(DrawCommand.Line.class::cast).toList();
+                    assertEquals(expected,lines.getLast().runs().getFirst().text());
+                }
+            }
+        }
+    }
 }

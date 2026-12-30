@@ -22,10 +22,11 @@ public final class Badge {
         Objects.requireNonNull(label);
         Objects.requireNonNull(tone);
         return PartComponent.<A,BadgePart,ControlState>builder("Badge").arrangeable()
-                .plain(scope -> Node.text(label)).packed((scope,parts) -> {
-                    var state = ControlState.builder(label).tone(tone).build();
+                .plain(scope -> Node.text(DataLabels.singleName(scope,label))).packed((scope,parts) -> {
+                    var name = DataLabels.singleName(scope,label);
+                    var state = ControlState.builder(name).tone(tone).build();
                     var frame = new DisplayFrame<>(scope,parts,BadgePart.BODY,state);
-                    frame.add(BadgePart.LABEL,Style.builder(),Node.<A>text(label).overflow(Node.Overflow.ELLIPSIS));
+                    frame.add(BadgePart.LABEL,Style.builder(),Node.<A>text(name).overflow(Node.Overflow.ELLIPSIS));
                     var theme = scope.theme();
                     return frame.finish(Style.builder().padding(3).paddingLeft(6).paddingRight(6).radius(6)
                             .fill(theme.surface()).border(DisplayFrame.color(theme,tone)),Node.Alignment.CENTER);

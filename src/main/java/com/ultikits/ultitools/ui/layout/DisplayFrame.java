@@ -53,8 +53,9 @@ final class DisplayFrame<A,P extends Enum<P> & Part<ControlState>> {
         var theme = scope.theme();
         var style = Style.builder().padding(4).radius(3).border(value == null ? theme.border() : theme.accent())
                 .textColor(value == null ? theme.muted() : theme.text()).build();
-        var face = parts.part(part,state,value != null,style,Node.<A>text(label).overflow(Node.Overflow.ELLIPSIS));
-        nodes.put(part,parts.target(label,value,face));
+        var name = DataLabels.singleName(scope,label);
+        var face = parts.part(part,state,value != null,style,Node.<A>text(name).overflow(Node.Overflow.ELLIPSIS));
+        nodes.put(part,parts.target(name,value,face));
     }
 
     Node<A> finish(Style.Builder style, Node.Alignment align) {
@@ -66,7 +67,7 @@ final class DisplayFrame<A,P extends Enum<P> & Part<ControlState>> {
         Node<A> icon = nodes.get(leading);
         if (icon == null) return finish(style,Node.column(4,lines));
         lines.remove(icon);
-        return finish(style,Node.row(5,icon,Node.fill(Node.column(4,lines))));
+        return finish(style,Node.row(5,icon,DataLabels.share(scope,Node.column(4,lines))));
     }
 
     Node<A> centered(Style.Builder style) {

@@ -6,6 +6,8 @@ import java.util.Objects;
 import org.jetbrains.annotations.ApiStatus;
 
 /** A rule with an optional centered label. Vertical rules take an explicit height in pixels.
+ * In a row, wrap a horizontal rule in {@code Node.fill(rule)} to assign its width.
+ * Plain output keeps only the optional label.
  * Example: {@code var rule = Separator.<String>horizontal(Text.plain("Today"));}
  * @since 7.15.0 */
 @ApiStatus.Experimental
@@ -39,9 +41,12 @@ public final class Separator {
 
     private static <A> PartComponent<A,SeparatorPart,ControlState> create(int height, Text label) {
         return PartComponent.<A,SeparatorPart,ControlState>builder("Separator").arrangeable()
-                .plain(scope -> Node.text(label == null ? Text.plain(height == 0 ? "---" : "|") : label))
+                .plain(scope -> label == null ? Node.space(0,0) : Node.text(label))
                 .packed((scope,parts) -> {
                     boolean row = height == 0;
+                    if (row && scope.defaultWidth() == 0 && !parts.rearranges()) {
+                        throw new IllegalArgumentException("Wrap a horizontal Separator in Node.fill(rule) inside a row");
+                    }
                     var state = ControlState.builder(label == null ? Text.plain("") : label).value(height).build();
                     var nodes = new EnumMap<SeparatorPart,Node<A>>(SeparatorPart.class);
                     UiComponent<A> line = local -> rule(local,parts,state,row);
