@@ -254,14 +254,22 @@ class SimpleFormPanelTest {
         }
     }
 
-    @Test void prefilledMultilineUsesTheSamePanelAndCancelPolicyAsShortForms() {
+    @ParameterizedTest @ValueSource(booleans={true,false})
+    void standaloneLineLimitKeepsRows(boolean status) {
         var field = TextInput.builder("note", Text.plain("Note")).initial("Hello").maxLines(3).build();
-        var session = open(Form.builder(title).input(field).build());
+        var form = Form.builder(title).input(field);
+        if (status) form.status(Text.plain("Ready"));
+        var session = open(form.build());
         assertThat(packed).isTrue();
         assertThat(shown.escapeCloses()).isFalse();
         assertThat(shown.buttons()).extracting(DialogModel.Button::role).containsExactly(new ButtonRole.Submit());
         assertThat(shown.exit().role()).isEqualTo(new ButtonRole.Cancel());
         assertThat(((DialogModel.Text) shown.inputs().getFirst()).initial()).isEqualTo("Hello");
+        int rows = shown.body().getFirst().children().size();
+        submit("a\nb\nc\nd");
+        assertThat(packed).isTrue();
+        assertThat(body()).contains("Default").doesNotContain("Ready");
+        assertThat(shown.body().getFirst().children()).hasSize(rows);
         submit("Saved");
         assertThat(session.result().toCompletableFuture().getNow(null).value().get(field)).isEqualTo("Saved");
     }

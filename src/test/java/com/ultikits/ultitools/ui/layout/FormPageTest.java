@@ -39,7 +39,7 @@ class FormPageTest {
     }
 
     @Test void fourSingleLineFieldsUseTheScrollingCanvas() {
-        var multi = TextInput.builder("multi", title).maxLines(2).build();
+        var multi = TextInput.builder("multi", title).maxLength(1).maxLines(2).build();
         var bad = Form.builder(title).input(multi).build();
         assertEquals(79,draw(FormPage.of(bad,r -> r).appearance(Layout.Appearance.FULL).build()).height());
         var fields = Form.builder(title);
@@ -58,9 +58,9 @@ class FormPageTest {
         var longBox = TextInput.builder("post", title).maxLines(4).build();
         var fields = Form.builder(title).input(shortBox).input(longBox);
         var rows = controls(draw(FormPage.of(fields.build(), r -> r).build()));
-        assertEquals(List.of(28, 89), rows.stream().map(c -> c.rect().y()).toList());
+        assertEquals(List.of(46, 107), rows.stream().map(c -> c.rect().y()).toList());
         assertEquals(List.of(51, 69), rows.stream().map(c -> c.rect().height()).toList());
-        assertEquals(201,draw(FormPage.of(fields.input(note).build(), r -> r).build()).height());
+        assertEquals(219,draw(FormPage.of(fields.input(note).build(), r -> r).build()).height());
     }
 
     @Test void sixTallFieldsAndValidationFitButOrdinaryPagesStayShort() {

@@ -135,7 +135,7 @@ class FormPageInputsTest {
         var files = new java.util.HashMap<String,byte[]>();
         LayoutSprites.INSTANCE.write(files,new java.util.TreeMap<>());
         for (int lines : List.of(1,3,6)) for (int n=1;n<=13;n++) for (boolean text : List.of(false,true)) {
-            var form = Form.builder(name).input(TextInput.builder("start",name).maxLines(lines).build());
+            var form = Form.builder(name).input(TextInput.builder("start",name).maxLength(2).maxLines(lines).build());
             for (int i=0;i<n;i++) form.input(SliderInput.builder("qty"+i,name,1,10).build());
             if (text) form.input(TextInput.builder("end",name).build());
             var original = form.build();

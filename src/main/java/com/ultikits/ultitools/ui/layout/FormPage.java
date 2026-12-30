@@ -29,7 +29,8 @@ import org.jetbrains.annotations.Nullable;
  * The scrolling form canvas is 540 pixels (60 nine-pixel rows), allowing six 69-pixel fields,
  * six 10-pixel gaps and 66 pixels of heading and validation. Submit and subsequent buttons do not count toward height.
  * The header, title, introductory text and validation share the ordinary 162-pixel drawing area.
- * With rules, reserve the greater of 16 pixels and the wrapped status height, even without a status.
+ * With rules or a multiline input whose maximum length permits too many line feeds,
+ * reserve the greater of 16 pixels and the wrapped status height, even without a status.
  * Errors replace the status in that space. Longer errors end with an ellipsis.
  * Summary, custom header and body follow in that order. Allow two pixels between text entries.
  * Round the combined height including the title up to a multiple of nine (minimum 18), then add the field gap.
@@ -42,9 +43,10 @@ import org.jetbrains.annotations.Nullable;
  * the original form reopens with the submitted values and error.
  * With no introductory content or rules, the height limit allows twelve labeled single-line fields (33 pixels each),
  * or seventeen toggles, sliders or choices. Fields of 2-3 lines use 38 pixels and longer fields use 56.
+ * With a title and feedback alone, eleven single-line fields or sixteen toggles fit.
  * Hover Leave for shortened captions. Submit follows the fields. Both appearances share all controls.
- * A panel adds 30 pixels after the fields. At 174 pixels of scroll space, a form without a
- * header or validation scrolls when 56 + 43 per single-line field (61 or 79 for multiline) + 30 per slider, choice or
+ * A panel adds 38 pixels after the fields. At 174 pixels of scroll space, a form without
+ * heading content beyond the title scrolls when 56 (74 with feedback) + 43 per single-line field (61 or 79 for multiline) + 30 per slider, choice or
  * toggle exceeds 174. Examples include three text fields, four sliders or choices, four toggles,
  * or a toggle with one text field and two sliders.
  * Each additional button adds 22 pixels and may require scrolling even at 204 pixels.
@@ -410,7 +412,10 @@ public final class FormPage<A> implements UiComponent<A> {
 
     private Node<A> feedback(BuildScope scope) {
         var status = form.status() == null ? null : Node.<A>text(form.status()).color(scope.theme().warning());
-        if (!form.hasRules() && error == null) return status;
+        // Form.firstError also checks line feeds. A button redraw can replace a short initial value.
+        boolean canFail = form.hasRules() || form.inputs().stream().anyMatch(input ->
+                input instanceof TextInput text && text.maxLines() > 1 && text.maxLength() >= text.maxLines());
+        if (!canFail) return status;
         int line = FontSize.BODY.pixels();
         int height = status == null ? 0 : Drawing.record(status,scope,Integer.MAX_VALUE).height();
         int rows = Math.max(2, height / line);

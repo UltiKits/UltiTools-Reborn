@@ -1369,12 +1369,15 @@ use 519 pixels. Submit and additional buttons follow the fields and do not count
 With both packs active, the visible part of a field or slider keeps its background color
 when scrolling clips the top or bottom.
 
-As of 7.15.0, panel forms with validation rules reserve at least two eight-pixel lines
+As of 7.15.0, panel forms with rules or a multiline field whose `maxLength` is at least
+`maxLines` reserve at least two eight-pixel lines
 for feedback, or more if the status wraps further. An error replaces the status above
 the summary, custom header and body without moving the fields, Submit or extra buttons.
 Longer errors end with an ellipsis. Count this space even without a status.
 Allow two pixels between text entries. Round the heading up to a multiple of nine
-(minimum 18) without adding a separate error row. Forms without rules keep their height.
+(minimum 18) without adding a separate error row. With a title and this space alone,
+the heading takes 36 pixels. Eleven single-line fields or sixteen toggles fit under the
+540-pixel limit. Without either source of errors the heading needs no feedback space.
 Module authors and external plugin developers can use the same builders. Server operators
 need no configuration changes.
 
@@ -1424,7 +1427,8 @@ Existing forms and server settings need no changes.
 
 Submit sits inside the plate below the fields. Leave stays in the footer and
 Escape leaves without submitting. Without a
-header or rules, allow 56 pixels plus 43 per text field and 30 per slider, choice or toggle.
+header or introductory text, allow 56 pixels (74 with feedback) plus 43 per single-line field, 61 per two- or
+three-line field, 79 per taller field and 30 per slider, choice or toggle.
 Three text fields (185 pixels) or four toggles (176 pixels) scroll in a 174-pixel viewport.
 A single-line text field, slider, toggle and choice need 189 pixels. Scroll 15 pixels to see
 the whole Submit button at a logical screen height of 240. Validation reopens the dialog
