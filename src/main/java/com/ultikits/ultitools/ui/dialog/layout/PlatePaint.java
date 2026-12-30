@@ -39,6 +39,12 @@ final class PlatePaint {
         this.row = row;
     }
 
+    private int exclude;
+    void sides(int half) {
+        exclude = half;
+        paint();
+    }
+
     void paint() {
         if (style.shadow()) layer(style.shadowOffsetX(),style.shadowOffsetY(),0,style.shadowColor(),0);
         int border = Math.min(style.borderWidth(),height/2);
@@ -78,6 +84,11 @@ final class PlatePaint {
     }
 
     private void strip(int left, int right, int top, int bottom, int color) {
+        if (exclude > 0 && left < exclude && right > -exclude) {
+            if (left < -exclude) strip(left,-exclude,top,bottom,color);
+            if (right > exclude) strip(exclude,right,top,bottom,color);
+            return;
+        }
         // A tall form has only two body rows. Keep the last strip inside the
         // signed ascent range by overlapping the previous strip in the same run.
         for (int y=top; y<bottom;) {

@@ -655,7 +655,7 @@ class LayoutRasterTest {
         rectangle(pixels,106,6,108,20,EDGE);
         rectangle(pixels,107,7,106,18,INK);
         paintSubmit(pixels,page.actions().getFirst().label(),0);
-        if (plate) checkBorderlessSubmit(pixels,6,scope.theme().background());
+        if (plate) outline(pixels,1,new Rect(106,6,108,20),EDGE,0);
         else {
             outline(pixels,1,new Rect(106,6,108,20),EDGE,0);
             for (int y=7;y<25;y++) assertEquals(scope.theme().accent(),pixels.getRGB(120,y)&0xffffff);

@@ -72,16 +72,21 @@ public final class LayoutRenderer {
 
     public <A> Component control(Node<A> node, BuildScope scope, List<A> actions) {
         if (actions == null) return control(node, scope, null, 278, 20, false);
-        var face = control(Node.align(Node.Alignment.START, Node.Alignment.CENTER, node), scope, actions, 278, 15, true);
-        if (actionPlate == null) return face;
-        // The grid has 20px buttons with a 2px gap. Anchor each slice to its own label
-        // so a long list never exceeds the font's vertical range.
+        int before = actions.size();
+        var face = control(Node.align(Node.Alignment.START, Node.Alignment.CENTER, node), scope, actions, 276, 18, true);
         int remaining = --extraRows;
         var row = new LayoutRow(sprites,0,false);
-        int height = 42+22*remaining;
-        new PlatePaint(this,actionPlate,scope.theme(),height,20,37,28,row).paint();
+        if (actionPlate != null) {
+            int height = 47+22*remaining;
+            new PlatePaint(this,actionPlate,scope.theme(),height,20,22,28,row).paint();
+            new PlatePaint(this,actionPlate,scope.theme(),height,22,42,28,row).sides(139);
+            if (remaining == 0) new PlatePaint(this,actionPlate,scope.theme(),height,42,51,28,row).paint();
+        }
+        if (before == actions.size()) {
+            band(row,-139,139,-6,16,scope.theme().border());
+            band(row,-139,139,10,4,scope.theme().border());
+        }
         row.put(0,face,0);
-        new PlatePaint(this,actionPlate,scope.theme(),height,37,remaining == 0 ? 46 : 42,28,row).paint();
         return row.finish();
     }
 
@@ -115,9 +120,9 @@ public final class LayoutRenderer {
                                   boolean outside, java.util.function.Function<List<DrawCommand>,Component> compact) {
         var style = com.ultikits.ultitools.ui.layout.Style.builder().width(width).height(height);
         if (outside) style.fill(scope.theme().surface()).border(scope.theme().border());
-        var slot = Node.<A>stack(288,height,List.of(Node.at((288-width)/2,0,
+        var slot = Node.<A>stack(288,Math.max(height,20),List.of(Node.at((288-width)/2,height==18 ? 1 : 0,
                 Node.box(style.build(),node))));
-        var drawing = Drawing.record(slot,scope,height);
+        var drawing = Drawing.record(slot,scope,Math.max(height,20));
         if (compact != null) return compact.apply(drawing.commands());
         if (actions != null) {
             if (drawing.actions().size() > 1) throw new Failure("control", "Expected at most one action per form button");
@@ -340,49 +345,16 @@ public final class LayoutRenderer {
         int fill = layout.controlTheme().background();
         int edge = layout.controlTheme().border();
         extraRows = root.controls().size();
-        boolean standard = layout.contentFill() && extraRows == 0 && !styled(layout);
-        if (layout.contentFill() && !standard) {
+        if (layout.contentFill()) {
             var style = layout.parts().style(theme,LayoutPart.PLATE,layout.partState());
             int end = height+38;
-            int total = end+22*extraRows;
+            int total = end+5+22*extraRows;
             if (extraRows > 0) actionPlate = style;
-            new PlatePaint(this,style,theme,total,end-20,end-5,end-14,row).paint();
+            new PlatePaint(this,style,theme,total,end-20,end,end-14,row).sides(54);
+            if (extraRows == 0) new PlatePaint(this,style,theme,total,end,end+9,end-14,row).paint();
         }
-        if (standard) PlatePaint.submitSides(this,row,edge,fill);
-        Node<?> custom = root.face(scope.withSize(108,15),-1,FormPart.SUBMIT,-1,
-                Node.<A>text(root.form().submit()).overflow(Node.Overflow.ELLIPSIS));
-        submitFace(row,scope,custom,fill,standard);
-        submitBottom(row,layout,height,standard,theme);
-        if (custom == null)
-            centered(row,scope.resolve().apply(root.form().submit()),scope,FontSize.BODY,96,theme.surface(),-2);
+        row.put(0,leave(scope.resolve().apply(root.form().submit()),scope),0);
         return row.finish();
-    }
-
-    private void submitBottom(LayoutRow row, Layout<?> layout, int height, boolean standard, Theme theme) {
-        if (layout.contentFill() && !standard) {
-            int end = height+38;
-            var style = layout.parts().style(theme,LayoutPart.PLATE,layout.partState());
-            new PlatePaint(this,style,theme,end+22*extraRows,end-5,extraRows==0 ? end+4 : end,end-14,row).paint();
-        } else if (standard) {
-            band(row,-150,150,9,4,layout.controlTheme().background());
-            band(row,-150,150,13,1,layout.controlTheme().border());
-        }
-    }
-
-    private void submitFace(LayoutRow row, BuildScope scope, Node<?> custom, int fill, boolean standard) {
-        if (custom != null) {
-            band(row,-54,54,-6,16,fill);
-            // Rows -6 through 8 belong to the face. Padding begins at row 9.
-            Node<?> face = custom;
-            if (face instanceof Node.Label<?>)
-                face = Node.align(Node.Alignment.CENTER,Node.Alignment.CENTER,face);
-            row.put(0,face(face,scope,108,15,FormPart.SUBMIT),0);
-        } else {
-            var tile = sprites.tile("leave/0",0);
-            row.paint(-2*tile.width(),tile,TextColor.color(scope.theme().accent()));
-            // Only the standard plate hides just the bottom of the native rim.
-            if (standard) band(row,-53,53,8,1,0);
-        }
     }
 
     void band(LayoutRow row, int left, int right, int dy, int height, int color) {

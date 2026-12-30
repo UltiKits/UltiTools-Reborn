@@ -156,16 +156,9 @@ public final class ControlSkin {
     }
 
     public void face() {
-        for (int i=0; i<2; i++) {
-            int x = i*139-139;
-            mask(56+i,6,x,i == 0 ? LayoutPaint.pad(4,0) : 139,theme.background());
-            mask(58+i,6,x,139,theme.surface());
-            // The inset corner is over the native fill. Match the face's 150/255 tint over black.
-            int corner = (i == 0 ? -138 : 137) * 4;
-            var rim = TextColor.color(LayoutPaint.blend(0,pigment(theme.surface()),150,255));
-            row.paint(corner,LayoutSprites.INSTANCE.under(1,1,-5),rim);
-            row.paint(corner,LayoutSprites.INSTANCE.under(1,1,12),rim);
-        }
+        var r = new LayoutRenderer(LayoutFonts.INSTANCE,LayoutSprites.INSTANCE);
+        r.band(row,-138,138,-5,16,theme.surface());
+        r.band(row,-138,138,11,2,theme.surface());
     }
 
     public void toggle(boolean on) {
