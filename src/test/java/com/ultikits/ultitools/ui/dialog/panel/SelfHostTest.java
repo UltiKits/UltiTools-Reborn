@@ -106,6 +106,68 @@ class SelfHostTest {
         status(p,controls,SUCCESSFULLY_LOADED);
         assertThat(delivery.curves(p)).isFalse();
     }
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"off","false","on","true","OFF","TRUE"})
+    void quotedSwitchControlsListenerAndOffer(String value) throws Exception {
+        config.loadFromString("dialog-panel:\n  self-host: \""+value+"\"\n");
+        start(false);
+        boolean enabled = value.equalsIgnoreCase("true") || value.equalsIgnoreCase("on");
+        verify(delivery.routes.http,times(enabled ? 1 : 0)).listen();
+        sent(enter(),main,enabled ? SITE+PANEL : PanelSettings.RELEASE+PanelPack.FILE_NAME);
+        assertThat(warnings).isEmpty();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"0","[off]","{enabled: false}","typo"})
+    void invalidSwitchWarnsOnceAndUsesTheBooleanDefault(String yaml) throws Exception {
+        config.loadFromString("dialog-panel:\n  self-host: "+yaml);
+        start(false);
+        delivery.reload(config);
+        sent(enter(),main,SITE+PANEL);
+        assertThat(warnings).singleElement().asString().contains("dialog-panel.self-host","true");
+    }
+
+    @Test void scalarPanelSectionInstallsNoListener() throws Exception {
+        config.loadFromString("dialog-panel: off");
+        start(false);
+        verify(delivery.routes.http,never()).listen();
+        assertThat(warnings).singleElement().asString().contains("Invalid dialog-panel section");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"local","github","retry"})
+    void failedReloadRevokesLoadedPacks(String route) throws Exception {
+        config.set("dialog-panel.self-host",!route.equals("github"));
+        start(false);
+        var p = enter();
+        for (var id : List.of(main,controls)) {
+            if (route.equals("retry")) {
+                delivery.routes.http.requested.accept(id.equals(main) ? PANEL : EXTRA,p.getName());
+                status(p,id,FAILED_DOWNLOAD);
+            }
+            success(p,id);
+        }
+        assertThat(delivery.ready(p)).isTrue();
+        assertThat(delivery.curves(p)).isTrue();
+        status(p,controls,FAILED_RELOAD);
+        assertThat(delivery.curves(p)).isFalse();
+        status(p,main,FAILED_RELOAD);
+        assertThat(delivery.ready(p)).isFalse();
+    }
+
+    @Test void closeUnregistersTheListener() throws Exception {
+        config.set("dialog-panel.self-host",false);
+        start(false);
+        var unregister = mock(Runnable.class);
+        doReturn(unregister).when(delivery.routes.http).listen();
+        config.set("dialog-panel.self-host",true);
+        delivery.reload(config);
+        verify(delivery.routes.http).listen();
+        delivery.close();
+        delivery = null;
+        verify(unregister).run();
+    }
+
     @Test void routingTable() throws Exception {
         start(false);
         for (String host : List.of("::1","[::1]","127.0.0.1","example.org")) {
@@ -333,7 +395,7 @@ class SelfHostTest {
                             var ch = new io.netty.channel.embedded.EmbeddedChannel();
                             channels.add(ch);
                             delivery.routes.http.attach(ch);
-                            ch.writeInbound(io.netty.buffer.Unpooled.copiedBuffer("GET ",java.nio.charset.StandardCharsets.US_ASCII));
+                            ch.writeInbound(io.netty.buffer.Unpooled.copiedBuffer("GET "+PANEL+" ",java.nio.charset.StandardCharsets.US_ASCII));
                             if (cause.equals("timeout")) {
                                 ch.advanceTimeBy(5,java.util.concurrent.TimeUnit.SECONDS);
                                 ch.runScheduledPendingTasks();

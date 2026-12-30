@@ -40,7 +40,7 @@ final class PackRoutes {
         try {
             var base = PanelSettings.Pack.read(config,"",false,_ -> {},true);
             var overlay = PanelSettings.Pack.read(config,"",true,_ -> {},true);
-            if (owner != null && config.getBoolean("dialog-panel.self-host",true)
+            if (owner != null && PanelSettings.selfHost(config,once)
                     && !owner.getServer().getServerConfig().isProxyEnabled()
                     && ("".equals(base.url()) || (!"off".equals(base.mode()) && "".equals(overlay.url())))) {
                 if (remove == null) remove = http.listen();
@@ -134,7 +134,7 @@ final class PackRoutes {
         }
 
         boolean consume(Player p, UUID id, Status status) {
-            if (done) return status != Status.DISCARDED;
+            if (done) return status != Status.DISCARDED && status != Status.FAILED_RELOAD;
             if (status == Status.ACCEPTED) {
                 if (!accepted && !retry) watch(p);
                 accepted = true;

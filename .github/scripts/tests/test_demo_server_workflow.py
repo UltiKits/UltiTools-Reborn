@@ -51,6 +51,38 @@ class DemoServerWorkflowTests(unittest.TestCase):
         self.assertNotIn('continue-on-error', check)
         self.assertEqual(check.get('if'), "steps.changes.outputs.build == 'true'")
 
+    def test_pack_listener_requires_all_four_cases(self):
+        step, = [s for s in self.steps if s['name'] == 'Check dialog pack listener order']
+        self.assertNotIn('continue-on-error', step)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            props = root / 'target/classes/tested-paper.properties'
+            props.parent.mkdir(parents=True)
+            props.write_text('version=26.3.build.258-stable\n')
+            jar = root / '.cache/ultitools-testkit/paper/26.3/258/bundle/versions/26.3/paper-26.3.jar'
+            jar.parent.mkdir(parents=True)
+            jar.touch()
+            suite = 'com.ultikits.ultitools.ui.dialog.panel.PackListenerPaperProbe'
+            report = root / f'target/surefire-reports/TEST-{suite}.xml'
+            report.parent.mkdir()
+            mvn = root / 'mvn'
+            mvn.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > args\n'
+                           'if [ -f result ]; then mv result "$REPORT"; fi\n')
+            mvn.chmod(0o700)
+            env = dict(PATH=tmp+os.pathsep+os.defpath, RUNNER_TEMP=tmp, HOME=tmp, REPORT=str(report))
+            for tests, skipped in [(0, 0), (3, 0), (4, 1), (4, 0)]:
+                with self.subTest(tests=tests, skipped=skipped):
+                    report.unlink(missing_ok=True)
+                    if tests:
+                        (root / 'result').write_text(f'<testsuite name="{suite}" tests="{tests}" '
+                                                     f'failures="0" errors="0" skipped="{skipped}"/>')
+                    run = subprocess.run(['bash', '-e', '-c', step['run']], cwd=root, env=env, capture_output=True)
+                    self.assertEqual(run.returncode == 0, (tests, skipped) == (4, 0), run.stderr)
+                    args = (root / 'args').read_text().splitlines()
+                    self.assertIn('-Dtest=PackListenerPaperProbe', args)
+                    self.assertIn('-Dmaven.test.additionalClasspath=' + str(jar), args)
+                    self.assertIn('test', args)
+
     def test_documentation_changes_skip_demo_build_steps_without_suppressing_jobs(self):
         for name in ('demo-module', 'demo-server'):
             with self.subTest(job=name):
@@ -146,7 +178,7 @@ class DemoServerWorkflowTests(unittest.TestCase):
             'demo-server': ['Restore third-party Maven artifacts', 'Cache verified Paper distribution', reject,
                             install, before, 'Run the demo and external plugin server tests',
                             'Check the real-server test passed and print startup/shutdown milliseconds',
-                            'Check test kit server tests ran', after],
+                            'Check test kit server tests ran', 'Check dialog pack listener order', after],
         }.items():
             with self.subTest(job=job):
                 self.assertNotIn('continue-on-error', self.jobs[job])

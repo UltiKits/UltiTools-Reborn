@@ -1228,6 +1228,10 @@ in those cases. On a self-hosted `FAILED_DOWNLOAD` or `INVALID_URL`, it retries 
 with the same ID and digest. Declining never triggers a retry. Snapshots can self-host but skip GitHub.
 Each explicit URL overrides its own pack without automatic retries. For a game-only filter or proxy,
 set `dialog-panel.self-host: false` to restore 7.15.0 delivery, or supply reachable mirrors.
+The switch accepts `true`, `false`, `on` and `off` with or without quotes, ignoring case. Other values
+produce one warning and default to true. A non-section such as `dialog-panel: off` disables hosting.
+A client that reports `FAILED_RELOAD` after loading a pack loses that decoration just as in 7.15.0.
+A failed panel reload restores plain dialogs. A failed controls reload restores dark controls.
 
 After the client accepts, the server waits 200 ticks for a GET or a cache hit. This clock waits for
 other accepted packs to finish downloading. Only a missing request counts against the join address,
@@ -1242,6 +1246,12 @@ Cold downloads use about 2.1 MB per player. The server caps payloads at 10 Mbit/
 IPv4-mapped addresses share their IPv4 limit. Up to four complete requests can wait 250 ms for a slot.
 Requests still over the limit receive HTTP 503. Shared networks may hit that limit.
 Only two fixed paths are available, with 4 KiB of headers, four seconds to read and 90 seconds to write.
+The handler waits for `GET /<pack SHA-1>.zip ` including the space after the filename before reserving
+a slot or replying. On the first mismatch it passes every byte to the next handler, including other
+plugins' HTTP requests and WebSocket upgrades. An undecided prefix is passed on after four seconds.
+Plugins serving files on the game port should reply with `Connection: close` and close the connection.
+Otherwise the client can reuse it for a dialog pack and send the request to that plugin. If the download
+fails, releases retry on GitHub once. Snapshots have no GitHub fallback.
 
 As of 7.15.0, upgrading from 7.14.1 can add a resource pack prompt when players join
 the world. When preparing a `Layout` (including a `FormPage`) or showing a non-form dialog,

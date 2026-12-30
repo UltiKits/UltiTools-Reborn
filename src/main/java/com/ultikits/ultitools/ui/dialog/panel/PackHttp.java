@@ -21,6 +21,7 @@ final class PackHttp {
     private static final int TOTAL = 32, PER_IP = 4, BYTES_PER_SECOND = 1_250_000;
     private final Map<Channel, Object> active = new IdentityHashMap<>();
     private final Map<String, byte[]> files;
+    private final String[] prefixes;
     final BiConsumer<String,String> requested;
     private final LinkedHashSet<Channel> ready = new LinkedHashSet<>();
     private final Set<Channel> waiting = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -31,6 +32,7 @@ final class PackHttp {
 
     PackHttp(Map<String, byte[]> files, BiConsumer<String,String> requested) {
         this.files = files;
+        prefixes = files.keySet().stream().map(path -> "GET "+path+" ").toArray(String[]::new);
         this.requested = requested;
     }
 
@@ -109,6 +111,17 @@ final class PackHttp {
         return 0;
     }
 
+    // Peek through the space after the path. Even a query or a longer filename belongs downstream.
+    private int prefixLength(ByteBuf buf) {
+        for (String prefix : prefixes) {
+            int n = Math.min(prefix.length(),buf.readableBytes());
+            int i = 0;
+            while (i < n && buf.getByte(buf.readerIndex()+i) == prefix.charAt(i)) i++;
+            if (i == n) return prefix.length();
+        }
+        return 0;
+    }
+
     private final class Request extends ByteToMessageDecoder {
         private ScheduledFuture<?> timer;
         private int scanned, offset;
@@ -117,23 +130,24 @@ final class PackHttp {
 
         @Override protected void decode(ChannelHandlerContext ctx, ByteBuf buf, List<Object> out) {
             int n = buf.readableBytes(), start = buf.readerIndex();
-            if (!ctx.channel().isActive() || body != null) {
+            if (body != null || (admitted && !ctx.channel().isActive())) {
                 buf.skipBytes(n);
                 ctx.close();
                 return;
             }
-            for (int i = 0; i < Math.min(n,4); i++) {
-                if (buf.getByte(start+i) != "GET ".charAt(i)) {
+            if (!admitted) {
+                int length = prefixLength(buf);
+                if (length == 0 || !enabled || !ctx.channel().isActive()) {
                     ctx.pipeline().remove(this); // Netty forwards the entire unread prefix.
                     return;
                 }
+                if (timer == null) timer = ctx.executor().schedule(() -> {
+                    if (admitted) ctx.close();
+                    else ctx.pipeline().remove(this);
+                },4,TimeUnit.SECONDS);
+                if (n < length) return;
+                admitted = admit(ctx.channel());
             }
-            if (timer == null) timer = ctx.executor().schedule(() -> {
-                if (admitted) ctx.close();
-                else ctx.pipeline().remove(this);
-            },4,TimeUnit.SECONDS);
-            if (n < 4) return;
-            if (!admitted) admitted = admit(ctx.channel());
             if (n > 4096) { buf.skipBytes(n); ctx.close(); return; }
             for (int i = Math.max(3,scanned); i < n; i++) {
                 if (buf.getInt(start+i-3) != 0x0d0a0d0a) continue;

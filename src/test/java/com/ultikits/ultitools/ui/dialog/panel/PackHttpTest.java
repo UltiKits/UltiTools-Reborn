@@ -34,10 +34,10 @@ class PackHttpTest {
     @AfterEach void release() { channels.forEach(EmbeddedChannel::finishAndReleaseAll); }
 
     @Test void exactGameBytesSurviveEveryMismatchEvenWhenFull() {
-        for (int i=0;i<32;i++) send(channel(1+i/4),"GET ");
+        for (int i=0;i<32;i++) send(channel(1+i/4),GET);
         assertThat(channels).allMatch(Channel::isActive);
         var extra = channel(44);
-        send(extra,"GET ");
+        send(extra,GET);
         assertThat(extra.isOpen()).isFalse();
         for (byte[] bytes : List.of(new byte[]{-2},new byte[]{-2,1},new byte[]{16,0,1},"Gx".getBytes(),
                 "GEx".getBytes(),"GETx".getBytes())) {
@@ -61,7 +61,7 @@ class PackHttpTest {
         assertThat(channels.subList(0,32)).noneMatch(Channel::isOpen);
     }
     @Test void ipLimitAndAbsoluteReadDeadline() {
-        for (int i=0;i<5;i++) send(channel(1),"GET ");
+        for (int i=0;i<5;i++) send(channel(1),GET);
         assertThat(channels.getLast().isOpen()).isFalse();
         ByteBuf busy = channels.getLast().readOutbound();
         assertThat(busy.toString(US_ASCII)).startsWith("HTTP/1.1 503");
@@ -69,18 +69,96 @@ class PackHttpTest {
         var ch = channel(2);
         send(ch,"G");
         ch.advanceTimeBy(3,TimeUnit.SECONDS);
-        send(ch,"ET /a");
+        send(ch,"ET /a ");
         assertThat(ch.isOpen()).isTrue();
         ch.advanceTimeBy(2,TimeUnit.SECONDS);
         ch.runScheduledPendingTasks();
         assertThat(ch.isOpen()).isFalse();
         channels.getFirst().close();
         var next = channel(1);
-        send(next,"GET ");
+        send(next,GET);
         assertThat(next.isOpen()).isTrue();
     }
+    @Test void mismatchesImmediatelyReturnEveryByteEvenUnderContention() {
+        for (int i=0;i<32;i++) send(channel(1+i/4),GET);
+        var before = http.interruption;
+        for (String mismatch : List.of("GET /b","GET /a?","GET /ab","GET /a/")) {
+            var ch = channel(1);
+            for (char c : mismatch.toCharArray()) send(ch,String.valueOf(c));
+            assertThat(ch.pipeline().get("ultitools-packs")).isNull();
+            assertThat(ch.isOpen()).isTrue();
+            ByteBuf bytes = ch.readInbound();
+            assertThat(bytes.toString(US_ASCII)).isEqualTo(mismatch);
+            bytes.release();
+            assertThat(ch.outboundMessages()).isEmpty();
+        }
+        assertThat(http.interruption).isSameAs(before);
+    }
+
+    @Test void partialPrefixesNeverReserveSlotsOrCloseWithTheHost() {
+        for (int i=0;i<5;i++) send(channel(1),"GET /a");
+        var transfer = channel(1);
+        send(transfer,GET);
+        assertThat(transfer.isOpen()).isTrue();
+        http.close();
+        assertThat(transfer.isOpen()).isFalse();
+        for (var ch : channels.subList(0,5)) {
+            send(ch,"bc HTTP/1.1\r\n\r\n"+GET+"\r\n");
+            assertThat(ch.isActive()).isTrue();
+            ByteBuf buf = ch.readInbound();
+            assertThat(buf.toString(US_ASCII)).isEqualTo("GET /abc HTTP/1.1\r\n\r\n"+GET+"\r\n");
+            buf.release();
+            assertThat(ch.outboundMessages()).isEmpty();
+        }
+    }
+
+    @Test void eofReturnsAnUndecidedPrefix() {
+        var ch = channel(1);
+        send(ch,"GET /a");
+        ch.finish();
+        ByteBuf bytes = ch.readInbound();
+        assertThat(bytes).isNotNull();
+        assertThat(bytes.toString(US_ASCII)).isEqualTo("GET /a");
+        bytes.release();
+    }
+
+    @Test void unknownRequestsBypassHeaderAndPipelineLimits() {
+        for (String target : List.of("/a?query","/other.zip")) {
+            var ch = channel(1);
+            String request = "GET "+target+" HTTP/1.1\r\nHost: "+"x".repeat(4096)+"\r\n\r\n"+GET+"\r\n";
+            send(ch,request);
+            assertThat(ch.isActive()).isTrue();
+            ByteBuf buf = ch.readInbound();
+            assertThat(buf.toString(US_ASCII)).isEqualTo(request);
+            buf.release();
+            assertThat(ch.outboundMessages()).isEmpty();
+        }
+    }
+
+    @Test void attachFailureLeavesTheLoginPipelineIntact() {
+        var ch = channel(1);
+        http.attach(ch);
+        assertThat(http.broken).isTrue();
+        send(ch,"login");
+        ByteBuf buf = ch.readInbound();
+        assertThat(buf.toString(US_ASCII)).isEqualTo("login");
+        buf.release();
+        assertThat(ch.isActive()).isTrue();
+    }
+
+    @Test void packWritesReplaceTheVanillaTimeoutOnlyForDownloads() {
+        for (var request : List.of(GET,"GET /other HTTP/1.1\r\n")) {
+            var ch = channel(1);
+            var timeout = new ChannelInboundHandlerAdapter();
+            ch.pipeline().addLast("timeout",timeout);
+            send(ch,request+"\r\n");
+            assertThat(ch.isActive()).isTrue();
+            assertThat(ch.pipeline().get("timeout")).isSameAs(request.equals(GET) ? null : timeout);
+        }
+    }
+
     @Test void refuseAnythingButOneBodylessRequest() {
-        for (String request : List.of("GET /b HTTP/1.1\r\n\r\n","GET /a?q HTTP/1.1\r\n\r\n",
+        for (String request : List.of("GET /a HTTP/2\r\n\r\n",
                 GET+"Content-Length: 5\r\n\r\n",GET+"Transfer-Encoding: chunked\r\n\r\n",
                 GET+"\r\n"+GET+"\r\n",GET+"\r\nx",GET+" Host: x\r\n\r\n",
                 GET+"Host: "+"x".repeat(4096)+"\r\n\r\n")) {
@@ -173,11 +251,11 @@ class PackHttpTest {
         };
         channels.add(ch);
         http.attach(ch);
-        send(ch,"GET ");
+        send(ch,GET);
         assertThat(ch.isOpen()).isEqualTo(expected);
     }
     @Test void briefContentionCanClearBeforeRefusal() {
-        for (int i=0;i<4;i++) send(channel(1),"GET ");
+        for (int i=0;i<4;i++) send(channel(1),GET);
         var fifth=channel(1);
         send(fifth,GET+"\r\n");
         assertThat(fifth.isActive()).isTrue();
@@ -189,7 +267,7 @@ class PackHttpTest {
         reply.release();
     }
     @Test void boundedWaitEndsWithBusyAndShutdownReleasesTheQueue() {
-        for (int i=0;i<4;i++) send(channel(1),"GET ");
+        for (int i=0;i<4;i++) send(channel(1),GET);
         for (int i=0;i<5;i++) send(channel(1),GET+"\r\n");
         var refused=channels.getLast();
         assertThat(refused.isOpen()).isFalse();

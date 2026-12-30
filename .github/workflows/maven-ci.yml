@@ -518,6 +518,25 @@ jobs:
           --require-executed restart-module "$package.RestartModuleServerIT" \
           --require-executed player-holds "$package.PlayerHoldsServerIT"
 
+    - name: Check dialog pack listener order
+      if: steps.changes.outputs.build == 'true'
+      run: |
+        version=$(sed -n 's/^version=//p' target/classes/tested-paper.properties)
+        game=${version%%.build.*}
+        build=${version#*.build.}
+        paper="$HOME/.cache/ultitools-testkit/paper/$game/${build%%-*}/bundle/versions/$game/paper-$game.jar"
+        test -f "$paper"
+        suite=com.ultikits.ultitools.ui.dialog.panel.PackListenerPaperProbe
+        test ! -e "target/surefire-reports/TEST-$suite.xml"
+        mvn -e -B -ntp -Dmaven.repo.local="$RUNNER_TEMP/m2" test -Dtest=PackListenerPaperProbe -Dmaven.test.additionalClasspath="$paper"
+        python3 -I - "$suite" <<'PY'
+        import sys, xml.etree.ElementTree as ET
+        suite = sys.argv[1]
+        report = ET.parse(f"target/surefire-reports/TEST-{suite}.xml").getroot()
+        if report.get("name") != suite or [report.get(k) for k in ("tests", "skipped", "failures", "errors")] != ["4", "0", "0", "0"]:
+            sys.exit(f"Expected four successful listener cases, got {report.attrib}")
+        PY
+
     - name: Check installed JARs after demo verification
       if: steps.changes.outputs.build == 'true'
       run: bash .github/scripts/check-demo-jars.sh
