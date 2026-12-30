@@ -1309,7 +1309,7 @@ and external plugin developers keep using the same dialog API without code chang
 
 As of 7.15.0, the optional panel renderer assumes the default client font. A player font pack
 can shift controls or hide glyphs without notifying the server. Replacing the panel pack while
-a dialog is open can leave extra spacing until it reopens. Forms alone never enable offers.
+a dialog is open can leave extra spacing until it reopens. A standalone `Form` does not enable offers.
 
 With a compatible pack, a `Form` within the height and size limits can use the same controls as a `FormPage`.
 The icon, status, summary and body appear above the fields. An unthemed standalone
@@ -1375,7 +1375,7 @@ visual line is partly clipped. Without the controls pack, the panel keeps light 
 The framework presets the panel width, the 108-pixel Submit and Leave widths and
 three widths each for text fields and sliders. Widened sliders still use white value text
 even with the controls pack. This version does not recolor it.
-At GUI scale 1, a single arrow key press on a native slider can skip a half-step, as in 7.14.1.
+At GUI scale 1, a single arrow key press on a native slider with a step of 0.5 can skip a value, as in 7.14.1.
 In long runs of sliders, some captions also carry the preceding controls' borders.
 When a border would be out of reach, the packed caption repeats its value outside the
 visible scrolling area to keep the border stationary. The narrator may read this value
