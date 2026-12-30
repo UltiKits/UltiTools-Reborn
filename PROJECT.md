@@ -158,7 +158,7 @@ HTTP mirror reachable from the client. Serve only the two retained ZIPs unchange
 `dialog-panel`, leave `mode` and `controls` at `auto` and set `url` and `controls-url` to the
 respective direct links without credentials. Use a clean client with no other packs, open a
 non-form dialog, reconnect, accept the offers and check both pack IDs and load results.
-Restore both URLs to `""` to use the official downloads after publication.
+Restore both URLs to `""` and set `dialog-panel.self-host: false` to use the official GitHub downloads after publication.
 
 ## Scope Boundaries
 

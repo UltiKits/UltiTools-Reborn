@@ -47,7 +47,7 @@ As of `7.13.1`, `mvn -B clean verify` compares against `7.13.0` from Maven Centr
 As of `7.14.0`, `mvn -B clean verify` compares against `7.13.1` from Maven Central.
 As of `7.14.1`, `mvn -B clean verify` compares against `7.14.0` from Maven Central.
 As of `7.15.0`, `mvn -B clean verify` compares against `7.14.1` from Maven Central.
-As of `7.15.1-SNAPSHOT`, `mvn -B clean verify` compares against `7.15.0` from Maven Central.
+As of `7.15.1`, `mvn -B clean verify` compares against `7.15.0` from Maven Central.
 Default build tests and the registry generator reject later versions with comparison disabled or a
 baseline older than 7.0.0. Subsequent releases compare against the previous released baseline.
 
@@ -4334,6 +4334,7 @@ which put 7.10.0 (7100) above 8.0.0 (800). Levels of versions before 7.10.0 do n
 | 7.14.0 | `71400` |
 | 7.14.1 | `71401` |
 | 7.15.0 | `71500` |
+| 7.15.1 | `71501` |
 | 8.0.0 | `80000` |
 
 Module authors: keep the `api-version` of modules that support a release before 7.10.0. A module
