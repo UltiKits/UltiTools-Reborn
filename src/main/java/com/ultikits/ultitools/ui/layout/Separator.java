@@ -44,15 +44,7 @@ public final class Separator {
                     boolean row = height == 0;
                     var state = ControlState.builder(label == null ? Text.plain("") : label).value(height).build();
                     var nodes = new EnumMap<SeparatorPart,Node<A>>(SeparatorPart.class);
-                    UiComponent<A> line = local -> {
-                        if ((row ? local.width() : local.height()) < 1) {
-                            throw new IllegalArgumentException("Separator.LINE needs at least one pixel. Increase the rule length");
-                        }
-                        var base = Style.builder().fill(local.theme().border())
-                                .width(row ? local.width() : 1).height(row ? 1 : local.height()).build();
-                        var style = parts.graphic(local,SeparatorPart.LINE,state,base);
-                        return parts.resolvedPart(SeparatorPart.LINE,state,true,style,Node.space(0,0));
-                    };
+                    UiComponent<A> line = local -> rule(local,parts,state,row);
                     nodes.put(SeparatorPart.LINE,line);
                     if (label == null) {
                         parts.unavailable(SeparatorPart.LABEL,"pass a label to the separator factory");
@@ -69,5 +61,16 @@ public final class Separator {
                             : Node.box(Style.builder().height(height).build(),
                                     Node.column(4,Node.fill(line),text,Node.fill(line)).crossAxis(Node.Alignment.CENTER)));
                 }).build();
+    }
+
+    private static <A> Node<A> rule(BuildScope local, PartComponent<A,SeparatorPart,ControlState> parts,
+                                    ControlState state, boolean row) {
+        if ((row ? local.width() : local.height()) < 1) {
+            throw new IllegalArgumentException("Separator.LINE needs at least one pixel. Increase the rule length");
+        }
+        var base = Style.builder().fill(local.theme().border())
+                .width(row ? local.width() : 1).height(row ? 1 : local.height()).build();
+        var style = parts.graphic(local,SeparatorPart.LINE,state,base);
+        return parts.resolvedPart(SeparatorPart.LINE,state,true,style,Node.space(0,0));
     }
 }
