@@ -30,10 +30,11 @@ class SkinAtlasTest {
     @Test void mirroredCornersKeepTheFallbackCutAndReturnToTheSameCursor() {
         for (int y : new int[]{-9,17,161}) for (int r=1; r<=7; r++)
             for (int depth=0; depth<r; depth++) for (int clip=0; clip<4; clip++)
-                for (boolean bottom : new boolean[]{false,true}) checkLine(y,r,depth,clip,bottom);
+                for (boolean bottom : new boolean[]{false,true})
+                    assertEquals(0,replayLine(y,r,depth,clip,bottom));
     }
 
-    private static void checkLine(int y, int radius, int depth, int clip, boolean bottom) {
+    private static int replayLine(int y, int radius, int depth, int clip, boolean bottom) {
         var rim = new PlateRim();
         rim.line(y,-155-clip,155+clip,depth,radius,radius,bottom);
         var row = new LayoutRow(LayoutSprites.INSTANCE,0,false);
@@ -62,6 +63,6 @@ class SkinAtlasTest {
             }
         }
         assertEquals(2,corners);
-        assertEquals(0,x);
+        return x;
     }
 }

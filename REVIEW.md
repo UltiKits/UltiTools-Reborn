@@ -63,6 +63,7 @@ Evidence rules:
 
 ## Settled precedents
 
+- Rounded plate corners at GUI scales 5 and above can shift by a screen pixel in bitmap fallback. Smooth corners at scales 1–4 keep a four-pixel horizontal limit so the native focus outline stays covered → [Panel geometry](COMPATIBILITY.md#user-interfaces-and-messages-715).
 - Overlapping indivisible graphics in a custom stack → the dialog client draws a higher row first even if the author added it last. Start the foreground graphic on the same row or lower → [Node.Stack](src/main/java/com/ultikits/ultitools/ui/layout/Node.java).
 
 - A missing or damaged texture in a manually merged dialog pack can disable a whole group of graphics → replace the full asset tree as described in [User interfaces and messages](COMPATIBILITY.md#user-interfaces-and-messages-715).

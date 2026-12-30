@@ -1127,8 +1127,10 @@ The ordinary content area is 288 by 162 pixels. Form inputs can scroll beyond it
 on the first line and reserve 14 pixels, leaving 148 for the body and optional footer.
 Use `noTitle()` to reclaim those pixels. Style or replace `LayoutPart.TITLE` and
 `LayoutPart.LEAVE` on the builder or theme. The plate width is fixed by the framework.
-`LayoutPart.PLATE` accepts fill, border, borderWidth, radii of 0 to 7 pixels (to cover the focus outline) and shadow. Oversized
-components report their path and the required and available space. Colors use 0xRRGGBB.
+`LayoutPart.PLATE` accepts fill, border, borderWidth, radii of 0 to 7 pixels and shadow.
+At GUI scales 1 through 4 with the controls pack, radii 5 to 7 keep the requested
+vertical radius and use a horizontal radius of 4 pixels to cover the focus outline.
+Oversized components report their path and the required and available space. Colors use 0xRRGGBB.
 The default 7-pixel corners and 1-pixel border use the same tiles for a PLATE fill
 as for Theme.background. Custom geometry and shadows cost more. In a blank panel
 with a title, serialized body size rose from 2,000 to 106,827 bytes with shadow enabled.
@@ -1263,8 +1265,10 @@ preserves the styled part. A new node replaces the entire part, including its st
 The exit style overrides the shared button style. A replacement exit still has the
 theme's surface and border underneath it. Wrap a new label in `Node.align` to center it.
 The plate's fill and border continue down the scrolling sheet.
-The title band supports the plate's corner radii, shadow and border width. Packed
-titles, body text, button labels and tooltips suppress the client's default text shadow.
+The title band supports the plate's corner radii, shadow and border width.
+With the controls pack, rounded title bands use the same smooth edges as component
+pages at GUI scales 1 through 4. The default band stays square. Packed titles,
+body text, button labels and tooltips suppress the client's default text shadow.
 The default title is centered. Each native button keeps its tone stripe and right-aligned detail
 unless its content is replaced. Button state carries the original name, tone and
 zero-based position (−1 for the exit). Replacing the visual never changes the answer.
@@ -1404,6 +1408,9 @@ and native hit area. The hover highlight follows the straight edges of switch an
 rows and fades before their rounded corners. Text fields mask the native square corners.
 Panel corners extend at most four pixels horizontally to cover the Java 26.3 focus
 outline, including on custom plates. The default full-page cover remains square.
+At GUI scale 5 or higher, curves fall back to bitmaps. With the controls pack
+active, individual rows of a rounded corner on a custom plate or a form's
+button area can shift sideways by one screen pixel. The switch and its hit area stay in place.
 Both plugin types can use `Shape.spinner().size(24)` (8 to 162) and
 `Shape.shimmer().width(101).height(17)` (8 to 288 wide and 8 to 162 high).
 Without it, native fields retain their dark base, curves keep their original sprites or

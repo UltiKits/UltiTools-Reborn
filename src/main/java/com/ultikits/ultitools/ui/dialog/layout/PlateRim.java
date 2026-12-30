@@ -51,10 +51,10 @@ final class PlateRim {
         if (Math.abs(n)>=256) {
             int half = Integer.signum(n)*128;
             text.append((char)(0xec00+half)).append((char)(0xec00+half));
-            n -= 2*half;
         }
-        if (n/16 != 0) text.append((char)(0xec00+n/16*16));
-        if (n%16 != 0) text.append((char)(0xec00+n%16));
+        int remainder = n%256;
+        if (remainder/16 != 0) text.append((char)(0xec00+remainder/16*16));
+        if (remainder%16 != 0) text.append((char)(0xec00+remainder%16));
     }
 
     private void move(int dx) {

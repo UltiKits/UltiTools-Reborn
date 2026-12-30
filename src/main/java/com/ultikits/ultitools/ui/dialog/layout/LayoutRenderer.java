@@ -93,7 +93,8 @@ public final class LayoutRenderer {
     }
 
     /** The native title anchors the plate independently of the scroll position. */
-    public Component windowPlate(com.ultikits.ultitools.ui.layout.Style style, Theme theme) {
+    public Component windowPlate(com.ultikits.ultitools.ui.layout.Style style, Theme theme, boolean smooth) {
+        smoothPlate = smooth;
         var row = new LayoutRow(sprites,0,false);
         new PlatePaint(this,style,theme,18,-4,22,5,row).paint();
         return row.finish();
