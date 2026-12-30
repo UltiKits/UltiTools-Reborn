@@ -1038,6 +1038,25 @@ Custom component builders that call `arrange` must declare `.arrangeable()` to e
 `.layout(...)`. Use `target(title, action, child)` for a single action.
 Use `target(title, action, child, suffix, repeatLabel)` for a key suffix or repeated actions.
 Pass a repeat label for an automatic key prefix, or null to use only an explicitly set key.
+
+With the panel pack, checkboxes draw a rounded box and a check, radio options draw a
+ring and a dot, and tree and accordion chevrons point right when closed and down when open.
+Disabled marks use the muted theme color. A vertical bar marks tree selection.
+Every tree row reserves 12 pixels before the label, including leaves. At narrow widths
+the label may shorten earlier. Its full name remains available on hover.
+Radio, tree and accordion marks follow a changed parent text color. Otherwise they
+use the accent when enabled and the muted color when disabled. On `CheckboxPart.MARK`,
+`RadioPart.MARK`, `TreeListPart.SELECTION`, `TreeListPart.EXPANDER` and `AccordionPart.MARKER`,
+`textColor` controls only the check, dot, bar or arrow. Clearing it restores the state
+default (surface for a checked box). Set `border` independently for the outline.
+For a red dot and ring use `b.textColor(0xff0000).border(0xff0000)`. Use `fill` for the background.
+Symbols center inside the padding. Set `textAlign` to START or END to move them horizontally.
+Use `render` for a different symbol and `layout` to move the part.
+Dense grids such as 32 radio options in four columns can exceed 256 KiB and fall back to plain text.
+Default graphics reject `bold` and `fontSize`. Apply those to the label instead.
+The panel alone draws the marks in pixels. Plain views keep their localized choice
+states and the tree and accordion prefixes (`+` when closed, `-` when open).
+
 Data views are immutable. Use factories such as `Table.of` and `TreeList.Entry.of`.
 The methods `style`, `render`, `items`, `layout` and `plain` keep the concrete view type.
 A styled card can be passed directly to a list or menu. To arrange cells or weekday

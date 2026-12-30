@@ -389,7 +389,7 @@ class ControlsTest {
         assertEquals(List.of(0, 2), result.actions());
         assertEquals(0, hits.getFirst().rect().x());
         assertEquals(2 * ((SCOPE.width() - 12) / 3 + 6), hits.getLast().rect().x());
-        assertEquals(commands(result, DrawCommand.Box.class).getLast().rect(), hits.getLast().rect());
+        assertTrue(commands(result, DrawCommand.Box.class).stream().anyMatch(b -> b.rect().equals(hits.getLast().rect())));
         assertTrue(draw(Controls.radio(SHORT, 1, null).items((s, items) -> Node.grid(3, 6, items))).actions().isEmpty());
     }
 
@@ -476,10 +476,10 @@ class ControlsTest {
         var radio = Controls.radio(List.of(NAME), -1, i -> i);
         int width = (4 + SCOPE.plain(NAME).length()) * 6;
         assertAll(
-                () -> assertPair(check.style(CheckboxPart.MARK, (s, st) -> s.bold(true)), width),
+                () -> assertThrows(IllegalArgumentException.class, () -> draw(check.style(CheckboxPart.MARK, (s, st) -> s.bold(true)))),
                 () -> assertPair(check.style(CheckboxPart.LABEL, (s, st) -> s.bold(true)), width),
                 () -> assertPair(check.style(CheckboxPart.LABEL, (s, st) -> s.padding(2)), width + 4),
-                () -> assertPair(radio.style(RadioPart.MARK, (s, st) -> s.bold(true)), width + 6),
+                () -> assertThrows(IllegalArgumentException.class, () -> draw(radio.style(RadioPart.MARK, (s, st) -> s.fontSize(FontSize.SMALL)))),
                 () -> assertPair(radio.style(RadioPart.LABEL, (s, st) -> s.bold(true)), width + 6),
                 () -> assertPair(radio.style(RadioPart.MARK, (s, st) -> s.padding(2)), width + 10),
                 () -> assertPair(check.render(CheckboxPart.MARK, ctx -> Node.space(10, 8)), width - 14),
@@ -495,11 +495,11 @@ class ControlsTest {
     @Test void styledChoicesEllipsizeOnlyTheCaptionAndKeepItsHint() {
         var title = ITEMS.getLast();
         for (var control : List.of(Controls.checkbox(title, false, b -> 1)
-                        .style(CheckboxPart.MARK, (s, st) -> s.bold(true)),
+                        .style(CheckboxPart.MARK, (s, st) -> s.textColor(1)),
                 Controls.radio(List.of(title), -1, i -> i).style(RadioPart.LABEL, (s, st) -> s.padding(2)))) {
             var drawing = draw(control);
             var lines = commands(drawing, DrawCommand.Line.class);
-            assertEquals(2, lines.size());
+            assertEquals(1, lines.size());
             assertTrue(content(lines.getLast()).endsWith("…"));
             assertEquals(SCOPE.plain(title), SCOPE.plain(commands(drawing, DrawCommand.Hit.class).getFirst().hint()));
         }
@@ -542,7 +542,7 @@ class ControlsTest {
                     });
             var result = draw(radio);
             assertEquals(enabled ? List.of(0, 2) : List.of(), result.actions());
-            assertEquals(3, commands(result, DrawCommand.Box.class).stream().filter(b -> b.fill() == 42).count());
+            assertEquals(3, commands(result, DrawCommand.Box.class).stream().filter(b -> Integer.valueOf(42).equals(b.fill())).count());
         }
         var pages = Controls.pages(2, 3, i -> i);
         assertTrue(assertThrows(IllegalArgumentException.class, () -> draw(pages.layout(ctx -> null)))
