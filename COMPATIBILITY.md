@@ -988,7 +988,13 @@ With the pack loaded, a panel covers the native focus outline and retains Escape
 and a separate Leave button. Each page accepts one answer. For rapid repeats
 on a layout target or a form button below the inputs, keep its unique key and visible
 position unchanged and finish the action immediately. A click sent from an earlier
-page then runs the current page's action. For form buttons, reuse the same `Form`
+page then runs the current page's action. On panels without form inputs, a change
+in the number of rendered text rows preserves the target only if both panels have
+at most 13 rows (117 pixels including any alignment shift). If either has 14 or
+more rows, changing the row count can move the whole panel on a small screen.
+The 300 ms guard then applies even to a stationary accordion header. Changes to
+the alignment shift or visible target area also restore the guard. Layout targets
+on forms still require the same row count. For form buttons, reuse the same `Form`
 instance for that record. A new record needs a new form.
 If two clicks arrive in the same tick before a redraw, a layout accepts only the first.
 The next target is still unknown. Form buttons can queue up to 64 clicks against the
@@ -1005,7 +1011,7 @@ Labels wrap or truncate after at most 1,024 character clusters per line, even fo
 invisible text. Truncated labels keep the full text on hover.
 With merged panels or an active automatic offer after first use, UltiTools warms up
 cards, controls, icons and a native dialog once without showing it to a player.
-Server owners need no new setting. Above 160 KiB of component JSON the server warns
+Server owners need no new setting. For ordinary pages, above 160 KiB of component JSON the server warns
 once per owner. Above 256 KiB or if the drawing cannot be rendered safely, the
 session uses the plain page. An oversized component is still a layout error.
 
@@ -1048,7 +1054,11 @@ Buttons, cards and dropdown triggers take their content width in a row and fill
 their column. For example, `Node.row(4, yes, no)` leaves space after the buttons.
 Use `Node.fill` to share the remaining space. Setting `ButtonPart.BODY` width to
 zero still requests content width even in a column. Use `key` and `hint` to name
-action targets and provide hover text. Pages, steppers and quantity bars assign
+action targets and provide hover text. Ordinary `Controls.button` buttons and
+actions in `Alert` and `EmptyState` do not preserve rapid clicks by default.
+For repeats, set a unique `key` on the built component and change it when the
+record changes, even if the caption and action value stay the same.
+Pages, steppers and quantity bars assign
 stable keys using the control type and displayed name. Explicit keys replace that
 prefix. Pages and steppers append the direction. Quantity bars append the value
 for numbered segments and the direction for compact controls.
@@ -1113,7 +1123,7 @@ Use `Layout.<String>builder(title)` and immutable node factories such as `Node.<
 and `Node.target(name, action, child)`. Only grids take a column count.
 `Layout.contentWidth()` and `Layout.contentHeight()` return 288 and 162 pixels.
 Components receive their available width and height through `BuildScope`.
-The content area is 288 by 162 pixels. Both appearances put the left-aligned title
+The ordinary content area is 288 by 162 pixels. Form inputs can scroll beyond it. Both appearances put the left-aligned title
 on the first line and reserve 14 pixels, leaving 148 for the body and optional footer.
 Use `noTitle()` to reclaim those pixels. Style or replace `LayoutPart.TITLE` and
 `LayoutPart.LEAVE` on the builder or theme. The plate width is fixed by the framework.
@@ -1122,7 +1132,7 @@ components report their path and the required and available space. Colors use 0x
 The default 7-pixel corners and 1-pixel border use the same tiles for a PLATE fill
 as for Theme.background. Custom geometry and shadows cost more. In a blank panel
 with a title, serialized body size rose from 2,000 to 106,827 bytes with shadow enabled.
-The 256 KiB limit includes buttons, tooltips and fields. The error lists their costs.
+Ordinary pages allow 256 KiB of component JSON. Form roots allow 512 KiB including buttons, tooltips and fields.
 Drawn labels retain color and bold and show truncated lines on hover. Pages and forms
 use native presentation for italic, underlined or struck-through text to preserve its meaning.
 This version does not expose arbitrary opacity or replacement of the whole plate.
@@ -1274,7 +1284,7 @@ As of 7.15.0, the optional panel renderer assumes the default client font. A pla
 can shift controls or hide glyphs without notifying the server. Replacing the panel pack while
 a dialog is open can leave extra spacing until it reopens. Forms alone never enable offers.
 
-With a compatible pack, a short `Form` uses the same controls as a `FormPage`.
+With a compatible pack, a `Form` within the height and size limits can use the same controls as a `FormPage`.
 The icon, status, summary and body appear above the fields. An unthemed standalone
 form keeps the dark dialog palette, including any configured status color. Field keys,
 initial values, validation, cancel results and Escape behavior follow the original form.
@@ -1311,8 +1321,22 @@ plugin calling `Player.showDialog` directly. A late result may cover that dialog
 may dismiss it.
 
 As of 7.15.0, module authors and external plugin developers can opt into experimental
-`FormPage` for one column of text, toggles, sliders and single choices. The header and
-validation message share space with the inputs. The framework canvas fits three labeled single-line fields without introductory content or rules.
+`FormPage` for one column of text, toggles, sliders and single choices. The scrolling canvas allows
+540 pixels through the last field. The title, header, introduction and validation message
+share the first 162 pixels. Without introductory content or rules, twelve single-line fields
+or seventeen toggles fit. Six tall text boxes with a status, summary and validation line
+use 519 pixels. Submit and additional buttons follow the fields and do not count toward height.
+With both packs active, the visible part of a field or slider keeps its background color
+when scrolling clips the top or bottom.
+
+Both standalone `Form` and `FormPage` roots have a separate 512 KiB component JSON limit.
+It includes the drawing, buttons, tooltips, options and field values. With the default plate
+and short labels, twelve single-line fields with four `below` buttons use about 270 KiB.
+Ten choices with ten options each use about 347 KiB, seventeen with five each about 329 KiB
+and seventeen with ten each about 553 KiB. The last example falls back even at 528 pixels.
+Custom styles or longer values on redraw can also push a form over the limit.
+Size fallback logs the measured bytes and limit once per owner at the same level as height overflow.
+
 Both appearances accept multiline text at widths 106, 194 and 282. A limit of 2–3 lines
 uses a 38-pixel box and a higher limit uses 56 pixels. Existing text gets extra wrapping space and
 excess explicit line breaks prompt correction. Scroll manually if the fourth or sixth
@@ -1320,7 +1344,14 @@ visual line is partly clipped. Without the controls pack, the panel keeps light 
 The framework presets the panel width, the 108-pixel Submit and Leave widths and
 three widths each for text fields and sliders. Widened sliders still use white value text
 even with the controls pack. This version does not recolor it.
-On canvas overflow the framework warns once with the first overflowing field and available space. Without a
+In long runs of sliders, some captions also carry the preceding controls' borders.
+When a border would be out of reach, the packed caption repeats its value outside the
+visible scrolling area to keep the border stationary. The narrator may read this value
+twice. On 110-pixel tracks these rows use a 92-pixel value box instead of 56 to fit
+right-aligned numbers, including scientific notation. Their captions stay fixed while
+neighboring captions shift with the width of the value. The client still sends one number per slider. The native fallback uses ordinary labels.
+On canvas overflow the framework logs all exceeded height limits and measured heights once per owner
+(a warning for `FormPage`, `FINE` for `Form`). Without a
 compatible pack or when rendering exceeds the layout limits, the original form opens
 unless a fallback was supplied for first display or a button redraw. If a retry cannot be drawn, the original
 form retains the submitted values and validation error. Hover Leave for shortened labels.
@@ -1333,7 +1364,8 @@ again to type. Long text scrolls to the end and edits made after the click may b
 requires `allowDiscardOnNavigation()` because it loses unsaved edits. Without consent, the native
 fallback shows header actions and their hints as text and logs a warning once per owner. Both presentations include
 header text, status, summary and body. A `below` button with a null action keeps its disabled row
-on the panel and appears as text without the pack. Re-enabling it starts a fresh click sequence.
+on the panel and appears as text without the pack. Java 26.3 gives each disabled panel
+button one invisible Tab stop. The dialog protocol has no switch to skip it. Re-enabling it starts a fresh click sequence.
 Existing forms and server settings need no changes.
 
 Submit sits inside the plate below the fields. Leave stays in the footer and

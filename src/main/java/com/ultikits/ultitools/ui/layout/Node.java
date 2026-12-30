@@ -419,6 +419,8 @@ public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.
      * Nested targets take precedence, including a hover-only child which blocks clicks on its parent.
      * Truncated lines appear in order before the supplied hint, each on its own line.
      * A stable, nonempty key identifies the same target across redraws for rapid clicks.
+     * Keep the visible bounds and alignment shift unchanged. A row count change restores the 300 ms guard
+     * unless both panels have at most 13 rendered rows and neither contains form inputs.
      * Duplicate keys are allowed but cannot identify a unique target. Omit the key if unnecessary.
      * Omit this wrapper and use the muted theme color for a disabled item.
      * @since 7.15.0 */

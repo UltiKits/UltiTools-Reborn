@@ -12,6 +12,8 @@ import org.jetbrains.annotations.ApiStatus;
 /** One collapsible section or a group. The default permits one open section.
  * Keep expanded IDs in page state. Reduce toggle actions against that state on every click.
  * In layout, HEADER and wrapBody bind the trigger. CONTENT is separate and only present when open.
+ * A stationary header can repeat across a row count change on non-form panels of at most 13 rows each.
+ * If either panel has 14 or more rows, a row count change restores the 300 ms guard.
  * Selections and toggles ignore IDs that are no longer present.
  * <pre>{@code
  * var header = GroupItem.of("a", Text.plain("Details"), "a");

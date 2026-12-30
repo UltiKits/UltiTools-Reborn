@@ -6,7 +6,7 @@ layout(location=0) in vec2 texCoord0;
 layout(location=1) in vec4 vertexColor;
 // Requires the matching vertex shader. Replacing only that stage can break program linking.
 layout(location=2) in vec4 bounds;
-layout(location=3) in float handleTop;
+layout(location=3) in float bodyDistance;
 layout(location=4) flat in int band;
 layout(location=0) out vec4 fragColor;
 
@@ -21,10 +21,9 @@ void main() {
     slope = round(slope);
     vec2 mid = slope*0.5;
     vec2 halfSquared = bounds.zw - slope*bounds.xy + mid*mid;
-    float edge = fwidth(handleTop);
     if (sampleColor.a==0.0) discard;
     bool multiline = abs(halfSquared.y-81.0)<0.3;
-    if (handleTop>0.9999 && edge<0.0001 && (multiline || abs(halfSquared.y-100.0)<0.3)) {
+    if (bodyDistance>0.0 && (multiline || abs(halfSquared.y-100.0)<0.3)) {
         // The 200px native nine-slice tiles its interior at 198px.
         // The 178px and 266px tracks have separate one-pixel side tiles.
         if (!multiline && abs(halfSquared.x-0.25)<0.1 &&

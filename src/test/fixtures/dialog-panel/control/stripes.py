@@ -72,7 +72,7 @@ gl.glTexParameteri(3553, 10241, 9728)
 gl.glTexImage2D(3553, 0, 6408, 1, 1, 0, 6408, 5121, bytes([255]*4))
 
 
-def render(shader, width, height, scale, center, slider, origin):
+def render(shader, width, height, scale, center, slider, origin, top=91, border=1):
     gl.glUseProgram(shader)
     # Black input interiors, gray tracks and a bright thumb.
     shade = ct.c_float(0.45 if slider else 0)
@@ -87,19 +87,21 @@ def render(shader, width, height, scale, center, slider, origin):
         gl.glVertexAttribPointer(0, 3, 5126, 0, 0, points)
         gl.glDrawElements(4, 6, 5125, (ct.c_uint*6)(0,1,2,2,3,0))
 
-    columns = [(left,1), (left+width-1,1)]
-    columns.extend((left+1+i,min(198,width-2-i)) for i in range(0,width-2,198))
+    columns = [(left,border), (left+width-border,border)]
+    inner = width-2*border
+    step = 200-2*border
+    columns.extend((left+border+i,min(step,inner-i)) for i in range(0,inner,step))
     for x, w in columns:
         if height == 20:
-            tile(x, 91, w, 20)
+            tile(x, top, w, 20)
         else:
-            tile(x, 91, w, 1)
-            tile(x, 90+height, w, 1)
-            for y in range(92,90+height,18):
+            tile(x, top, w, 1)
+            tile(x, top+height-1, w, 1)
+            for y in range(top+1,top+height-1,18):
                 tile(x, y, w, 18)
     if slider:
         gl.glVertexAttrib4f(2, *([ct.c_float(1)]*4))
-        tile(left+width-8, 91, 8, 20)
+        tile(left+width-8, top, 8, 20)
     w, h = width*scale, height*scale
     result = ct.create_string_buffer(w*h*4)
     gl.glReadPixels(origin+center*scale-w//2, 360-h, w, h, 6408, 5121, result)

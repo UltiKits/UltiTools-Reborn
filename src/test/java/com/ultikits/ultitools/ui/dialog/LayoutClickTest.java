@@ -6,7 +6,11 @@ import com.ultikits.ultitools.text.internal.TextEngine;
 import com.ultikits.ultitools.ui.*;
 import com.ultikits.ultitools.ui.dialog.layout.LayoutHits;
 import com.ultikits.ultitools.ui.dialog.panel.PanelDelivery;
+import com.ultikits.ultitools.ui.layout.Accordion;
+import com.ultikits.ultitools.ui.layout.Alert;
 import com.ultikits.ultitools.ui.layout.Controls;
+import com.ultikits.ultitools.ui.layout.EmptyState;
+import com.ultikits.ultitools.ui.layout.GroupItem;
 import com.ultikits.ultitools.ui.layout.TestNodes;
 import com.ultikits.ultitools.ui.layout.Node;
 import com.ultikits.ultitools.ui.layout.FormPage;
@@ -63,6 +67,9 @@ class LayoutClickTest {
     @BeforeEach void setup() {
         var messages = mock(Messages.class);
         when(messages.render(any(Text.class),any(Audience.class))).thenReturn(Component.text("Read"));
+        // Keep the accordion markers on one line in their eight-pixel column.
+        for (String marker : List.of("+", "-"))
+            when(messages.render(eq(Text.plain(marker)), any(Audience.class))).thenReturn(Component.text(marker));
         when(viewer.getUniqueId()).thenReturn(UUID.randomUUID());
         when(viewer.locale()).thenReturn(Locale.US);
         when(viewer.getConnection()).thenReturn(connection);
@@ -319,6 +326,79 @@ class LayoutClickTest {
             now += 50_000_000;
         }
         assertThat(answers).containsExactly(1,2,3,4,5,6,7,8,9,10);
+    }
+
+    private Accordion<Integer> fold() {
+        return Accordion.of(List.of(
+                Accordion.Section.of(GroupItem.of("first", title, 1), Controls.button(title, 3).key("inside")),
+                Accordion.Section.of(GroupItem.of("second", title, 2), Node.text(title))));
+    }
+
+    @Test void tenClicksOnTheStationaryHeaderToggleTenTimesAcrossRowChanges() {
+        var accordion = fold();
+        var frame = show(session, accordion);
+        var token = frame.hits().tokens().get(0);
+        for (int i = 1; i <= 10; i++) {
+            now += 50_000_000;
+            backend.click(packet(token));
+            backend.click(packet(token)); // A second delivery cannot spend the same frame twice.
+            assertThat(answers).hasSize(i).containsOnly(1);
+            accordion = accordion.expanded(accordion.toggle("first"));
+            int rows = frame.hits().rows();
+            frame = show(session, accordion);
+            assertThat(frame.hits().rows()).isNotEqualTo(rows).isLessThanOrEqualTo(13);
+        }
+    }
+
+    @Test void expandingOverTheSecondHeaderGuardsTheNewButtonAndRetiresTheOldToken() {
+        var closed = show(session, fold());
+        var old = closed.hits().tokens().get(1);
+        backend.click(packet(closed.hits().tokens().get(0)));
+        var open = show(session, fold().expanded(Set.of("first")));
+        var before = closed.hits().positions().get("second").getFirst();
+        var after = open.hits().positions().get("inside").getFirst();
+        assertThat(before.y() + before.height() / 2).isBetween(after.y(), after.y() + after.height() - 1);
+        assertThat(before.x() + before.width() / 2).isBetween(after.x(), after.x() + after.width() - 1);
+        var button = open.hits().tokens().get(open.drawing().actions().indexOf(3));
+        now = 299_999_999;
+        backend.click(packet(button));
+        now++;
+        backend.click(packet(old));
+        assertThat(answers).containsExactly(1);
+        backend.click(packet(button));
+        assertThat(answers).containsExactly(1, 3);
+    }
+
+    @Test void tallPageStillGuardsTheSameLocalTargetForThreeHundredMilliseconds() {
+        var target = Node.target(title, 1, Node.<Integer>space(32,12)).key("top");
+        var first = show(session, target);
+        var next = show(session, Node.column(0, target, Node.space(1, 100)));
+        assertThat(next.hits().rows()).isGreaterThanOrEqualTo(14);
+        assertThat(next.hits().positions()).isEqualTo(first.hits().positions());
+        now = 299_999_999;
+        backend.click(packet(next.hits().tokens().get(0)));
+        now++;
+        backend.click(packet(first.hits().tokens().get(0)));
+        assertThat(answers).isEmpty();
+        backend.click(packet(next.hits().tokens().get(0)));
+        assertThat(answers).containsExactly(1);
+    }
+
+    @Test void actionButtonsRequireAnExplicitRecordKeyToRepeat() {
+        for (var button : List.of(Controls.button(title, 1),
+                Alert.<Integer>builder(title).action(title, 1).build(),
+                EmptyState.<Integer>builder(title).action(title, 1).build())) {
+            var plain = show(session, button).hits();
+            assertThat(show(session, button).hits().stable()).isEmpty();
+            assertThat(plain.positions()).isEmpty();
+            var keyed = show(session, button.key("item-a")).hits();
+            var same = show(session, button.key("item-a")).hits();
+            assertThat(same.stable()).containsExactly(0);
+            assertThat(same.tokens()).isEqualTo(keyed.tokens());
+            var other = show(session, button.key("item-b")).hits();
+            assertThat(other.stable()).isEmpty();
+            assertThat(other.actions()).doesNotContainKey(keyed.tokens().get(0));
+        }
     }
 
     @Test void stepperRepeatsTheCurrentIncrementUntilItIsDisabled() {
@@ -623,17 +703,39 @@ class LayoutClickTest {
         return logger;
     }
 
+    private Form dozenFields() {
+        var fields = Form.builder(title);
+        for (int i=0;i<12;i++) fields.input(TextInput.builder("f"+i,title).build());
+        return fields.build();
+    }
+
+    @Test void fullHeightFormAllowsFourExtraButtons() {
+        packedLogger();
+        var page = FormPage.of(dozenFields(),r -> 1);
+        for (int i=0;i<4;i++) page.below("b"+i,Controls.button(title,i+2));
+        var frame = backend.prepare(session,page.build(),UiPage.Labels.DEFAULT);
+        assertThat(frame.drawing()).isNotNull();
+        assertThat(frame.model().inputs()).hasSize(12);
+    }
+
+    @Test void bothHeightLimitsAppearInOneWarning() {
+        var logger = packedLogger();
+        var page = FormPage.of(dozenFields(),r -> 1).header(Node.text(title),149).build();
+        assertThat(backend.prepare(session,page,UiPage.Labels.DEFAULT).drawing()).isNull();
+        verify(logger).warning(matches(".*687 pixels.*limit 540.*171 pixels.*limit 162.*"));
+    }
+
     @Test void frameworkCapacityWarnsOnceAndKeepsNativeInputs() {
         var logger = packedLogger();
         var fields = Form.builder(title);
-        for (int i=0;i<4;i++) fields.input(TextInput.builder("f"+i,title).build());
+        for (int i=0;i<13;i++) fields.input(TextInput.builder("f"+i,title).build());
         var layout = FormPage.of(fields.build(),r -> 1).build();
         for (int i=0;i<2;i++) {
             var frame = backend.prepare(session,layout,UiPage.Labels.DEFAULT);
             assertThat(frame.drawing()).isNull();
-            assertThat(frame.model().inputs()).hasSize(4);
+            assertThat(frame.model().inputs()).hasSize(13);
         }
-        verify(logger).warning(matches(".*framework.*row 4.*33.*remaining 5.*"));
+        verify(logger).warning(matches(".*577 pixels.*limit 540.*"));
     }
 
     @Test void decoratedContentKeepsFormattingByUsingNativeText() {

@@ -62,13 +62,42 @@ class LayoutHitsTest {
             }
             assertThat(LayoutHits.of(first,2,changed).actions().keySet()).doesNotContainAnyElementsOf(changed.actions().keySet());
         }
-        var taller = LayoutHits.of(first,3,prev);
-        assertThat(taller.stable()).isEmpty();
-        assertThat(taller.actions()).doesNotContainKey(prev.tokens().get(0));
         var clipped = new Drawing<>(List.of(first.commands().getFirst(),hit(1,2,1,1,null,null)),List.of(1), 18);
         var covered = LayoutHits.of(clipped,2,prev);
         assertThat(covered.stable()).isEmpty();
         assertThat(covered.actions()).doesNotContainKey(prev.tokens().get(0));
+    }
+
+    @Test void onlyShortPanelsCanChangeRowCountWithoutMovingTheOrigin() {
+        var top = hit(1,2,12,12,0,"plus");
+        var panel = new Drawing<>(List.of(top), List.of("a"), 18);
+        var first = LayoutHits.of(panel,2,null);
+        var shortPage = LayoutHits.of(panel,13,first);
+        assertThat(shortPage.tokens()).isEqualTo(first.tokens());
+        assertThat(LayoutHits.of(panel,2,shortPage).stable()).containsExactly(0);
+        var tall = LayoutHits.of(panel,14,shortPage);
+        assertThat(tall.stable()).isEmpty();
+        assertThat(tall.actions()).doesNotContainKey(shortPage.tokens().get(0));
+        assertThat(LayoutHits.of(panel,13,tall).stable()).isEmpty();
+        assertThat(LayoutHits.of(panel,14,tall).stable()).containsExactly(0);
+
+        var shifted = new Drawing<>(List.of(top,hit(20,0,4,2,1,"short")), List.of("a","b"), 18);
+        var moved = LayoutHits.of(shifted,3,first);
+        assertThat(moved.shift()).isNotEqualTo(first.shift());
+        assertThat(moved.stable()).isEmpty();
+    }
+
+    @Test void formsStillRequireEqualRowCountsInBothDirections() {
+        var top = hit(1,2,12,12,0,"plus");
+        var panel = new Drawing<>(List.of(top), List.of("a"), 18);
+        var input = com.ultikits.ultitools.ui.TextInput.builder("note", Text.plain("Note")).build();
+        var form = new Drawing<>(List.of(top,new DrawCommand.NativeControl(input,new Rect(0,18,100,20))), List.of("a"), 45);
+        var first = LayoutHits.of(panel,2,null);
+        var fields = LayoutHits.of(form,5,first);
+        assertThat(fields.stable()).isEmpty();
+        assertThat(LayoutHits.of(form,6,fields).stable()).isEmpty();
+        assertThat(LayoutHits.of(panel,2,fields).stable()).isEmpty();
+        assertThat(LayoutHits.of(form,5,fields).stable()).containsExactly(0);
     }
 
     @Test void tokenFollowsTheKeyToItsNewActionIndex() {

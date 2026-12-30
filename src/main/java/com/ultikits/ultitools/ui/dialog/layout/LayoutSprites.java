@@ -70,7 +70,7 @@ public final class LayoutSprites {
         }
         images.put("paint.png",asset("paint.png"));
         sheets.put("paint",new Sheet("paint.png",7,7,6,8,strokes));
-        images.put("under.png",asset("under.png"));
+        for (String name : List.of("under.png","narrow.png","wide.png")) images.put(name,asset(name));
         for (int i=0; i<6; i++) rectangle("full/"+i, 160, 180, 8, 9, 180, 20-180*i, 1);
         for (int i=1; i<=18; i++) {
             String id = "plate/"+i;
@@ -326,23 +326,35 @@ public final class LayoutSprites {
     }
 
     private void writeUnder(Map<String,byte[]> files, Map<String,String> lang) {
-        var grid = new ArrayList<String>();
-        for (int i=0; i<225; i+=15) {
+        var shortStrokes = new ArrayList<String>();
+        var narrow = new ArrayList<String>();
+        var wide = new ArrayList<String>();
+        for (int offset=0; offset<9; offset++) {
             var line = new StringBuilder();
-            for (int k=i; k<i+15; k++) {
+            for (int k=offset*25; k<(offset+1)*25; k++) {
                 String glyph = Character.toString(0xe000+k);
                 lang.put(PREFIX+"u."+k,glyph);
-                if (k%25==24) lang.put(PREFIX+"strip."+(k/25),(glyph+"\uf800").repeat(3)+glyph);
+                if (k%25==24) lang.put(PREFIX+"strip."+offset,(glyph+"\uf800").repeat(3)+glyph);
                 line.append(glyph);
             }
-            grid.add(line.toString());
+            shortStrokes.add(line.substring(0,20));
+            narrow.add(line.substring(20,23));
+            wide.add(line.substring(23));
         }
-        for (int band=-1; band<18; band++) {
+        for (int band=-1; band<=com.ultikits.ultitools.ui.layout.FormPage.CANVAS_HEIGHT/9; band++) {
             if (band==0) continue;
-            font(files,"u"+band,List.of(new TreeMap<>(Map.of("type","bitmap","file","ultitools:"+BASE+"under.png",
-                    "height",24,"ascent",7-9*band,"chars",grid)),
-                    new TreeMap<>(Map.of("type","space","advances",Map.of("\uf800",-1)))));
+            var providers = new ArrayList<Object>();
+            if (band<18) providers.add(strokes("under",16,band,shortStrokes));
+            providers.add(strokes("narrow",24,band,narrow));
+            providers.add(strokes("wide",24,band,wide));
+            providers.add(new TreeMap<>(Map.of("type","space","advances",Map.of("\uf800",-1))));
+            font(files,"u"+band,providers);
         }
+    }
+
+    private static Map<String,Object> strokes(String sheet,int height,int band,List<String> grid) {
+        return new TreeMap<>(Map.of("type","bitmap","file","ultitools:"+BASE+sheet+".png",
+                "height",height,"ascent",7-9*band,"chars",grid));
     }
 
     private void writeFont(Map<String,byte[]> files, Map<String,Integer> backs, int n) {

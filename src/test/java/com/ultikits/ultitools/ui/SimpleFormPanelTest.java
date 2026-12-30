@@ -95,6 +95,99 @@ class SimpleFormPanelTest {
 
     private String body() { return GsonComponentSerializer.gson().serialize(shown.body().getFirst()); }
 
+    @Test void tallFormKeepsItsPanelAndDraftOnRetry() {
+        var field = TextInput.builder("name",title).maxLines(2).build();
+        var form = Form.builder(title).status(Text.plain("Ready")).summary(Text.plain("Order"))
+                .input(field).check(field,s -> s.equals("ok"),Text.plain("Try again"));
+        form.input(gift).input(ChoiceInput.of("size",title,List.of(ChoiceOption.of(1,title),ChoiceOption.of(2,title))))
+                .input(SliderInput.builder("qty",title,1,10).build())
+                .input(ToggleInput.of("wrap",title,true)).input(ToggleInput.of("card",title,false));
+        var session = open(form.build());
+        assertThat(packed).isTrue();
+        assertThat(body()).contains("Ready","Order");
+        var response = mock(DialogResponseView.class);
+        when(response.getText("i0")).thenReturn("Ada");
+        for (int i : List.of(1,4,5)) when(response.getText("i"+i)).thenReturn("false");
+        when(response.getText("i2")).thenReturn("1");
+        when(response.getFloat("i3")).thenReturn(8f);
+        ticket.accept(shown.buttons().getFirst().role(),response,viewer);
+        fixture.advanceTicks(3);
+        assertThat(session.isOpen()).isTrue();
+        assertThat(packed).isTrue();
+        assertThat(body()).contains("Try again","Order");
+        assertThat(((DialogModel.Text)shown.inputs().getFirst()).initial()).isEqualTo("Ada");
+    }
+
+    @Test void scrollingPanelFitsSixMaximumHeightTextBoxes() {
+        var builder = Form.builder(title).status(title).summary(title);
+        for (int i=0;i<6;i++) {
+            var field = TextInput.builder("t"+i,title).maxLines(6).build();
+            builder.input(field);
+            if (i==0) builder.required(field,title);
+        }
+        open(builder.build());
+        assertThat(packed).isTrue();
+        assertThat(shown.inputs()).hasSize(6);
+    }
+
+    private Form choices(int count, int options) {
+        var builder = Form.builder(title);
+        var items = java.util.stream.IntStream.range(0,options)
+                .mapToObj(i -> ChoiceOption.of(i,Text.plain("Option "+i))).toList();
+        for (int i=0;i<count;i++) builder.input(ChoiceInput.of("f"+i,title,items));
+        return builder.build();
+    }
+
+    @ParameterizedTest @ValueSource(ints={10,17})
+    void longChoiceListsFitFormBudget(int count) {
+        open(choices(count,count==10 ? 10 : 5));
+        assertThat(packed).isTrue();
+        assertThat(shown.inputs()).hasSize(count);
+    }
+
+    @Test void sizeFallbackReportsOnlyCountsOncePerOwner() {
+        open(choices(17,10));
+        assertThat(packed).isFalse();
+        assertThat(shown.inputs()).hasSize(17);
+        open(choices(17,11));
+        verify(logger).fine(matches(".*size [0-9]{6} bytes, limit 524288 bytes.*"));
+        verify(logger,never()).fine(contains("Option"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(floats={-10.5f,-9,9,10,-1.14411314E-10f})
+    void longSliderRunReturnsTheNumericResponseOnce(float value) {
+        var builder = Form.builder(title);
+        var changed = Math.abs(value)<1
+                ? SliderInput.builder("qty1",title,value,0).step(-value).initial(0).build()
+                : SliderInput.builder("qty1",title,-100,100).step(.5).initial(0).build();
+        var response = mock(DialogResponseView.class);
+        for (int i=0;i<5;i++) {
+            builder.input(i==1 ? changed : SliderInput.builder("qty"+i,title,0,100).build());
+            when(response.getFloat("i"+i)).thenReturn(i==1 ? value : 5f);
+        }
+        var session = open(builder.build());
+        assertThat(packed).isTrue();
+        assertThat(((DialogModel.Range)shown.inputs().get(1)).labelFormat()).startsWith("%2$s%1$s%2$s");
+        ticket.accept(shown.buttons().getFirst().role(),response,viewer);
+        fixture.advanceTicks(3);
+        assertThat(session.result().toCompletableFuture().getNow(null).value().get(changed)).isEqualTo((double)value);
+        verify(response).getFloat("i1");
+    }
+
+    @Test void longSliderRunWithoutPackUsesNativeRanges() {
+        when(delivery.ready(viewer)).thenReturn(false);
+        var builder = Form.builder(title);
+        for (int i=0;i<10;i++) builder.input(SliderInput.builder("s"+i,title,0,100).build());
+        open(builder.build());
+        assertThat(packed).isFalse();
+        for (var input : shown.inputs()) {
+            var range = (DialogModel.Range) input;
+            assertThat(range.labelFormat()).isEqualTo("%2$s%1$s");
+            assertThat(range.label()).isEqualTo(Component.text("Send"));
+        }
+    }
+
     @Test void prefilledMultilineUsesTheSamePanelAndCancelPolicyAsShortForms() {
         var field = TextInput.builder("note", Text.plain("Note")).initial("Hello").maxLines(3).build();
         var session = open(Form.builder(title).input(field).build());
@@ -215,7 +308,7 @@ class SimpleFormPanelTest {
 
     @Test void oversizedFormKeepsReadableNativeLabels() {
         var form = Form.builder(title).theme(Theme.LIGHT).status(title).summary(title).addBody(title).input(note).input(gift);
-        for (int i=0;i<3;i++) form.input(ToggleInput.of("more"+i,title,false));
+        for (int i=0;i<16;i++) form.input(ToggleInput.of("more"+i,title,false));
         open(form.build());
         assertThat(packed).isFalse();
         var nativePanel = new PanelPresenter(PanelTheme.read(Map.of(), ignored -> {}));
@@ -259,7 +352,7 @@ class SimpleFormPanelTest {
         verify(logger).warning(contains("LABEL"));
     }
 
-    @ParameterizedTest @ValueSource(strings={"title","submit","option","STRIKETHROUGH","UNDERLINED","ITALIC","no-pack","five","label","body","translation","wide"})
+    @ParameterizedTest @ValueSource(strings={"title","submit","option","STRIKETHROUGH","UNDERLINED","ITALIC","no-pack","tooTall","label","body","translation","wide"})
     void retainsOriginalNativeModel(String reason) {
         var wide = Text.plain("Send the parcel to the northern harbor ".repeat(3));
         var builder = Form.builder(reason.equals("title") ? wide : title).input(note).input(gift);
@@ -270,11 +363,11 @@ class SimpleFormPanelTest {
             case "STRIKETHROUGH","UNDERLINED","ITALIC" -> builder.addBody(Text.literal(
                     Component.text("price").append(Component.text("5g").decorate(TextDecoration.valueOf(reason)))));
             case "no-pack" -> when(delivery.ready(viewer)).thenReturn(false);
-            case "five" -> { for (int i=0;i<3;i++) builder.input(ToggleInput.of("more"+i,title,false)); }
+            case "tooTall" -> { for (int i=0;i<16;i++) builder.input(ToggleInput.of("more"+i,title,false)); }
             case "label" -> builder.input(ToggleInput.of("name",Text.plain("e\u0301"),false));
             case "translation" -> builder.input(ToggleInput.of("tr",Text.literal(Component.translatable("item.minecraft.apple")),false));
             case "wide" -> builder.input(ToggleInput.of("wide",Text.plain("Wide".repeat(60)),false));
-            case "body" -> builder.addBody(Text.plain("word ".repeat(180)));
+            case "body" -> builder.addBody(Text.plain("word ".repeat(400)));
             default -> throw new AssertionError();
         }
         var form = builder.build();
@@ -282,6 +375,7 @@ class SimpleFormPanelTest {
         assertThat(packed).isFalse();
         assertThat(shown).isEqualTo(new DialogMapper(messages).map(form,viewer,false));
         verify(delivery,never()).controls(any(),anyInt());
+        if (reason.equals("tooTall")) verify(logger).fine(contains("571 pixels"));
         if (!reason.equals("no-pack")) verify(logger).fine(contains("native"));
     }
 }

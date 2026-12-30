@@ -25,6 +25,7 @@ import org.jetbrains.annotations.ApiStatus;
  * The first page accepts answers immediately. For 300 ms after sending each subsequent page,
  * even after a waiting screen, the server ignores answers except for unique, unchanged
  * layout keys with the same visible bounds and page position after an immediate action.
+ * A row count change keeps that exception only on two non-form panels with at most 13 rendered rows each.
  * In that case a delayed click runs the current action. A layout accepts one click per frame.
  * Buttons below the inputs of the same {@link Form} can queue clicks for later frames.
  * An unfinished action discards queued repeats and resets the guard even for unchanged keys.

@@ -1,6 +1,9 @@
 package com.ultikits.ultitools.ui.dialog;
 
+import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Messages;
+import com.ultikits.ultitools.text.internal.FrameworkKeys;
+import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.text.internal.ModuleMessages;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.text.internal.Refusals;
@@ -99,6 +102,12 @@ public final class DialogBackend implements UiBackend {
             String type = failure.getCause().getClass().getName();
             report(owner, "theme/"+failure.part()+"/"+type,
                     "Using native form after "+failure.part()+" callback threw "+type);
+        } catch (FormPage.Overflow overflow) {
+            if (reported.add(new Warning(owner, "native/height")))
+                logger.fine(heightMessage(owner, overflow));
+        } catch (LayoutRenderer.FormSize size) {
+            if (reported.add(new Warning(owner, "native/size")))
+                logger.fine("Using native form for " + owner + " due to " + size.getMessage());
         } catch (IllegalArgumentException | LayoutRenderer.Failure unavailable) {
             nativeForm(owner, unavailable instanceof LayoutRenderer.Failure known ? known.kind() : "layout or text does not fit ("+unavailable.getClass().getSimpleName()+")");
         } catch (RuntimeException | LinkageError failure) {
@@ -106,6 +115,15 @@ public final class DialogBackend implements UiBackend {
             report(owner, failureSite("form", failure), "Using native form after preflight failed with "+type);
         }
         return null;
+    }
+
+    private static String heightMessage(String owner, FormPage.Overflow overflow) {
+        var key = overflow.oversizedHeaderHeight() == 0 ? FrameworkKeys.UI_FORM_HEIGHT : FrameworkKeys.UI_FORM_BOTH_HEIGHTS;
+        String message = FrameworkMessages.plain(key, Arg.string("owner",owner),
+                Arg.string("actual",Long.toString(overflow.actual())),Arg.string("limit",Integer.toString(overflow.limit())),
+                Arg.string("header",Integer.toString(overflow.oversizedHeaderHeight())),
+                Arg.string("header_limit",Integer.toString(Layout.contentHeight())));
+        return message.equals(key.toString()) ? "Using native form for "+owner+" due to "+overflow.getMessage() : message;
     }
 
     private void nativeForm(String owner, String reason) {
@@ -304,7 +322,11 @@ public final class DialogBackend implements UiBackend {
     }
 
     private void reportLayout(String owner, Throwable failure) {
-        report(owner, failureSite("layout", failure), "Using plain layout. " + failure);
+        if (failure instanceof FormPage.Overflow overflow)
+            report(owner, "layout/height", heightMessage(owner, overflow));
+        else if (failure instanceof LayoutRenderer.FormSize size)
+            report(owner, "layout/size", "Using plain layout. " + size.getMessage());
+        else report(owner, failureSite("layout", failure), "Using plain layout. " + failure);
     }
 
     private <A> Prepared<A> preparePlain(Layout<A> layout, Player viewer, DialogMapper.Retry retry,

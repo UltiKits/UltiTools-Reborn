@@ -38,7 +38,7 @@ class FormPageTest {
         assertInstanceOf(Node.Flow.class, page.buildPlain(scope));
     }
 
-    @Test void rejectsUnstableHeightsAndNamesOverflowingField() {
+    @Test void fourSingleLineFieldsUseTheScrollingCanvas() {
         var multi = TextInput.builder("multi", title).maxLines(2).build();
         var bad = Form.builder(title).input(multi).build();
         assertEquals(79,draw(FormPage.of(bad,r -> r).appearance(Layout.Appearance.FULL).build()).height());
@@ -49,7 +49,7 @@ class FormPageTest {
         fields.input(TextInput.builder("f4", title).build());
         for (var appearance : Layout.Appearance.values()) {
             var four = FormPage.of(fields.build(), r -> r).appearance(appearance);
-            assertTrue(assertThrows(IllegalArgumentException.class, () -> draw(four.build())).getMessage().contains("f4 (row 4) needs 33"));
+            assertEquals(190,draw(four.build()).height());
         }
     }
 
@@ -60,9 +60,23 @@ class FormPageTest {
         var rows = controls(draw(FormPage.of(fields.build(), r -> r).build()));
         assertEquals(List.of(28, 89), rows.stream().map(c -> c.rect().y()).toList());
         assertEquals(List.of(51, 69), rows.stream().map(c -> c.rect().height()).toList());
+        assertEquals(201,draw(FormPage.of(fields.input(note).build(), r -> r).build()).height());
+    }
+
+    @Test void sixTallFieldsAndValidationFitButOrdinaryPagesStayShort() {
+        var fields = Form.builder(title).status(title).summary(title);
+        for (int i=0; i<6; i++) {
+            var field = TextInput.builder("post"+i,title).maxLines(6).build();
+            fields.input(field);
+            if (i==0) fields.required(field,title);
+        }
+        var page = FormPage.of(fields.build(),r -> 1).build();
+        assertEquals(519,draw(page).height());
         var overflow = fields.input(note).build();
-        assertTrue(assertThrows(IllegalArgumentException.class, () -> draw(FormPage.of(overflow, r -> r).build()))
-                .getMessage().contains("row 3"));
+        var failure = assertThrows(IllegalArgumentException.class,() -> draw(FormPage.of(overflow,r -> 1).build()));
+        assertTrue(failure.getMessage().contains("562 pixels"),failure.getMessage());
+        assertTrue(failure.getMessage().contains("540"),failure.getMessage());
+        assertThrows(IllegalArgumentException.class,() -> draw(Layout.builder(title).noTitle().root(Node.space(1,163)).build()));
     }
 
     @Test void centeredHeaderUsesTheFormWidth() {
@@ -111,7 +125,7 @@ class FormPageTest {
                 default -> throw new AssertionError(command);
             };
             assertTrue(r.x() >= 0 && r.y() >= 0 && r.x() + r.width() <= Layout.contentWidth()
-                    && r.y() + r.height() <= drawing.height() && drawing.height() <= Layout.contentHeight(), r::toString);
+                    && r.y() + r.height() <= drawing.height() && drawing.height() <= FormPage.CANVAS_HEIGHT, r::toString);
         }
         return drawing;
     }

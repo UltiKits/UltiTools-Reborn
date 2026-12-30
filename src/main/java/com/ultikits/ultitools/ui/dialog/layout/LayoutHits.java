@@ -15,7 +15,15 @@ import static com.ultikits.ultitools.ui.Layout.*;
 /** Immutable lookup for one frame. Only the visible parts of hits have wire names. */
 @ApiStatus.Internal
 public record LayoutHits(Map<Hit,List<Rect>> regions, Map<String,Integer> actions, Map<Integer,String> tokens,
-                         Map<String,List<Rect>> positions, Set<Integer> stable, int rows, int shift) {
+                         Map<String,List<Rect>> positions, Set<Integer> stable, int rows, int shift, boolean form) {
+    // 26.3 pins a panel at y=33+30 when 9px rows, 8px padding, a 10px gap and 1px veil fit above the Leave footer.
+    private static final int FIXED_TOP_ROWS = (240 - (33 + 30) - 33 - 8 - 10 - 1) / 9;
+
+    public LayoutHits(Map<Hit,List<Rect>> regions, Map<String,Integer> actions, Map<Integer,String> tokens,
+                      Map<String,List<Rect>> positions, Set<Integer> stable, int rows, int shift) {
+        this(regions, actions, tokens, positions, stable, rows, shift, false);
+    }
+
     public static final Key KEY = Key.key("ultitools:layout");
     private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -48,7 +56,7 @@ public record LayoutHits(Map<Hit,List<Rect>> regions, Map<String,Integer> action
         var positions = new HashMap<String,List<Rect>>();
         var stable = new HashSet<Integer>();
         // Match by key, never by action index. A new drawing can number its actions differently.
-        var prior = previousTokens(previous, rows, shift);
+        var prior = previousTokens(previous, rows, shift, form);
         String prefix = "1." + nonce() + ".";
         for (var hit : regions.keySet()) {
             if (hit.actionId() == null) continue;
@@ -66,12 +74,17 @@ public record LayoutHits(Map<Hit,List<Rect>> regions, Map<String,Integer> action
             tokens.put(hit.actionId(), token);
         }
         return new LayoutHits(Map.copyOf(regions), Map.copyOf(actions), Map.copyOf(tokens),
-                Map.copyOf(positions), Set.copyOf(stable), rows, shift);
+                Map.copyOf(positions), Set.copyOf(stable), rows, shift, form);
     }
 
-    private static Map<String,String> previousTokens(LayoutHits previous, int rows, int shift) {
+    private boolean sameOrigin(int nextRows, int nextShift, boolean nextForm) {
+        if (shift != nextShift) return false;
+        return rows == nextRows || (!form && !nextForm && Math.max(rows, nextRows) <= FIXED_TOP_ROWS);
+    }
+
+    private static Map<String,String> previousTokens(LayoutHits previous, int rows, int shift, boolean form) {
         var prior = new HashMap<String,String>();
-        if (previous != null && previous.rows == rows && previous.shift == shift) {
+        if (previous != null && previous.sameOrigin(rows, shift, form)) {
             for (var hit : previous.regions.keySet()) {
                 if (hit.key() != null && previous.positions.containsKey(hit.key()))
                     prior.put(hit.key(), previous.tokens.get(hit.actionId()));

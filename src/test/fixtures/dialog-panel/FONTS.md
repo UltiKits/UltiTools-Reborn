@@ -93,11 +93,13 @@ released digests when bumping the content version.
 - The renderer places each fill before the earliest row that overlaps it, while
   keeping it above any underlying foreground. Short strokes share six providers
   for the 24 masks in `paint.png`. For a fill displaced by whole rows,
-  `under.png` stores 225 masks in a 15 by 15 grid of 16 by 24 cells. The mask
-  index is `25 * floorMod(dy, 9) + 5 * log2(height) + log2(width)`. The font
-  selects the row distance `floorDiv(dy, 9)` from −1 and 1 through 17.
+  the mask index remains `25 * floorMod(dy, 9) + 5 * log2(height) + log2(width)`.
+  For row distances −1 and 1 through 17, `under.png` stores the 180 masks up to
+  8 pixels high in 16 by 16 cells. The 16-pixel-high strips extend through row 60.
+  Widths 1, 2 and 4 share `narrow.png` (4 by 24 cells), widths 8 and 16 share
+  `wide.png` (16 by 24 cells). The scrolling plate reuses those strips below the header.
 - The base v2 ZIP with these masks has SHA-1
-  `90ff9e187752334333fe862005ea9437ff12938e` and occupies 1,791,075 bytes.
-  Its 7,235 providers include 7,186 bitmap providers. Their decoded RGBA
-  images occupy 16,197,764 bytes, counting each provider's PNG dimensions
-  once, including vanilla textures from the 26.3 client.
+  `4bcb84b2986c3a6f9e8df40ae7aaed3c4a45e5f4` and occupies 2,080,156 bytes.
+  Its 7,822 providers include 7,701 bitmap providers. Counting PNG dimensions
+  once per provider gives 73,338,204 decoded RGBA bytes for bundled bitmaps
+  and 79,433,052 bytes including vanilla textures from the 26.3 client.

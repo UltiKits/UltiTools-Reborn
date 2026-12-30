@@ -26,12 +26,18 @@ import org.jetbrains.annotations.Nullable;
  * Clicking one removes input focus and scrolls long text to the end. Click the field to resume typing.
  * Edits typed after the last click cannot be recovered from its response. Navigation replaces the controls and discards unsaved edits.
  * Both views include the form status, summary, body, header text and additional buttons.
- * Forms exceeding the framework canvas open with scrolling native controls.
+ * The scrolling form canvas is 540 pixels (60 nine-pixel rows), allowing six 69-pixel fields,
+ * six 10-pixel gaps and 66 pixels of heading and validation. Submit and subsequent buttons do not count toward height.
+ * The header, title, introductory text and validation share the ordinary 162-pixel drawing area.
+ * The separate 512 KiB component JSON limit includes buttons, tooltips, options and current field values.
+ * With short labels and the default plate, twelve single-line fields with four additional buttons use
+ * about 270 KiB, ten choices with ten options each 347 KiB and seventeen with five each 329 KiB.
+ * Larger forms use the fallback.
  * Supply server-localized labels. Client-side translations can appear as keys on the drawn page.
  * An explicit fallback applies on first display and button redraws. If a validation retry cannot be drawn,
  * the original form reopens with the submitted values and error.
- * With no introductory content or rules, both appearances fit three labeled single-line fields (33 pixels each),
- * or four toggles, sliders or choices. Fields of 2-3 lines use 38 pixels and longer fields use 56.
+ * With no introductory content or rules, the height limit allows twelve labeled single-line fields (33 pixels each),
+ * or seventeen toggles, sliders or choices. Fields of 2-3 lines use 38 pixels and longer fields use 56.
  * Hover Leave for shortened captions. Submit follows the fields. Both appearances share all controls.
  * A panel adds 30 pixels after the fields. At 174 pixels of scroll space, a form without a
  * header or validation scrolls when 56 + 43 per single-line field (61 or 79 for multiline) + 30 per slider, choice or
@@ -52,6 +58,30 @@ import org.jetbrains.annotations.Nullable;
 @ApiStatus.Experimental
 public final class FormPage<A> implements UiComponent<A> {
     private static final int LINE = 9;
+    /** Height available to the form renderer. */
+    @ApiStatus.Internal public static final int CANVAS_HEIGHT = 60 * LINE;
+
+    /** Identifies a canvas overflow without logging the values of any fields. */
+    @ApiStatus.Internal
+    public static final class Overflow extends IllegalArgumentException {
+        private static final long serialVersionUID = 1L;
+        private final long actual;
+        private final int limit;
+        private final int oversizedHeaderHeight;
+
+        private Overflow(long actual, int limit, int oversizedHeaderHeight) {
+            super("FormPage needs " + actual + " pixels, limit " + limit + ". "
+                    + (oversizedHeaderHeight == 0 ? "" : "Header needs " + oversizedHeaderHeight + " pixels, limit " + Layout.contentHeight() + ". ")
+                    + "Shorten the header or split the form.");
+            this.oversizedHeaderHeight = oversizedHeaderHeight;
+            this.actual = actual;
+            this.limit = limit;
+        }
+
+        public int oversizedHeaderHeight() { return oversizedHeaderHeight; }
+        public long actual() { return actual; }
+        public int limit() { return limit; }
+    }
     private static final int GAP = 10;
     private static final int HEIGHT = 20;
     private static final int[] INK = {0x132238,0,0x0c443a,0x552041,0xffffff,0xd5e8ff,0xb8fada,0xffe1b8};
@@ -407,9 +437,15 @@ public final class FormPage<A> implements UiComponent<A> {
         var intro = introduction(scope);
         if (intro != null) {
             layers.add(Node.at(0,headerHeight,intro));
-            introHeight += Drawing.record(intro,scope,Layout.contentHeight()).height();
+            introHeight += Drawing.record(intro,scope,Integer.MAX_VALUE).height();
         }
         int y = firstRow(introHeight);
+        int headerPixels = top + y - GAP;
+        long actual = headerPixels;
+        for (var field : form.inputs()) actual += GAP + height(field);
+        boolean tallHeader = headerPixels > Layout.contentHeight();
+        if (actual > CANVAS_HEIGHT) throw new Overflow(actual, CANVAS_HEIGHT, tallHeader ? headerPixels : 0);
+        if (tallHeader) throw new Overflow(headerPixels, Layout.contentHeight(), 0);
         if (error != null) {
             layers.add(Node.at(0, y - GAP - LINE, Node.box(Style.builder().width(width).height(LINE).build(),
                     Node.<A>text(error).size(FontSize.BODY).color(scope.theme().danger()).bold(false))));
@@ -417,10 +453,6 @@ public final class FormPage<A> implements UiComponent<A> {
         for (int i=0; i<form.inputs().size(); i++) {
             var input = form.inputs().get(i);
             int height = height(input);
-            int remaining = Math.max(0,Layout.contentHeight() - top - y);
-            if (height > remaining)
-                throw new IllegalArgumentException("FormPage framework canvas limit: Field " + input.key()
-                        + " (row " + (i+1) + ") needs " + height + " pixels, remaining " + remaining);
             int w = width-10;
             if (input instanceof SliderInput || input instanceof TextInput) w = width(i);
             layers.add(Node.at((width-w)/2, y, new Node.NativeControl<>(input, w, height)));
@@ -465,6 +497,8 @@ public final class FormPage<A> implements UiComponent<A> {
          * Adds a single-action component as one native button below the panel inputs and Submit.
          * For example {@code builder.below("add", Controls.button(Text.plain("+"), "add"))}.
          * A disabled button retains its row on the panel and becomes text without the pack.
+         * The panel face hides the native hover and keyboard highlight.
+         * Java 26.3 still visits a disabled row on Tab, without a highlight or action.
          * The visible slot is 278 by 15 pixels. The native click area remains 278 by 20 pixels.
          * Keep the same unique key and position for rapid clicks on the same operation.
          * Reuse the same {@link Form} instance to retain edits and queued clicks.
