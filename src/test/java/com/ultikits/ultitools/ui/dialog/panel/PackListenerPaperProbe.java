@@ -16,8 +16,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.mockito.Mockito.mock;
 
-/** Run with -Dtest=PackListenerIT -Dmaven.test.additionalClasspath=/path/to/paper-26.3.jar (build 258). */
-class PackListenerIT {
+/** Run with -Dtest=PackListenerPaperProbe -Dmaven.test.additionalClasspath=/path/to/paper-26.3.jar (build 258). */
+class PackListenerPaperProbe {
     @ParameterizedTest
     @CsvSource({"true,true","true,false","false,true","false,false"})
     void paperDispatchesOtherTrafficIntact(boolean neighborFirst, boolean addLast) throws Exception {

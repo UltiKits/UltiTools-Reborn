@@ -1249,6 +1249,9 @@ Only two fixed paths are available, with 4 KiB of headers, four seconds to read 
 The handler waits for `GET /<pack SHA-1>.zip ` including the space after the filename before reserving
 a slot or replying. On the first mismatch it passes every byte to the next handler, including other
 plugins' HTTP requests and WebSocket upgrades. An undecided prefix is passed on after four seconds.
+Plugins serving files on the game port should reply with `Connection: close` and close the connection.
+Otherwise the client can reuse it for a dialog pack and send the request to that plugin. If the download
+fails, releases retry on GitHub once. Snapshots have no GitHub fallback.
 
 As of 7.15.0, upgrading from 7.14.1 can add a resource pack prompt when players join
 the world. When preparing a `Layout` (including a `FormPage`) or showing a non-form dialog,
