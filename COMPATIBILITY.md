@@ -1229,13 +1229,18 @@ with the same ID and digest. Declining never triggers a retry. Snapshots can sel
 Each explicit URL overrides its own pack without automatic retries. For a game-only filter or proxy,
 set `dialog-panel.self-host: false` to restore 7.15.0 delivery, or supply reachable mirrors.
 
-A missing GET 200 ticks after acceptance without a download report counts against that host and port,
-as does an explicit download failure. Three distinct players without an intervening self-hosted success
+After the client accepts, the server waits 200 ticks for a GET or a cache hit. This clock waits for
+other accepted packs to finish downloading. Only a missing request counts against the join address,
+either at that deadline or on an explicit failure. A local interruption such as a busy response can
+leave the player unidentified. In that case overlapping attempts are excluded from both the address
+count and the final GitHub failure count. Three distinct players without an intervening self-hosted success
 disable that address for later connections until restart, a late success or eviction from the 256-entry table.
 The username header helps match downloads but cannot authenticate them. A stalled client can keep waiting
 and delay other downloads. The server cannot interrupt that wait by sending another URL.
 Cold downloads use about 2.1 MB per player. The server caps payloads at 10 Mbit/s in aggregate
-(about 34 seconds for 20 players), 32 active requests and four per IP. Shared networks may hit that limit.
+(about 34 seconds for 20 players), 32 active requests and four per IPv4 address or IPv6 /64.
+IPv4-mapped addresses share their IPv4 limit. Up to four complete requests can wait 250 ms for a slot.
+Requests still over the limit receive HTTP 503. Shared networks may hit that limit.
 Only two fixed paths are available, with 4 KiB of headers, four seconds to read and 90 seconds to write.
 
 As of 7.15.0, upgrading from 7.14.1 can add a resource pack prompt when players join

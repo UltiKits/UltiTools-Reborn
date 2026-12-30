@@ -13,6 +13,7 @@ import org.bukkit.plugin.Plugin;
 
 /** Main thread only, except for removal of pending GET keys by the network thread. */
 final class PackRoutes {
+    private final Map<Player,Set<UUID>> other = new IdentityHashMap<>();
     private final Map<Player,String> sites = new IdentityHashMap<>();
     private final Map<Player,Attempt> panels = new IdentityHashMap<>(), controls = new IdentityHashMap<>();
     private final LinkedHashMap<String,Set<UUID>> failures = new LinkedHashMap<>();
@@ -83,12 +84,11 @@ final class PackRoutes {
         boolean panel = PanelPack.ID.equals(id);
         String path = panel ? panelPath : controlPath;
         String official = panel ? PanelSettings.RELEASE+PanelPack.FILE_NAME : ControlDelivery.URL;
-        if (site.isEmpty()) {
-            if (snapshot) {
-                once.accept(PanelSettings.NO_RELEASE);
-                return false;
-            }
-        } else {
+        if (site.isEmpty() && snapshot) {
+            once.accept(PanelSettings.NO_RELEASE);
+            return false;
+        }
+        if (!site.isEmpty()) {
             var attempt = new Attempt(site,path+p.getName(),hash,official);
             attempts(id).put(p,attempt);
             pending.put(attempt.key,attempt.token);
@@ -106,7 +106,8 @@ final class PackRoutes {
     private final class Attempt {
         final String site, key, official;
         final byte[] hash;
-        final Object token = new Object();
+        final Object token = new Object(), start = http.interruption;
+        int generation;
         boolean accepted, downloaded, retry, done, counted;
 
         Attempt(String site, String key, byte[] hash, String official) {
@@ -116,38 +117,44 @@ final class PackRoutes {
             this.official = official;
         }
 
-        void failed(UUID player) {
-            if (counted) return;
+        void watch(Player p) {
+            int round = ++generation;
+            if (!other.containsKey(p)) p.getScheduler().runDelayed(plugin,_ -> {
+                if (round == generation && pending.get(key) == token) failed(p);
+            },null,200L);
+        }
+
+        void failed(Player p) {
+            if (counted || start != http.interruption || other.containsKey(p)) return;
             counted = true;
             if (!failures.containsKey(site) && failures.size() >= 256) failures.pollFirstEntry();
             var ids = failures.computeIfAbsent(site,_ -> new HashSet<>());
-            if (ids.size() < 3 && ids.add(player) && ids.size() == 3)
+            if (ids.size() < 3 && ids.add(p.getUniqueId()) && ids.size() == 3)
                 once.accept("Dialog pack self-hosting paused for an unreachable join address.");
         }
 
         boolean consume(Player p, UUID id, Status status) {
             if (done) return status != Status.DISCARDED;
             if (status == Status.ACCEPTED) {
-                if (!accepted && !retry) p.getScheduler().runDelayed(plugin,_ -> {
-                    if (pending.remove(key,token)) failed(p.getUniqueId());
-                },null,200L);
+                if (!accepted && !retry) watch(p);
                 accepted = true;
                 return true;
             }
             if (retry && !accepted && (status == Status.FAILED_DOWNLOAD || status == Status.INVALID_URL
                     || status == Status.DOWNLOADED || status == Status.SUCCESSFULLY_LOADED)) return true;
-            pending.remove(key,token);
+            boolean missing = pending.remove(key,token);
             if (status == Status.DOWNLOADED) {
                 downloaded = true;
                 return true;
             }
             if (status == Status.SUCCESSFULLY_LOADED && retry && !downloaded) return true;
             done = true;
-            if (retry) return false;
+            if (retry) return status == Status.FAILED_DOWNLOAD && !counted;
             if (status == Status.SUCCESSFULLY_LOADED) failures.remove(site);
             if (status != Status.FAILED_DOWNLOAD && status != Status.INVALID_URL) return false;
-            failed(p.getUniqueId());
-            sites.put(p,"");
+            if (missing) failed(p);
+            if (counted && missing && start == http.interruption) sites.put(p,"");
+            else counted = false;
             if (!snapshot) {
                 retry = true;
                 accepted = downloaded = done = false;
@@ -164,12 +171,27 @@ final class PackRoutes {
 
     boolean consume(PlayerResourcePackStatusEvent event) {
         var id = event.getID();
-        if (!PanelPack.ID.equals(id) && !ControlDelivery.ID.equals(id)) return false;
-        var attempt = attempts(id).get(event.getPlayer());
-        return attempt != null && attempt.consume(event.getPlayer(),id,event.getStatus());
+        var p = event.getPlayer();
+        if (PanelPack.ID.equals(id) || ControlDelivery.ID.equals(id)) {
+            var attempt = attempts(id).get(p);
+            return attempt != null && attempt.consume(p,id,event.getStatus());
+        }
+        // Vanilla serializes downloads even when multiple packs are already accepted.
+        if (event.getStatus() == Status.ACCEPTED) {
+            var ids = other.computeIfAbsent(p,_ -> new HashSet<>());
+            if (ids.size() < 32) ids.add(id);
+        } else if (other.containsKey(p) && other.get(p).remove(id) && other.get(p).isEmpty()) {
+            other.remove(p);
+            for (var map : List.of(panels,controls)) {
+                var a = map.get(p);
+                if (a != null && a.accepted && pending.get(a.key) == a.token) a.watch(p);
+            }
+        }
+        return false;
     }
 
     void quit(Player player) {
+        other.remove(player);
         sites.remove(player);
         for (var map : List.of(panels,controls)) {
             var a = map.remove(player);
@@ -190,6 +212,7 @@ final class PackRoutes {
     }
 
     void close() {
+        other.clear();
         http.close();
         if (remove != null) remove.run();
         reset();

@@ -6,6 +6,7 @@ import io.netty.channel.*;
 import io.netty.handler.codec.ByteToMessageDecoder;
 import java.lang.reflect.Proxy;
 import java.net.InetSocketAddress;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.ScheduledFuture;
@@ -21,6 +22,9 @@ final class PackHttp {
     private final Map<Channel, Object> active = new IdentityHashMap<>();
     private final Map<String, byte[]> files;
     final BiConsumer<String,String> requested;
+    private final LinkedHashSet<Channel> ready = new LinkedHashSet<>();
+    private final Set<Channel> waiting = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    volatile Object interruption = new Object(); // A refused partial GET has no player identity.
     private long nextWrite = System.nanoTime();
     volatile boolean enabled = true;
     volatile boolean broken, proxyProtocol;
@@ -64,29 +68,45 @@ final class PackHttp {
     void close() {
         enabled = false;
         List<Channel> remaining;
-        synchronized (this) { remaining = List.copyOf(active.keySet()); }
+        interruption = new Object();
+        synchronized (this) { remaining = new ArrayList<>(active.keySet()); remaining.addAll(waiting); }
         remaining.forEach(Channel::close);
     }
 
     private synchronized boolean admit(Channel channel) {
         if (!enabled || active.size() >= TOTAL) return false;
         var remote = channel.remoteAddress();
-        Object ip = remote instanceof InetSocketAddress address ? address.getAddress() : remote;
+        Object ip = remote;
+        if (remote instanceof InetSocketAddress address) {
+            var bytes = ByteBuffer.wrap(address.getAddress().getAddress());
+            boolean mapped = bytes.capacity() == 16 && bytes.getLong(0) == 0 && bytes.getInt(8) == 65535;
+            ip = mapped ? bytes.position(12) : bytes.limit(Math.min(8,bytes.capacity()));
+        }
         if (Collections.frequency(active.values(), ip) >= PER_IP) return false;
         active.put(channel, ip);
         channel.closeFuture().addListener(_ -> {
-            synchronized (PackHttp.this) { active.remove(channel); }
+            synchronized (PackHttp.this) { active.remove(channel); ready.remove(channel); }
         });
         return true;
     }
 
-    private synchronized long reserve(int size) {
+    private synchronized boolean enqueue(Channel ch) {
+        return enabled && waiting.size() < PER_IP && waiting.add(ch);
+    }
+
+    // Charge only the next writable channel. Disconnects leave no future reservations.
+    private synchronized long delay(Channel ch, int size) {
+        if (!ch.isWritable()) {
+            ready.remove(ch);
+            return 20_000_000L;
+        }
+        ready.add(ch);
         long now = System.nanoTime();
-        long wait = Math.max(0, nextWrite - now);
-        // Bound reservations left by clients disconnecting before their first write.
-        if (wait > TimeUnit.SECONDS.toNanos(1)) return -1;
-        nextWrite = now + wait + size * 1_000_000_000L / BYTES_PER_SECOND;
-        return wait;
+        if (ready.getFirst() != ch) return Math.max(2_000_000L,nextWrite-now);
+        if (nextWrite > now) return nextWrite-now;
+        ready.remove(ch);
+        nextWrite = now + size * 1_000_000_000L / BYTES_PER_SECOND;
+        return 0;
     }
 
     private final class Request extends ByteToMessageDecoder {
@@ -114,23 +134,32 @@ final class PackHttp {
             },4,TimeUnit.SECONDS);
             if (n < 4) return;
             if (!admitted) admitted = admit(ctx.channel());
-            if (!admitted || n > 4096) {
-                buf.skipBytes(n);
-                if (admitted || !enabled) ctx.close();
-                else ctx.writeAndFlush(Unpooled.copiedBuffer(
-                        "HTTP/1.1 503 Busy\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-                        StandardCharsets.US_ASCII)).addListener(ChannelFutureListener.CLOSE);
-                return;
-            }
+            if (n > 4096) { buf.skipBytes(n); ctx.close(); return; }
             for (int i = Math.max(3,scanned); i < n; i++) {
                 if (buf.getInt(start+i-3) != 0x0d0a0d0a) continue;
-                if (i+1 == n) body = parse(buf.toString(start,n,StandardCharsets.US_ASCII));
+                if (i+1 == n) body = parse(buf.toString(start,n,StandardCharsets.UTF_8));
                 buf.skipBytes(n);
                 if (body == null) ctx.close();
-                else respond(ctx);
+                else if (admitted) respond(ctx);
+                else if (enqueue(ctx.channel())) {
+                    timer.cancel(false);
+                    timer = ctx.executor().schedule(() -> {
+                        if (waiting.remove(ctx.channel()) && ctx.channel().isActive() && admit(ctx.channel())) respond(ctx);
+                        else busy(ctx);
+                    },250,TimeUnit.MILLISECONDS);
+                } else busy(ctx);
                 return;
             }
-            scanned = n;
+            if (!admitted) {
+                buf.skipBytes(n);
+                busy(ctx);
+            } else scanned = n;
+        }
+
+        private void busy(ChannelHandlerContext ctx) {
+            interruption = new Object();
+            ctx.writeAndFlush(Unpooled.copiedBuffer("HTTP/1.1 503 Busy\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    StandardCharsets.US_ASCII)).addListener(ChannelFutureListener.CLOSE);
         }
 
         private byte[] parse(String request) {
@@ -142,7 +171,7 @@ final class PackHttp {
             String user = "";
             for (int i = 1; i < lines.length; i++) {
                 var parts = lines[i].split(":",2);
-                if (parts.length != 2 || !parts[0].matches("[a-zA-Z0-9-]+") || !parts[1].matches("[ -~]*")
+                if (parts.length != 2 || !parts[0].matches("[a-zA-Z0-9-]+") || !parts[1].matches("[^\\r\\n\\x00]*")
                         || parts[0].equalsIgnoreCase("Transfer-Encoding") || parts[0].equalsIgnoreCase("Content-Length")) return null;
                 if (parts[0].equalsIgnoreCase("X-Minecraft-Username")) user = parts[1].trim();
             }
@@ -162,18 +191,9 @@ final class PackHttp {
         private void chunk(ChannelHandlerContext ctx, int overhead) {
             if (!ctx.channel().isActive()) return;
             int length = Math.min(16384,body.length-offset);
-            long delay = reserve(length + overhead);
-            if (delay < 0) {
-                ctx.close();
-                return;
-            }
-            ctx.executor().schedule(() -> write(ctx,length),delay,TimeUnit.NANOSECONDS);
-        }
-
-        private void write(ChannelHandlerContext ctx, int length) {
-            if (!ctx.channel().isActive()) return;
-            if (!ctx.channel().isWritable()) {
-                ctx.executor().schedule(() -> write(ctx,length),20,TimeUnit.MILLISECONDS);
+            long delay = delay(ctx.channel(),length + overhead);
+            if (delay > 0) {
+                ctx.executor().schedule(() -> chunk(ctx,overhead),delay,TimeUnit.NANOSECONDS);
                 return;
             }
             var result = ctx.writeAndFlush(Unpooled.wrappedBuffer(body,offset,length));
@@ -185,6 +205,8 @@ final class PackHttp {
         }
 
         @Override protected void handlerRemoved0(ChannelHandlerContext ctx) {
+            if (admitted && body == null) interruption = new Object();
+            waiting.remove(ctx.channel());
             if (timer != null) timer.cancel(false);
         }
     }

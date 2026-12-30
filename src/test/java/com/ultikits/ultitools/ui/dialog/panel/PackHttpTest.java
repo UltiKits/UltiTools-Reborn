@@ -157,4 +157,86 @@ class PackHttpTest {
             group.shutdownGracefully(0,1,TimeUnit.SECONDS).sync();
         }
     }
+
+    @Test void groupIpv6ByPrefixAndMappedIpv4ByAddress() throws Exception {
+        for (int i=1;i<=5;i++) {
+            checkLimit(InetAddress.getByName("2001:db8:1:2::"+i),i<=4);
+            checkLimit(i<5 ? InetAddress.getByName("192.0.2.1") :
+                    Inet6Address.getByAddress(null,HexFormat.of().parseHex("00000000000000000000ffffc0000201"),-1),i<=4);
+        }
+        checkLimit(InetAddress.getByName("2001:db8:1:3::1"),true);
+        checkLimit(InetAddress.getByName("192.0.2.2"),true);
+    }
+    void checkLimit(InetAddress ip,boolean expected) {
+        var ch = new EmbeddedChannel() {
+            @Override protected SocketAddress remoteAddress0() { return new InetSocketAddress(ip,4000); }
+        };
+        channels.add(ch);
+        http.attach(ch);
+        send(ch,"GET ");
+        assertThat(ch.isOpen()).isEqualTo(expected);
+    }
+    @Test void briefContentionCanClearBeforeRefusal() {
+        for (int i=0;i<4;i++) send(channel(1),"GET ");
+        var fifth=channel(1);
+        send(fifth,GET+"\r\n");
+        assertThat(fifth.isActive()).isTrue();
+        channels.getFirst().close();
+        fifth.advanceTimeBy(1,TimeUnit.SECONDS);
+        fifth.runScheduledPendingTasks();
+        ByteBuf reply=fifth.readOutbound();
+        assertThat(reply.toString(US_ASCII)).startsWith("HTTP/1.1 200");
+        reply.release();
+    }
+    @Test void boundedWaitEndsWithBusyAndShutdownReleasesTheQueue() {
+        for (int i=0;i<4;i++) send(channel(1),"GET ");
+        for (int i=0;i<5;i++) send(channel(1),GET+"\r\n");
+        var refused=channels.getLast();
+        assertThat(refused.isOpen()).isFalse();
+        ByteBuf full=refused.readOutbound();
+        assertThat(full.toString(US_ASCII)).startsWith("HTTP/1.1 503");
+        full.release();
+        var queued=channels.get(4);
+        assertThat(queued.isOpen()).isTrue();
+        queued.advanceTimeBy(1,TimeUnit.SECONDS);
+        queued.runScheduledPendingTasks();
+        ByteBuf busy=queued.readOutbound();
+        assertThat(busy.toString(US_ASCII)).startsWith("HTTP/1.1 503");
+        busy.release();
+        http.close();
+        assertThat(channels).noneMatch(Channel::isOpen);
+    }
+    @Test void disconnectedClientsLeaveNoBacklog() {
+        for (int i=0;i<100;i++) {
+            var ch=channel(2);
+            send(ch,GET+"\r\n");
+            ch.close();
+        }
+        var other=channel(1);
+        send(other,GET+"\r\n");
+        assertThat(other.isActive()).isTrue();
+    }
+    @Test void utf8ClientHeadersPreserveTheCorrelationName() throws Exception {
+        var name=new java.util.concurrent.atomic.AtomicReference<String>();
+        var host=new PackHttp(Map.of("/a",new byte[80000]),(_,user)->name.set(user));
+        var group=new NioEventLoopGroup(1);
+        try {
+            var server=new ServerBootstrap().group(group).channel(NioServerSocketChannel.class)
+                .childHandler(new ChannelInitializer<>() {
+                    @Override protected void initChannel(Channel ch) { host.attach(ch); }
+                }).bind("127.0.0.1",0).sync().channel();
+            try {
+                int port=((InetSocketAddress)server.localAddress()).getPort();
+                for (String player : List.of("Steve","小明")) {
+                    var url=URI.create("http://127.0.0.1:"+port+"/a").toURL();
+                    var c=(HttpURLConnection)url.openConnection(Proxy.NO_PROXY);
+                    c.setReadTimeout(5000);
+                    c.setRequestProperty("X-Minecraft-Username",player);
+                    if (!player.equals("Steve")) c.setRequestProperty("X-Other",player+"\t1");
+                    try (var in=c.getInputStream()) { assertThat(in.readAllBytes()).hasSize(80000); }
+                    assertThat(name.get()).isEqualTo(player);
+                }
+            } finally { server.close().sync(); }
+        } finally { group.shutdownGracefully(0,1,TimeUnit.SECONDS).sync(); }
+    }
 }

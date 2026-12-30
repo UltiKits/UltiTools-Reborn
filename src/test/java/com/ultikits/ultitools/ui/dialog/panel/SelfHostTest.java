@@ -272,4 +272,96 @@ class SelfHostTest {
         sent(enter(),main,PanelSettings.RELEASE+PanelPack.FILE_NAME);
         assertThat(warnings).hasSize(1);
     }
+
+    @Test void anotherPackDefersTheMissingRequestDeadline() throws Exception {
+        start(false);
+        for(int i=0;i<3;i++) {
+            var p = enter();
+            UUID a = UUID.randomUUID(), b = UUID.randomUUID();
+            status(p,a,ACCEPTED);
+            status(p,b,ACCEPTED);
+            status(p,main,ACCEPTED);
+            status(p,a,DOWNLOADED);
+            List.copyOf(deadlines).forEach(Runnable::run);
+            deadlines.clear();
+            status(p,b,SUCCESSFULLY_LOADED);
+            delivery.routes.http.requested.accept(PANEL,p.getName());
+            List.copyOf(deadlines).forEach(Runnable::run);
+            deadlines.clear();
+        }
+        sent(enter(),main,SITE+PANEL);
+    }
+
+    @Test void anotherPackFinishesThenDeadlineCanStillDetectAnUnreachableSite() throws Exception {
+        start(false);
+        for(int i=0;i<3;i++) {
+            var p = enter();
+            UUID a = UUID.randomUUID();
+            status(p,a,ACCEPTED);
+            status(p,main,ACCEPTED);
+            status(p,a,DOWNLOADED);
+            deadlines.removeLast().run();
+        }
+        sent(enter(),main,PanelSettings.RELEASE+PanelPack.FILE_NAME);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"503","closed","panel","controls","reload","queued","timeout"})
+    void localFailuresAndAnUnavailableFallbackDoNotPauseOffers(String cause) throws Exception {
+        start(false);
+        var channels = new ArrayList<io.netty.channel.embedded.EmbeddedChannel>();
+        try {
+            for (int i=0;i<3;i++) {
+                var p = enter();
+                var id = cause.equals("controls") ? controls : main;
+                if (id == controls) success(p,main);
+                if (cause.equals("queued")) status(p,UUID.randomUUID(),ACCEPTED);
+                status(p,id,ACCEPTED);
+                switch (cause) {
+                    case "panel","controls" -> delivery.routes.http.requested.accept(id == controls ? EXTRA : PANEL,p.getName());
+                    case "closed" -> { delivery.routes.http.close(); delivery.reload(config); }
+                    case "reload" -> {
+                        config.set("dialog-panel.self-host",false);
+                        delivery.reload(config);
+                        status(p,id,FAILED_DOWNLOAD);
+                        config.set("dialog-panel.self-host",true);
+                        delivery.reload(config);
+                        continue;
+                    }
+                    case "503","timeout" -> {
+                        for(int j=0;j<(cause.equals("503") ? 5 : 1);j++) {
+                            var ch = new io.netty.channel.embedded.EmbeddedChannel();
+                            channels.add(ch);
+                            delivery.routes.http.attach(ch);
+                            ch.writeInbound(io.netty.buffer.Unpooled.copiedBuffer("GET ",java.nio.charset.StandardCharsets.US_ASCII));
+                            if (cause.equals("timeout")) {
+                                ch.advanceTimeBy(5,java.util.concurrent.TimeUnit.SECONDS);
+                                ch.runScheduledPendingTasks();
+                            }
+                        }
+                        assertThat(channels.getLast().isOpen()).isFalse();
+                    }
+                }
+                List.copyOf(deadlines).forEach(Runnable::run);
+                deadlines.clear();
+                status(p,id,FAILED_DOWNLOAD);
+                sent(p,id,id == main ? PanelSettings.RELEASE+PanelPack.FILE_NAME : ControlDelivery.URL);
+                status(p,id,ACCEPTED);
+                status(p,id,FAILED_DOWNLOAD);
+            }
+            var next=enter();
+            sent(next,main,SITE+PANEL);
+            success(next,main);
+            sent(next,controls,SITE+EXTRA);
+            assertThat(warnings).noneMatch(m -> m.contains("paused"));
+        } finally {
+            channels.forEach(io.netty.channel.embedded.EmbeddedChannel::finishAndReleaseAll);
+        }
+    }
+
+    @Test void genuineExplicitMissesAlsoIncludeInvalidUrl() throws Exception {
+        start(false);
+        for (int i=0;i<3;i++) status(enter(),main,INVALID_URL);
+        sent(enter(),main,PanelSettings.RELEASE+PanelPack.FILE_NAME);
+    }
 }
