@@ -241,10 +241,13 @@ ultipanel:
 # 首次打开非表单对话框或组件页（含 FormPage）后，玩家下次进服时可选择下载面板资源包。单独打开 Form 不触发下发。
 dialog-panel:
   # Both packs accept auto, merged (already in your pack, no offer) and "off". Invalid modes warn and use off.
-  # Empty URLs use the matching GitHub release (skipped on snapshots). Mirrors must serve the identical ZIP.
+  # Empty URLs use HTTP on the game port first. Set false for game-only proxies or filters.
+  # Releases fall back to GitHub. Snapshots have no fallback. Mirrors must serve the identical ZIP.
   # Players see both HTTP(S) links. Never include secrets. YAML on/off work with or without quotes.
   # 两个包均支持 auto、merged（已合入自己的包，不再下发）和 "off"。未知模式会警告并关闭该包。
-  # 地址留空使用对应的 GitHub 发布文件（快照版跳过）。镜像须提供原样 ZIP。玩家能看到链接，勿带密钥。
+  # 地址留空时优先通过游戏端口使用 HTTP 下载。代理或高防仅允许游戏流量时设为 false。
+  # 正式版可回退到 GitHub，快照版无此退路。镜像须提供原样 ZIP。玩家能看到链接，勿带密钥。
+  self-host: true
   # Panel pack: for merged, copy assets/ultitools. Required server packs need merged or "off".
   # 面板包合包时复制 assets/ultitools。强制资源包的服请用 merged 或 "off"。
   mode: "auto"

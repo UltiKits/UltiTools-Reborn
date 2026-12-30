@@ -509,6 +509,7 @@ comes from `FrameworkBoot#close`, not an event listener.
 | ultitools.ui.layout-fallback | Read component text and choose named actions without the pack or after a drawing failure, with localized navigation and custom page labels | gui | Open a UiPage layout without the pack and turn a page | n/a | n/a | player | detailed | LayoutFallback#show; LayoutFallback#visit; DialogMapper#page; DialogTicket#accept |
 | ultitools.ui.layout-render | Select a target once per page in either appearance with a customizable plate, optional title and themed Leave button, with plain fallback for unrenderable targets. Popups block underlying targets and stay graphical even with a narrow gap above them | gui | Open a UiPage layout with the resource pack loaded | n/a | n/a | player | detailed | DialogBackend#prepare; LayoutRenderer#compile; DialogBackend#click; DialogTicket#accept |
 | ultitools.ui.layout-core | Compose immutable nodes with content-sized row controls, weighted fills, stretched cards, per-line alignment and truncation hints. Labels wrap or truncate at 1,024 character clusters per line | gui | Build a Layout with Node components | n/a | n/a | player | detailed | Drawing#layout; LayoutEngine#page; LayoutEngine#measure; LabelLines#prefix |
+| ultitools.ui.pack-host | Serve both built-in packs on the join port, retry explicit failures once on GitHub in releases and exclude busy responses from pause counts | gui | Accept the optional packs on a later direct join | n/a | n/a | player | detailed | PackHttp#attach, PackRoutes#send, PackRoutes#consume, PanelDelivery#loaded |
 | ultitools.ui.panel-delivery | Announce future panel offers once on first use, offer packs on subsequent eligible joins, use auto, merged or off per pack and allow on for compatible controls. Retry new sources and keep plain dialogs usable. Warm up native dialogs and warn once per process about unknown packs in auto mode | gui | Accept the pack on a later join and open a Choice | n/a | n/a | player | detailed | PanelDelivery#loaded; PanelDelivery#markUsed; PanelDelivery#reload; PanelDelivery#status; PanelDelivery#show; PanelSettings#read; ControlDelivery#reload; ControlDelivery#ready; ControlDelivery#offer; ControlDelivery#eligible; PanelWarmup#run |
 | ultitools.ui.dialog-pages | Each page accepts one answer. Pending actions drop repeats and restore the 300 ms guard. After immediate actions, delayed clicks on a uniquely keyed layout target or form button in the same position run the current action. A change in rendered row count restores the 300 ms guard unless both panels have at most 13 rows, no form inputs and the same alignment shift. Ordinary buttons, Alert and EmptyState actions need an explicit key for repeats. Change it for each new record. A layout accepts one click per frame. Buttons below the inputs of the same form can queue repeats for later ticks. Native buttons use tokens without registering Paper callbacks. Pages stay open between steps, relay refusals and discard late results | gui | Show a UiPage with onAsync and select an action | n/a | n/a | player | detailed | UiPage#show; RuntimePageSession#begin; RuntimePageSession#actionFailed; DialogTicket#accept; DialogBackend#click; LayoutHits#of; PaperDialogPresenter#click |
 | ultitools.ui.layout-loading | Supply readable loading indicators in plain layouts | gui | Open a layout containing a Spinner and a Skeleton without a panel pack | n/a | n/a | player | detailed | Spinner#buildPlain; Skeleton#buildPlain |
@@ -1063,12 +1064,12 @@ unlisted `server.properties` key.
 |---|---|---|---|---|---|---|---|---|
 | ultitools.config.batch-buffering | Registration batches defer new-file, missing-key and token-comment writes until every entity validates. Refused batches leave disk unchanged; accepted files persist independently, with failed writes protected until reload. As of 6.3.0 the flush goes through the config write gate and writes only while the file still holds the bytes read at registration (an edit made meanwhile is kept, with one warning, and the declared defaults run in memory); a file created meanwhile is never replaced (#602). Standalone registration remains immediate. | gate | ConfigManager#registerAll and directory registration | n/a | n/a | internal | none | ConfigManager#endBatch, AbstractConfigEntity#initForBatch, AbstractConfigEntity#flushInitializationWrite |
 
-Every leaf key in `src/main/resources/config.yml` (62 keys: 59 scalar-valued keys, counted with
+The shipped `src/main/resources/config.yml` has 71 leaf keys (68 inline values counted with
 `grep -nE '^[[:space:]]*[a-zA-Z][a-zA-Z0-9_-]*:[[:space:]]*[^[:space:]#]' src/main/resources/config.yml | wc -l`,
 plus the two list-valued keys `ultipanel.commands.blocklist` and `ultipanel.files.editable-roots` and
-`player-settings.fixed`, which ships without a value, that this scalar-only command does not count) plus the two
+`player-settings.fixed`, which ships without a value, that this command does not count). The inventory also covers the two
 operator-relevant keys in `src/main/resources/env.yml` (`api-url` and `version`). This section
-catalogues the configuration surface exhaustively at
+lists settings at
 key granularity; several of these keys already have a behavioural row elsewhere in this document
 (storage backend, language, eight of the thirteen panel capabilities) — that row documents the *feature* the
 key drives, this row documents the *key* itself, and both are kept so the reconciliation table
@@ -1078,9 +1079,9 @@ shipped `config.yml`, read directly by `Bukkit`'s `FileConfiguration`, not a bou
 `@ConfigEntity` entity — so the `@ConfigEntity` reconciliation line in the pull request reads 0
 against 0, with this sentence as its reason, rather than being omitted.
 
-This section carries 66 `config` rows total (64 `ultitools.config.config.*` rows for `config.yml`, plus
-`ultitools.config.env.api-url` and `ultitools.config.env.version` for `env.yml`), not the 59 scalar keys the
-counting command above measures. The full resource has 62 leaf keys, including the two lists and `player-settings.fixed`; two more
+This section carries 67 `config` rows total (65 `ultitools.config.config.*` rows for `config.yml`, plus
+`ultitools.config.env.api-url` and `ultitools.config.env.version` for `env.yml`), compared with the 68 inline values the
+counting command above measures. The full resource has 71 leaf keys, including the two lists and `player-settings.fixed`; two more
 keys are recognised but not shipped, and `env.yml` contributes its own two build-time keys.
 Only `ultipanel.logging.levels` and `ultipanel.logging.excluded-loggers` are purely opt-in,
 absent from the resource and read by `SystemLogHandler` with code-level fallbacks; operators add them
@@ -1092,9 +1093,9 @@ in memory. The bundled `config.yml` no longer ships the unused `ultipanel.loggin
 `UltiTools#migrateCapabilitiesConfig` inserts only the advertised panel switches, two list keys and action-log keys;
 it does not add `datasource.allow-json-fallback`, `fallback-language`, `player-settings`, `logging.redact-sensitive-commands`, `snapshots.enabled` or a legacy `batch` block.
 An absent `fallback-language` follows the same automatic resolution path as `auto`.
-The scalar-only reconciliation command reports `keys=59 rows=64` for `config.yml`:
-the 64 rows include the two shipped list keys, `player-settings.fixed` and the two opt-in keys not counted by the command.
-Including both `env.yml` keys gives 66 `config` rows.
+The eight 7.15.0 dialog settings are covered by UI features without separate configuration rows.
+The 65 rows include the two shipped list keys, `player-settings.fixed` and the two opt-in keys not counted by the command.
+Including both `env.yml` keys gives 67 `config` rows.
 
 Retired for 7.7.0: `ultitools.config.config.ultipanel.logging.batch.enabled`,
 `ultitools.config.config.ultipanel.logging.batch.size`, and `ultitools.config.config.ultipanel.logging.batch.interval`.
@@ -1102,10 +1103,11 @@ The framework still ignores these keys if they are present in an existing instal
 
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|
-| ultitools.config.config-yml | Aggregate check of all 62 shipped `config.yml` leaf defaults (including `fallback-language`), English framework command output with both language settings fixed to `en`, and both opt-in log filters. | gate | Inspect the shipped configuration, restart with the documented language and logging settings, and observe console messages and `log.lines` | n/a | n/a | admin | detailed | UltiTools#onEnable, ConfiguredLocaleResolver#resolve, UltiToolsCommands#handleHelp, AgentOutboundFeeds#ensureLogCapture, SystemLogHandler#loadConfiguration |
+| ultitools.config.config-yml | Aggregate check of all 71 shipped `config.yml` leaf defaults (including `fallback-language`), English framework command output with both language settings fixed to `en`, and both opt-in log filters. | gate | Inspect the shipped configuration, restart with the documented language and logging settings, and observe console messages and `log.lines` | n/a | n/a | admin | detailed | UltiTools#onEnable, ConfiguredLocaleResolver#resolve, UltiToolsCommands#handleHelp, AgentOutboundFeeds#ensureLogCapture, SystemLogHandler#loadConfiguration |
 | ultitools.config.config.datasource.allow-json-fallback | As of v7.10.0: `true` starts on the JSON store, with two SEVERE lines, when the store in `datasource.type` cannot be used. `false`, or no such key, stops UltiTools instead. JSON does not contain the data of the configured store, and nothing is merged back later. Applied at a restart. | config | `src/main/resources/config.yml: datasource.allow-json-fallback (default: false)` | n/a | n/a | admin | brief | UltiTools#initDataStore |
 | ultitools.config.config.datasource.flushRate | As of v7.0.0: JSON-cache flush period in seconds of wall-clock time, run on the asynchronous scheduler; a missing value or `0` uses 10, and a negative value logs one startup warning and starts no periodic flush (the shutdown checkpoint still runs; see `ultitools.config.config.datasource.flushRate.neg-disabled` in `UAT-CHECKLIST.md`). The first periodic flush is scheduled for one second after the JSON store is created; a change takes effect after a restart. | config | `src/main/resources/config.yml: datasource.flushRate (default: 10)` | n/a | n/a | admin | none | JsonStore#initScheduler |
 | ultitools.config.config.datasource.type | Select `json`, `sqlite` or `mysql`, written exactly like this. As of v7.10.0 UltiTools does not start if the selected backend cannot be used, unless `datasource.allow-json-fallback` is `true`. Switching does not migrate or delete the previous backend’s data. | config | `src/main/resources/config.yml: datasource.type (default: sqlite)` | n/a | n/a | admin | brief | UltiTools#initDataStore |
+| ultitools.config.config.dialog-panel.self-host | Use the game port for default dialog downloads, including when the key is absent. Set false for the previous delivery policy | config | `config.yml: dialog-panel.self-host (default: true)` | n/a | n/a | admin | brief | PackRoutes#configure |
 | ultitools.config.config.email.debug | Log the full SMTP protocol exchange to console for troubleshooting. The exchange contains full email addresses and message contents, so keep it off outside troubleshooting; as of v7.9.0 the regular send, failure and connection-test log lines mask addresses (`s***@example.com`) | config | `src/main/resources/config.yml: email.debug (default: false)` | n/a | n/a | admin | none | DefaultEmailService#createSession |
 | ultitools.config.config.email.enable | Enable the optional `EmailService`; modules must call `EmailService#isEnabled()` before relying on it | config | `src/main/resources/config.yml: email.enable (default: false)` | n/a | n/a | admin | brief | DefaultEmailService#isEnabled |
 | ultitools.config.config.email.from.address | Sender address stamped on outgoing mail; should match `email.smtp.username` or an authorized alias | config | `src/main/resources/config.yml: email.from.address (default: "noreply@example.com")` | n/a | n/a | admin | brief | DefaultEmailService#sendMailInternal |

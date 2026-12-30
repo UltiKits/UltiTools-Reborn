@@ -13,7 +13,7 @@ bash "$PWD/serve.sh" "$PACK"
 
 Keep the second command in a separate terminal. It runs JDK `jwebserver` on 127.0.0.1:18715. Save its PID, printed paths, SHA-1s and GET log. Check that panel.zip and retry.zip match the supplied digest, wrong.zip differs, and missing.zip is absent. The generated other.zip changes a stick's icon to a diamond. The local merged.zip adds that marker to the supplied pack. Neither test ZIP replaces the candidate on disk.
 
-With Paper stopped put the candidate and HarborExternal.jar in `plugins/` and HarborModule.jar in `plugins/UltiTools/plugins/`. Start Paper. Check `plugins` and `ul list` for HarborExternal and HarborModule. Replace the existing section of `plugins/UltiTools/config.yml` and run `ul reload` after every edit. On snapshots the initial auto mode with an empty URL logs `No GitHub panel pack on snapshot builds.`
+With Paper stopped put the candidate and HarborExternal.jar in `plugins/` and HarborModule.jar in `plugins/UltiTools/plugins/`. Start Paper. Check `plugins` and `ul list` for HarborExternal and HarborModule. Replace the existing section of `plugins/UltiTools/config.yml` and run `ul reload` after every edit. On snapshots with `self-host: false`, auto mode with an empty URL logs `No GitHub panel pack on snapshot builds.`
 
 ```yaml
 dialog-panel:

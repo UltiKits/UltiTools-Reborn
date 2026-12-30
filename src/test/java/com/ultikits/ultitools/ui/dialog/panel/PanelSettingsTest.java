@@ -30,12 +30,13 @@ class PanelSettingsTest {
         }
     }
     @Test
-    void freshInstallUsesGithub() throws Exception {
+    void freshInstallUsesSelfHosting() throws Exception {
         YamlConfiguration defaults = new YamlConfiguration();
         String example = Files.readString(Path.of("src/main/resources/config.yml"));
         defaults.loadFromString(example);
         PanelTheme.read(java.util.Map.of(), ignored -> { }).colors().forEach((key, color) ->
                 assertThat(example).contains(String.format(java.util.Locale.ROOT, "# %s #%06X ", key, color.value())));
+        assertThat(defaults.getBoolean("dialog-panel.self-host")).isTrue();
         assertThat(defaults.getString("dialog-panel.mode")).isEqualTo("auto");
         assertThat(defaults.getString("dialog-panel.controls")).isEqualTo("auto");
         assertThat(defaults.getString("dialog-panel.controls-url")).isEmpty();
