@@ -36,7 +36,7 @@ class ControlDeliveryTest {
 
     @Test void fixedOverlayFitsAlongsideMainPack() throws Exception {
         var pack = ControlDelivery.pack();
-        assertEquals("0b56c20424b24649480245411ecd346f9c70c7dc",pack.sha1());
+        assertEquals("8755e3e2759f893df76774e273808b251d0fad71",pack.sha1());
         assertArrayEquals(pack.bytes(), ControlDelivery.pack().bytes());
         assertArrayEquals(pack.bytes(), Files.readAllBytes(Path.of("target/ultitools-dialog-controls-1.zip")));
         assertTrue(pack.bytes().length + PanelPack.generate().bytes().length <= 2_100_000);

@@ -13,7 +13,7 @@ layout(location=2) in vec4 Color;
 layout(location=0) out vec2 texCoord0;
 layout(location=1) out vec4 vertexColor;
 layout(location=2) out vec4 bounds;
-layout(location=3) out float handleTop;
+layout(location=3) out float bodyDistance;
 layout(location=4) flat out int band;
 
 void main() {
@@ -21,12 +21,14 @@ void main() {
     texCoord0 = UV0;
     vertexColor = Color;
     bounds = vec4(0.0);
-    handleTop = -1.0;
+    bodyDistance = -1.0;
     band = clamp(int((GameTime+1.0)*32.0),0,31);
     if (ProjMat[3][3]!=1.0 || ProjMat[0][0]<=0.0 || !(GameTime<0.0)) return;
     float center = floor(ceil(2.0/ProjMat[0][0]-0.001)*0.5);
     float height = ceil(abs(2.0/ProjMat[1][1])-0.001);
     vec2 p = Position.xy - vec2(center, min(108.0,height-143.0));
     bounds = vec4(p,p*p);
-    handleTop = float(Position.y>=33.0 && Position.y<=height-33.0);
+    // A native tile spans at most 20px. At either clip edge this signed
+    // distance interpolates linearly, even when one end is off screen.
+    bodyDistance = min(Position.y-33.0,height-33.0-Position.y);
 }

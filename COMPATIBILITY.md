@@ -1316,6 +1316,8 @@ As of 7.15.0, module authors and external plugin developers can opt into experim
 share the first 162 pixels. Without introductory content or rules, twelve single-line fields
 or seventeen toggles fit. Six tall text boxes with a status, summary and validation line
 use 519 pixels. Submit and additional buttons follow the fields and do not count toward height.
+With both packs active, the visible part of a field or slider keeps its background color
+when scrolling clips the top or bottom.
 
 Both standalone `Form` and `FormPage` roots have a separate 512 KiB component JSON limit.
 It includes the drawing, buttons, tooltips, options and field values. With the default plate
