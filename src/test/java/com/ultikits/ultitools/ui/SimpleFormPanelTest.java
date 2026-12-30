@@ -124,6 +124,20 @@ class SimpleFormPanelTest {
         assertThat(((DialogModel.Text)shown.inputs().getFirst()).initial()).isEqualTo("Ada");
     }
 
+    @ParameterizedTest @ValueSource(ints={1,60,180})
+    void standaloneRetryKeepsNativeRows(int length) {
+        open(Form.builder(title).status(Text.plain("Ready")).summary(Text.plain("Order"))
+                .input(note).input(gift).required(note,Text.plain("E".repeat(length))).build());
+        assertThat(packed).isTrue();
+        int rows = body().split("\\\\n").length;
+        assertThat(rows).isGreaterThan(1);
+        submit("");
+        assertThat(packed).isTrue();
+        assertThat(body().split("\\\\n")).hasSize(rows);
+        assertThat(body()).doesNotContain("Ready").containsSubsequence("E".repeat(Math.min(8,length)), "Order");
+        if (length == 180) assertThat(shown.exit().tooltip()).isNotNull();
+    }
+
     @Test void scrollingPanelFitsSixMaximumHeightTextBoxes() {
         var builder = Form.builder(title).status(title).summary(title);
         for (int i=0;i<6;i++) {

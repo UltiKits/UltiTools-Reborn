@@ -102,9 +102,43 @@ class FormPageTest {
         var root = (FormPage<String>) FormPage.of(form, r -> "save").build().root();
         var retry = draw(Layout.<String>builder(title).root(root.withError(title)).build());
         assertTrue(retry.commands().stream().anyMatch(c -> c instanceof DrawCommand.Line l
-                && l.y() == 18 && !l.runs().isEmpty()
+                && l.y() == 14 && !l.runs().isEmpty()
                 && l.runs().stream().allMatch(run -> run.color() == Theme.LIGHT.danger())));
-        assertEquals(37, controls(retry).getFirst().rect().y());
+        assertEquals(46, controls(retry).getFirst().rect().y());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"status","empty","wrapped","error","icon","header","untitled","overflow"})
+    void retryKeepsFieldAndButtonPositions(String variant) {
+        var fields = Form.builder(title).summary(Text.plain("Summary")).addBody(Text.plain("Body"))
+                .input(note).input(qty).required(note,title);
+        if (!variant.equals("empty")) fields.status(Text.plain(variant.equals("wrapped") ? "R".repeat(60) : "Ready"));
+        if (variant.equals("icon")) fields.icon(UiIcon.head(new UUID(0,1)));
+        var builder = FormPage.of(fields.build(), r -> "save").below("extra", Controls.button(title,"extra"));
+        if (variant.equals("header")) builder.header(Node.text(Text.plain("Header")),12);
+        if (variant.equals("untitled")) builder.noTitle();
+        var page = builder.build();
+        var root = (FormPage<String>)page.root();
+        var message = switch (variant) {
+            case "error" -> "E".repeat(60);
+            case "overflow" -> "E".repeat(150);
+            default -> "Required";
+        };
+        var before = draw(page);
+        var after = draw(page.toBuilder().root(root.withError(Text.plain(message))).build());
+        // Native Submit and the extra row start after the last input at fixed offsets.
+        assertEquals(controls(before), controls(after));
+        assertEquals(before.height(), after.height());
+        var lines = after.commands().stream().filter(DrawCommand.Line.class::isInstance)
+                .map(DrawCommand.Line.class::cast).toList();
+        var errors = lines.stream().filter(l -> l.runs().getFirst().color() == Theme.LIGHT.danger()).toList();
+        assertEquals(message.length() > 48 ? 2 : 1, errors.size());
+        var text = lines.stream().map(l -> l.runs().getFirst().text()).toList();
+        assertFalse(text.contains("Ready"));
+        assertTrue(errors.getLast().y() < lines.get(text.indexOf("Summary")).y());
+        assertTrue(text.indexOf("Summary") < text.indexOf("Body"));
+        if (variant.equals("header")) assertEquals(List.of("Summary","Header","Body"),text.subList(text.size()-3,text.size()));
+        if (variant.equals("overflow")) assertTrue(errors.getLast().runs().getLast().text().endsWith("…"));
     }
 
     private static List<DrawCommand.NativeControl> controls(Drawing<?> drawing) {
@@ -118,6 +152,7 @@ class FormPageTest {
         for (var command : drawing.commands()) {
             Rect r = switch (command) {
                 case DrawCommand.NativeControl c -> c.rect();
+                case DrawCommand.Icon i -> new Rect(i.x(),i.y(),i.size(),i.size());
                 case DrawCommand.Box b -> b.rect();
                 case DrawCommand.Hit hit -> hit.rect();
                 case DrawCommand.Line l -> new Rect(l.x(), l.y(), scope.measure().width(l.runs(), l.size()),

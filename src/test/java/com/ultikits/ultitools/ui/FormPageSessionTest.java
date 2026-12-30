@@ -372,7 +372,7 @@ class FormPageSessionTest implements DialogPresenter.Capture {
         var service = fixture.service("RetryOwner");
         var messages = mock(Messages.class);
         var error = Text.plain("Error");
-        var rendered = Component.text(lostPack ? "Short" : "Too short ".repeat(50));
+        var rendered = Component.text("Short").decoration(net.kyori.adventure.text.format.TextDecoration.ITALIC, !lostPack);
         when(messages.render(any(Text.class), any(Audience.class))).thenReturn(Component.text("Note"));
         when(messages.render(eq(error), any(Audience.class))).thenReturn(rendered);
         var delivery = mock(PanelDelivery.class);
@@ -433,7 +433,7 @@ class FormPageSessionTest implements DialogPresenter.Capture {
         full = true;
         open(true,false);
         assertThat(frames.getFirst().body().getFirst().children())
-                .hasSize(5).contains(Component.newline(), atIndex(1));
+                .hasSize(7).contains(Component.newline(), atIndex(1));
         assertThat(frames.getFirst().kind()).isEqualTo(DialogModel.Kind.MULTI_ACTION);
         submit("hello");
         assertThat(mapped).isOne();

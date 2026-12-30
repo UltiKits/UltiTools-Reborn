@@ -95,7 +95,8 @@ public final class DialogBackend implements UiBackend {
                 model = compileForm(owner, layout, layoutScope(theme, viewer, false), plain);
             }
             var root = (FormPage<FormResponse>) layout.root();
-            if (model.exit().tooltip() == null) return new FormPanel(model, root.band(theme));
+            if (model != null)
+                return new FormPanel(model, root.band(theme));
             nativeForm(owner, "clipped label");
         } catch (PageParts.CallbackFailure failure) {
             String type = failure.getCause().getClass().getName();
@@ -125,7 +126,16 @@ public final class DialogBackend implements UiBackend {
         var page = renderer.compile(layout, drawing, LayoutHits.of(drawing, 1, null), scope, leave.label(),
                 message -> report(owner, message.startsWith("Icon") ? "alignment" : "large", message));
         renderer.collectClippedLabels(drawing,scope);
-        return FormPageInputs.packed(plain, page, leave, layout.controlTheme(), root, scope, renderer, new ArrayList<>());
+        var model = FormPageInputs.packed(plain, page, leave, layout.controlTheme(), root, scope, renderer, new ArrayList<>());
+        // Below the title, only a truncated validation message can create a passive hit.
+        // Keep the ordinary native fallback for clipped field captions and button labels.
+        var tooltip = model.exit().tooltip();
+        if (tooltip == null) return model;
+        for (var command : drawing.commands()) {
+            if (command instanceof DrawCommand.Hit hit && hit.rect().y() >= FontSize.TITLE.pixels() && hit.hint() != null
+                    && tooltip.equals(scope.resolve().apply(hit.hint()))) return model;
+        }
+        return null;
     }
 
     private static boolean retryAsBitmap(BuildScope scope, Throwable failure) {

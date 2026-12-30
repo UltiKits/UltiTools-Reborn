@@ -1364,10 +1364,19 @@ As of 7.15.0, module authors and external plugin developers can opt into experim
 `FormPage` for one column of text, toggles, sliders and single choices. The scrolling canvas allows
 540 pixels through the last field. The title, header, introduction and validation message
 share the first 162 pixels. Without introductory content or rules, twelve single-line fields
-or seventeen toggles fit. Six tall text boxes with a status, summary and validation line
+or seventeen toggles fit. Six tall text boxes with a one-line status, summary and validation rules
 use 519 pixels. Submit and additional buttons follow the fields and do not count toward height.
 With both packs active, the visible part of a field or slider keeps its background color
 when scrolling clips the top or bottom.
+
+As of 7.15.0, panel forms with validation rules reserve at least two eight-pixel lines
+for feedback, or more if the status wraps further. An error replaces the status above
+the summary, custom header and body without moving the fields, Submit or extra buttons.
+Longer errors end with an ellipsis. Count this space even without a status.
+Allow two pixels between text entries. Round the heading up to a multiple of nine
+(minimum 18) without adding a separate error row. Forms without rules keep their height.
+Module authors and external plugin developers can use the same builders. Server operators
+need no configuration changes.
 
 Both standalone `Form` and `FormPage` roots have a separate 512 KiB component JSON limit.
 It includes the drawing, buttons, tooltips, options and field values. With only the panel pack, the default plate
