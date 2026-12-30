@@ -19,8 +19,8 @@ import org.jetbrains.annotations.Nullable;
  * Cancel exit button that also handles Escape. The first error replaces the status on retry, retaining all inputs and restarting
  * the idle timeout. Rules run in registration order on the viewer thread. Keep them fast and pure.
  * A drawn form allows 540 pixels through the last field, including up to 162 pixels of heading,
- * and 512 KiB of component JSON. Ten choices with ten short options each use about 347 KiB
- * and seventeen with five each about 329 KiB. Exceeding either budget opens native controls.
+ * and 512 KiB of component JSON. Ten choices with ten short options each use about 288 KiB
+ * and seventeen with five each about 277 KiB. Exceeding either budget opens native controls.
  * There is no masked (password) input: Paper 26.3's dialog text input has no such option.
  */
 public final class Form implements UiIntent<FormResponse> {

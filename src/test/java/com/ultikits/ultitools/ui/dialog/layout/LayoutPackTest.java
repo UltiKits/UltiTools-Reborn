@@ -41,9 +41,12 @@ class LayoutPackTest {
                 for (int y=0; y<caps.getHeight(); y++) {
                     int source = y<10 ? y : y<height-10 ? 9 : y-height+20;
                     for (int x=0; x<486; x++) {
-                        int radius = x/54;
-                        int cell = radius<4 ? radius/2 : radius-2;
-                        assertEquals(original.getRGB(x,source),caps.getRGB(cell*54+x%54,y));
+                        if (x>=36 && x<54) continue;
+                        int expected = original.getRGB(x,source);
+                        if (y==caps.getHeight()-1) {
+                            expected = x%9==2 ? 0x5dad30+height : original.getRGB(x,132);
+                        }
+                        assertEquals(expected,caps.getRGB(x<36 ? x : x-18,y));
                     }
                     if (height==20) {
                         for (int x=0; x<440; x++) assertEquals(masks.getRGB(x,y),strips.getRGB(x,y));

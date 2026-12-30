@@ -145,11 +145,19 @@ class SimpleFormPanelTest {
         assertThat(shown.inputs()).hasSize(count);
     }
 
-    @Test void sizeFallbackReportsOnlyCountsOncePerOwner() {
+    @ParameterizedTest @ValueSource(booleans={false,true})
+    void seventeenChoicesWithTenOptionsFitWithEitherSkin(boolean smooth) {
+        when(delivery.curves(viewer)).thenReturn(smooth);
         open(choices(17,10));
+        assertThat(packed).isTrue();
+        assertThat(shown.inputs()).hasSize(17);
+    }
+
+    @Test void sizeFallbackReportsOnlyCountsOncePerOwner() {
+        open(choices(17,12));
         assertThat(packed).isFalse();
         assertThat(shown.inputs()).hasSize(17);
-        open(choices(17,11));
+        open(choices(17,13));
         verify(logger).fine(matches(".*size [0-9]{6} bytes, limit 524288 bytes.*"));
         verify(logger,never()).fine(contains("Option"));
     }

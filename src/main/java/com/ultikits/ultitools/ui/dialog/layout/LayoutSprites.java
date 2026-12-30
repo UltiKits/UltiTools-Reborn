@@ -16,6 +16,7 @@ import org.jetbrains.annotations.ApiStatus;
 public final class LayoutSprites {
     static final String ROOT = "assets/ultitools/";
     static final String BASE = "l" + PanelPack.VERSION + "/";
+    private static final String MOVE_PREFIX = "u"+PanelPack.VERSION+"m.";
     private static final String PREFIX = "ultitools.l" + PanelPack.VERSION + ".";
     static final List<String> ITEM_SHIFTS = List.of(new String(asset("item-shifts.txt"), StandardCharsets.UTF_8).trim().split(" "));
     public static final LayoutSprites INSTANCE = new LayoutSprites(LayoutAssets::register);
@@ -255,7 +256,7 @@ public final class LayoutSprites {
         int remaining = distance4;
         while (remaining != 0) {
             int d = remaining/4 == 0 ? remaining : 4*Math.clamp(remaining/4,-326,326);
-            result.add(new Tile(Key.key("ultitools",BASE+"m"),PREFIX+"m."+d,d,0,0));
+            result.add(new Tile(Key.key("ultitools",BASE+"m"),MOVE_PREFIX+d,d,0,0));
             remaining -= d;
         }
         return result;
@@ -293,7 +294,7 @@ public final class LayoutSprites {
         var advances = new TreeMap<String,Number>();
         for (int d=-1304; d<=1304; d++) if (d%4 == 0 || Math.abs(d)<4) {
             advances.put(move(d),d/4.0);
-            lang.put(PREFIX+"m."+d,move(d));
+            lang.put(MOVE_PREFIX+d,move(d));
         }
         font(files,"m",List.of(new TreeMap<>(Map.of("type","space","advances",advances))));
         runs.forEach((id, parts) -> {

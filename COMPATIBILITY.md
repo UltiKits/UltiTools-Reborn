@@ -1331,9 +1331,10 @@ when scrolling clips the top or bottom.
 
 Both standalone `Form` and `FormPage` roots have a separate 512 KiB component JSON limit.
 It includes the drawing, buttons, tooltips, options and field values. With the default plate
-and short labels, twelve single-line fields with four `below` buttons use about 270 KiB.
-Ten choices with ten options each use about 347 KiB, seventeen with five each about 329 KiB
-and seventeen with ten each about 553 KiB. The last example falls back even at 528 pixels.
+and short labels, twelve single-line fields with four `below` buttons use about 251 KiB.
+Ten choices with ten options each use about 288 KiB, seventeen with five each about 277 KiB
+and seventeen with ten each about 455 KiB with the panel pack alone.
+Seventeen choices with twelve short options each can exceed the limit even at 528 pixels.
 Custom styles or longer values on redraw can also push a form over the limit.
 Size fallback logs the measured bytes and limit once per owner at the same level as height overflow.
 
@@ -1398,7 +1399,12 @@ Fine steps can exceed the number of mouse positions available.
 
 The optional Java Edition 26.3 controls pack selects one of eight text colors and four
 slider handle colors per panel. It also smooths rounded boxes, shapes, toggles and charts at GUI
-scales 1 through 4. Both plugin types can use `Shape.spinner().size(24)` (8 to 162) and
+scales 1 through 4. Default form switches keep the 33 by 15 track, 11 by 11 thumb
+and native hit area. The hover highlight follows the straight edges of switch and choice
+rows and fades before their rounded corners. Text fields mask the native square corners.
+Panel corners extend at most four pixels horizontally to cover the Java 26.3 focus
+outline, including on custom plates. The default full-page cover remains square.
+Both plugin types can use `Shape.spinner().size(24)` (8 to 162) and
 `Shape.shimmer().width(101).height(17)` (8 to 288 wide and 8 to 162 high).
 Without it, native fields retain their dark base, curves keep their original sprites or
 pixel outlines, and custom loading indicators reserve the requested space but use centered

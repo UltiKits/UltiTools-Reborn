@@ -171,7 +171,8 @@ public final class LayoutFonts implements TextMeasure {
             String name = "edges/"+i+"-"+height+".png";
             files.put(ROOT+"textures/"+name,asset(name));
         }
-        var names = new ArrayList<>(List.of("main.ttf","extra.ttf","edges.json"));
+        for (String name : List.of("rim1.png","rim16.png")) files.put(ROOT+"textures/"+name,asset(name));
+        var names = new ArrayList<>(List.of("main.ttf","extra.ttf","edges.json","rim.json"));
         for (int i=0; i<batches(); i++) for (String dy : ITEM_SHIFTS) names.add("i"+i+"_"+dy+".json");
         for (String name : names) {
             String path = ROOT+"font/"+BASE+name;

@@ -144,8 +144,8 @@ The runtime uses the same pack builders for the client's SHA-1 checks.
 
 | Release file | Bytes | SHA-1 |
 |---|---:|---|
-| `ultitools-dialog-panel-2.zip` | 2,080,156 | `4bcb84b2986c3a6f9e8df40ae7aaed3c4a45e5f4` |
-| `ultitools-dialog-controls-1.zip` | 13,946 | `8755e3e2759f893df76774e273808b251d0fad71` |
+| `ultitools-dialog-panel-2.zip` | 2,082,233 | `57f849ff0544bc43db183939d46adfd0b7a8eca4` |
+| `ultitools-dialog-controls-1.zip` | 16,814 | `eaef65a52b2447a983f88d7e70c5f556dc463bb2` |
 
 Preparation checks each ZIP against `META-INF/<filename>.sha256` inside the shaded JAR
 and retains both under the framework manifest. Missing, mismatched or unexpected dialog packs

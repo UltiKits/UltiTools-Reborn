@@ -16,6 +16,24 @@ final class PlatePaint {
     private final LayoutRow row;
 
     static void submitSides(LayoutRenderer renderer, LayoutRow row, int edge, int fill) {
+        if (renderer.smoothPlate()) {
+            // Leave the native button untouched between the two side strips.
+            var outer = new PlateRim();
+            var inner = new PlateRim();
+            for (int y=-6; y<14; y++) {
+                outer.line(y,-154,-138,13-y,7,0,true);
+                outer.line(y,138,154,13-y,0,7,true);
+                if (y<13) {
+                    inner.line(y,-153,-137,12-y,6,0,true);
+                    inner.line(y,137,153,12-y,0,6,true);
+                }
+            }
+            outer.emit(row,edge);
+            renderer.band(row,-138,-54,-6,16,fill);
+            renderer.band(row,54,138,-6,16,fill);
+            inner.emit(row,fill);
+            return;
+        }
         for (int side : new int[]{-1,1}) {
             int x = side == -1 ? -154 : 153;
             renderer.band(row,x,x+1,-6,16,edge);
@@ -47,12 +65,22 @@ final class PlatePaint {
     }
 
     private void layer(int dx, int dy, int inset, int color, int cover) {
+        var rim = new PlateRim();
         int end = Math.min(stop,height-inset+dy);
         for (int y=Math.max(start,inset+dy); y<end;) {
+            if (rounded(y-dy,inset)) {
+                boolean top = y-dy < height/2;
+                int first = top ? style.topLeftRadius() : style.bottomLeftRadius();
+                int last = top ? style.topRightRadius() : style.bottomRightRadius();
+                int depth = Math.min(y-dy,height-1-y+dy)-inset;
+                rim.line(y-origin,-154+dx+inset,154+dx-inset,depth,first-inset,last-inset,!top);
+                y++;
+                continue;
+            }
             int left = left(y-dy,inset)+dx;
             int right = right(y-dy,inset)+dx;
             int next = y+1;
-            while (next<end && next!=Math.max(7,cover) && next!=height-Math.max(7,cover) && left==left(next-dy,inset)+dx && right==right(next-dy,inset)+dx) next++;
+            while (next<end && !rounded(next-dy,inset) && next!=Math.max(7,cover) && next!=height-Math.max(7,cover) && left==left(next-dy,inset)+dx && right==right(next-dy,inset)+dx) next++;
             // The next opaque layer covers the middle. Only paint the exposed sides.
             int cut = Math.max(7,cover);
             if (cover >= 0 && y >= cut && next <= height-cut) {
@@ -63,6 +91,14 @@ final class PlatePaint {
             }
             y = next;
         }
+        rim.emit(row,color);
+    }
+
+    private boolean rounded(int y, int inset) {
+        if (!renderer.smoothPlate()) return false;
+        int top = Math.max(style.topLeftRadius(),style.topRightRadius());
+        int bottom = Math.max(style.bottomLeftRadius(),style.bottomRightRadius());
+        return (y>=inset && y<top) || (y<height-inset && y>=height-bottom);
     }
 
     private int left(int y, int inset) {
