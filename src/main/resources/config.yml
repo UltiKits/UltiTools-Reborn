@@ -237,8 +237,8 @@ ultipanel:
     # 面板是否可以新建、修改、删除和手动运行定时任务。关闭后，已有的任务照常运行。
     schedule: false
 
-# Dialog panels add backgrounds and borders. Offer this optional pack on joins after the first non-form dialog.
-# 对话框面板给对话框加上底色和边框。首次打开非表单对话框后，玩家下次进服时可选择下载对话框面板资源包。
+# Offer the panel pack on future joins after the first non-form dialog or component page (including FormPage). A standalone Form does not count.
+# 首次打开非表单对话框或组件页（含 FormPage）后，玩家下次进服时可选择下载面板资源包。单独打开 Form 不触发下发。
 dialog-panel:
   # Both packs accept auto, merged (already in your pack, no offer) and "off". Invalid modes warn and use off.
   # Empty URLs use the matching GitHub release (skipped on snapshots). Mirrors must serve the identical ZIP.

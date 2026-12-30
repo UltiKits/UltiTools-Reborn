@@ -46,7 +46,7 @@ As of `7.13.0`, `mvn -B clean verify` compares against `7.12.2` from Maven Centr
 As of `7.13.1`, `mvn -B clean verify` compares against `7.13.0` from Maven Central.
 As of `7.14.0`, `mvn -B clean verify` compares against `7.13.1` from Maven Central.
 As of `7.14.1`, `mvn -B clean verify` compares against `7.14.0` from Maven Central.
-As of `7.15.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.14.1` from Maven Central.
+As of `7.15.0`, `mvn -B clean verify` compares against `7.14.1` from Maven Central.
 Default build tests and the registry generator reject later versions with comparison disabled or a
 baseline older than 7.0.0. Subsequent releases compare against the previous released baseline.
 
@@ -1053,9 +1053,10 @@ For a red dot and ring use `b.textColor(0xff0000).border(0xff0000)`. Use `fill` 
 Symbols center inside the padding. Set `textAlign` to START or END to move them horizontally.
 Use `render` for a different symbol and `layout` to move the part.
 A four-column grid of 32 radio options with long labels and a tooltip on every option
-can exceed the 256 KiB page limit. If a page with smooth curves exceeds the limit,
-the framework redraws it with bitmap curves. It falls back to plain text if the
-bitmap page still exceeds the limit.
+can exceed the 256 KiB page limit. If smooth curves push an ordinary page or a directly
+displayed standalone `Form` over its size limit, the framework tries bitmap curves once
+before falling back to the plain view. A `FormPage` over 512 KiB goes straight to the
+plain form or its configured fallback.
 Default graphics reject `bold` and `fontSize`. Apply those to the label instead.
 The panel alone draws the marks in pixels. Plain views keep their localized choice
 states and the tree and accordion prefixes (`+` when closed, `-` when open).
@@ -1160,6 +1161,9 @@ Ordinary pages allow 256 KiB of component JSON. Form roots allow 512 KiB includi
 Drawn labels retain color and bold and show truncated lines on hover. Pages and forms
 use native presentation for italic, underlined or struck-through text to preserve its meaning.
 This version does not expose arbitrary opacity or replacement of the whole plate.
+`Style.builder()` supports margins with `margin` or `marginTop`, `marginRight`, `marginBottom`
+and `marginLeft`, size limits with `minWidth`, `maxWidth`, `minHeight` and `maxHeight`,
+and two-color fills with `horizontalGradient` or `verticalGradient`.
 In custom components use `Style.builder().width(scope.defaultWidth())`. An unweighted
 row child gets zero for automatic sizing, even through a column or automatic box.
 A grid cell, horizontal fill or fixed-width box assigns a new width. Use
@@ -1210,7 +1214,8 @@ Narrow step lists keep `STEP` and `LABEL` edits. Customized narrow bar charts st
 Existing pages and operator settings need no changes.
 
 As of 7.15.0, upgrading from 7.14.1 can add a resource pack prompt when players join
-the world. Once a non-form framework dialog has opened, the server remembers that use in
+the world. When preparing a `Layout` (including a `FormPage`) or showing a non-form dialog,
+the server records that use in
 `dialog-used` and offers the optional pack once per subsequent eligible connection.
 If offers are enabled when the marker is created, the console logs one INFO message in the
 server language explaining that players already online need to reconnect for the prompt.
@@ -1220,6 +1225,15 @@ Both `dialog-panel.mode` (panel) and `dialog-panel.controls` default to `auto`. 
 Both modes also accept `merged` and `"off"`. Only controls accept `"on"`. YAML accepts
 `off` and `on` with or without quotes. Each unrecognized mode logs one warning on load
 and disables that pack.
+
+Upgrading does not add `dialog-panel` to an existing `config.yml`, but the defaults
+still apply. To disable panels, add the following section and run `/ul reload`.
+
+```yaml
+dialog-panel:
+  mode: "off"
+```
+
 Players can decline. Until the pack loads, including after a download failure, dialogs stay
 plain. Three distinct download failures without a successful load pause offers until a restart
 or a change of mode or mirror URL. Either action also lets players whose download failed
@@ -1308,7 +1322,7 @@ and external plugin developers keep using the same dialog API without code chang
 
 As of 7.15.0, the optional panel renderer assumes the default client font. A player font pack
 can shift controls or hide glyphs without notifying the server. Replacing the panel pack while
-a dialog is open can leave extra spacing until it reopens. Forms alone never enable offers.
+a dialog is open can leave extra spacing until it reopens. A standalone `Form` does not enable offers.
 
 With a compatible pack, a `Form` within the height and size limits can use the same controls as a `FormPage`.
 The icon, status, summary and body appear above the fields. An unthemed standalone
@@ -1374,6 +1388,7 @@ visual line is partly clipped. Without the controls pack, the panel keeps light 
 The framework presets the panel width, the 108-pixel Submit and Leave widths and
 three widths each for text fields and sliders. Widened sliders still use white value text
 even with the controls pack. This version does not recolor it.
+At GUI scale 1, a single arrow key press on a native slider with a step of 0.5 can skip a value, as in 7.14.1.
 In long runs of sliders, some captions also carry the preceding controls' borders.
 When a border would be out of reach, the packed caption repeats its value outside the
 visible scrolling area to keep the border stationary. The narrator may read this value
@@ -1408,6 +1423,10 @@ at the top. The vanilla protocol carries no scroll position.
 Each extra button below Submit adds 22 pixels including the two-pixel gap.
 The plate ends after the last button. Each button has a 278 by 15 visible slot
 and a 278 by 20 native click area. These buttons also return edits in native forms.
+With the panel pack, hovering or moving keyboard focus to Submit changes only the top
+and parts of the sides on a default form. Adding `below` buttons, changing the border width,
+corner radii or shadow of `LayoutPart.PLATE`, or customizing the `FormPart.SUBMIT` face hides
+that feedback entirely on Submit and any `below` buttons, though enabled buttons still work.
 Submit, Leave and additional buttons inherit `ButtonPart` before slot sizing.
 Switches inherit `TogglePart`. More specific page and field overrides take precedence.
 
@@ -1430,7 +1449,9 @@ The optional Java Edition 26.3 controls pack selects one of eight text colors an
 slider handle colors per panel. It also smooths rounded boxes, shapes, toggles and charts at GUI
 scales 1 through 4. Default form switches keep the 33 by 15 track, 11 by 11 thumb
 and native hit area. The hover highlight follows the straight edges of switch and choice
-rows and fades before their rounded corners. The rim stays visible against a white row. Text fields mask the native square corners.
+rows and fades before their rounded corners. The rim stays visible against a white row.
+On the dark theme, the hover outline on native toggle and choice rows is faint.
+Text fields mask the native square corners.
 Panel corners extend at most four pixels horizontally to cover the Java 26.3 focus
 outline, including on custom plates. The default full-page cover remains square.
 At GUI scale 5 or higher, curves fall back to bitmaps. With the controls pack

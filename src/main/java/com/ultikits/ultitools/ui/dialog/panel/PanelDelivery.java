@@ -296,7 +296,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
             try {
                 Files.createFile(marker);
             } catch (IOException | RuntimeException failure) {
-                once("Cannot save dialog-used. After restart, offers resume after the next non-form dialog.", failure);
+                once("Cannot save dialog-used. After restart, offers resume after the next non-form dialog or component page (including FormPage).", failure);
                 return;
             }
             if (canOffer()) announceFirstUse.run();
