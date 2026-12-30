@@ -40,6 +40,32 @@ class FormPageSessionTest implements DialogPresenter.Capture {
     private boolean repeat;
 
     @ParameterizedTest @ValueSource(booleans={true,false})
+    void lineLimitAfterExtraButtonKeepsRows(boolean status) {
+        var service = fixture.service("FormOwner");
+        var messages = mock(Messages.class);
+        when(messages.render(any(Text.class),any(Audience.class))).thenReturn(Component.text("Note"));
+        fixture.register(ClockedDialogs.create(messages,this,mock(Logger.class),service.owner(),() -> now));
+        var form = Form.builder(title).input(TextInput.builder("note",title).maxLines(2).build());
+        if (status) form.status(title);
+        var layout = FormPage.of(form.build(),r -> "submit").below("extra",Controls.button(title,"extra")).build();
+        UiPage.of(0).view(i -> layout).on((i,a) -> { actions.add(a); return UiPage.next(i+1); }).show(service,viewer);
+        fixture.advanceTicks(2);
+        int rows = frames.getFirst().body().getFirst().children().size();
+        var response = mock(DialogResponseView.class);
+        when(response.getText("i0")).thenReturn("Hello");
+        ticket.accept(frames.getLast().buttons().getLast().role(),response,viewer);
+        fixture.advanceTicks(4);
+        assertThat(((DialogModel.Text) frames.getLast().inputs().getFirst()).initial()).isEqualTo("Hello");
+        assertThat(frames.getLast().body().getFirst().children()).hasSize(rows);
+        submit("a\nb\nc");
+        assertThat(actions).containsExactly("extra");
+        var retry = frames.getLast();
+        assertThat(((DialogModel.Text)retry.inputs().getFirst()).initial()).isEqualTo("a\nb\nc");
+        assertThat(retry.buttons()).hasSize(2);
+        assertThat(retry.body().getFirst().children()).hasSize(rows);
+    }
+
+    @ParameterizedTest @ValueSource(booleans={true,false})
     void multilineRetryKeepsLineBreaks(boolean packed) {
         note = TextInput.builder("note", title).maxLines(4).initial("公告\n" + "W".repeat(25)).build();
         open(packed,false);
@@ -372,7 +398,7 @@ class FormPageSessionTest implements DialogPresenter.Capture {
         var service = fixture.service("RetryOwner");
         var messages = mock(Messages.class);
         var error = Text.plain("Error");
-        var rendered = Component.text(lostPack ? "Short" : "Too short ".repeat(50));
+        var rendered = Component.text("Short").decoration(net.kyori.adventure.text.format.TextDecoration.ITALIC, !lostPack);
         when(messages.render(any(Text.class), any(Audience.class))).thenReturn(Component.text("Note"));
         when(messages.render(eq(error), any(Audience.class))).thenReturn(rendered);
         var delivery = mock(PanelDelivery.class);
@@ -433,7 +459,7 @@ class FormPageSessionTest implements DialogPresenter.Capture {
         full = true;
         open(true,false);
         assertThat(frames.getFirst().body().getFirst().children())
-                .hasSize(5).contains(Component.newline(), atIndex(1));
+                .hasSize(7).contains(Component.newline(), atIndex(1));
         assertThat(frames.getFirst().kind()).isEqualTo(DialogModel.Kind.MULTI_ACTION);
         submit("hello");
         assertThat(mapped).isOne();

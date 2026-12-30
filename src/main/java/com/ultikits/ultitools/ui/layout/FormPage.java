@@ -29,6 +29,11 @@ import org.jetbrains.annotations.Nullable;
  * The scrolling form canvas is 540 pixels (60 nine-pixel rows), allowing six 69-pixel fields,
  * six 10-pixel gaps and 66 pixels of heading and validation. Submit and subsequent buttons do not count toward height.
  * The header, title, introductory text and validation share the ordinary 162-pixel drawing area.
+ * With rules or a multiline input whose maximum length permits too many line feeds,
+ * reserve the greater of 16 pixels and the wrapped status height, even without a status.
+ * Errors replace the status in that space. Longer errors end with an ellipsis.
+ * Summary, custom header and body follow in that order. Allow two pixels between text entries.
+ * Round the combined height including the title up to a multiple of nine (minimum 18), then add the field gap.
  * The separate 512 KiB component JSON limit includes buttons, tooltips, options and current field values.
  * With short labels and the default plate, twelve single-line fields with four additional buttons use
  * about 251 KiB, ten choices with ten options each 288 KiB and seventeen with five each 277 KiB.
@@ -38,9 +43,10 @@ import org.jetbrains.annotations.Nullable;
  * the original form reopens with the submitted values and error.
  * With no introductory content or rules, the height limit allows twelve labeled single-line fields (33 pixels each),
  * or seventeen toggles, sliders or choices. Fields of 2-3 lines use 38 pixels and longer fields use 56.
+ * With a title and feedback alone, eleven single-line fields or sixteen toggles fit.
  * Hover Leave for shortened captions. Submit follows the fields. Both appearances share all controls.
- * A panel adds 30 pixels after the fields. At 174 pixels of scroll space, a form without a
- * header or validation scrolls when 56 + 43 per single-line field (61 or 79 for multiline) + 30 per slider, choice or
+ * A panel adds 38 pixels after the fields. At 174 pixels of scroll space, a form without
+ * heading content beyond the title scrolls when 56 (74 with feedback) + 43 per single-line field (61 or 79 for multiline) + 30 per slider, choice or
  * toggle exceeds 174. Examples include three text fields, four sliders or choices, four toggles,
  * or a toggle with one text field and two sliders.
  * Each additional button adds 22 pixels and may require scrolling even at 204 pixels.
@@ -404,23 +410,46 @@ public final class FormPage<A> implements UiComponent<A> {
         return HEIGHT;
     }
 
-    private Node<A> introduction(BuildScope scope) {
-        var lines = new ArrayList<Node<A>>();
-        if (error == null && form.status() != null)
-            lines.add(Node.<A>text(form.status()).color(scope.theme().warning()));
-        if (form.summary() != null) lines.add(Node.<A>text(form.summary()).color(scope.theme().muted()));
-        for (var line : form.body()) lines.add(Node.text(line));
-        if (lines.isEmpty() && form.icon() == null) return null;
-        Node<A> intro = lines.isEmpty() ? Node.space(0,0) : Node.column(2,lines);
-        if (form.icon() == null) return intro;
-        var icon = Node.<A>icon(form.icon(),8);
-        return Node.row(4,icon,Node.flexible(intro)).crossAxis(Node.Alignment.START);
+    private Node<A> feedback(BuildScope scope) {
+        var status = form.status() == null ? null : Node.<A>text(form.status()).color(scope.theme().warning());
+        // Form.firstError also checks line feeds. A button redraw can replace a short initial value.
+        boolean canFail = form.hasRules() || form.inputs().stream().anyMatch(input ->
+                input instanceof TextInput text && text.maxLines() > 1 && text.maxLength() >= text.maxLines());
+        if (!canFail) return status;
+        int line = FontSize.BODY.pixels();
+        int height = status == null ? 0 : Drawing.record(status,scope,Integer.MAX_VALUE).height();
+        int rows = Math.max(2, height / line);
+        var slot = Style.builder().height(rows * line).maxLines(rows).build();
+        if (error != null) return Node.box(slot, Node.<A>text(error).size(FontSize.BODY)
+                .color(scope.theme().danger()).bold(false));
+        return Node.box(slot, status == null ? Node.space(0,0) : status);
     }
 
-    // A whole number of body lines, followed by the native gap. Reserve a line for validation.
-    private int firstRow(int introHeight) {
-        // The plate advances 151 pixels. A second, wider line prevents client reflow.
-        return Math.max(2, Math.ceilDiv(top + introHeight, LINE) + (form.hasRules() || error != null ? 1 : 0)) * LINE + GAP - top;
+    private int introduction(BuildScope scope, List<Node.At<A>> layers) {
+        int inset = form.icon() == null ? 0 : 12;
+        var textScope = scope.withSize(scope.width() - inset, Integer.MAX_VALUE);
+        var lines = new ArrayList<Node<A>>();
+        var slot = feedback(textScope);
+        if (slot != null) lines.add(slot);
+        if (form.summary() != null) lines.add(Node.<A>text(form.summary()).color(scope.theme().muted()));
+        if (inset > 0) layers.add(Node.at(0,lines.isEmpty() ? headerHeight : 0,Node.icon(form.icon(),8)));
+        int y = 0;
+        if (!lines.isEmpty()) {
+            var metadata = Node.column(2,lines);
+            layers.add(Node.at(inset,0,metadata));
+            y = Drawing.record(metadata,textScope,Integer.MAX_VALUE).height();
+        }
+        if (headerHeight > 0) {
+            var style = Style.builder().width(scope.width()).height(headerHeight).build();
+            layers.add(Node.at(0,y,Node.box(style,header)));
+        }
+        if (!form.body().isEmpty()) {
+            if (!lines.isEmpty()) y += 2;
+            var body = Node.column(2,form.body().stream().map(Node::<A>text).toList());
+            layers.add(Node.at(inset,y + headerHeight,body));
+            y += Drawing.record(body,textScope,Integer.MAX_VALUE).height();
+        }
+        return headerHeight + Math.max(y, inset == 0 ? 0 : 8);
     }
 
     /** @since 7.15.0 */
@@ -430,26 +459,14 @@ public final class FormPage<A> implements UiComponent<A> {
         int width = scope.width();
         if (width < 100) throw new IllegalArgumentException("FormPage needs at least 100 pixels of width");
         var layers = new ArrayList<Node.At<A>>();
-        if (headerHeight > 0) {
-            layers.add(Node.at(0, 0, Node.box(Style.builder().width(width).height(headerHeight).build(), header)));
-        }
-        int introHeight = headerHeight;
-        var intro = introduction(scope);
-        if (intro != null) {
-            layers.add(Node.at(0,headerHeight,intro));
-            introHeight += Drawing.record(intro,scope,Integer.MAX_VALUE).height();
-        }
-        int y = firstRow(introHeight);
-        int headerPixels = top + y - GAP;
+        // The plate advances 151 pixels. A second, wider line prevents client reflow.
+        int headerPixels = Math.max(2, Math.ceilDiv(top + introduction(scope,layers), LINE)) * LINE;
+        int y = headerPixels + GAP - top;
         long actual = headerPixels;
         for (var field : form.inputs()) actual += GAP + height(field);
         boolean tallHeader = headerPixels > Layout.contentHeight();
         if (actual > CANVAS_HEIGHT) throw new Overflow(actual, CANVAS_HEIGHT, tallHeader ? headerPixels : 0);
         if (tallHeader) throw new Overflow(headerPixels, Layout.contentHeight(), 0);
-        if (error != null) {
-            layers.add(Node.at(0, y - GAP - LINE, Node.box(Style.builder().width(width).height(LINE).build(),
-                    Node.<A>text(error).size(FontSize.BODY).color(scope.theme().danger()).bold(false))));
-        }
         for (int i=0; i<form.inputs().size(); i++) {
             var input = form.inputs().get(i);
             int height = height(input);

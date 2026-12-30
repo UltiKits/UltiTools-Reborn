@@ -124,6 +124,20 @@ class SimpleFormPanelTest {
         assertThat(((DialogModel.Text)shown.inputs().getFirst()).initial()).isEqualTo("Ada");
     }
 
+    @ParameterizedTest @ValueSource(ints={1,60,180})
+    void standaloneRetryKeepsNativeRows(int length) {
+        open(Form.builder(title).status(Text.plain("Ready")).summary(Text.plain("Order"))
+                .input(note).input(gift).required(note,Text.plain("E".repeat(length))).build());
+        assertThat(packed).isTrue();
+        int rows = body().split("\\\\n").length;
+        assertThat(rows).isGreaterThan(1);
+        submit("");
+        assertThat(packed).isTrue();
+        assertThat(body().split("\\\\n")).hasSize(rows);
+        assertThat(body()).doesNotContain("Ready").containsSubsequence("E".repeat(Math.min(8,length)), "Order");
+        if (length == 180) assertThat(shown.exit().tooltip()).isNotNull();
+    }
+
     @Test void scrollingPanelFitsSixMaximumHeightTextBoxes() {
         var builder = Form.builder(title).status(title).summary(title);
         for (int i=0;i<6;i++) {
@@ -240,14 +254,22 @@ class SimpleFormPanelTest {
         }
     }
 
-    @Test void prefilledMultilineUsesTheSamePanelAndCancelPolicyAsShortForms() {
+    @ParameterizedTest @ValueSource(booleans={true,false})
+    void standaloneLineLimitKeepsRows(boolean status) {
         var field = TextInput.builder("note", Text.plain("Note")).initial("Hello").maxLines(3).build();
-        var session = open(Form.builder(title).input(field).build());
+        var form = Form.builder(title).input(field);
+        if (status) form.status(Text.plain("Ready"));
+        var session = open(form.build());
         assertThat(packed).isTrue();
         assertThat(shown.escapeCloses()).isFalse();
         assertThat(shown.buttons()).extracting(DialogModel.Button::role).containsExactly(new ButtonRole.Submit());
         assertThat(shown.exit().role()).isEqualTo(new ButtonRole.Cancel());
         assertThat(((DialogModel.Text) shown.inputs().getFirst()).initial()).isEqualTo("Hello");
+        int rows = shown.body().getFirst().children().size();
+        submit("a\nb\nc\nd");
+        assertThat(packed).isTrue();
+        assertThat(body()).contains("Default").doesNotContain("Ready");
+        assertThat(shown.body().getFirst().children()).hasSize(rows);
         submit("Saved");
         assertThat(session.result().toCompletableFuture().getNow(null).value().get(field)).isEqualTo("Saved");
     }

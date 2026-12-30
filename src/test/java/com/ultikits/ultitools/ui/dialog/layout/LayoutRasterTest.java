@@ -359,7 +359,7 @@ class LayoutRasterTest {
         for (int i=0;i<fields.length();i++) {
             int lines = fields.charAt(i)-'0';
             form.input(lines==0 ? SliderInput.builder("s"+i,layout.title(),1,10).build()
-                    : TextInput.builder("t"+i,layout.title()).maxLines(lines).build());
+                    : TextInput.builder("t"+i,layout.title()).maxLength(2).maxLines(lines).build());
         }
         var builder = FormPage.of(form.build(),_ -> 1).theme(theme);
         if (plate>0) builder.below("add",Controls.button(layout.title(),2)).below("reset",Controls.button(layout.title(),3));
@@ -475,7 +475,7 @@ class LayoutRasterTest {
 
     @Test void multilineCountDoesNotEraseSliderValue() {
         for (int lines : List.of(3,5)) for (int width : List.of(106,194,282)) {
-            var note = TextInput.builder("note",layout.title()).maxLines(lines).build();
+            var note = TextInput.builder("note",layout.title()).maxLength(2).maxLines(lines).build();
             var qty = SliderInput.builder("qty",layout.title(),1,10).build();
             var form = Form.builder(layout.title()).input(note).input(qty).build();
             var panel = FormPage.of(form,r -> 1).style(note,FormPart.INPUT,(s,_) -> s.width(width)).build();
@@ -769,7 +769,7 @@ class LayoutRasterTest {
                 var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,sprites);
                 var page = renderer.compile(model,drawing,LayoutHits.of(drawing,2,null),scope,Component.text("Leave"),s -> fail(s));
                 var pixels = new BufferedImage(320,280,BufferedImage.TYPE_INT_RGB);
-                int top = 26+10+13+(lines==1 ? 20 : lines==3 ? 38 : 56)+30+10;
+                int top = (lines==1 ? 26 : 44)+10+13+(lines==1 ? 20 : lines==3 ? 38 : 56)+30+10;
                 assertEquals(top,drawing.height()+18);
                 paintSubmit(pixels,page.actions().getFirst().label(),top);
                 var actions = new ArrayList<Integer>();
