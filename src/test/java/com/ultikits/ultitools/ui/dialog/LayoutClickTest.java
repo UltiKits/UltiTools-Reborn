@@ -460,6 +460,28 @@ class LayoutClickTest {
         assertThat(answers).containsExactly(1, 2);
     }
 
+    @Test void switchingPresentationRetainsTheAuthorKeyButNotQueuedClickTokens() {
+        var form = Form.builder(title).input(TextInput.builder("note",title).build()).build();
+        var layout = FormPage.of(form, r -> 0).below("below/add", Controls.button(title, 1)).build();
+        var tokens = new ArrayList<String>();
+        org.mockito.stubbing.Answer<Void> captureToken = call -> {
+            DialogModel model = call.getArgument(1);
+            DialogTicket ticket = call.getArgument(2);
+            var role = (ButtonRole.Control) model.buttons().get(1).role();
+            assertThat(role.key()).isEqualTo("below/add");
+            tokens.add(ticket.token(role));
+            return null;
+        };
+        doAnswer(captureToken).when(capture).presentLayout(eq(viewer), any(), any(), any(), any(), any());
+        doAnswer(captureToken).when(capture).present(eq(viewer), any(), any(), eq(form));
+        for (boolean plain : List.of(false, true, false)) {
+            when(capture.withoutPanelPack(viewer)).thenReturn(plain);
+            var frame = backend.prepare(session, layout, UiPage.Labels.DEFAULT);
+            backend.layout(session, frame, exit, answers::add, callbacks, values -> fail("Unexpected submit"));
+        }
+        assertThat(tokens).hasSize(3).doesNotHaveDuplicates();
+    }
+
     @Test void delayedNativeControlUsesCurrentActionWithoutRestoringAnOlderDraft() {
         var note = TextInput.builder("note", title).build();
         var form = Form.builder(title).input(note).build();

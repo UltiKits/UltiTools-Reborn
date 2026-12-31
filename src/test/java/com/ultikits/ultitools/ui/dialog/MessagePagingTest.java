@@ -180,6 +180,37 @@ class MessagePagingTest {
                 () -> { throw new AssertionError("unexpected mapper error"); });
     }
 
+    @Test void failedRenderClosesConfirmationWithoutLoggingContentOrAcceptingAnAnswer() {
+        var viewer = mock(Player.class);
+        when(viewer.getUniqueId()).thenReturn(UUID.randomUUID());
+        @SuppressWarnings("unchecked") UiSession<Boolean> session = mock(UiSession.class);
+        when(session.viewer()).thenReturn(viewer);
+        when(session.intent()).thenReturn(Confirm.builder(Text.plain("Save?")).build());
+        @SuppressWarnings("unchecked") UiBackend.BackendCallbacks<Boolean> callbacks = mock(UiBackend.BackendCallbacks.class);
+        var logger = mock(Logger.class);
+        var ticket = new DialogTicket(session,callbacks,new DialogAnswers(logger),logger,"probe",null,() -> {});
+        ticket.shown();
+        var token = ticket.turnToken(() -> { throw new IllegalStateException("private body"); });
+        ticket.turn(token);
+        ticket.turn(token);
+        ticket.accept(new ButtonRole.Yes(),null,viewer);
+        verify(callbacks).closed(CloseReason.UNSUPPORTED);
+        verifyNoMoreInteractions(callbacks);
+        verify(logger).warning(argThat((String line) -> line.contains("probe") && line.contains("MessagePagingTest.java:")
+                && line.contains("IllegalStateException") && !line.contains("private body")));
+        assertThat(ticket.invalidate()).isTrue();
+    }
+
+    @Test void pageTurnPropagatesFatalErrors() {
+        @SuppressWarnings("unchecked") UiBackend.BackendCallbacks<Boolean> callbacks = mock(UiBackend.BackendCallbacks.class);
+        var ticket = confirmationTicket(true,mock(Player.class),callbacks);
+        ticket.shown();
+        var fatal = new InternalError();
+        var token = ticket.turnToken(() -> { throw fatal; });
+        assertThatThrownBy(() -> ticket.turn(token)).isSameAs(fatal);
+        verifyNoInteractions(callbacks);
+    }
+
     @Test void turnsAreSingleUseAndKeepTheSameAnswerAndExit() {
         var player = mock(Player.class);
         when(player.getUniqueId()).thenReturn(UUID.randomUUID());

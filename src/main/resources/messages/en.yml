@@ -41,6 +41,7 @@ command:
 ui:
   form_both_heights: "Form panel unavailable for <owner>. It needs <actual> pixels, limit <limit>. The header needs <header> pixels, limit <header_limit>. Shorten the header and check the total height again."
   form_height: "Form panel unavailable for <owner>. It needs <actual> pixels, limit <limit>. Shorten the header or split the form."
+  panel_merged: "With dialog-panel.mode set to merged, UltiTools 7.16 needs the entire assets/ultitools directory from <pack> in your server pack. Otherwise, confirmation and notice text may be unreadable."
   panel_first_use: "Players will now be offered the optional dialog resource pack when they join. Players already online need to reconnect."
   previous_page: "Previous"
   next_page: "Next"

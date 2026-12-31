@@ -43,6 +43,7 @@ public final class TextInput implements FormInput<String> {
     /** The initial text. */
     public String initial() { return initial; }
     /** Whether only submission may read the entered text. Vanilla still displays it while typing.
+     * Exceptions in later steps are not redacted.
      * @since 7.16.0 */
     @ApiStatus.Experimental
     public boolean sensitive() { return sensitive; }
@@ -82,6 +83,7 @@ public final class TextInput implements FormInput<String> {
          * Keeps the field empty in drafts and after validation errors. Only submission
          * (including its validation rules) reads the text. Do not log or retain submitted values.
          * Page submission failures are logged with exception types and stack traces only, without messages.
+         * Exceptions in later steps are not redacted.
          * The vanilla 26.3 client displays the characters as typed and may send them with other clicks.
          * Omit {@link #initial(String)}, even for an empty string.
          * @since 7.16.0

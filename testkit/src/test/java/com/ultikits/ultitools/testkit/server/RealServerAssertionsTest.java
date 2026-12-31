@@ -30,6 +30,7 @@ class RealServerAssertionsTest {
         String stop = "[06:30:23 INFO]: Stopping server\n";
         String restart = "----- UltiTools test kit: server was stopped; starting it again -----\n";
         String poi = "Thread failed main thread check: Accessing poi chunk off-main, context=thread=Paper Common Worker #0";
+        String guava = "    at com.google.common.collect.ImmutableList.forEach(ImmutableList.java:421) ~[guava-33.6.0-jre.jar:?]\n";
         String frames = """
                     at ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(TickThread.java:64) ~[paper-26.3.jar:26.3-258]
                     at net.minecraft.world.entity.ai.village.poi.PoiManager.exists(PoiManager.java:410) ~[paper-26.3.jar:26.3-258]
@@ -43,7 +44,15 @@ class RealServerAssertionsTest {
                 "[06:30:24 ERROR]: Error executing task on Server\njava.lang.IllegalStateException: " + poi + "\n")) {
             Files.writeString(log, stop + header + frames);
             assertThat(ServerLogErrors.findToEnd(log, List.of())).isEmpty();
+            // ChunkGenerator calls Guava beyond the twelve lines shown in failure reports.
+            String decorations = stop + header + frames.repeat(3) + guava;
+            Files.writeString(log, decorations);
+            assertThat(ServerLogErrors.findToEnd(log, List.of())).isEmpty();
             for (String transcript : List.of(header + frames, stop + restart + header + frames, stop + header,
+                    decorations.replace("guava-33.6.0-jre.jar", "plugin.jar"),
+                    decorations.replace("guava-33.6.0-jre.jar", "guava-33.6.0-jre-shaded.jar"),
+                    decorations.replace("ImmutableList.forEach", "ImmutableList.get"),
+                    decorations + "    at example.Plugin.run(Plugin.java:1) ~[plugin.jar:?]\n",
                     "[06:30:23 INFO]: [Plugin] Stopping server\n" + header + frames,
                     stop + header.replace("ERROR]: ", "ERROR]: [Plugin] ") + frames,
                     stop + header.replace("poi chunk", "other chunk") + frames,

@@ -88,6 +88,7 @@ class PackPromptTest {
         });
         delivery = new PanelDelivery(dir, "7.15.2", warnings::add, plain, _ -> panel, () -> {});
         delivery.controls.plugin = mock(Plugin.class);
+        when(delivery.controls.plugin.getLogger()).thenReturn(mock(Logger.class));
         config.set("dialog-panel.self-host", false);
         delivery.reload(config);
         delivery.markUsed();

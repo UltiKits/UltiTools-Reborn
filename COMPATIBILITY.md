@@ -971,8 +971,14 @@ As of 7.16.0, `Confirm` and `Notice` use the component page background, fonts an
 when the dialog resource pack is active. Long messages wrap across pages. Answer buttons
 stay in place as players turn pages. If a part cannot be drawn, only that part falls back.
 Body text the panel font cannot render, such as italic text, appears centered in the native
-font. Players without the pack still see native dialogs. Server owners need no configuration
-change.
+font. Players in automatic mode who do not load the pack still see native dialogs.
+
+As of 7.16.0, packed `Confirm` and `Notice` titles default to left alignment.
+The `LayoutPart.TITLE` slot changed from 256 × 20 to 288 × 10 pixels. Module
+authors and connected plugin developers should check custom title padding,
+icons and multi-line renderers. If the title does not fit, the dialog uses its
+native title and logs a warning. Packed `Choice` titles still use 256 × 20 pixels
+and default to centered text.
 
 As of 7.16.0, a dialog with no explicit theme in a `UiPage` uses the standalone palette
 (dark by default) until the first layout appears. Subsequent dialogs inherit the most recent
@@ -1005,8 +1011,12 @@ the default automatic source or disabled panels need no changes. Mirrors must
 serve the matching v3 ZIP. If you explicitly set `dialog-panel.url` to the
 v7.15.0 panel download, clear it or point it to v3. Otherwise the downloaded
 ZIP fails the digest check and the client falls back to plain dialogs.
-For merged packs, replace the full `assets/ultitools` tree, including license
-notices, and update the merged pack digest. The optional controls pack
+With `dialog-panel.mode: merged`, replace the full `assets/ultitools` tree
+with the one from `ultitools-dialog-panel-3.zip`, including license notices,
+and update the merged pack digest. Missing assets or the old v2 fonts can
+make confirmation and notice text unreadable, including the answer labels.
+UltiTools cannot inspect your merged pack. It logs a reminder at startup and
+on each configuration reload, even with the correct assets. The optional controls pack
 `ultitools-dialog-controls-1.zip` is unchanged.
 
 ### Pages and actions (7.16)
@@ -1094,6 +1104,8 @@ change.
 
 Use a matching test kit and framework version for in-process tests.
 
+As of 7.16.0, `RealServer.assertNoErrors` recognizes `ImmutableList.forEach` from Paper's `guava-33.6.0-jre.jar` in shutdown POI traces. Plugin and unknown frames still trigger a failure.
+
 As of 7.16.0, module and connected plugin tests can call
 `TestLayout.assertTextContrast()` to report text below 3:1 contrast with the
 underlying fills. This optional check samples the centerline of each drawn run.
@@ -1103,7 +1115,10 @@ controls, borders and client effects are outside the check.
 
 As of 7.16.0, `TestDialogs.panelPack(player, false)` exercises ordinary layout
 fallback on subsequent renders. `panelPack(false)` applies to all players and
-clears overrides. The default remains true. These additions are experimental.
+clears overrides. The default remains true. In either presentation, use
+`dialogs.clickKey(player, "add", values)` for a button declared with
+`below("add", ...)`. Supply all form fields, including for `belowDiscarding`.
+These additions are experimental.
 Server operators need no configuration changes.
 
 ## 7.15
@@ -1521,8 +1536,9 @@ or set `"off"` for plain dialogs. UltiTools skips offers when the server require
 Paper stores only the latest resource pack status for each connection. A plugin that kicks players
 on refusal or failure without checking the pack ID can act on the dialog pack's result.
 Use `merged` or `"off"` if such a plugin enforces downloads. With `merged`, UltiTools can draw
-without downloading the panel pack. If the assets are missing or outdated, decorations disappear but panel spacing
-can remain. After `/ul reload`, colors and mode apply on the next display. A source change
+without downloading the panel pack. In 7.15, missing or outdated assets can hide decorations
+while leaving panel spacing in place. For the text impact in 7.16, see
+[Icons and resource packs](#icons-and-resource-packs-716). After `/ul reload`, colors and mode apply on the next display. A source change
 waits for a new connection to offer the pack. Reloading never removes installed packs.
 Quote hex colors in `dialog-panel.colors`, for example `panel: "#203040"`. Startup and each
 reload name invalid entries in the log and keep the default color for each affected entry.
@@ -1581,7 +1597,8 @@ The title band supports the plate's corner radii, shadow and border width.
 With the controls pack, rounded title bands use the same smooth edges as component
 pages at GUI scales 1 through 4. The default band stays square. Packed titles,
 body text, button labels and tooltips suppress the client's default text shadow.
-The default title is centered. Each native button keeps its tone stripe and right-aligned detail
+In 7.15 the default title is centered. See [Panel appearance](#panel-appearance-716) for the
+7.16 changes to confirmation and notice titles. Each native button keeps its tone stripe and right-aligned detail
 unless its content is replaced. Button state carries the original name, tone and
 zero-based position (−1 for the exit). Replacing the visual never changes the answer.
 If a part fails, cannot be measured or exceeds the slot, the dialog falls back before

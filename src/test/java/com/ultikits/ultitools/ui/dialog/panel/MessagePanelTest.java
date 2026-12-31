@@ -125,6 +125,50 @@ class MessagePanelTest {
         }
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "288, false, Delete all archived drafts and remove the saved copy for JJ?",
+            "289, false, Delete all archived drafts and remove the saved copy for Jo?",
+            "276, true, 是否永久删除港湾镇所有居民的草稿并清空备份（共计3份）？",
+            "277, true, Delete all saved drafts for the Harbor planning team now?",
+            "289, false, 是否永久删除港湾镇所有居民的草稿并清空所有备份（共4 个）？"
+    })
+    void onlyOversizedMessageHeadingsUseTheFullNativeTitle(int width, boolean icon, String title,
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        assertThat(LayoutFonts.INSTANCE.width(title,FontSize.TITLE,true)).isEqualTo(width);
+        var panel = new PanelLayout(PanelTheme.read(Map.of(),ignored -> {}));
+        var warnings = new ArrayList<String>();
+        try (var panels = new PanelDelivery(dir,"7.16.0",warnings::add,mock(DialogPresenter.class),PanelPresenter::new,() -> {})) {
+            for (boolean confirm : List.of(false,true)) {
+                var buttons = confirm ? List.of(no,yes) : List.of(ok);
+                var kind = confirm ? DialogModel.Kind.CONFIRMATION : DialogModel.Kind.NOTICE;
+                var model = new DialogModel(Component.text(title),List.of(Component.text("Read")),List.of(),buttons,null,
+                        kind,false,icon ? UiIcon.head(new UUID(1,2)) : null,null,null,buttons.size(),null);
+                var page = PanelDelivery.renderFor(panels,"Shop",() -> panel.messages(model,null).getFirst().page());
+                assertThat(json(page.body())).contains("read","#10141c");
+                if (width > (icon ? 276 : 288)) {
+                    assertThat(page.title()).isEqualTo(model.title().shadowColor(net.kyori.adventure.text.format.ShadowColor.none()));
+                    assertThat(warnings).containsExactly("Unsupported panel layout for Shop (unsupported TITLE). "
+                            + "Using the default for this part. Use plain text within the slot or remove its custom style or renderer.");
+                } else {
+                    assertThat(page.title()).isEqualTo(Component.empty());
+                    assertThat(net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+                            .serialize(page.body())).contains(title);
+                    assertThat(warnings).isEmpty();
+                }
+            }
+        }
+    }
+
+    @Test void aReplacementHeadingAndALiteralEllipsisStayOnThePanel() {
+        var theme = Theme.DARK.toBuilder().render(LayoutPart.TITLE,ctx -> Node.text(Text.plain("Read…"))).build();
+        var model = new DialogModel(Component.text("Panel limit ".repeat(10)),List.of(Component.text("Line")),
+                List.of(),List.of(ok),null,DialogModel.Kind.NOTICE,false,null,null,null,1,theme);
+        var page = sent(model);
+        assertThat(page.title()).isEqualTo(Component.empty());
+        assertThat(json(page.body())).contains("read…");
+    }
+
     @Test void anUnavailableTitleSpriteDoesNotDiscardThePlateOrActions() {
         var theme = Theme.LIGHT.toBuilder().render(LayoutPart.TITLE,
                 ctx -> TestNodes.sprite("motion/missing",8,8,0xffffff)).build();

@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.ui.dialog.panel;
 
 import com.ultikits.ultitools.FrameworkConfigFile;
+import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.internal.FrameworkKeys;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.ui.CloseCause;
@@ -181,7 +182,6 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
             PanelPresenter nextPanel = renderer.apply(next.theme());
             boolean changed = settings == null || !settings.mode().equals(next.mode()) || !Objects.equals(settings.url(), next.url());
             images.reload(config, next, changed, warn);
-            if (started) images.checkKeys(warn);
             if (changed) {
                 routes.reset();
                 connections.replaceAll((player, state) -> State.STOPPED);
@@ -191,6 +191,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
             motion.enabled(next.animations() && !next.mode().equals("off"));
             settings = next;
             panel = nextPanel;
+            if (started) checkLoadedSettings();
             warmIfNeeded();
         } catch (RuntimeException | LinkageError unavailable) {
             images.clear();
@@ -209,7 +210,15 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     private void checkStartupKeys() {
         if (started) return;
         started = true;
+        checkLoadedSettings();
+    }
+
+    // The first config read runs before the framework message service is available.
+    private void checkLoadedSettings() {
         images.checkKeys(warn);
+        if (panel != null && settings.mode().equals("merged") && controls.plugin != null)
+            controls.plugin.getLogger().info(FrameworkMessages.plain(FrameworkKeys.UI_PANEL_MERGED,
+                    Arg.string("pack", PanelPack.FILE_NAME)));
     }
 
     @EventHandler(priority = EventPriority.LOWEST)

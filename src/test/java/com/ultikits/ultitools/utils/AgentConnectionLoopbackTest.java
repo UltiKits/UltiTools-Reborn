@@ -14,6 +14,7 @@ import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.nio.ByteBuffer;
+import java.nio.channels.SelectionKey;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -35,6 +36,7 @@ import java.util.logging.Level;
 
 import javax.net.ssl.SSLContext;
 import org.java_websocket.WebSocket;
+import org.java_websocket.WebSocketImpl;
 import org.java_websocket.drafts.Draft;
 import org.java_websocket.drafts.Draft_6455;
 import org.java_websocket.enums.Role;
@@ -590,17 +592,23 @@ class AgentConnectionLoopbackTest {
         assertThat(connection.state()).isIn(AgentConnection.State.PLAN_LIMITED, AgentConnection.State.CONNECTING);
     }
 
+    private WebSocket awaitFirstSocket(LoopbackServer server) throws InterruptedException {
+        await(() -> server.connections() == 1 && connection.state() == AgentConnection.State.OPEN,
+                "first connection open on both ends");
+        // Java-WebSocket 1.6.0 clears OP_WRITE after the upgrade batch has finished its
+        // close check. Closing earlier can drop the Close frame even after the client opens.
+        WebSocketImpl first = (WebSocketImpl) server.getConnections().iterator().next();
+        await(() -> (first.getSelectionKey().interestOps() & SelectionKey.OP_WRITE) == 0,
+                "server finished writing the upgrade");
+        return first;
+    }
+
     @Test
     @DisplayName("D: close 4401 after the upgrade ends in CREDENTIAL_REJECTED")
     void closedWith4401() throws Exception {
-        LoopbackServer server = startServer(new LoopbackServer() {
-            @Override
-            public void onOpen(WebSocket conn, ClientHandshake handshake) {
-                super.onOpen(conn, handshake);
-                conn.close(4401, "revoked");
-            }
-        });
+        LoopbackServer server = startServer(new LoopbackServer());
         connect(endpointFor(server.getPort()), "6.3.1").start();
+        awaitFirstSocket(server).close(4401, "revoked");
 
         await(() -> connection.state() == AgentConnection.State.CREDENTIAL_REJECTED, "CREDENTIAL_REJECTED");
         Thread.sleep(OBSERVE_MS);
@@ -613,18 +621,12 @@ class AgentConnectionLoopbackTest {
     @Test
     @DisplayName("E: close 1011 backs off and the next socket carries the bearer read at that moment")
     void closedWith1011ThenRetriedWithFreshBearer() throws Exception {
-        LoopbackServer server = startServer(new LoopbackServer() {
-            @Override
-            public void onOpen(WebSocket conn, ClientHandshake handshake) {
-                super.onOpen(conn, handshake);
-                if (connections() == 1) {
-                    bearer.set("ucs_SECOND");
-                    conn.close(1011, "internal error");
-                }
-            }
-        });
+        LoopbackServer server = startServer(new LoopbackServer());
         bearer.set("ucs_FIRST");
         connect(endpointFor(server.getPort()), "6.3.1").start();
+        WebSocket first = awaitFirstSocket(server);
+        bearer.set("ucs_SECOND");
+        first.close(1011, "internal error");
 
         await(() -> server.connections() >= 2, "a second connection");
         await(() -> connection.state() == AgentConnection.State.OPEN, "OPEN");

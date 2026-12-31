@@ -41,6 +41,7 @@ command:
 ui:
   form_both_heights: "<owner> 的表单需要 <actual> 像素，上限为 <limit> 像素。页头需要 <header> 像素，上限为 <header_limit> 像素。请缩短页头后重新检查表单总高度。"
   form_height: "<owner> 的表单无法绘制，需要 <actual> 像素，上限为 <limit> 像素。请缩短页头或拆分表单。"
+  panel_merged: "dialog-panel.mode 设为 merged 时，UltiTools 7.16 需要将 <pack> 中的整个 assets/ultitools 目录合入服务器资源包，否则确认窗和通知窗的文字可能无法辨认。"
   panel_first_use: "从现在起，玩家进服时可选择下载对话框资源包。已在线的玩家需要重新进服才能收到提示。"
   previous_page: "上一页"
   next_page: "下一页"

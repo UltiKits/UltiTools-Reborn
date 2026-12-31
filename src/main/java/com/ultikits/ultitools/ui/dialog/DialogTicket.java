@@ -52,7 +52,7 @@ public final class DialogTicket {
     record DraftHandlers(Function<DialogResponseView, Supplier<UiResult<?>>> decode,
                          BiConsumer<ButtonRole.Control, UiResult<?>> deliver) {}
 
-    private record ControlPosition(int row, String key) {}
+    private record ControlPosition(int row, String key, boolean layout) {}
     private final Map<ControlPosition,String> rowTokens = new HashMap<>();
     private final Map<ButtonRole.Control,String> identities = new HashMap<>();
     private final UUID viewerId;
@@ -89,7 +89,7 @@ public final class DialogTicket {
                     navigation.add(role);
                     continue;
                 }
-                var position = new ControlPosition(row, role.key());
+                var position = new ControlPosition(row, role.key(), layout);
                 bindControl(position, role, reuse ? old.rowTokens.get(position) : null);
             }
         }
@@ -207,12 +207,19 @@ public final class DialogTicket {
         turns.clear();
         try {
             next.run();
-        } catch (DialogTextLimit failure) {
+        } catch (RuntimeException | LinkageError failure) {
             // Unlike a game interruption, the previous page still needs dismissal on close.
             var current = handler.getAndSet(null);
-            logger.warning("Dialog page failed for owner " + ownerName + ": " + failure.getMessage());
+            logger.warning("Dialog page failed for owner " + ownerName + ": " + pageDiagnostic(failure));
             if (current != null) current.turnFailed().run();
         }
+    }
+
+    private static String pageDiagnostic(Throwable failure) {
+        // Only the framework byte limit has a fixed diagnostic free of dialog content.
+        var reason = new StringBuilder(failure instanceof DialogTextLimit ? failure.getMessage() : failure.getClass().getName());
+        for (var frame : failure.getStackTrace()) reason.append("\n\tat ").append(frame);
+        return reason.toString();
     }
 
     @Nullable ButtonRole button(String token) { return buttons.get(token); }

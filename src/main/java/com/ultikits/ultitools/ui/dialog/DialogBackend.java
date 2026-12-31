@@ -571,7 +571,7 @@ public final class DialogBackend implements UiBackend {
         if (frame.hits != null) ticket.layout(frame.hits, submit != null);
         if (!frame.controls.isEmpty() && frame.layout.root() instanceof FormPage<?> root) {
             ticket.controls(tickets.get(session), root.form(), frame.model.buttons(),
-                    button -> root.discardsEdits(frame.drawing == null ? button.key().substring("below/".length()) : button.key()),
+                    button -> root.discardsEdits(button.key()),
                     new DialogTicket.DraftHandlers(
                             response -> answers.draft(root.form(), response, ticket.ownerName(), frame.model),
                             (button, result) -> {

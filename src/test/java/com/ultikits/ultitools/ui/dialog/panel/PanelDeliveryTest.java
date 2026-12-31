@@ -42,6 +42,7 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.server.ServerLoadEvent;
 import org.bukkit.event.player.PlayerResourcePackStatusEvent;
 import org.bukkit.event.player.PlayerResourcePackStatusEvent.Status;
 import org.bukkit.packs.ResourcePack;
@@ -233,6 +234,40 @@ class PanelDeliveryTest {
                 verify(logger).info(language.equals("en")
                         ? "Players will now be offered the optional dialog resource pack when they join. Players already online need to reconnect."
                         : "从现在起，玩家进服时可选择下载对话框资源包。已在线的玩家需要重新进服才能收到提示。");
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "zh"})
+    void mergedPanelExplainsAssetsOncePerLoadInServerLanguage(String language) throws Exception {
+        var logger = mock(Logger.class);
+        var locale = Locale.forLanguageTag(language);
+        var resolver = new FixedLocaleResolver(locale, Optional.empty());
+        try (var engine = new TextEngine(resolver, Logger.getAnonymousLogger())) {
+            var catalogue = new CatalogueLoader().load(MessageKey.FRAMEWORK_NAMESPACE, Locale.ENGLISH,
+                    FrameworkKeys.class.getProtectionDomain().getCodeSource().getLocation()).catalogue();
+            engine.publish(catalogue, new Object());
+            config.set("dialog-panel.mode", "MeRgEd");
+            // During install the root container is still under construction.
+            try (var panels = installed(logger, "7.16.0");
+                 var scope = FrameworkMessages.overrideForTests(engine.messagesFor(MessageKey.FRAMEWORK_NAMESPACE), locale)) {
+                verify(logger, never()).info(anyString());
+                panels.serverLoaded(mock(ServerLoadEvent.class));
+                verify(logger).info(argThat((String line) -> line.contains("ultitools-dialog-panel-3.zip")
+                        && line.contains("assets/ultitools") && line.contains("7.16")
+                        && line.contains(language.equals("en") ? "unreadable" : "无法辨认")));
+                panels.markUsed();
+                panels.join(new PlayerJoinEvent(player(), Component.empty()));
+                verify(logger).info(anyString());
+                panels.reload(config);
+                verify(logger, times(2)).info(contains("ultitools-dialog-panel-3.zip"));
+                config.set("dialog-panel.controls", "merged");
+                for (var mode : List.of("auto", "off", "merged ")) {
+                    config.set("dialog-panel.mode", mode);
+                    panels.reload(config);
+                }
+                verify(logger, times(2)).info(anyString());
             }
         }
     }

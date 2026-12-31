@@ -88,6 +88,9 @@ final class WindowParts {
                 .color(style.textColor()).bold(style.bold()==null || style.bold()).overflow(Node.Overflow.ELLIPSIS);
         var content = icon == null ? text : Node.row(4,Node.icon(icon,8),Node.fill(text));
         var node = PAGE.node(local,LayoutPart.TITLE,page,style,content);
+        if ((node.equals(content) || node instanceof Node.Box<Void> box && box.child() == content)
+                && local.width(page.title(),text.size(),text.bold()) > (icon == null ? 288 : 276))
+            throw new IllegalArgumentException("title does not fit");
         return Drawing.record(node,local,10);
     }
 

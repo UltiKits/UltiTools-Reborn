@@ -124,6 +124,10 @@ public final class TestDialogs {
     private void clickLayout(Player player, String value, boolean byKey) {
         var current = frame(player).orElseThrow();
         Objects.requireNonNull(value);
+        if (byKey && formButton(current, value).isPresent() && (current.layout == null
+                || current.layout.targets().stream().noneMatch(target -> value.equals(target.key())))) {
+            throw new IllegalArgumentException("Form button " + value + " requires field values. Use clickKey(player, key, values).");
+        }
         if (current.layout != null) {
             current.ticket.accept(new ButtonRole.Pick(current.layout.actionId(value, byKey)), null, player);
             return;
@@ -166,16 +170,19 @@ public final class TestDialogs {
         respond(player, frame(player).orElseThrow(), new ButtonRole.Submit(), values);
     }
 
-    /** Clicks a panel button below the inputs with all current field values.
+    /** Clicks a button below the inputs by its declared key in either presentation, with all current field values.
      * For example {@code dialogs.clickKey(player, "add", Map.of("gift", true))}.
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public void clickKey(Player player, String key, Map<String, ?> values) {
         var frame = frame(player).orElseThrow();
-        var role = frame.model.buttons().stream().map(DialogModel.Button::role)
-                .filter(r -> r instanceof ButtonRole.Control control && control.key().equals(key))
-                .findFirst().orElseThrow(() -> new IllegalArgumentException("No form button with key " + key));
+        var role = formButton(frame, key).orElseThrow(() -> new IllegalArgumentException("No form button with key " + key));
         respond(player, frame, role, values);
+    }
+
+    private static Optional<ButtonRole> formButton(Frame frame, String key) {
+        return frame.model.buttons().stream().map(DialogModel.Button::role)
+                .filter(r -> r instanceof ButtonRole.Control control && control.key().equals(key)).findFirst();
     }
 
     private static void respond(Player player, Frame frame, ButtonRole role, Map<String, ?> values) {

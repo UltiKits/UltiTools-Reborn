@@ -60,7 +60,7 @@ public final class LayoutFallback<A> {
             fallback.visit(control.getValue(),scope.withSize(278,20));
             for (var entry : fallback.entries) {
                 if (entry.action == null) addText(entry, scope, body);
-                else fallback.addButton(entry,"below/" + control.getKey(),buttons,scope,actions);
+                else fallback.addButton(entry,control.getKey(),buttons,scope,actions);
             }
         }
         return new DialogModel(model.title(),body,model.inputs(),buttons,model.exit(),model.kind(),

@@ -6,16 +6,20 @@ import com.ultikits.ultitools.testkit.UltiToolsTest;
 import com.ultikits.ultitools.testkit.time.TestTime;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.*;
+import com.ultikits.ultitools.ui.layout.Controls;
+import com.ultikits.ultitools.ui.layout.FormPage;
 import com.ultikits.ultitools.ui.layout.Node;
 import fixture.external.ExternalFixturePlugin;
 import fixture.inprocess.FixtureModule;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.mockbukkit.mockbukkit.ServerMock;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @UltiToolsTest(value = FixtureModule.class, externalPlugins = ExternalFixturePlugin.class)
 class PageApiTest {
@@ -29,6 +33,44 @@ class PageApiTest {
 
     private List<UiService> owners(ServerMock server) {
         return List.of(ui, UltiToolsAPI.getBeanRegistry(plugin(server)).getBean(UiService.class));
+    }
+
+    @Test void formKeysSurviveBothPresentations(ServerMock server, TestDialogs dialogs) {
+        var gift = ToggleInput.of("gift", Text.plain("Gift"), false);
+        var form = Form.builder(Text.plain("Order")).input(gift).build();
+        var layout = FormPage.of(form, r -> "submit")
+                .below("add", Controls.button(Text.plain("Add"), "fixed"), r -> "add=" + r.get(gift))
+                .below("below/add", Controls.button(Text.plain("More"), "more"), r -> "more=" + r.get(gift))
+                .belowDiscarding("back", Controls.button(Text.plain("Back"), "back")).build();
+        var page = UiPage.of(0).view(i -> layout).<String>onResult((i, action) -> UiPage.end(action));
+        var time = new TestTime(server);
+        for (var owner : owners(server)) for (boolean packed : List.of(false, true)) {
+            dialogs.panelPack(packed);
+            var viewer = server.addPlayer();
+            for (var entry : Map.of("add", "add=true", "below/add", "more=true", "back", "back").entrySet()) {
+                var result = page.show(owner, viewer).result().toCompletableFuture();
+                time.advanceTicks(20);
+                assertThat(dialogs.layout(viewer).isPresent()).isEqualTo(packed);
+                dialogs.clickKey(viewer, entry.getKey(), Map.of("gift", true));
+                time.advanceTicks(4);
+                assertThat(result).isCompletedWithValue(new UiResult.Completed<>(entry.getValue()));
+            }
+        }
+    }
+
+    @Test void formButtonWithoutValuesExplainsTheOverload(ServerMock server, TestDialogs dialogs) {
+        var form = Form.builder(Text.plain("Order")).input(ToggleInput.of("gift", Text.plain("Gift"), false)).build();
+        var page = FormPage.of(form, r -> "submit")
+                .belowDiscarding("back", Controls.button(Text.plain("Back"), "back")).build();
+        for (boolean packed : List.of(true, false)) {
+            var viewer = server.addPlayer();
+            dialogs.panelPack(viewer, packed);
+            UiPage.of(0).view(i -> page).on((i, action) -> UiPage.end()).show(ui, viewer);
+            new TestTime(server).advanceTicks(20);
+            assertThatThrownBy(() -> dialogs.clickKey(viewer, "back"))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("field values").hasMessageContaining("back");
+            assertThat(dialogs.current(viewer)).isPresent();
+        }
     }
 
     @Test void plainFallbackAndPackedViewAreIndependent(ServerMock server, TestDialogs dialogs) {
