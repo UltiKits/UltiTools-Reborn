@@ -1,0 +1,84 @@
+"""Fill cold main-branch caches without running tests or starting a server."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import xml.etree.ElementTree as ET
+
+CURL = ["curl", "--fail", "--silent", "--show-error", "--location", "--proto", "=https",
+        "--retry", "3", "--max-time", "120", "--user-agent", "ultitools-testkit (+https://dev.ultikits.com/)"]
+
+
+def download(url, target, sha):
+    data = subprocess.check_output([*CURL, "--", url])
+    if not data or hashlib.sha256(data).hexdigest() != sha:
+        raise ValueError(f"Invalid checksum for {target.name}")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(data)
+
+
+def paper(pom):
+    version = pom.findtext("{*}properties/{*}paper.version")
+    game, build = re.fullmatch(r"([0-9.]+)\.build\.(\d+)(?:-[\w-]+)?", version).groups()
+    url = f"https://fill.papermc.io/v3/projects/paper/versions/{game}/builds/{build}"
+    metadata = json.loads(subprocess.check_output([*CURL, url]))
+    if metadata["id"] != int(build):
+        raise ValueError("Wrong Paper build")
+    artifact = metadata["downloads"]["server:default"]
+    sha = artifact["checksums"]["sha256"].lower()
+    folder = Path.home() / ".cache/ultitools-testkit/paper" / game / build
+    download(artifact["url"], folder / "paper.jar", sha)
+    (folder / "paper.sha256").write_text(sha + "\n", encoding="ascii")
+
+
+def codacy():
+    download("https://github.com/codacy/codacy-coverage-reporter/releases/download/14.1.3/codacy-coverage-reporter-linux",
+             Path.home() / ".cache/codacy-coverage-reporter/14.1.3/codacy-coverage-reporter",
+             "15c5f052207d27b8501ab5d5910c68c206ea70b0157ee1725132780530580875")
+
+
+def maven(pom, missing):
+    def resolve(*goals):
+        subprocess.run(["mvn", "-B", "-ntp", "-DskipTests", "-DskipITs", *goals], check=True)
+
+    # Resolve plugins, test providers and pinned fixtures without compiling or installing this checkout.
+    plugins = {p.findtext("{*}artifactId"): p.findtext("{*}version")
+               for p in pom.findall("{*}build/{*}plugins/{*}plugin")}
+    provider = plugins["maven-surefire-plugin"]
+    resolve("dependency:go-offline", "dependency:copy@migration-release-fixture",
+            "dependency:copy@snakeyaml-floor-fixtures", "dependency:get",
+            f"-Dartifact=org.apache.maven.surefire:surefire-junit-platform:{provider}")
+    baseline = pom.findtext("{*}properties/{*}japicmp.baseline.version")
+    resolve("dependency:get", "-Dtransitive=false", f"-Dartifact=com.ultikits:UltiTools-API:{baseline}")
+
+    # The independent projects consume this checkout in CI. They must not fetch a published substitute.
+    plugin = plugins["maven-dependency-plugin"]
+    offline = [f"org.apache.maven.plugins:maven-dependency-plugin:{plugin}:go-offline",
+               "-DexcludeGroupIds=com.ultikits"]
+    if missing & {"kit", "demo"}:
+        resolve("-f", "testkit/pom.xml", *offline)
+    if "demo" in missing:
+        for example in ("demo-module", "external-plugin"):
+            resolve("-f", f"examples/{example}/pom.xml", *offline)
+        repo = Path.home() / ".m2/repository"
+        shutil.copytree(repo, Path(os.environ["RUNNER_TEMP"]) / "m2",
+                        ignore=lambda path, names: ["ultikits"] if Path(path) == repo / "com" else [])
+
+
+def prepare(steps):
+    missing = {key for key in ("test", "mysql", "kit", "demo", "codacy", "paper")
+               if steps[key].get("outputs", {}).get("cache-hit") != "true"}
+    pom = ET.parse("pom.xml").getroot()
+    if "paper" in missing:
+        paper(pom)
+    if "codacy" in missing:
+        codacy()
+    if missing & {"test", "mysql", "kit", "demo"}:
+        maven(pom, missing)
+
+
+if __name__ == "__main__":
+    prepare(json.loads(os.environ["CACHE_HITS"]))

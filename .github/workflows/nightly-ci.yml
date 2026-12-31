@@ -1,0 +1,40 @@
+name: Nightly verification
+
+on:
+  schedule:
+    - cron: '37 2 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  suite:
+    name: Full CI
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/maven-ci.yml
+
+  report:
+    name: Code scanning and failure report
+    needs: suite
+    if: always() && github.ref == 'refs/heads/main'
+    concurrency: nightly-ci-issue
+    permissions:
+      contents: read
+      actions: read
+      security-events: read
+      issues: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Report failures and open alerts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUITE_RESULT: ${{ needs.suite.result }}
+        run: python3 -I .github/scripts/nightly_ci.py

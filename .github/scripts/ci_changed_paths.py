@@ -69,7 +69,11 @@ def classify(event_name, event, head):
 
 def main():
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
-    result = classify(os.environ["GITHUB_EVENT_NAME"], event, os.environ["GITHUB_SHA"])
+    if os.environ.get("FULL_CI") == "true":
+        # Only verification steps set this flag. Snapshot publication still uses the actual range.
+        result = {"product": True, "build": True, "tooling": True}
+    else:
+        result = classify(os.environ["GITHUB_EVENT_NAME"], event, os.environ["GITHUB_SHA"])
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="ascii") as output:
         for key, value in result.items():
             print("%s=%s" % (key, str(value).lower()), file=output)

@@ -87,7 +87,7 @@ class DemoServerWorkflowTests(unittest.TestCase):
         for name in ('demo-module', 'demo-server'):
             with self.subTest(job=name):
                 job = self.jobs[name]
-                self.assertNotIn('if', job)
+                self.assertEqual(job['if'], "${{ !cancelled() && (github.event_name != 'push' || github.ref != 'refs/heads/main' || needs.queue.result != 'success' || needs.queue.outputs.skip != 'true') }}")
                 checkout, classify, *build = job['steps']
                 self.assertEqual(str(checkout['with']['fetch-depth']), '0')
                 self.assertEqual(classify['id'], 'changes')
@@ -113,7 +113,7 @@ class DemoServerWorkflowTests(unittest.TestCase):
 
     def test_job_has_only_read_access_and_narrow_caches(self):
         self.assertEqual(self.job['permissions'], {'contents': 'read'})
-        self.assertEqual(self.job['name'], 'Demo module on real Paper')
+        self.assertEqual(self.job['name'], "${{ needs.queue.result == 'success' && needs.queue.outputs.skip == 'true' && 'Reused / ' || '' }}Demo module on real Paper")
         self.assertEqual(str(self.job['timeout-minutes']), '35')
         self.assertNotIn('outputs', self.job)
         actions = [s for s in self.steps if 'uses' in s]

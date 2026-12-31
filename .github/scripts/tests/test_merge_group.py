@@ -13,7 +13,9 @@ from test_publish_workflows import SCRIPTS, WORKFLOWS, load_workflow, workflow_f
 
 class MergeGroupTests(unittest.TestCase):
     def test_required_checks(self):
-        expected = {"maven-ci.yml": ["🧪 Test & Coverage", "Release tooling regression suites"],
+        expected = {"maven-ci.yml": ["🧪 Test & Coverage", "Release tooling regression suites",
+                                      "Real MySQL comparison contracts", "Test kit build",
+                                      "Standalone demo module", "Demo module on real Paper"],
                     "pr-spec.yml": ["PR spec / Validate"], "owner-approval.yml": ["Owner approval"]}
         paths = workflow_files(WORKFLOWS)
         self.assertFalse(expected.keys() - {path.name for path in paths})
@@ -24,7 +26,13 @@ class MergeGroupTests(unittest.TestCase):
             workflow = load_workflow(path)
             self.assertEqual(workflow["on"].get("merge_group"), {"types": ["checks_requested"]}, path)
             if path.name == "maven-ci.yml":
-                names = [workflow["jobs"][key]["name"] for key in ("test", "release-tooling")]
+                prefix = "${{ needs.queue.result == 'success' && needs.queue.outputs.skip == 'true' && 'Reused / ' || '' }}"
+                names = []
+                for key in ("test", "release-tooling", "real-mysql", "testkit", "demo-module", "demo-server"):
+                    name = workflow["jobs"][key]["name"]
+                    self.assertTrue(name.startswith(prefix))
+                    self.assertNotIn(name, expected[path.name])
+                    names.append(name[len(prefix):])
             else:
                 job = workflow["jobs"]["queue"]
                 self.assertEqual(job["if"], "github.event_name == 'merge_group'")

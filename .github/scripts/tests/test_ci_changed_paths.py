@@ -46,13 +46,13 @@ class ChangedPathsTests(unittest.TestCase):
         self.git("commit", "-qm", "fixture")
         return self.git("rev-parse", "HEAD")
 
-    def classify(self, event, before=None, head=None, payload=None, ok=True):
+    def classify(self, event, before=None, head=None, payload=None, ok=True, full="false"):
         event_file = self.root / "event.json"
         event_file.write_text(json.dumps(payload if payload is not None else {"before": before or self.base}))
         output = self.root / "output.txt"
         output.unlink(missing_ok=True)
         env = dict(fixture_git_env(self.home), GITHUB_EVENT_NAME=event, GITHUB_SHA=head or self.git("rev-parse", "HEAD"),
-                   GITHUB_EVENT_PATH=str(event_file), GITHUB_OUTPUT=str(output))
+                   GITHUB_EVENT_PATH=str(event_file), GITHUB_OUTPUT=str(output), FULL_CI=full)
         process = subprocess.run([sys.executable, "-I", str(SCRIPTS / "ci_changed_paths.py")],
                                  cwd=self.root, env=env, capture_output=True, text=True)
         if not ok:
@@ -61,6 +61,11 @@ class ChangedPathsTests(unittest.TestCase):
             return {}
         self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
         return dict(line.split("=", 1) for line in output.read_text().splitlines())
+
+    def test_full_verification_ignores_diff_even_without_a_readable_base(self):
+        for event in ("schedule", "workflow_dispatch", "push"):
+            self.assertEqual(self.classify(event, before="f" * 40, full="true"),
+                             {"build": "true", "tooling": "true", "product": "true"})
 
     def test_merge_group_range(self):
         self.commit("pom.xml")
@@ -318,7 +323,7 @@ class MainOnlyWorkflowTests(unittest.TestCase):
         ])
 
     def test_build_and_publication_workflows_use_jdk25(self):
-        expected = {"maven-ci.yml": 6, "publish-packages.yml": 2,
+        expected = {"maven-ci.yml": 7, "publish-packages.yml": 2,
                     "random-order-tests.yml": 1, "snapshot-publish.yml": 1}
         for name, count in expected.items():
             with self.subTest(workflow=name):
@@ -332,13 +337,13 @@ class MainOnlyWorkflowTests(unittest.TestCase):
 
     def test_main_job_always_reports_and_heavy_steps_are_gated(self):
         workflow = load_workflow(WORKFLOWS / "maven-ci.yml")
-        self.assertEqual(workflow["on"], {"merge_group": {"types": ["checks_requested"]},
+        self.assertEqual(workflow["on"], {"workflow_call": None, "merge_group": {"types": ["checks_requested"]},
                                           "push": {"branches": ["main", "release/**"]},
                                           "pull_request": {"branches": ["main", "release/**"]}})
         job = workflow["jobs"]["test"]
-        self.assertEqual(job["name"], "🧪 Test & Coverage")
-        self.assertNotIn("if", job)
-        self.assertNotIn("needs", job)
+        self.assertEqual(job["name"], "${{ needs.queue.result == 'success' && needs.queue.outputs.skip == 'true' && 'Reused / ' || '' }}🧪 Test & Coverage")
+        self.assertEqual(job["if"], "${{ !cancelled() && (github.event_name != 'push' || github.ref != 'refs/heads/main' || needs.queue.result != 'success' || needs.queue.outputs.skip != 'true') }}")
+        self.assertEqual(job["needs"], "queue")
         for name in ("☕ Set up JDK 25", "🧪 Build & Test with Coverage", "🧪 Run isolated-tagged tests",
                      "📤 Upload Coverage Report"):
             self.assertEqual(step_named(job, name)["if"], "steps.changes.outputs.build == 'true'")
@@ -352,6 +357,7 @@ class MainOnlyWorkflowTests(unittest.TestCase):
         codacy = step_named(job, "📤 Upload Coverage to Codacy")
         self.assertEqual(codacy["if"],
                          "steps.changes.outputs.build == 'true' && "
+                         "github.event_name == 'merge_group' || steps.changes.outputs.build == 'true' && "
                          "github.event_name == 'push' && github.ref == 'refs/heads/main' || "
                          "steps.changes.outputs.build == 'true' && env.CODACY_TOKEN_PRESENT == 'true' && "
                          "github.event_name == 'pull_request' && "
@@ -361,6 +367,7 @@ class MainOnlyWorkflowTests(unittest.TestCase):
         self.assertEqual(codacy["env"], {"CODACY_PROJECT_TOKEN": "${{ secrets.CODACY_PROJECT_TOKEN }}"})
         self.assertIn("/14.1.3/codacy-coverage-reporter-linux", codacy["run"])
         self.assertIn("sha256sum --check --strict", codacy["run"])
+        self.assertIn('--commit-uuid "$GITHUB_SHA"', codacy["run"])
         self.assertNotIn("get.sh", codacy["run"])
         self.assertIn("--retry-all-errors", codacy["run"])
         self.assertLess(codacy["run"].index("sha256sum --check --strict"), codacy["run"].index('"$REPORTER" report'))
@@ -378,7 +385,7 @@ class MainOnlyWorkflowTests(unittest.TestCase):
     def test_codacy_guard_allows_only_built_main_pushes_and_same_repo_prs(self):
         guard = step_named(load_workflow(WORKFLOWS / "maven-ci.yml")["jobs"]["test"],
                            "📤 Upload Coverage to Codacy")["if"]
-        for event in ("push", "pull_request", "workflow_dispatch"):
+        for event in ("push", "merge_group", "pull_request", "workflow_dispatch", "schedule"):
             for ref in ("refs/heads/main", "refs/pull/725/merge"):
                 for repository in ("UltiKits/UltiTools-Reborn", "contributor/fork"):
                     for build in ("true", "false"):
@@ -390,7 +397,7 @@ class MainOnlyWorkflowTests(unittest.TestCase):
                                                   "repository": "UltiKits/UltiTools-Reborn",
                                                   "event": {"pull_request": {"head": {"repo": {"full_name": repository}}}}}}
                             expected = build == "true" and (
-                                (event == "push" and ref == "refs/heads/main") or
+                                event == "merge_group" or (event == "push" and ref == "refs/heads/main") or
                                 (event == "pull_request" and token == "true" and
                                  repository == "UltiKits/UltiTools-Reborn"))
                             self.assertEqual(condition_holds(guard, context), expected)
@@ -460,7 +467,7 @@ class MainOnlyWorkflowTests(unittest.TestCase):
         workflow = parser.parse()
         for job in workflow["jobs"].values():
             # GitHub rejects steps: on reusable-workflow caller jobs.
-            if job.get("uses", "").startswith(FIRST_PARTY_WORKFLOWS):
+            if job.get("uses", "").startswith(FIRST_PARTY_WORKFLOWS) or job.get("uses") == "./.github/workflows/maven-ci.yml":
                 continue
             self.assertIn("timeout-minutes", job, source)
             self.assertGreater(int(job["timeout-minutes"]), 0, source)
@@ -472,6 +479,8 @@ class MainOnlyWorkflowTests(unittest.TestCase):
         for key, line in parser.mapping_lines:
             # Inline steps are outside the parser's block mapping subset.
             inline_uses = line.startswith("{") and re.search(r"(?:^\{|,)\s*" + USES_KEY, line)
+            if line == "uses: ./.github/workflows/maven-ci.yml":
+                continue
             if (key == "uses" or inline_uses) and not FIRST_PARTY_MAIN_USES.fullmatch(line):
                 self.assertRegex(line, r"@[0-9a-f]{40} # v[0-9]+\.[0-9]+\.[0-9]+$")
 
