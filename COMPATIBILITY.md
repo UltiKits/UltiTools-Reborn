@@ -911,6 +911,18 @@ If the external plugin publishes first, a later module trying to publish that na
 refused instead, even if its name matches exactly. A legacy connector module that does not
 publish a catalogue cannot replace an external catalogue either.
 
+## 7.16
+
+### User interfaces and messages (7.16)
+
+As of 7.16.0, a dialog with a single string over 65,535 modified UTF-8 bytes fails
+before sending. Previously the packet encoder could disconnect the player. This
+applies to plain dialogs, panels, fallback pages and redraws. The session follows
+the usual presentation failure path. The warning identifies the owner and byte
+count and omits the string. Module authors and connected plugin developers should
+split long content into separate strings and shorten initial values and labels.
+Server owners need no configuration change.
+
 ## 7.15
 
 7.15.2 introduces no breaking API changes. Modules that rely on the fixes in this patch
