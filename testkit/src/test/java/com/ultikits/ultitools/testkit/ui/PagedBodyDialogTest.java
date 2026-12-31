@@ -24,13 +24,29 @@ import static org.assertj.core.api.Assertions.assertThat;
 class PagedBodyDialogTest {
     @Autowired private UiService ui;
 
-    private static Layout<Integer> reader(Text source, int start) {
+    private static Layout<Integer> reader(Text source, int start, int width) {
         UiComponent<Integer> root = scope -> {
-            var page = PagedBody.<Integer>of(scope.withSize(scope.width(), 8), source, start);
+            var page = PagedBody.<Integer>of(scope.withSize(width, 8), source, start);
             if (page.nextStart().isEmpty()) return page;
             return Node.column(0, page, Controls.button(Text.plain("Next"), page.nextStart().getAsInt()).key("next"));
         };
         return Layout.<Integer>builder(Text.plain("Reader")).root(root).build();
+    }
+
+    @Test void fallbackAlwaysFitsOneUnmeasurableGrapheme(ServerMock server, TestDialogs dialogs) {
+        var viewer = server.addPlayer();
+        var time = new TestTime(server);
+        String cluster = "Z" + "\u0335".repeat(40);
+        var source = Text.plain(cluster + "e\u0301");
+        UiPage.of(0).view(offset -> reader(source, offset, 1))
+                .on((offset, next) -> UiPage.next(next)).show(ui, viewer);
+        time.advanceTicks(4);
+        assertThat(dialogs.current(viewer).orElseThrow().body()).containsExactly(cluster);
+        dialogs.clickKey(viewer, "next");
+        time.advanceTicks(12);
+        var last = dialogs.current(viewer).orElseThrow();
+        assertThat(last.body()).containsExactly("e\u0301");
+        assertThat(last.buttons()).doesNotContain("Next");
     }
 
     @Test void pageActionResumesInPanelAndAutomaticFallback(ServerMock server, TestDialogs dialogs) {
@@ -38,10 +54,10 @@ class PagedBodyDialogTest {
         var external = UltiToolsAPI.getBeanRegistry(plugin).getBean(UiService.class);
         var time = new TestTime(server);
         for (var service : List.of(ui, external)) {
-            for (var suffix : List.of("", "e\u0301")) {
+            for (var suffix : List.of("", "e\u0301", "Z" + "\u0335".repeat(40))) {
                 var viewer = server.addPlayer();
                 var source = Text.plain("First" + suffix + "\nSecond" + suffix);
-                UiPage.of(0).view(offset -> reader(source, offset))
+                UiPage.of(0).view(offset -> reader(source, offset, Layout.contentWidth()))
                         .on((offset, next) -> UiPage.next(next)).show(service, viewer);
                 time.advanceTicks(4);
                 assertThat(dialogs.layout(viewer).isPresent()).isEqualTo(suffix.isEmpty());

@@ -366,10 +366,7 @@ public final class DialogBackend implements UiBackend {
     private <A> Prepared<A> preparePlain(Layout<A> layout, Player viewer, DialogMapper.Retry retry,
                                          UiPage.Labels labels, String owner) {
         var scope = layoutScope(layout.theme(), viewer, false);
-        TextMeasure plain = (line, size) -> {
-            try { return scope.measure().width(line,size); }
-            catch (LayoutFonts.Unmeasurable unsupported) { return line.stream().mapToInt(r -> r.text().codePointCount(0,r.text().length())).sum() * (size.pixels()+1); }
-        };
+        var plain = new PlainMeasure(scope.measure());
         var text = BuildScope.of(scope.theme(),scope.width(),scope.locale(),plain,scope.resolve());
         if (layout.root() instanceof FormPage<A> root && (layout.fallback() == null || retry != null && retry.error() != null)) {
             var values = retry == null ? new DialogMapper.Retry(null,null,root)
@@ -380,6 +377,29 @@ public final class DialogBackend implements UiBackend {
             return new Prepared<>(layout,text,null,null,model,null,List.copyOf(actions));
         }
         return new Prepared<>(layout,text,null,null,null,null);
+    }
+
+    private record PlainMeasure(TextMeasure exact) implements TextMeasure {
+        private static final java.util.regex.Pattern GRAPHEME = java.util.regex.Pattern.compile("\\X");
+
+        @Override public int width(List<DrawCommand.Run> line, FontSize size) {
+            try { return exact.width(line, size); }
+            catch (LayoutFonts.Unmeasurable unsupported) {
+                return line.stream().mapToInt(r -> r.text().codePointCount(0, r.text().length())).sum() * (size.pixels() + 1);
+            }
+        }
+
+        @Override public int wrappedWidth(List<DrawCommand.Run> line, FontSize size, int limit) {
+            try { return exact.width(line, size); }
+            catch (LayoutFonts.Unmeasurable unsupported) {
+                var text = new StringBuilder();
+                for (var run : line) text.append(run.text());
+                var chars = GRAPHEME.matcher(text);
+                int count = 0;
+                while (chars.find()) count++;
+                return count * Math.min(size.pixels() + 1, limit);
+            }
+        }
     }
 
     private static BuildScope packedScope(BuildScope scope) {

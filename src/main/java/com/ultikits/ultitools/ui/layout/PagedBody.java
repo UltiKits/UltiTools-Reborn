@@ -22,7 +22,13 @@ import org.jetbrains.annotations.ApiStatus;
  * }</pre>
  * The panel uses label wrapping, color and bold. The plain dialog also retains
  * italics, underline and strikethrough. Unmeasurable text uses the dialog's
- * ordinary plain fallback. Keep the resolved source stable between pages.
+ * ordinary plain fallback, which estimates width per grapheme. The supplied
+ * height determines the line count even inside a box with a line limit.
+ * Click and hover events, custom fonts and obfuscation are discarded on both
+ * paths. Resolve translatable components first, or item names can appear as
+ * literal keys such as {@code item.minecraft.diamond}.
+ * Keep the resolved source stable between pages. Save the visited start
+ * offsets to implement a Previous button.
  *
  * @param <A> action type of the surrounding layout
  * @since 7.16.0
@@ -87,5 +93,7 @@ public final class PagedBody<A> implements UiComponent<A> {
 
     /** @since 7.16.0 */
     @ApiStatus.Experimental
-    @Override public Node<A> build(BuildScope scope) { return label; }
+    @Override public Node<A> build(BuildScope scope) {
+        return Node.box(Style.builder().maxLines(Integer.MAX_VALUE).build(), label);
+    }
 }

@@ -20,7 +20,7 @@ record LabelLines(Node.Label<?> label, BuildScope scope, String path, int limit,
     }
 
     private int width(List<DrawCommand.Run> runs) {
-        int advance = scope.measure().width(runs, label.size());
+        int advance = scope.measure().wrappedWidth(runs, label.size(), limit);
         LayoutChecks.size(advance, "text width");
         return advance;
     }
@@ -76,13 +76,20 @@ record LabelLines(Node.Label<?> label, BuildScope scope, String path, int limit,
             int length = value.substring(start, split).stripTrailing().length();
             var line = runs(offset + start, offset + start + length, false);
             lines.add(new Line(line, width(line), null, offset + start, offset + start + length));
-            start = split;
-            while (start < value.length() && Character.isWhitespace(value.codePointAt(start))) {
-                start = chars.following(start);
-            }
+            start = skipSpaces(value, split, chars);
             if (lines.size() == rows && start < value.length()) return offset + start;
         } while (start < value.length());
         return -1;
+    }
+
+    private static int skipSpaces(String value, int split, BreakIterator chars) {
+        int start = split;
+        while (start < value.length() && Character.isWhitespace(value.codePointAt(start))) {
+            int next = chars.following(start);
+            if (!value.substring(start, next).isBlank()) break;
+            start = next;
+        }
+        return start;
     }
 
     private Line truncated(BreakIterator chars, int offset, int start, int hintEnd) {

@@ -80,6 +80,26 @@ class PagedBodyTest {
         assertEquals("aaa\nbbb", scope.plain(PagedBody.of(scope(width, 16), source, 0).text()));
     }
 
+    @Test void wrappingDoesNotDropMarksAttachedToASpace() {
+        var scope = BuildScope.of(Theme.LIGHT, 27, Locale.ENGLISH,
+                (runs, size) -> runs.stream().mapToInt(run -> run.text().length() * 9).sum(),
+                value -> ((Text.Literal) value).component()).withSize(27, 8);
+        var source = Text.plain("aaa \u0301bbb");
+        int next = PagedBody.of(scope, source, 0).nextStart().orElseThrow();
+        assertEquals(3, next);
+        assertTrue(scope.plain(PagedBody.of(scope, source, next).text()).startsWith(" \u0301"));
+    }
+
+    @Test void ancestorLineLimitCannotHidePartOfAPage() {
+        var scope = scope(80, 32);
+        var page = PagedBody.of(scope, Text.plain("one\ntwo\nthree\nfour\nfive"), 0);
+        var drawing = Drawing.record(Node.box(Style.builder().maxLines(2).build(), page), scope, 32);
+        assertEquals(List.of("one", "two", "three", "four"), drawing.commands().stream()
+                .filter(DrawCommand.Line.class::isInstance).map(DrawCommand.Line.class::cast)
+                .map(line -> line.runs().getFirst().text()).toList());
+        assertEquals(19, page.nextStart().orElseThrow());
+    }
+
     @Test void impossibleBoundsAndInvalidOffsetsAreRejected() {
         var source = Text.plain("😀z");
         assertThrows(IllegalArgumentException.class, () -> PagedBody.of(scope(80, 7), source, 0));
