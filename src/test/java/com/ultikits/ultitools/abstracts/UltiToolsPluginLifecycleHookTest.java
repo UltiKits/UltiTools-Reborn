@@ -24,7 +24,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
-import java.util.logging.Logger;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -43,6 +42,7 @@ import java.util.Locale;
 import org.junit.jupiter.api.extension.ExtendWith;
 import com.ultikits.ultitools.manager.ListenerManager;
 import com.ultikits.ultitools.utils.TestHelper;
+import com.ultikits.ultitools.utils.TestLogCapture;
 
 /**
  * D-01/D-02/D-03 (#419, #455): {@link UltiToolsPlugin#unregisterSelf()} and {@link
@@ -75,7 +75,7 @@ class UltiToolsPluginLifecycleHookTest {
     // ahead of the fixture classes below, so all instance fields precede any nested type or
     // method declaration (PMD.FieldDeclarationsShouldBeAtStartOfClass).
     private final List<LogRecord> capturedLogs = new ArrayList<>();
-    private Handler captureHandler;
+    private final TestLogCapture logCapture = new TestLogCapture();
 
     /** Bare fixture: overrides neither hook. */
     abstract static class FixturePlugin extends UltiToolsPlugin {
@@ -123,7 +123,7 @@ class UltiToolsPluginLifecycleHookTest {
             when(ultiTools.getConfigManager()).thenReturn(mockConfigManager);
         });
 
-        captureHandler = new Handler() {
+        Handler captureHandler = new Handler() {
             @Override
             public void publish(LogRecord record) {
                 capturedLogs.add(record);
@@ -139,12 +139,12 @@ class UltiToolsPluginLifecycleHookTest {
                 // Captured records outlive this handler on purpose (read after tearDown detaches it).
             }
         };
-        Logger.getLogger(UltiToolsPlugin.class.getName()).addHandler(captureHandler);
+        logCapture.attach(UltiToolsPlugin.class, captureHandler);
     }
 
     @AfterEach
     void tearDown() {
-        Logger.getLogger(UltiToolsPlugin.class.getName()).removeHandler(captureHandler);
+        logCapture.close();
     }
 
     private <T extends UltiToolsPlugin> T reloadSafePlugin(Class<T> fixtureClass, String pluginName) {

@@ -69,7 +69,7 @@ public final class DialogTextLimit extends IllegalArgumentException {
         }
     }
 
-    private static void component(@Nullable Component value) {
+    static void component(@Nullable Component value) {
         if (value == null) return;
         // Stay allocation-free for ordinary labels and the panel's spacing glyphs.
         if (value.hoverEvent() != null || value.clickEvent() != null || value.insertion() != null) {

@@ -26,6 +26,7 @@ import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.aop.AopProxyResolver;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
+import com.ultikits.ultitools.utils.TestLogCapture;
 
 import org.bukkit.command.CommandExecutor;
 
@@ -53,6 +54,7 @@ import org.bukkit.command.CommandExecutor;
 @DisplayName("SimpleContainer LinkageError resilience (07-21)")
 class SimpleContainerLinkageResilienceTest {
 
+    private final TestLogCapture logCapture = new TestLogCapture();
     private final List<LogRecord> diagnosticsCaptured = new ArrayList<>();
     private Logger diagnosticsLogger;
     private Handler diagnosticsHandler;
@@ -88,13 +90,13 @@ class SimpleContainerLinkageResilienceTest {
         };
         diagnosticsHandler.setLevel(Level.ALL);
         diagnosticsLogger.addHandler(diagnosticsHandler);
-        Logger.getLogger(SimpleContainer.class.getName()).addHandler(diagnosticsHandler);
+        logCapture.attach(SimpleContainer.class, diagnosticsHandler);
     }
 
     @AfterEach
     void releaseDiagnostics() {
         diagnosticsLogger.removeHandler(diagnosticsHandler);
-        Logger.getLogger(SimpleContainer.class.getName()).removeHandler(diagnosticsHandler);
+        logCapture.close();
     }
 
     // Copied technique, not copied class: mirrors FinalContractValidatorTest's own

@@ -49,7 +49,7 @@ As of `7.14.1`, `mvn -B clean verify` compares against `7.14.0` from Maven Centr
 As of `7.15.0`, `mvn -B clean verify` compares against `7.14.1` from Maven Central.
 As of `7.15.1`, `mvn -B clean verify` compares against `7.15.0` from Maven Central.
 As of `7.15.2`, `mvn -B clean verify` compares against `7.15.1` from Maven Central.
-As of `7.15.3-SNAPSHOT`, `mvn -B clean verify` compares against `7.15.2` from Maven Central.
+As of `7.16.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.15.2` from Maven Central.
 Default build tests and the registry generator reject later versions with comparison disabled or a
 baseline older than 7.0.0. Subsequent releases compare against the previous released baseline.
 
@@ -940,8 +940,9 @@ The dialog guidance applies to both module authors and connected plugin develope
 
 As of 7.16.0, a dialog with a single string over 65,535 modified UTF-8 bytes fails
 before sending. Previously the packet encoder could disconnect the player. This
-applies to plain dialogs, panels, fallback pages and redraws. The session follows
-the usual presentation failure path. The warning identifies the owner and byte
+applies to plain dialogs, panels, fallback pages and redraws. A standalone dialog
+closes as `UNSUPPORTED`. A failed `UiPage` redraw closes as `INTERRUPTED`.
+The warning identifies the owner and byte
 count and omits the string. Module authors and connected plugin developers should
 split long content into separate strings and shorten initial values and labels.
 Server owners need no configuration change.
