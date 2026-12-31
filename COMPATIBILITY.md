@@ -920,7 +920,13 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Forms and confirmations (7.16)
 
-Check both the submitted result and the close reason when handling a form or confirmation.
+As of 7.16.0, module authors and external plugin developers can call `TextInput.Builder.sensitive()`
+to leave a field blank on retries and redraws. Omit `initial(...)`. Submission rules and the
+submitted answer can read the text. Draft actions receive an empty string for this field.
+The vanilla client still shows what the player types and may send it with other clicks.
+Use `FormPage.Builder.belowDiscarding(key, node)` for a Back button that sends only its action
+and discards all edits. Ordinary fields and existing buttons keep their behavior.
+Server operators need no configuration changes.
 
 ### Panel appearance (7.16)
 

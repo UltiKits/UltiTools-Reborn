@@ -16,8 +16,10 @@ import com.ultikits.ultitools.ui.UiIntent;
 import com.ultikits.ultitools.ui.UiResult;
 import io.papermc.paper.dialog.DialogResponseView;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.jetbrains.annotations.ApiStatus;
@@ -46,9 +48,25 @@ public final class DialogAnswers {
                      @Nullable DialogModel model, boolean draft) {
         try {
             return checked(intent, role, response, model, draft);
-        } catch (IllegalArgumentException invalid) {
-            return rejected(owner, invalid);
+        } catch (RuntimeException invalid) {
+            return rejected(owner, reason(intent, invalid));
         }
+    }
+
+    private static RuntimeException reason(UiIntent<?> intent, RuntimeException failure) {
+        if (!(intent instanceof Form form && form.hasSensitiveInputs())) {
+            if (failure instanceof IllegalArgumentException) return failure;
+            throw failure;
+        }
+        // Reconstruct only known field diagnostics. Never retain a caller's throwable or its cause.
+        if (failure.getClass() == IllegalArgumentException.class) {
+            var prefixes = List.of("Missing value for ", "Invalid value for input: ", "Missing option id for ",
+                    "Unknown option id for ", "Missing or incorrectly typed value for input: ");
+            return form.inputs().stream().flatMap(input -> prefixes.stream().map(prefix -> prefix + input.key()))
+                    .filter(message -> message.equals(failure.getMessage())).findFirst()
+                    .map(IllegalArgumentException::new).orElseGet(() -> new IllegalArgumentException("Invalid form response"));
+        }
+        return new IllegalArgumentException("Invalid form response");
     }
 
     private UiResult<?> rejected(String owner, RuntimeException failure) {
@@ -75,7 +93,7 @@ public final class DialogAnswers {
             if (response == null) {
                 throw new IllegalArgumentException("Missing form response");
             }
-            return new UiResult.Completed<>(form(form, response, page, draft));
+            return new UiResult.Completed<>(form(form, response, page, draft, false));
         }
         if (intent instanceof Choice<?> choice && role instanceof ButtonRole.Pick pick) {
             if (pick.index() < 0 || pick.index() >= choice.options().size()) {
@@ -86,13 +104,25 @@ public final class DialogAnswers {
         throw new IllegalArgumentException("Button does not belong to this intent");
     }
 
-    private static FormResponse form(Form form, DialogResponseView response, @Nullable DialogModel page, boolean draft) {
+    Supplier<UiResult<?>> draft(Form form, @Nullable DialogResponseView response, String owner, DialogModel page) {
+        try {
+            if (response == null) throw new IllegalArgumentException("Missing form response");
+            var values = form(form, response, page, true, true);
+            return () -> new UiResult.Completed<>(values);
+        } catch (RuntimeException invalid) {
+            var problem = reason(form, invalid);
+            return () -> rejected(owner, problem);
+        }
+    }
+
+    private static FormResponse form(Form form, DialogResponseView response, @Nullable DialogModel page,
+                                     boolean allowExtraLines, boolean control) {
         Map<FormInput<?>, Object> values = new IdentityHashMap<>();
         for (int index = 0; index < form.inputs().size(); index++) {
             FormInput<?> input = form.inputs().get(index);
             String wireKey = DialogModel.inputKey(index);
             Object value = switch (input) {
-                case TextInput _ -> response.getText(wireKey);
+                case TextInput text -> control && text.sensitive() ? "" : response.getText(wireKey);
                 case ToggleInput _ -> page != null && page.inputs().get(index) instanceof DialogModel.Single ? switch (response.getText(wireKey)) {
                     case "true" -> Boolean.TRUE;
                     case "false" -> Boolean.FALSE;
@@ -107,7 +137,7 @@ public final class DialogAnswers {
             }
             values.put(input, value);
         }
-        return FormResponse.decode(form, values, draft);
+        return FormResponse.decode(form, values, allowExtraLines);
     }
 
     private static Object option(ChoiceInput<?> input, @Nullable String id) {

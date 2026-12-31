@@ -537,18 +537,27 @@ public final class DialogBackend implements UiBackend {
                 (role, response) -> {
                     if (role instanceof ButtonRole.Pick pick) answer.accept(frame.drawing == null
                             ? frame.controls.get(pick.index()) : frame.drawing.actions().get(pick.index()));
-                    else if (submit != null && frame.layout.root() instanceof FormPage<?> root) {
-                        var result = answers.read(root.form(), new ButtonRole.Submit(), response, ownerNames.apply(session), frame.model);
-                        if (result.isCompleted() && role instanceof ButtonRole.Control button) {
-                            control.accept(button,(FormResponse)result.value());
-                        } else if (result.isCompleted()) submit.accept((FormResponse) result.value());
+                    else if (role instanceof ButtonRole.Control button) {
+                        // Discard buttons bypass the draft queue and deliver only their fixed action.
+                        answer.accept(frame.controls.get(button.index()));
+                    } else if (submit != null && frame.layout.root() instanceof FormPage<?> root) {
+                        var result = answers.read(root.form(), role, response, ownerNames.apply(session), frame.model);
+                        if (result.isCompleted()) submit.accept((FormResponse) result.value());
                         else callbacks.closed(CloseReason.PLAYER);
                     }
                 },
                 callbacks::interrupted, session.wasShown() ? clock : null);
         if (frame.hits != null) ticket.layout(frame.hits, submit != null);
-        if (!frame.controls.isEmpty() && frame.layout.root() instanceof FormPage<?> root)
-            ticket.controls(tickets.get(session), root.form(), frame.model.buttons());
+        if (!frame.controls.isEmpty() && frame.layout.root() instanceof FormPage<?> root) {
+            ticket.controls(tickets.get(session), root.form(), frame.model.buttons(),
+                    button -> root.discardsEdits(frame.drawing == null ? button.key().substring("below/".length()) : button.key()),
+                    new DialogTicket.DraftHandlers(
+                            response -> answers.draft(root.form(), response, ticket.ownerName(), frame.model),
+                            (button, result) -> {
+                                if (result.isCompleted()) control.accept(button, (FormResponse) result.value());
+                                else callbacks.closed(CloseReason.PLAYER);
+                            }));
+        }
         install(session, ticket, callbacks, frame.hits == null ? null : frame, () -> presentFrame(session, frame, viewer, ticket, submit != null));
     }
 
@@ -617,6 +626,13 @@ public final class DialogBackend implements UiBackend {
     @ApiStatus.Experimental
     public void replyToRefusal(Player viewer, Throwable failure) {
         Refusals.reply(() -> messages, viewer, failure);
+    }
+
+    /** Uses a separate diagnostic for logging while preserving the refusal text.
+     * @since 7.16.0 */
+    @ApiStatus.Experimental
+    public void replyToRefusal(Player viewer, Throwable failure, java.util.function.UnaryOperator<Throwable> diagnostic) {
+        Refusals.reply(() -> messages, viewer, failure, diagnostic);
     }
 
     /** Keep one not-yet-rendered frame per viewer, including a page awaiting its first display. */

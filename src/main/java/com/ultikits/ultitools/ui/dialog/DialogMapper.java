@@ -153,7 +153,7 @@ public final class DialogMapper {
                                            @Nullable FormResponse values, int width) {
         Component label = resolve.apply(input.label());
         return switch (input) {
-            case TextInput text -> new DialogModel.Text(wireKey, label, (values == null ? text.initial() : values.get(text)), text.maxLength(), text.maxLines(),width);
+            case TextInput text -> new DialogModel.Text(wireKey, label, (values == null || text.sensitive() ? text.initial() : values.get(text)), text.maxLength(), text.maxLines(),width);
             case ToggleInput toggle -> new DialogModel.Toggle(wireKey, label, (values == null ? toggle.initial() : values.get(toggle)));
             case ChoiceInput<?> single -> single(single, wireKey, label, resolve, values);
             case SliderInput range -> new DialogModel.Range(wireKey, label, (float) range.min(), (float) range.max(),
