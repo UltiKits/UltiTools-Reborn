@@ -8,7 +8,10 @@ import com.ultikits.ultitools.ui.layout.*;
 import java.util.*;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
+import org.bukkit.Material;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import static org.assertj.core.api.Assertions.*;
 
@@ -105,10 +108,13 @@ class LayoutRendererTest {
         assertThat(fonts.width("我的好友",FontSize.BODY,true)).isEqualTo(fonts.width("我的好友",FontSize.BODY,false)+1);
     }
 
-    @Test void missingLargeSpriteCentersTheSmallOneWithoutShrinkingTheHit() {
+    @ParameterizedTest
+    @CsvSource({"CLOCK,clock_00,item/clock_00", "CHEST,chest,item/chest_minecart",
+            "PLAYER_HEAD,player_head,item/leather_helmet"})
+    void fullGlyphsKeepTheSameHitsAsCenteredSmallIcons(Material material, String name, String smallSprite) {
         var item = org.mockito.Mockito.mock(com.ultikits.ultitools.ui.UiIcon.Item.class);
-        org.mockito.Mockito.when(item.material()).thenReturn(org.bukkit.Material.CLOCK);
-        var hit = LayoutHitsTest.hit(10,4,16,16,0,"clock");
+        org.mockito.Mockito.when(item.material()).thenReturn(material);
+        var hit = LayoutHitsTest.hit(10,4,16,16,0,name);
         var layout = Layout.<Integer>builder(TITLE).root(Node.text(TITLE)).build();
         var drawing = new Drawing<>(List.of(new DrawCommand.Icon(item,10,4,16),hit),List.of(1),27);
         var hits = LayoutHits.of(drawing,3,null);
@@ -118,8 +124,10 @@ class LayoutRendererTest {
         var small = new Drawing<>(List.of(new DrawCommand.Icon(item,14,8,8),hit),List.of(1),27);
         var centered = new LayoutRenderer(fonts,LayoutSprites.INSTANCE).compile(layout,small,hits,scope,
                 Component.text("Leave"),s -> fail(s));
-        assertThat(page.body()).isEqualTo(centered.body());
-        assertThat(GsonComponentSerializer.gson().serialize(page.body())).contains("item/clock_00");
+        var glyph = LayoutSprites.INSTANCE.item16(name,4).orElseThrow();
+        assertThat(GsonComponentSerializer.gson().serialize(page.body()))
+                .contains(glyph.translationKey()).doesNotContain(smallSprite);
+        assertThat(GsonComponentSerializer.gson().serialize(centered.body())).contains(smallSprite);
     }
 
     @Test void alignsHeadsToTheMeasuredClientGridAndReportsUnavoidableDisplacements() {
