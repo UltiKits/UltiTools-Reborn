@@ -179,8 +179,8 @@ class PanelTest {
             }
         }
         assertEquals(List.of(
-                "Unsupported panel layout for Shop (unsupported body text). Using native controls with a decorated title.",
-                "Unsupported panel layout for Shop (unsupported button or detail text). Using native controls with a decorated title."),
+                "Unsupported panel layout for Shop (unsupported body text). Using the default for this part. Use plain text within the slot or remove its custom style or renderer.",
+                "Unsupported panel layout for Shop (unsupported button or detail text). Using the default for this part. Use plain text within the slot or remove its custom style or renderer."),
                 warnings);
     }
 
@@ -338,13 +338,14 @@ class PanelTest {
         for (var key : List.of("danger-status","danger-button","danger")) assertTrue(colors.contains(theme.colors().get(key)));
     }
 
-    @Test void plainFallbackBeforeAnySend() {
-        var presenter = new PanelPresenter(theme);
+    @Test void unmeasurableTitleKeepsTheMessagePlate() {
         for (var title : List.<Component>of(Component.translatable("key"), Component.keybind("key.jump"),
                 text("\ue002"), text("§a"), text("a\u0301"), text("X").append(Component.translatable("nested")))) {
             var model = notice(title, new ButtonRole.Ack());
             assertNull(layout.layout(model).page());
-            assertNotNull(presenter.tryShow(null, model, null));
+            var page = layout.messages(model,null).getFirst();
+            assertEquals(title.shadowColor(ShadowColor.none()),page.title());
+            assertNotNull(page.body());
         }
         assertNull(new PanelLayout(theme, cp -> { throw new IllegalArgumentException(); })
                 .layout(notice(text("X"), new ButtonRole.Ack())).page());

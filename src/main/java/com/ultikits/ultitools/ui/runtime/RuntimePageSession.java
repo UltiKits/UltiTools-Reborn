@@ -48,7 +48,7 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
     private DialogBackend dialogs;
     private long generation;
     // Resolve an implicit page again after reload. A dialog never becomes the source for another dialog.
-    private Supplier<Theme> pageTheme = () -> null;
+    private Supplier<Theme> pageTheme;
     private Form draftForm;
     private FormResponse draft;
 
@@ -56,6 +56,7 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
                                RuntimeGridSession asker, UiPage<S, A> page, R completionValue) {
         super(service, viewer, intent, asker);
         this.page = page;
+        pageTheme = page == null ? () -> null : () -> dialogs.defaultTheme();
         labels = page == null ? UiPage.Labels.DEFAULT : page.labels();
         this.completionValue = completionValue;
     }

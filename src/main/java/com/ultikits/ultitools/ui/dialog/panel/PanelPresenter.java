@@ -26,10 +26,18 @@ public final class PanelPresenter {
     }
 
     @Nullable String tryShow(Player player, DialogModel model, DialogTicket ticket, @Nullable BuildScope viewer) {
-        var result = layout.layout(model,viewer);
+        if (model.buttons().stream().anyMatch(button -> button.role() instanceof ButtonRole.Ack
+                || button.role() instanceof ButtonRole.Yes)) {
+            var pages = layout.messages(model,viewer);
+            if (pages.size() == 1) paper.showPanel(player,pages.getFirst(),ticket);
+            else paper.showPages(player,pages,ticket);
+            return null;
+        }
+        var resolved = layout.resolve(model);
+        var result = layout.layout(resolved,viewer);
         if (result.nativeTitle() != null) {
             if (result.reason() != null) PanelDelivery.nativeControls(result.reason());
-            paper.showNative(player, nativeText(model), ticket, result.nativeTitle());
+            paper.showNative(player, nativeText(resolved), ticket, result.nativeTitle());
         } else if (result.reason() != null) {
             return result.reason();
         } else {

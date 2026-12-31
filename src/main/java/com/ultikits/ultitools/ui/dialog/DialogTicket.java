@@ -29,6 +29,7 @@ public final class DialogTicket {
     private final @Nullable LongSupplier transitionClock;
     private long shownAt;
     private final Map<String, ButtonRole> buttons = new HashMap<>();
+    private final Map<String,Runnable> turns = new HashMap<>();
     private String exitToken;
     private volatile LayoutHits hits;
     private boolean layout;
@@ -171,6 +172,21 @@ public final class DialogTicket {
         return LayoutHits.payload(token);
     }
 
+    String turnToken(Runnable turn) {
+        String token = "p." + LayoutHits.nonce();
+        turns.put(token,turn);
+        return token;
+    }
+
+    // The backend has checked the connection and session. A turn never consumes an answer.
+    void turn(String token) {
+        Runnable next = turns.get(token);
+        if (next == null || !showing.get() || transitioning() || claimed.get() || handler.get() == null
+                || exit != null && exit.get() == null) return;
+        turns.clear();
+        next.run();
+    }
+
     @Nullable ButtonRole button(String token) { return buttons.get(token); }
 
     /**
@@ -304,6 +320,7 @@ public final class DialogTicket {
             mailbox.latest = null;
             mailbox.clicks.clear();
         }
+        turns.clear();
         buttons.clear();
         hits = null;
         handler.set(null);

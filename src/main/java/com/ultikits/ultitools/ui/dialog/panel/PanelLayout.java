@@ -29,12 +29,26 @@ public record PanelLayout(PanelTheme theme, IntUnaryOperator widths) {
     public PanelLayout(PanelTheme theme) { this(theme, PanelText.defaults()); }
 
     public Result layout(DialogModel model) {
-        return layout(model,null);
+        return layout(resolve(model),null);
     }
 
     Result layout(DialogModel model, @Nullable BuildScope viewer) {
         var panel = model.theme() == null ? this : new PanelLayout(PanelTheme.from(model.theme()),widths);
         return panel.draw(model,viewer);
+    }
+
+    DialogModel resolve(DialogModel model) {
+        if (model.theme() == null) return model;
+        var resolved = theme.resolve(model.theme());
+        if (resolved.equals(model.theme())) return model;
+        return new DialogModel(model.title(), model.body(), model.inputs(), model.buttons(), model.exit(), model.kind(),
+                model.escapeCloses(), model.icon(), model.summary(), model.status(), model.columns(), resolved);
+    }
+
+    List<Page> messages(DialogModel model, @Nullable BuildScope viewer) {
+        var resolved = resolve(model);
+        var palette = resolved.theme() == null ? theme : PanelTheme.from(resolved.theme());
+        return new MessagePanel(new PanelLayout(palette,widths),resolved,viewer).pages();
     }
 
     private Result draw(DialogModel model, @Nullable BuildScope viewer) {

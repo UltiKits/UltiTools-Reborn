@@ -112,6 +112,39 @@ public final class PaperDialogPresenter implements DialogPresenter {
         viewer.showDialog(Dialog.create(builder -> builder.empty().base(base).type(type.build())));
     }
 
+    /** Answer buttons retain their order and identities across passive message pages.
+     * @since 7.16.0 */
+    @ApiStatus.Internal
+    @ApiStatus.Experimental
+    public void showPages(Player viewer, List<PanelLayout.Page> pages, DialogTicket ticket) {
+        var first = pages.getFirst();
+        var answers = first.actions().stream().map(action -> panelButton(action,ticket)).toList();
+        var leave = first.exit()==null ? null : panelButton(first.exit(),ticket);
+        new MessagePages(viewer,pages,ticket,answers,leave,first.actions().getFirst().width()).show(0);
+    }
+
+    private record MessagePages(Player viewer, List<PanelLayout.Page> pages, DialogTicket ticket,
+                                List<ActionButton> answers, @Nullable ActionButton leave, int width) {
+        void show(int index) {
+            var page = pages.get(index);
+            var buttons = new ArrayList<>(answers);
+            String count = (index+1) + "/" + pages.size();
+            buttons.add(turn("< " + count,index-1));
+            buttons.add(turn(count + " >",index+1));
+            var type = DialogType.multiAction(buttons).columns(page.columns());
+            if (leave!=null) type.exitAction(leave);
+            var base = base(page.title(),page.escapeCloses(),ticket)
+                    .body(List.of(DialogBody.plainMessage(page.body(),page.width()))).build();
+            viewer.showDialog(Dialog.create(builder -> builder.empty().base(base).type(type.build())));
+        }
+
+        private ActionButton turn(String label, int target) {
+            var button = ActionButton.builder(Component.text(label)).width(width);
+            // Every navigation button needs an action. Even an empty click can close a standalone dialog.
+            return button.action(customClick(ticket.turnToken(() -> show(Math.floorMod(target,pages.size()))))).build();
+        }
+    }
+
     private static ActionButton formButton(DialogModel.Button button, DialogTicket ticket) {
         // With afterAction NONE an absent action keeps the same screen and its input widgets.
         if (button.role() instanceof ButtonRole.Disabled)

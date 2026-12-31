@@ -384,6 +384,13 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
         return settings.theme().formTheme();
     }
 
+    /** @since 7.16.0 */
+    @ApiStatus.Internal
+    @ApiStatus.Experimental
+    public Theme resolve(Theme declared) {
+        return settings == null ? declared.resolve(null) : settings.theme().resolve(declared);
+    }
+
     public Theme componentTheme() {
         return settings == null ? Theme.LIGHT : settings.theme().components();
     }
@@ -411,6 +418,11 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
             if (drawFailures == LIMIT) warn.accept("Dialog panels disabled after three rendering failures until restart.");
             return false;
         }
+    }
+
+    static void nativePart(String part) {
+        if (RENDER.isBound()) RENDER.get().delivery().warnLayout("unsupported " + part,
+                "Using the default for this part. Use plain text within the slot or remove its custom style or renderer.");
     }
 
     static void nativeControls(String reason) {

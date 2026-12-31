@@ -225,11 +225,11 @@ class PackPromptTest {
         assertThat(session.wasShown()).isFalse();
         answer(ControlDelivery.ID, Status.DECLINED);
         assertThat(session.wasShown()).isTrue();
-        verify(panel).tryShow(eq(viewer), any(), any());
+        verify(panel).tryShow(eq(viewer), any(), any(), any());
     }
 
     @Test void deferredLayoutWarningNamesTheOwnerOfTheReplacement() {
-        when(panel.tryShow(eq(viewer), any(), any())).thenReturn("title");
+        when(panel.tryShow(eq(viewer), any(), any(), any())).thenReturn("title");
         offer(PanelPack.ID);
         var previous = ui.show(viewer, notice);
         clock.advanceTicks(1);
@@ -258,7 +258,7 @@ class PackPromptTest {
         var next = ui.show(viewer, notice);
         clock.advanceTicks(1);
         assertThat(next.wasShown()).isTrue();
-        verify(panel).tryShow(eq(viewer), any(), any());
+        verify(panel).tryShow(eq(viewer), any(), any(), any());
     }
 
     @Test void onlyLatestPageIsBuiltOnTheViewerLane() {
@@ -403,7 +403,7 @@ class PackPromptTest {
         assertThat(second.wasShown()).isTrue();
         closed(first, CloseReason.REPLACED);
         verify(plain).show(eq(viewer), any(), any());
-        verify(panel).tryShow(eq(viewer), any(), any());
+        verify(panel).tryShow(eq(viewer), any(), any(), any());
     }
 
     @Test void oldConnectionCannotReleaseTheNewOne() {
