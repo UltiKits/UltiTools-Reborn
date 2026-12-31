@@ -1,6 +1,11 @@
 package com.ultikits.ultitools.ui.dialog;
 
+import com.ultikits.ultitools.ui.CloseCause;
+import com.ultikits.ultitools.ui.CloseReason;
+import com.ultikits.ultitools.ui.UiBackend;
+import com.ultikits.ultitools.ui.UiSession;
 import com.ultikits.ultitools.ui.dialog.layout.LayoutHits;
+import com.ultikits.ultitools.ui.dialog.panel.PanelLayout;
 import com.ultikits.ultitools.ui.dialog.panel.PanelPresenter;
 import com.ultikits.ultitools.ui.dialog.panel.PanelTheme;
 import io.papermc.paper.dialog.Dialog;
@@ -13,12 +18,67 @@ import net.kyori.adventure.nbt.api.BinaryTagHolder;
 import net.kyori.adventure.text.Component;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
 class MessagePagingTest {
+    private static final Component BIG = Component.text("汉".repeat(21846));
+    private static final Component OK = Component.text("OK");
+
+    private static PanelLayout.MessagePage message(Component body, Component previous, Component next) {
+        var answer = new PanelLayout.Action(OK,null,new ButtonRole.Ack(),94);
+        var page = new PanelLayout.Page(OK,body,300,List.of(answer),null,3,true,true);
+        return new PanelLayout.MessagePage(page,previous,next);
+    }
+
+    @Test void firstPageAndBothNavigationLabelsAreCheckedBeforeCreatingPaperButtons() {
+        var presenter = new PaperDialogPresenter();
+        var player = mock(Player.class);
+        var ticket = mock(DialogTicket.class);
+        for (var first : List.of(message(BIG,OK,OK),message(OK,BIG,OK),message(OK,OK,BIG))) {
+            assertThatThrownBy(() -> presenter.showPages(player,List.of(first,message(OK,OK,OK)),ticket))
+                    .isInstanceOf(DialogTextLimit.class).hasMessageContaining("65538");
+        }
+        verifyNoInteractions(player,ticket);
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {false,true})
+    void oversizedSecondPageNeverReachesPaperOrLeavesAStuckTicket(boolean flow) {
+        var player = mock(Player.class);
+        var logger = mock(Logger.class);
+        @SuppressWarnings("unchecked") UiBackend.BackendCallbacks<Boolean> callbacks = mock(UiBackend.BackendCallbacks.class);
+        @SuppressWarnings("unchecked") UiSession<Boolean> session = mock(UiSession.class);
+        when(session.viewer()).thenReturn(player);
+        var ticket = flow ? new DialogTicket(UUID.randomUUID(),"probe",logger,new AtomicReference<>(() -> {}),
+                (role,view) -> { throw new AssertionError("unexpected answer"); },callbacks::interrupted,null)
+                : new DialogTicket(session,callbacks,new DialogAnswers(logger),logger,"probe",null);
+        var provider = mock(DialogInstancesProvider.class);
+        var dialog = mock(Dialog.class);
+        when(provider.dialogBaseBuilder(any())).thenReturn(mock(DialogBase.Builder.class,RETURNS_SELF));
+        when(provider.plainMessageDialogBody(any(),anyInt())).thenReturn(mock(io.papermc.paper.registry.data.dialog.body.PlainMessageDialogBody.class));
+        when(provider.actionButtonBuilder(any())).thenReturn(mock(ActionButton.Builder.class,RETURNS_SELF));
+        when(provider.multiAction(anyList())).thenReturn(mock(MultiActionType.Builder.class,RETURNS_SELF));
+        try (var factory = mockStatic(DialogInstancesProvider.class); var dialogs = mockStatic(Dialog.class)) {
+            factory.when(DialogInstancesProvider::instance).thenReturn(provider);
+            dialogs.when(() -> Dialog.create(any())).thenReturn(dialog);
+            new PaperDialogPresenter().showPages(player,List.of(message(OK,OK,OK),message(BIG,OK,OK)),ticket);
+            ticket.shown();
+            ticket.turn(tokens(provider,3).getLast());
+            verify(player).showDialog(dialog);
+            verify(provider,times(3)).actionButtonBuilder(any());
+            if (flow) verify(callbacks).interrupted(CloseCause.OTHER);
+            else verify(callbacks).closed(CloseReason.UNSUPPORTED);
+            verifyNoMoreInteractions(callbacks);
+            verify(logger).warning(argThat((String line) -> line.contains("probe") && line.contains("65538") && !line.contains("汉")));
+            assertThat(ticket.invalidate()).isTrue();
+        }
+    }
+
     @Test void turnsAreSingleUseAndKeepTheSameAnswerAndExit() {
         var player = mock(Player.class);
         when(player.getUniqueId()).thenReturn(UUID.randomUUID());

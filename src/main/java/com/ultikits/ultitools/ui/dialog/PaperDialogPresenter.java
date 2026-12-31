@@ -61,6 +61,7 @@ public final class PaperDialogPresenter implements DialogPresenter {
     }
 
     private void showNative(Player viewer, DialogModel model, DialogTicket ticket, Component title, boolean packed) {
+        DialogTextLimit.check(model, title);
         DialogBase base = base(title, model.escapeCloses(), ticket)
                 .body(body(model).stream().map(line -> packed ? DialogBody.plainMessage(line, 300) : DialogBody.plainMessage(line)).toList())
                 .inputs(model.inputs().stream().map(field -> input(field, packed)).toList())
@@ -88,6 +89,7 @@ public final class PaperDialogPresenter implements DialogPresenter {
 
     void showPanel(Player viewer, PanelLayout.Page page, DialogTicket ticket, @Nullable PanelMotion motion,
                    int rows, Duration fade, int background) {
+        DialogTextLimit.check(page);
         List<DialogBody> body = new ArrayList<>();
         if (page.body() != null) body.add(DialogBody.plainMessage(page.body(), page.width()));
         boolean veil = motion != null && rows > 0 && rows <= 18;
@@ -117,16 +119,23 @@ public final class PaperDialogPresenter implements DialogPresenter {
     @ApiStatus.Internal
     @ApiStatus.Experimental
     public void showPages(Player viewer, List<PanelLayout.MessagePage> pages, DialogTicket ticket) {
-        var first = pages.getFirst().page();
+        var message = checked(pages.getFirst());
+        var first = message.page();
         var answers = first.actions().stream().map(action -> panelButton(action,ticket)).toList();
         var leave = first.exit()==null ? null : panelButton(first.exit(),ticket);
-        new MessagePages(viewer,pages,ticket,answers,leave,first.actions().getFirst().width()).show(0);
+        new MessagePages(viewer,pages,ticket,answers,leave,first.actions().getFirst().width()).show(0,message);
+    }
+
+    private static PanelLayout.MessagePage checked(PanelLayout.MessagePage message) {
+        DialogTextLimit.check(message.page());
+        DialogTextLimit.component(message.previous());
+        DialogTextLimit.component(message.next());
+        return message;
     }
 
     private record MessagePages(Player viewer, List<PanelLayout.MessagePage> pages, DialogTicket ticket,
                                 List<ActionButton> answers, @Nullable ActionButton leave, int width) {
-        void show(int index) {
-            var message = pages.get(index);
+        void show(int index, PanelLayout.MessagePage message) {
             var page = message.page();
             var buttons = new ArrayList<>(answers);
             buttons.add(turn(message.previous(),index-1));
@@ -141,7 +150,8 @@ public final class PaperDialogPresenter implements DialogPresenter {
         private ActionButton turn(Component label, int target) {
             var button = ActionButton.builder(label).width(width);
             // Every navigation button needs an action. Even an empty click can close a standalone dialog.
-            return button.action(customClick(ticket.turnToken(() -> show(Math.floorMod(target,pages.size()))))).build();
+            int index = Math.floorMod(target,pages.size());
+            return button.action(customClick(ticket.turnToken(() -> show(index,checked(pages.get(index)))))).build();
         }
     }
 

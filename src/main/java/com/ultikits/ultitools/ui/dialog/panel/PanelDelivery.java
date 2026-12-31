@@ -7,6 +7,7 @@ import com.ultikits.ultitools.ui.CloseCause;
 import com.ultikits.ultitools.ui.UiSession;
 import com.ultikits.ultitools.ui.dialog.DialogModel;
 import com.ultikits.ultitools.ui.dialog.DialogPresenter;
+import com.ultikits.ultitools.ui.dialog.DialogTextLimit;
 import com.ultikits.ultitools.ui.dialog.DialogTicket;
 import com.ultikits.ultitools.ui.dialog.PaperDialogPresenter;
 import com.ultikits.ultitools.ui.layout.Theme;
@@ -421,6 +422,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
             drawFailures = 0;
             return true;
         } catch (RuntimeException | LinkageError failure) {
+            if (failure instanceof DialogTextLimit limit) throw limit;
             once("Dialog panel rendering failed. Using plain dialogs.", failure);
             drawFailures++;
             if (drawFailures == LIMIT) warn.accept("Dialog panels disabled after three rendering failures until restart.");

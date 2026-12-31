@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.ui.dialog;
 
 import com.ultikits.ultitools.ui.CloseCause;
+import com.ultikits.ultitools.ui.CloseReason;
 import com.ultikits.ultitools.ui.Form;
 import com.ultikits.ultitools.ui.UiBackend.BackendCallbacks;
 import com.ultikits.ultitools.ui.UiIntent;
@@ -131,7 +132,7 @@ public final class DialogTicket {
         UiIntent<R> intent = session.intent();
         handler = new AtomicReference<>(new Callbacks(
                 (role, response) -> report(intent, callbacks, answers, role, response, ownerName, packed),
-                callbacks::interrupted));
+                callbacks::interrupted, () -> callbacks.closed(CloseReason.UNSUPPORTED)));
     }
 
     DialogTicket(UUID viewerId, String ownerName, Logger logger, AtomicReference<Runnable> exit,
@@ -141,7 +142,7 @@ public final class DialogTicket {
         this.ownerName = ownerName;
         this.logger = logger;
         this.exit = exit;
-        handler = new AtomicReference<>(new Callbacks(click, interrupt));
+        handler = new AtomicReference<>(new Callbacks(click, interrupt, () -> interrupt.accept(CloseCause.OTHER)));
     }
 
     /** @since 7.15.0 */
@@ -184,7 +185,14 @@ public final class DialogTicket {
         if (next == null || !showing.get() || transitioning() || claimed.get() || handler.get() == null
                 || exit != null && exit.get() == null) return;
         turns.clear();
-        next.run();
+        try {
+            next.run();
+        } catch (DialogTextLimit failure) {
+            // Unlike a game interruption, the previous page still needs dismissal on close.
+            var current = handler.getAndSet(null);
+            logger.warning("Dialog page failed for owner " + ownerName + ": " + failure.getMessage());
+            if (current != null) current.turnFailed().run();
+        }
     }
 
     @Nullable ButtonRole button(String token) { return buttons.get(token); }
@@ -304,7 +312,7 @@ public final class DialogTicket {
     }
 
     private record Callbacks(BiConsumer<ButtonRole, @Nullable DialogResponseView> answer,
-                             Consumer<CloseCause> interruption) { }
+                             Consumer<CloseCause> interruption, Runnable turnFailed) { }
 
     void releaseOnClose(Runnable callback) { release = callback; }
 
