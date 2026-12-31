@@ -96,7 +96,7 @@ public final class TestLayout<A> {
     public static <A> TestLayout<A> record(Layout<A> layout, BuildScope scope) {
         var drawing = Drawing.layout(layout, scope.locale(), scope.measure(), scope.resolve());
         DialogBackend.checkFormLayout(layout, drawing, scope);
-        return new TestLayout<>(drawing, scope, layout.controlTheme().background());
+        return new TestLayout<>(drawing, scope, TestLayout.background(layout));
     }
 
     /** Inspect ordinary dialog intents with styled Text values without changing the session.
@@ -106,24 +106,39 @@ public final class TestLayout<A> {
         return LayoutFallback.pages(layout, scope);
     }
 
+    static int background(Layout<?> layout) {
+        return !layout.contentFill() && layout.backgroundImage() != null ? -1 : layout.controlTheme().background();
+    }
+
+    private record Layer(Rect rect, DrawCommand paint) {}
+
     /** Reports every nonblank text run below 3:1 contrast, including colors supplied in
-     * the text itself. Samples the horizontal centerline against preceding box fills
-     * and gradients, using the theme background for uncovered areas. This drawing
-     * check excludes images, borders, rounded corners, native widgets and client effects.
+     * the text itself. Samples the horizontal centerline against preceding fills,
+     * gradients and solid circles, using the theme background for uncovered areas.
+     * Samples obscured by images or unsupported graphics are skipped. A skipped
+     * sample provides no evidence of sufficient contrast. This drawing check
+     * excludes borders, rounded corners, native widgets and client effects.
      * @throws AssertionError listing the text and foreground and background RGB values
      * @since 7.16.0 */
     @ApiStatus.Experimental
     public void assertTextContrast() {
-        var fills = new ArrayList<DrawCommand.Box>();
+        var fills = new ArrayList<Layer>();
         var failures = new ArrayList<String>();
         for (var command : drawing.commands()) {
-            if (command instanceof DrawCommand.Box box && box.fill() != null) fills.add(box);
-            if (command instanceof DrawCommand.Line line) checkLine(line, fills.reversed(), failures);
+            switch (command) {
+                case DrawCommand.Box b when b.fill() != null -> fills.add(new Layer(b.rect(), b));
+                case DrawCommand.Sprite sprite -> fills.add(new Layer(sprite.rect(), sprite));
+                case DrawCommand.Curve curve -> fills.add(new Layer(curve.rect(), curve));
+                case DrawCommand.Image image -> fills.add(new Layer(image.rect(), image));
+                case DrawCommand.Icon i -> fills.add(new Layer(new Rect(i.x(), i.y(), i.size(), i.size()), i));
+                case DrawCommand.Line line -> checkLine(line, fills.reversed(), failures);
+                default -> { }
+            }
         }
         if (!failures.isEmpty()) throw new AssertionError("Text below 3:1 contrast\n" + String.join("\n", failures));
     }
 
-    private void checkLine(DrawCommand.Line line, List<DrawCommand.Box> fills, List<String> failures) {
+    private void checkLine(DrawCommand.Line line, List<Layer> fills, List<String> failures) {
         int y = line.y() + line.size().pixels() / 2;
         int left = line.x();
         for (int i = 0; i < line.runs().size(); i++) {
@@ -134,27 +149,58 @@ public final class TestLayout<A> {
         }
     }
 
-    private void checkRun(DrawCommand.Run run, List<DrawCommand.Box> fills, List<String> failures,
+    private void checkRun(DrawCommand.Run run, List<Layer> fills, List<String> failures,
                           int left, int right, int y) {
         for (int x = left; x < right; x++) {
             int fill = backgroundAt(fills, x, y);
-            if (PanelTheme.contrast(run.color(), fill) < 3) {
+            if (fill >= 0 && PanelTheme.contrast(run.color(), fill) < 3) {
                 failures.add("%s (#%06X on #%06X at %d,%d)".formatted(run.text(), run.color(), fill, x, y));
                 return;
             }
         }
     }
 
-    private int backgroundAt(List<DrawCommand.Box> fills, int x, int y) {
-        for (var box : fills) {
-            var r = box.rect();
+    private int backgroundAt(List<Layer> fills, int x, int y) {
+        for (var layer : fills) {
+            var r = layer.rect();
             if (x < r.x() || x >= r.x() + r.width() || y < r.y() || y >= r.y() + r.height()) continue;
-            int last = (box.horizontalGradient() ? r.width() : r.height()) - 1;
-            if (box.gradientEnd() == null || last == 0) return box.fill();
-            int offset = box.horizontalGradient() ? x - r.x() : y - r.y();
-            return TextColor.lerp((float) offset / last, TextColor.color(box.fill()), TextColor.color(box.gradientEnd())).value();
+            Integer color = sample(layer.paint(), r, x - r.x(), y - r.y());
+            if (color != null) return color;
         }
         return background;
+    }
+
+    // A transparent pixel exposes the next layer (null). An unknown pixel masks it (-1).
+    private static @Nullable Integer sample(DrawCommand paint, Rect r, int x, int y) {
+        if (paint instanceof DrawCommand.Box box) {
+            int last = (box.horizontalGradient() ? r.width() : r.height()) - 1;
+            if (box.gradientEnd() == null || last == 0) return box.fill();
+            int offset = box.horizontalGradient() ? x : y;
+            return TextColor.lerp((float) offset / last, TextColor.color(box.fill()), TextColor.color(box.gradientEnd())).value();
+        }
+        double dx = x + 0.5 - r.width() / 2.0;
+        double dy = y + 0.5 - r.height() / 2.0;
+        return graphicColor(paint, r, dx, dy);
+    }
+
+    private static @Nullable Integer graphicColor(DrawCommand paint, Rect r, double dx, double dy) {
+        double radius = Math.hypot(dx, dy);
+        if (paint instanceof DrawCommand.Curve c && c.points().isEmpty() && c.sweep() == 360
+                && c.hole() == 0 && c.style().fill() != null && c.style().border() == null) {
+            return radius < r.width() / 2.0 ? c.style().fill() : null;
+        }
+        if (paint instanceof DrawCommand.Sprite sprite && sprite.id().startsWith("chart/pie/")) {
+            return sliceColor(sprite, radius, dx, dy);
+        }
+        return -1;
+    }
+
+    // Shape.arc emits one- or eight-degree slices clockwise from north.
+    private static @Nullable Integer sliceColor(DrawCommand.Sprite sprite, double radius, double dx, double dy) {
+        var parts = sprite.id().split("/");
+        double angle = (Math.toDegrees(Math.atan2(dx, -dy)) + 360) % 360 - Integer.parseInt(parts[2]);
+        if (radius >= 32 || angle < 0 || angle >= (parts.length == 4 ? 8 : 1)) return null;
+        return sprite.tint();
     }
 
     /** Text lines in paint order, including the heading when drawn. Native inputs and buttons are separate.

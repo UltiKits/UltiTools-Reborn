@@ -23,6 +23,53 @@ class TestLayoutTest {
             new DrawCommand.Hit(new Rect(4, 2, 8, 6), 2, Text.plain("顶层"), null, "c")),
             List.of("zero", "one", "two"), 10);
 
+    private TestLayout<String> over(Node<String> layer, int color) {
+        return over(layer, color, scope);
+    }
+
+    private TestLayout<String> over(Node<String> layer, int color, BuildScope viewer) {
+        var root = Node.<String>stack(64, 64, List.of(Node.at(0, 0, layer),
+                Node.at(26, 28, Node.<String>text(Text.plain("OK")).color(color))));
+        return TestLayout.record(Layout.<String>builder(Text.plain("Title")).root(root).build(), viewer);
+    }
+
+    @Test void curveRendererAlsoChecksSolidCirclesAndSkipsUnknownColors() {
+        var curves = BuildScope.of(Theme.LIGHT, Layout.contentWidth(), Locale.US,
+                (TextMeasure.Curves) scope.measure()::width, scope.resolve());
+        var view = over(Shape.circle().fill(0x101820).build(), 0x243651, curves);
+        assertThatThrownBy(view::assertTextContrast).isInstanceOf(AssertionError.class)
+                .hasMessageContaining("#101820");
+        over(Shape.ring().build(), 0xffffff, curves).assertTextContrast();
+    }
+
+    @Test void imageDoesNotHideACloserFill() {
+        var layer = Node.<String>stack(64, 64, List.of(
+                Node.at(0, 0, Node.image("bay", 64, 64, Text.plain("Bay"))),
+                Node.at(0, 0, Shape.circle().fill(0x101820).build())));
+        assertThatThrownBy(over(layer, 0x243651)::assertTextContrast).isInstanceOf(AssertionError.class)
+                .hasMessageContaining("#101820");
+    }
+
+    @Test void brightTextOnDarkCircleIsReadable() {
+        over(Shape.circle().fill(0x101820).build(), 0xffffff).assertTextContrast();
+    }
+
+    @Test void darkTextOnDarkCircleIsReported() {
+        var view = over(Shape.circle().fill(0x101820).build(), 0x243651);
+        assertThatThrownBy(view::assertTextContrast).isInstanceOf(AssertionError.class)
+                .hasMessageContaining("OK").hasMessageContaining("#101820");
+    }
+
+    @Test void imagePreventsComparisonAgainstTheUnderlyingPlate() {
+        over(Node.image("bay", 64, 64, Text.plain("Bay")), 0xffffff).assertTextContrast();
+    }
+
+    @Test void visibleBackgroundImagePreventsComparisonAgainstTheTheme() {
+        var page = Layout.<String>builder(Text.plain("Title")).backgroundImage("bay").contentFill(false)
+                .root(Node.<String>text(Text.plain("OK")).color(0xffffff)).build();
+        TestLayout.record(page, scope).assertTextContrast();
+    }
+
     @Test void realPageRecordsLabelsAndPreservesActionIdentity() {
         var page = Layout.<String>builder(Text.plain("Title"))
                 .root(Node.column(1, Node.text(Text.plain("详情")), Controls.button(Text.plain("Save"), "save")))

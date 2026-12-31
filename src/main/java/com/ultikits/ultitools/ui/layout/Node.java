@@ -404,7 +404,8 @@ public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.
         /** @since 7.15.0 */
         @ApiStatus.Experimental public int size() { return size; }
     }
-    /** @since 7.15.0 */
+    /** Prefer {@link #icon8} or {@link #icon16} for a fixed slot to avoid invalid sizes.
+     * @since 7.15.0 */
     @ApiStatus.Experimental
     static <A> Icon<A> icon(UiIcon icon, int size) {
         return new Icon<>(icon, size);
