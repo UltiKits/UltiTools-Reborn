@@ -292,6 +292,7 @@ public final class OwedItemManager implements Listener {
             return CompletableFuture.completedFuture(settle(row, items));
         }
         running.add(row.getClaim());
+        Thread storageThread = Thread.currentThread();
         return remaining.handleAsync((left, failure) -> {
             running.remove(row.getClaim());
             if (failure == null) { return settle(row, left); }
@@ -300,7 +301,16 @@ public final class OwedItemManager implements Listener {
             log(Level.SEVERE, "The delivery of owed-item record " + row.getId() + " to " + row.getPlayer()
                     + " failed halfway. The player may have some of these items: " + OwedItemRow.describe(items), failure);
             return Outcome.UNCLEAR;
-        }, storage);
+        }, task -> {
+            try {
+                storage.execute(task);
+            } catch (RejectedExecutionException stopped) {
+                // The scheduler may have completed the hand-over before we registered this handler.
+                // Only the storage thread can finish it inline while close waits for this call.
+                if (Thread.currentThread() != storageThread) { throw stopped; } // NOPMD - thread identity
+                task.run();
+            }
+        });
     }
 
     /** Runs on the player's thread. Returns what the player did not receive. */

@@ -919,6 +919,12 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Storage (7.15)
 
+- As of 7.15.2, if a normal server stop cancels a queued delivery before it starts,
+  `OwedItems.give` completes with `WAITING` once the items are back on the waiting list.
+  Previously, shutdown could leave the record `DELIVERING` and incorrectly report a storage
+  failure. If some items were delivered, only the known remainder waits. Operators should
+  still check `/ul owed list` for uncertain deliveries after a crash. Module authors and
+  connected external plugin developers need no code changes.
 - As of 7.15.0, an edit can succeed even if rendering the whole YAML file would change an unrelated
   line. For example, operators can keep `007`, `[minecraft:stone, minecraft:dirt]` and hand-aligned
   comments elsewhere in the file. Earlier versions refused the entire write. The writer copies those
