@@ -38,16 +38,26 @@ public final class Refusals {
      * @return whether {@code failure} was a refusal and is dealt with
      */
     public static boolean reply(Supplier<Messages> messages, Audience asker, Throwable failure) {
+        return reply(messages, asker, failure, null);
+    }
+
+    /** Keeps the original reply and optionally transforms only the logged failures.
+     * @since 7.16.0 */
+    @ApiStatus.Experimental
+    public static boolean reply(Supplier<Messages> messages, Audience asker, Throwable failure,
+                                @Nullable java.util.function.UnaryOperator<Throwable> diagnostic) {
         Refusal refusal = find(failure);
         if (refusal == null) return false;
         // A cleanup may have attached its own failure to the refusal or to a wrapper; it must not be lost.
         if (layers(failure).anyMatch(layer -> layer.getSuppressed().length > 0)) {
-            LOGGER.log(Level.WARNING, "Another failure happened while a request was refused", failure);
+            LOGGER.log(Level.WARNING, "Another failure happened while a request was refused",
+                    diagnostic == null ? failure : diagnostic.apply(failure));
         }
         try {
             messages.get().send(asker, refusal.getText());
         } catch (RuntimeException unavailable) {
-            LOGGER.warning("Could not send a refusal (" + refusal.getMessage() + "): " + unavailable);
+            if (diagnostic != null) LOGGER.log(Level.WARNING, "Could not send a refusal", diagnostic.apply(unavailable));
+            else LOGGER.warning("Could not send a refusal (" + refusal.getMessage() + "): " + unavailable);
         }
         return true;
     }

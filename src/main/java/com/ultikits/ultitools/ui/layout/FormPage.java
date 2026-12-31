@@ -22,7 +22,7 @@ import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * A page root with a drawn header and one column of native inputs. Native buttons below the fields retain edits when the same {@link Form} instance is redrawn.
+ * A page root with a drawn header and one column of native inputs. Native draft buttons below the fields retain non-sensitive edits when the same {@link Form} instance is redrawn.
  * Clicking one removes input focus and scrolls long text to the end. Click the field to resume typing.
  * Edits typed after the last click cannot be recovered from its response. Navigation replaces the controls and discards unsaved edits.
  * Both views include the form status, summary, body, header text and additional buttons.
@@ -106,6 +106,7 @@ public final class FormPage<A> implements UiComponent<A> {
     private final Node<A> header;
     private final int headerHeight;
     private final boolean discard;
+    private final Set<String> discardKeys;
     private final @Nullable Text error;
 
     @ApiStatus.Internal public int width(int index) { return nativeStyles.get(index).width(); }
@@ -246,6 +247,10 @@ public final class FormPage<A> implements UiComponent<A> {
         return fn == null ? original : Objects.requireNonNull(fn.apply(response),"draft action");
     }
 
+    /** @since 7.16.0 */
+    @ApiStatus.Internal @ApiStatus.Experimental
+    public boolean discardsEdits(String key) { return discardKeys.contains(key); }
+
     @ApiStatus.Internal public Map<String,Node<A>> controls() { return controls; }
 
     private FormPage(Builder<A> builder, @Nullable Text message) {
@@ -287,6 +292,7 @@ public final class FormPage<A> implements UiComponent<A> {
         header = builder.header;
         headerHeight = builder.height;
         discard = builder.discard;
+        discardKeys = Set.copyOf(builder.discardKeys);
         error = message;
         top = builder.noTitle ? 0 : FontSize.TITLE.pixels() + 4;
         checkHeader(header);
@@ -309,6 +315,7 @@ public final class FormPage<A> implements UiComponent<A> {
         header = source.header;
         headerHeight = source.headerHeight;
         discard = source.discard;
+        discardKeys = source.discardKeys;
         error = Objects.requireNonNull(message);
     }
 
@@ -328,6 +335,7 @@ public final class FormPage<A> implements UiComponent<A> {
         copy.header = header;
         copy.height = headerHeight;
         copy.discard = discard;
+        copy.discardKeys.addAll(discardKeys);
         copy.controls.putAll(controls);
         copy.drafts.putAll(drafts);
         parts.copyTo(copy.parts);
@@ -503,6 +511,7 @@ public final class FormPage<A> implements UiComponent<A> {
         private Node<A> header = Node.space(0, 0);
         private int height;
         private boolean discard;
+        private final Set<String> discardKeys = new HashSet<>();
         private final Map<String,Function<FormResponse,? extends A>> drafts = new HashMap<>();
         private final Map<String,Node<A>> controls = new LinkedHashMap<>();
         private final PageParts.Builder<A,FormPart,State> parts = new PageParts.Builder<>();
@@ -520,7 +529,7 @@ public final class FormPage<A> implements UiComponent<A> {
          * Keep the same unique key and position for rapid clicks on the same operation.
          * Reuse the same {@link Form} instance to retain edits and queued clicks.
          * Build a fresh form for each record, even when sharing field constants. Only Submit validates the form.
-         * Both presentations retain the draft. Use the three-argument overload to read it.
+         * Use the three-argument overload to read the draft. Sensitive fields are empty in both presentations.
          * @since 7.15.0
          */
         @ApiStatus.Experimental
@@ -535,7 +544,7 @@ public final class FormPage<A> implements UiComponent<A> {
          * Maps current edits to an action instead of sending the component's fixed action.
          * For example {@code below("check", Controls.button(label, "check"), r -> r.get(name))}.
          * The response and all values are non-null. Text may be empty and form rules have
-         * not run. Missing or malformed input never reaches the mapper. Return a non-null action.
+         * not run. Sensitive text is always empty. Other fields must be present and well formed. Return a non-null action.
          * @since 7.15.0
          */
         @ApiStatus.Experimental
@@ -543,6 +552,20 @@ public final class FormPage<A> implements UiComponent<A> {
             Objects.requireNonNull(action);
             below(key,node);
             drafts.put(key,action);
+            return this;
+        }
+
+        /**
+         * Adds a navigation button below Submit. Only the component action is delivered.
+         * Even if the client sends edits, this button skips drafts, validation and submission.
+         * For example {@code belowDiscarding("back", Controls.button(label, "back"))}.
+         * The same key and size rules as {@link #below(String, Node)} apply.
+         * @since 7.16.0
+         */
+        @ApiStatus.Experimental
+        public Builder<A> belowDiscarding(String key, Node<A> node) {
+            below(key, node);
+            discardKeys.add(key);
             return this;
         }
 
