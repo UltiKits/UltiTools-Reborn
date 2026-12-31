@@ -44,11 +44,22 @@ public final class DialogAnswers {
 
     UiResult<?> read(UiIntent<?> intent, ButtonRole role, @Nullable DialogResponseView response, String owner,
                      @Nullable DialogModel model, boolean draft) {
+        UiResult<?> result;
         try {
-            return checked(intent, role, response, model, draft);
+            result = checked(Confirm.unwrap(intent), role, response, model, draft);
         } catch (IllegalArgumentException invalid) {
             return rejected(owner, invalid);
         }
+        if (intent instanceof Confirm.Mapped<?> mapped && result instanceof UiResult.Completed<?>(Boolean yes)) {
+            try {
+                return new UiResult.Completed<>(mapped.answer(yes));
+            } catch (Throwable failure) {
+                if (failure instanceof VirtualMachineError fatal) throw fatal;
+                logger.warning("Confirm.mapAnswer failed for owner " + owner + ": " + failure.getClass().getName());
+                return new UiResult.Closed<>(CloseReason.INTERRUPTED);
+            }
+        }
+        return result;
     }
 
     private UiResult<?> rejected(String owner, RuntimeException failure) {

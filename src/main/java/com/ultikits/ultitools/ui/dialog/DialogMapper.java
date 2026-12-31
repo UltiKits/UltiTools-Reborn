@@ -41,7 +41,7 @@ public final class DialogMapper {
     public DialogModel map(UiIntent<?> intent, Player viewer, boolean escapeCloses) {
         Objects.requireNonNull(intent, "intent");
         Objects.requireNonNull(viewer, "viewer");
-        return switch (intent) {
+        return switch (Confirm.unwrap(intent)) {
             case Notice notice -> model(notice, viewer, notice.body(), List.of(),
                     List.of(button(notice.button(), new ButtonRole.Ack(), viewer)), DialogModel.Kind.NOTICE, escapeCloses);
             case Confirm confirm -> model(confirm, viewer, confirm.body(), List.of(), List.of(
@@ -80,7 +80,7 @@ public final class DialogMapper {
         }
         return new DialogModel(content.title(), content.body(), content.inputs(), content.buttons(),
                 intent instanceof Choice<?> choice ? (choice.cancel() == null ? cancel : content.exit()) : leave, DialogModel.Kind.MULTI_ACTION, true,
-                content.icon(), content.summary(), content.status(), intent instanceof Confirm ? 2 : content.columns(), content.theme());
+                content.icon(), content.summary(), content.status(), content.kind() == DialogModel.Kind.CONFIRMATION ? 2 : content.columns(), content.theme());
     }
 
     private DialogModel model(UiIntent<?> intent, Player viewer, List<Text> body, List<DialogModel.Input> inputs,

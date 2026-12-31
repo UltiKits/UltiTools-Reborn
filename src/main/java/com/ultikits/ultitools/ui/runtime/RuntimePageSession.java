@@ -46,7 +46,7 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
     private final List<TaskHandle> timers = new ArrayList<>();
     private AtomicReference<BiConsumer<Optional<S>, Throwable>> receiver = new AtomicReference<>();
     private DialogBackend dialogs;
-    private long generation;
+    private volatile long generation;
     // Resolve an implicit page again after reload. A dialog never becomes the source for another dialog.
     private Supplier<Theme> pageTheme = () -> null;
     private Form draftForm;
@@ -232,7 +232,7 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
         later(LIMIT, this::timedOut);
         CompletionStage<Optional<S>> stage;
         try {
-            stage = page.on(state, answer);
+            stage = page.on(state, answer, context(operation));
         } catch (Throwable failure) {
             actionFailed(failure);
             return;
@@ -256,6 +256,15 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
             if (receive != null) { receive.accept(value, failure); }
         });
         if (!inline.get()) dialogs.pending(this);
+    }
+
+    private UiPage.Context context(long operation) {
+        // A callback retained by an unfinished stage must not retain a closed session.
+        var reference = new java.lang.ref.WeakReference<>(this);
+        return () -> {
+            var session = reference.get();
+            return session != null && session.isOpen() && session.generation == operation;
+        };
     }
 
     private boolean expired(long started) {

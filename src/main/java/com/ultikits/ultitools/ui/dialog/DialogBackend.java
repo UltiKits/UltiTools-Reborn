@@ -21,6 +21,7 @@ import com.ultikits.ultitools.ui.Notice;
 import com.ultikits.ultitools.ui.SliderInput;
 import com.ultikits.ultitools.ui.UiBackend;
 import com.ultikits.ultitools.ui.UiIntent;
+import com.ultikits.ultitools.ui.UiResult;
 import com.ultikits.ultitools.ui.UiPage;
 import com.ultikits.ultitools.ui.UiSession;
 import com.ultikits.ultitools.ui.runtime.PlayerInventoryPreparation;
@@ -174,7 +175,7 @@ public final class DialogBackend implements UiBackend {
 
     @Override
     public boolean supports(UiIntent<?> intent, Player viewer) {
-        return switch (intent) {
+        return switch (Confirm.unwrap(intent)) {
             case Notice _ -> true;
             case Confirm _ -> true;
             case Choice<?> _ -> true;
@@ -263,8 +264,8 @@ public final class DialogBackend implements UiBackend {
                 // As in DialogTicket.report, the decoder validates against this exact typed intent.
                 @SuppressWarnings("unchecked") A value = (A) result.value();
                 answer.accept(value);
-            } else {
-                callbacks.closed(CloseReason.PLAYER);
+            } else if (result instanceof UiResult.Closed<?> closed) {
+                callbacks.closed(closed.reason());
             }
         }, callbacks::interrupted, !waiting && session.wasShown() ? clock : null);
         install(session, ticket, callbacks, null, () -> present(viewer, model, ticket, content, panel));
@@ -335,7 +336,7 @@ public final class DialogBackend implements UiBackend {
                                      DialogMapper.Retry retry, boolean smooth) {
         Player viewer = session.viewer();
         if (presenter instanceof PanelDelivery delivery) delivery.markUsed();
-        boolean packed = presenter instanceof DialogPresenter.Capture
+        boolean packed = presenter instanceof DialogPresenter.Capture capture && capture.panelPack(viewer)
                 || presenter instanceof PanelDelivery delivery && delivery.ready(viewer);
         var layout = original;
         String owner = ownerNames.apply(session);

@@ -24,6 +24,25 @@ import org.jetbrains.annotations.ApiStatus;
 public final class TestDialogs {
     private final Map<UUID, Frame> frames = new ConcurrentHashMap<>();
 
+    private final Map<UUID, Boolean> packs = new ConcurrentHashMap<>();
+    private volatile boolean defaultPack = true;
+
+    /** Selects panel pack availability for this player on subsequent layout renders.
+     * The framework selects the fallback when false. The default is true.
+     * @since 7.16.0 */
+    @ApiStatus.Experimental
+    public void panelPack(Player player, boolean available) {
+        packs.put(player.getUniqueId(), available);
+    }
+
+    /** Sets availability for all players, clearing individual overrides.
+     * @since 7.16.0 */
+    @ApiStatus.Experimental
+    public void panelPack(boolean available) {
+        defaultPack = available;
+        packs.clear();
+    }
+
     /** @since 7.15.0 */
     @ApiStatus.Internal @ApiStatus.Experimental
     public TestDialogs() {}
@@ -35,6 +54,9 @@ public final class TestDialogs {
     @ApiStatus.Internal @ApiStatus.Experimental
     public DialogPresenter presenter() {
         return new DialogPresenter.Capture() {
+            @Override public boolean panelPack(Player viewer) {
+                return packs.getOrDefault(viewer.getUniqueId(), defaultPack);
+            }
             @Override public void present(Player viewer, DialogModel model, DialogTicket ticket, UiIntent<?> content) {
                 frames.put(viewer.getUniqueId(), new Frame(ticket, content, model, null, plain(model.title()), false));
             }
@@ -73,7 +95,7 @@ public final class TestDialogs {
     @ApiStatus.Experimental
     public void click(Player player, Object value) {
         Frame frame = frame(player).orElseThrow();
-        ButtonRole role = switch (frame.content) {
+        ButtonRole role = switch (Confirm.unwrap(frame.content)) {
             case Choice<?> choice -> new ButtonRole.Pick(index(choice.options(), value));
             case Confirm _ when value instanceof Boolean yes -> yes ? new ButtonRole.Yes() : new ButtonRole.No();
             case Notice _ when value == Ack.ACK -> new ButtonRole.Ack();

@@ -6,6 +6,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import org.bukkit.entity.Player;
@@ -56,7 +57,7 @@ public final class UiPage<S, A> {
     private final Labels labels;
     private final S initial;
     private final Function<S, UiIntent<? extends A>> view;
-    private final BiFunction<S, A, CompletionStage<Optional<S>>> action;
+    private final AsyncAction<S, A, Optional<S>> action;
 
     /** Viewer-localized page text. A choice's own cancel label takes precedence.
      * @since 7.15.0 */
@@ -133,7 +134,7 @@ public final class UiPage<S, A> {
         @ApiStatus.Internal @ApiStatus.Experimental public Text ok() { return label("ok"); }
     }
 
-    private UiPage(Actions<S, A> builder, BiFunction<S, A, CompletionStage<Optional<S>>> action) {
+    private UiPage(Actions<S, A> builder, AsyncAction<S, A, Optional<S>> action) {
         labels = Labels.DEFAULT;
         initial = builder.initial;
         view = builder.view;
@@ -170,6 +171,111 @@ public final class UiPage<S, A> {
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public static <S> Optional<S> end() { return Optional.empty(); }
+
+    /** One pending action. Safe to retain on a worker thread.
+     * @since 7.16.0 */
+    @ApiStatus.Experimental
+    @FunctionalInterface
+    public interface Context {
+        /** True only while this action is current, including its waiting screen. This is a
+         * snapshot, never a lock. Recheck on the server thread before charging or giving items:
+         * <pre>{@code
+         * lookup.thenAcceptAsync(order -> {
+         *     if (context.isCurrent()) chargeAndDeliverOnce(order);
+         * }, scheduler.entity(viewer));
+         * }</pre>
+         * Keep business ID deduplication across sessions.
+         * @since 7.16.0 */
+        @ApiStatus.Experimental boolean isCurrent();
+    }
+
+    /** Handles one answer and returns a stage for its transition.
+     * @since 7.16.0 */
+    @ApiStatus.Experimental
+    @FunctionalInterface
+    public interface AsyncAction<S, A, T> {
+        /** @since 7.16.0 */
+        @ApiStatus.Experimental CompletionStage<T> apply(S state, A answer, Context context);
+    }
+
+    /** A transition for a page with a typed result.
+     * @since 7.16.0 */
+    @ApiStatus.Experimental
+    public static final class Step<S, R> {
+        private final Optional<S> next;
+        private final R value;
+        private Step(Optional<S> next, R value) {
+            this.next = next;
+            this.value = value;
+        }
+    }
+
+    /** Displays the next state of a page with a typed result.
+     * @since 7.16.0 */
+    @ApiStatus.Experimental
+    public static <S, R> Step<S, R> continueWith(S state) { return new Step<>(next(state), null); }
+
+    /** Ends a result page with a non-null value.
+     * @since 7.16.0 */
+    @ApiStatus.Experimental
+    public static <S, R> Step<S, R> end(R value) { return new Step<>(end(), Objects.requireNonNull(value, "result")); }
+
+    /** A reusable definition. Each call to show owns its result independently.
+     * @since 7.16.0 */
+    @ApiStatus.Experimental
+    public static final class WithResult<S, A, R> {
+        private final Actions<S, A> actions;
+        private final AsyncAction<S, A, Step<S, R>> action;
+        private final Labels labels;
+
+        private WithResult(Actions<S, A> actions, AsyncAction<S, A, Step<S, R>> action, Labels labels) {
+            this.actions = actions;
+            this.action = Objects.requireNonNull(action, "action");
+            this.labels = Objects.requireNonNull(labels, "labels");
+        }
+
+        /** Returns a copy with different labels.
+         * @since 7.16.0 */
+        @ApiStatus.Experimental
+        public WithResult<S, A, R> labels(Labels value) { return new WithResult<>(actions, action, value); }
+
+        /** Starts a normal page session. Only a successful end publishes the typed result.
+         * @since 7.16.0 */
+        @ApiStatus.Experimental
+        public ResultSession<R> show(UiService ui, Player viewer) {
+            var value = new AtomicReference<R>();
+            var page = actions.onAsync((state, answer, context) ->
+                    action.apply(state, answer, context).thenApply(step -> {
+                        if (step.next.isEmpty()) value.set(step.value);
+                        return step.next;
+                    }));
+            return new ResultSession<>(page.labels(labels).show(ui, viewer), value);
+        }
+    }
+
+    /** The normal session handle and its typed outcome.
+     * @since 7.16.0 */
+    @ApiStatus.Experimental
+    public static final class ResultSession<R> {
+        private final UiSession<Ack> session;
+        private final CompletionStage<UiResult<R>> result;
+
+        private ResultSession(UiSession<Ack> session, AtomicReference<R> value) {
+            this.session = session;
+            result = session.result().thenApply(outcome -> switch (outcome) {
+                case UiResult.Completed<Ack> _ -> new UiResult.Completed<>(value.get());
+                case UiResult.Closed<Ack> closed -> new UiResult.Closed<>(closed.reason());
+            });
+        }
+
+        /** Use this handle to close or inspect the session.
+         * @since 7.16.0 */
+        @ApiStatus.Experimental public UiSession<Ack> session() { return session; }
+
+        /** Returns the value passed to end, or the original close reason.
+         * @since 7.16.0 */
+        @ApiStatus.Experimental public CompletionStage<UiResult<R>> result() { return result; }
+    }
 
     /** Initial state awaiting a view.
      * @since 7.15.0 */
@@ -209,7 +315,31 @@ public final class UiPage<S, A> {
          * @since 7.15.0 */
         @ApiStatus.Experimental
         public UiPage<S, A> onAsync(BiFunction<S, A, CompletionStage<Optional<S>>> action) {
+            Objects.requireNonNull(action, "action");
+            return onAsync((state, answer, context) -> action.apply(state, answer));
+        }
+
+        /** Starts an asynchronous action with a current-page check.
+         * @since 7.16.0 */
+        @ApiStatus.Experimental
+        public UiPage<S, A> onAsync(AsyncAction<S, A, Optional<S>> action) {
             return new UiPage<>(this, action);
+        }
+
+        /** Returns a typed value on success. For example,
+         * {@code .<String>onResult((state, yes) -> yes ? UiPage.end("saved") : UiPage.continueWith(state))}.
+         * @since 7.16.0 */
+        @ApiStatus.Experimental
+        public <R> WithResult<S, A, R> onResult(BiFunction<S, A, Step<S, R>> action) {
+            Objects.requireNonNull(action, "action");
+            return onResultAsync((state, answer, context) -> CompletableFuture.completedFuture(action.apply(state, answer)));
+        }
+
+        /** Asynchronous version of onResult, including the current-page check.
+         * @since 7.16.0 */
+        @ApiStatus.Experimental
+        public <R> WithResult<S, A, R> onResultAsync(AsyncAction<S, A, Step<S, R>> action) {
+            return new WithResult<>(this, action, Labels.DEFAULT);
         }
     }
 
@@ -224,10 +354,18 @@ public final class UiPage<S, A> {
     public UiIntent<? extends A> view(S state) { return Objects.requireNonNull(view.apply(state), "view result"); }
 
     /** Invokes the supplied action directly on the caller's thread, outside session click protection.
+     * A direct call has no current session and its context always returns false.
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public CompletionStage<Optional<S>> on(S state, A answer) {
-        return Objects.requireNonNull(action.apply(state, answer), "action stage");
+        return on(state, answer, () -> false);
+    }
+
+    /** Invoked by the runtime with the current action generation.
+     * @since 7.16.0 */
+    @ApiStatus.Internal @ApiStatus.Experimental
+    public CompletionStage<Optional<S>> on(S state, A answer, Context context) {
+        return Objects.requireNonNull(action.apply(state, answer, context), "action stage");
     }
 
     /** Starts a session. Only {@link #end()} yields {@link Ack#ACK}. Errors interrupt the session.
