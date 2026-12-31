@@ -920,6 +920,14 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Forms and confirmations (7.16)
 
+As of 7.16.0, module authors and external plugin developers can call `TextInput.Builder.sensitive()`
+to leave a field blank on retries and redraws. Omit `initial(...)`. Submission rules and the
+submitted answer can read the text. Draft actions receive an empty string for this field.
+The vanilla client still shows what the player types and may send it with other clicks.
+Use `FormPage.Builder.belowDiscarding(key, node)` for a Back button that sends only its action
+and discards all edits. Ordinary fields and existing buttons keep their behavior.
+Server operators need no configuration changes.
+
 As of 7.16.0, `Confirm` puts No before Yes for `yesTone(Tone.DANGER)`, including in
 `UiPage`. Other tones keep Yes first. Module authors and external plugin developers
 can call `cancelFirst(false)` to restore Yes first or `cancelFirst()` to put No first

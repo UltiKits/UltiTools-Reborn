@@ -2,6 +2,7 @@ package com.ultikits.ultitools.ui;
 
 import com.ultikits.ultitools.text.Text;
 import java.util.Objects;
+import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
 /** Free text. Value: the entered string (possibly empty). */
@@ -19,6 +20,7 @@ public final class TextInput implements FormInput<String> {
     private final String key;
     private final Text label;
     private final String initial;
+    private final boolean sensitive;
     private final int maxLength;
     private final int maxLines;
 
@@ -26,6 +28,7 @@ public final class TextInput implements FormInput<String> {
         key = builder.key;
         label = builder.label;
         initial = builder.initial;
+        sensitive = builder.sensitive;
         maxLength = builder.maxLength;
         maxLines = builder.maxLines;
     }
@@ -39,6 +42,10 @@ public final class TextInput implements FormInput<String> {
     @Override public Text label() { return label; }
     /** The initial text. */
     public String initial() { return initial; }
+    /** Whether only submission may read the entered text. Vanilla still displays it while typing.
+     * @since 7.16.0 */
+    @ApiStatus.Experimental
+    public boolean sensitive() { return sensitive; }
     /** Maximum length, 1..{@value #MAX_LENGTH}; default 32. */
     public int maxLength() { return maxLength; }
     /**
@@ -51,10 +58,10 @@ public final class TextInput implements FormInput<String> {
     @Override
     public boolean equals(@Nullable Object o) {
         return this == o || o instanceof TextInput other && key.equals(other.key) && label.equals(other.label)
-                && initial.equals(other.initial) && maxLength == other.maxLength && maxLines == other.maxLines;
+                && sensitive == other.sensitive && initial.equals(other.initial) && maxLength == other.maxLength && maxLines == other.maxLines;
     }
 
-    @Override public int hashCode() { return Objects.hash(key, label, initial, maxLength, maxLines); }
+    @Override public int hashCode() { return Objects.hash(key, label, initial, maxLength, maxLines, sensitive); }
     @Override public String toString() { return "TextInput[key=" + key + ']'; }
 
     /** A reusable, non-thread-safe builder. */
@@ -62,12 +69,25 @@ public final class TextInput implements FormInput<String> {
         private final String key;
         private final Text label;
         private String initial = "";
+        private boolean initialSet;
+        private boolean sensitive;
         private int maxLength = 32;
         private int maxLines = 1;
 
         private Builder(String key, Text label) { this.key = key; this.label = label; }
         /** Sets the initial text. */
-        public Builder initial(String value) { initial = Objects.requireNonNull(value, "value"); return this; }
+        public Builder initial(String value) { initial = Objects.requireNonNull(value, "value"); initialSet = true; return this; }
+
+        /**
+         * Keeps the field empty in drafts and after validation errors. Only submission
+         * (including its validation rules) reads the text. Do not log or retain submitted values.
+         * Page submission failures are logged with exception types and stack traces only, without messages.
+         * The vanilla 26.3 client displays the characters as typed and may send them with other clicks.
+         * Omit {@link #initial(String)}, even for an empty string.
+         * @since 7.16.0
+         */
+        @ApiStatus.Experimental
+        public Builder sensitive() { sensitive = true; return this; }
 
         /** @throws IllegalArgumentException outside 1..{@value TextInput#MAX_LENGTH} */
         public Builder maxLength(int maxLength) {
@@ -93,9 +113,12 @@ public final class TextInput implements FormInput<String> {
         /**
          * Builds an immutable input.
          * @throws IllegalArgumentException if initial is longer than maxLength (String#length) or has more
-         * than maxLines - 1 line feeds
+         * than maxLines - 1 line feeds, or if both initial and sensitive were set
          */
         public TextInput build() {
+            if (sensitive && initialSet) {
+                throw new IllegalArgumentException("sensitive inputs must start blank. Remove initial() or omit sensitive()");
+            }
             if (initial.length() > maxLength || initial.chars().filter(c -> c == '\n').count() > maxLines - 1) {
                 throw new IllegalArgumentException("initial exceeds the text length or line limit");
             }

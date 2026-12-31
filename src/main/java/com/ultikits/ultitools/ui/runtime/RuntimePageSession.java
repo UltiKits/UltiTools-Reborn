@@ -6,6 +6,8 @@ import com.ultikits.ultitools.ui.layout.Theme;
 import com.ultikits.ultitools.text.internal.Refusals;
 import com.ultikits.ultitools.ui.Ack;
 import com.ultikits.ultitools.ui.Form;
+import com.ultikits.ultitools.ui.FormInput;
+import com.ultikits.ultitools.ui.TextInput;
 import com.ultikits.ultitools.ui.Layout;
 import com.ultikits.ultitools.ui.layout.FormPage;
 import com.ultikits.ultitools.ui.FormResponse;
@@ -51,6 +53,7 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
     private Supplier<Theme> pageTheme = () -> null;
     private Form draftForm;
     private FormResponse draft;
+    private boolean sensitiveSubmission;
 
     private RuntimePageSession(RuntimeUiService service, Player viewer, UiIntent<R> intent,
                                RuntimeGridSession asker, UiPage<S, A> page, R completionValue) {
@@ -155,6 +158,7 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
             if (!active()) { return; }
         }
         advance();
+        sensitiveSubmission = false;
         long current = generation;
         Consumer<V> answer = value -> dispatchFrame(() -> runIfCurrent(current,
                 () -> validateAnswer(content, accepted, value, retry)));
@@ -202,17 +206,26 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
         try { error = form.firstError(response); }
         catch (Throwable failure) {
             UiRuntime.rethrowFatal(failure);
-            var diagnostic = new IllegalStateException(failure.getClass().getName());
-            diagnostic.setStackTrace(failure.getStackTrace());
-            fail(diagnostic);
+            fail(diagnostic(failure));
             return;
         }
         if (!active()) { return; }
         if (error != null) {
-            retry.accept(new Retry(response, error));
+            retry.accept(new Retry(retryValues(form, response), error));
             return;
         }
+        sensitiveSubmission = form.hasSensitiveInputs();
         valid.run();
+    }
+
+    private static FormResponse retryValues(Form form, FormResponse submitted) {
+        if (!form.hasSensitiveInputs()) return submitted;
+        var values = new java.util.IdentityHashMap<FormInput<?>, Object>();
+        for (var input : form.inputs()) {
+            values.put(input, input instanceof TextInput text && text.sensitive()
+                    ? "" : submitted.get(input));
+        }
+        return FormResponse.decode(form, values, true);
     }
 
     private long now() {
@@ -272,11 +285,32 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
 
     private void actionFailed(Throwable failure) {
         if (Refusals.find(failure) == null) { fail(failure); }
-        else if (finish(CloseReason.INTERRUPTED)) { dialogs.replyToRefusal(viewer, failure); }
+        else if (finish(CloseReason.INTERRUPTED)) {
+            if (sensitiveSubmission) dialogs.replyToRefusal(viewer, failure, RuntimePageSession::diagnostic);
+            else dialogs.replyToRefusal(viewer, failure);
+        }
+    }
+
+    private static Throwable diagnostic(Throwable failure) {
+        return diagnostic(failure, java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>()));
+    }
+
+    private static Throwable diagnostic(Throwable failure, java.util.Set<Throwable> seen) {
+        // Bound both depth and fan-out. An exception may also be reachable through a cycle.
+        seen.add(failure);
+        var diagnostic = new IllegalStateException(failure.getClass().getName());
+        diagnostic.setStackTrace(failure.getStackTrace());
+        var cause = failure.getCause();
+        if (cause != null && seen.size() < 32 && !seen.contains(cause)) diagnostic.initCause(diagnostic(cause, seen));
+        for (var other : failure.getSuppressed()) {
+            if (seen.size() >= 32) break;
+            if (!seen.contains(other)) diagnostic.addSuppressed(diagnostic(other, seen));
+        }
+        return diagnostic;
     }
 
     private void fail(Throwable failure) {
-        runtime.warn(service.owner(), "Page failed", failure);
+        runtime.warn(service.owner(), "Page failed", sensitiveSubmission ? diagnostic(failure) : failure);
         if (finish(page == null ? CloseReason.UNSUPPORTED : CloseReason.INTERRUPTED)) {
             dialogs.notifyViewer(viewer, labels.error());
         }

@@ -82,8 +82,7 @@ final class MessagePanel {
         int columns = paged && main.size()==1 ? 3 : main.size();
         var buttons = new ArrayList<PanelLayout.Action>();
         for (var button : main) buttons.add(action(button,buttons.size(),columns));
-        var footer = noAsExit ? model.buttons().getLast() : model.exit();
-        var exit = footer==null ? null : action(footer,noAsExit ? 1 : -1,1);
+        var exit = footerAction(noAsExit);
         var answers = List.copyOf(buttons);
         var render = PanelDelivery.scopedPages(start -> {
             var body = page(rows.subList(start,Math.min(start+LINES,rows.size())),paged,answers,exit,columns);
@@ -107,6 +106,11 @@ final class MessagePanel {
                 return current;
             }
         };
+    }
+
+    private @Nullable PanelLayout.Action footerAction(boolean noAsExit) {
+        var footer = noAsExit ? model.buttons().getLast() : model.exit();
+        return footer==null ? null : action(footer,noAsExit ? 1 : -1,1);
     }
 
     private Component turn(String text, int columns) {

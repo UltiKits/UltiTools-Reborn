@@ -15,7 +15,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 import java.util.logging.Logger;
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.nbt.api.BinaryTagHolder;
@@ -42,6 +45,12 @@ public final class DialogTicket {
     private final Set<String> stableControls = new HashSet<>();
     private long sequence;
     private Form form;
+    private DraftHandlers drafts;
+    private final Set<ButtonRole.Control> navigation = new HashSet<>();
+
+    record DraftHandlers(Function<DialogResponseView, Supplier<UiResult<?>>> decode,
+                         BiConsumer<ButtonRole.Control, UiResult<?>> deliver) {}
+
     private record ControlPosition(int row, String key) {}
     private final Map<ControlPosition,String> rowTokens = new HashMap<>();
     private final Map<ButtonRole.Control,String> identities = new HashMap<>();
@@ -58,11 +67,13 @@ public final class DialogTicket {
     private static final class Mailbox {
         DialogTicket active;
         final Deque<String> clicks = new ArrayDeque<>();
-        DialogResponseView latest;
+        Supplier<UiResult<?>> latest;
         long newest;
     }
 
-    void controls(DialogTicket old, Form current, List<DialogModel.Button> buttons) {
+    void controls(DialogTicket old, Form current, List<DialogModel.Button> buttons,
+                  Predicate<ButtonRole.Control> discards, DraftHandlers handlers) {
+        drafts = handlers;
         form = current;
         boolean reuse = old != null && old.acceptingControls && old.mailbox != null && current == old.form;
         mailbox = reuse ? old.mailbox : new Mailbox();
@@ -70,6 +81,10 @@ public final class DialogTicket {
         // Disabled rows occupy space but have no action index or token.
         for (int row = 0; row < buttons.size(); row++) {
             if (buttons.get(row).role() instanceof ButtonRole.Control role) {
+                if (discards.test(role)) {
+                    navigation.add(role);
+                    continue;
+                }
                 var position = new ControlPosition(row, role.key());
                 bindControl(position, role, reuse ? old.rowTokens.get(position) : null);
             }
@@ -92,7 +107,7 @@ public final class DialogTicket {
         while (!claimed.get() && !mailbox.clicks.isEmpty()) {
             var id = mailbox.clicks.removeFirst();
             for (var entry : identities.entrySet()) if (entry.getValue().equals(id)) {
-                if (claimed.compareAndSet(false, true)) handler.get().answer().accept(entry.getKey(), mailbox.latest);
+                if (claimed.compareAndSet(false, true)) drafts.deliver().accept(entry.getKey(), mailbox.latest.get());
                 return;
             }
         }
@@ -238,7 +253,8 @@ public final class DialogTicket {
             return;
         }
         if (role instanceof ButtonRole.Control control && mailbox != null) {
-            acceptControl(control, response);
+            if (navigation.contains(control)) acceptPage(current, control, null);
+            else acceptControl(control, response);
             return;
         }
         // An Escape already in flight still belongs to this session after the next frame arrives.
@@ -264,7 +280,8 @@ public final class DialogTicket {
         if (source < 1 || source > sequence) return;
         if (source >= mailbox.newest) {
             mailbox.newest = source;
-            mailbox.latest = response;
+            // Never queue the raw packet. Even navigation packets can carry every text field.
+            mailbox.latest = live.drafts.decode().apply(response);
         }
         mailbox.clicks.addLast(id);
         live.drain();
@@ -289,7 +306,7 @@ public final class DialogTicket {
             if (!showing.get() || targets == null) return;
             if (role instanceof ButtonRole.Pick pick && targets.tokens().containsKey(pick.index())) {
                 stable = targets.stable().contains(pick.index());
-            } else if (!formPage || !(role instanceof ButtonRole.Submit)) return;
+            } else if (!formPage || !(role instanceof ButtonRole.Submit || navigation.contains(role))) return;
         }
         if (!stable && transitioning()) {
             return;
@@ -323,6 +340,7 @@ public final class DialogTicket {
             release = null;
         }
         form = null;
+        drafts = null;
         if (mailbox != null && mailbox.active == this) {
             mailbox.active = null;
             mailbox.latest = null;

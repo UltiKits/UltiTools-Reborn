@@ -103,13 +103,8 @@ class MessagePagingTest {
         when(player.getUniqueId()).thenReturn(UUID.randomUUID());
         @SuppressWarnings("unchecked") UiBackend.BackendCallbacks<Boolean> callbacks = mock(UiBackend.BackendCallbacks.class);
         var ticket = confirmationTicket(page,player,callbacks);
-        var yes = new DialogModel.Button(Component.text("Delete"),null,new ButtonRole.Yes());
-        var no = new DialogModel.Button(Component.text("Keep"),null,new ButtonRole.No());
-        var leave = new DialogModel.Button(Component.text("Leave"),null,new ButtonRole.Cancel());
         boolean hasLeave = page || noFirst;
-        var model = new DialogModel(OK,List.of(paged ? Component.text("row\n".repeat(9)+"end") : OK),
-                List.of(),noFirst ? List.of(no,yes) : List.of(yes,no),hasLeave ? leave : null,
-                hasLeave ? DialogModel.Kind.MULTI_ACTION : DialogModel.Kind.CONFIRMATION,true);
+        var model = confirmationModel(noFirst,hasLeave,paged);
         var provider = mock(DialogInstancesProvider.class);
         var base = mock(DialogBase.Builder.class,RETURNS_SELF);
         var type = mock(MultiActionType.Builder.class,RETURNS_SELF);
@@ -138,23 +133,37 @@ class MessagePagingTest {
             int frames = paged ? 2 : 1;
             verify(player,times(frames)).showDialog(dialog);
             verify(base,times(frames)).canCloseWithEscape(true);
-            if (!hasLeave && !paged) {
-                verify(provider).confirmation(buttons.getFirst(),buttons.get(1));
-                verify(provider,never()).multiAction(anyList());
-            } else {
-                var exit = buttons.get(count-1);
-                verify(type,times(frames)).exitAction(exit);
-                verify(provider,times(frames)).multiAction(argThat(main ->
-                        main.size() == count-1 + (paged ? 2 : 0) && !main.contains(exit)));
-            }
+            verifyConfirmationButtons(provider,type,buttons,hasLeave,paged,count,frames);
             verifyNoInteractions(callbacks);
             var escape = ticket.button(keys.get(count-1));
-            assertThat(escape).isEqualTo(hasLeave ? leave.role() : no.role());
+            assertThat(escape).isEqualTo(hasLeave ? new ButtonRole.Cancel() : new ButtonRole.No());
             ticket.accept(escape,null,player);
             ticket.accept(escape,null,player);
             if (hasLeave) verify(callbacks).closed(CloseReason.PLAYER);
             else verify(callbacks).completed(false);
             verifyNoMoreInteractions(callbacks);
+        }
+    }
+
+    private static DialogModel confirmationModel(boolean noFirst, boolean hasLeave, boolean paged) {
+        var yes = new DialogModel.Button(Component.text("Delete"),null,new ButtonRole.Yes());
+        var no = new DialogModel.Button(Component.text("Keep"),null,new ButtonRole.No());
+        var leave = new DialogModel.Button(Component.text("Leave"),null,new ButtonRole.Cancel());
+        return new DialogModel(OK,List.of(paged ? Component.text("row\n".repeat(9)+"end") : OK),
+                List.of(),noFirst ? List.of(no,yes) : List.of(yes,no),hasLeave ? leave : null,
+                hasLeave ? DialogModel.Kind.MULTI_ACTION : DialogModel.Kind.CONFIRMATION,true);
+    }
+
+    private static void verifyConfirmationButtons(DialogInstancesProvider provider, MultiActionType.Builder type,
+            List<ActionButton> buttons, boolean hasLeave, boolean paged, int count, int frames) {
+        if (!hasLeave && !paged) {
+            verify(provider).confirmation(buttons.getFirst(),buttons.get(1));
+            verify(provider,never()).multiAction(anyList());
+        } else {
+            var exit = buttons.get(count-1);
+            verify(type,times(frames)).exitAction(exit);
+            verify(provider,times(frames)).multiAction(argThat(main ->
+                    main.size() == count-1 + (paged ? 2 : 0) && !main.contains(exit)));
         }
     }
 
