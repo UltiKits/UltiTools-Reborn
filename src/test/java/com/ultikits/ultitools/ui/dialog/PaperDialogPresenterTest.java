@@ -3,6 +3,10 @@ package com.ultikits.ultitools.ui.dialog;
 import com.ultikits.ultitools.ui.Tone;
 import com.ultikits.ultitools.ui.dialog.panel.PanelLayout;
 import com.ultikits.ultitools.ui.dialog.panel.PanelTheme;
+import com.ultikits.ultitools.ui.dialog.panel.PanelPresenter;
+import com.ultikits.ultitools.ui.layout.Theme;
+import net.kyori.adventure.text.format.ShadowColor;
+import net.kyori.adventure.text.format.TextColor;
 import java.util.Map;
 import com.ultikits.ultitools.ui.UiIcon;
 import io.papermc.paper.dialog.Dialog;
@@ -24,6 +28,54 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
 class PaperDialogPresenterTest {
+    @Test
+    void emptyChoiceUsesTheNativeNoticeActionForEscape() {
+        var back = Component.text("Back");
+        var model = new DialogModel(Component.text("Empty"), List.of(Component.text("None")), List.of(),
+                List.of(new DialogModel.Button(back, null, new ButtonRole.Cancel())), null, DialogModel.Kind.EXIT_ONLY, true);
+        var provider = mock(DialogInstancesProvider.class);
+        var base = mock(DialogBase.Builder.class, RETURNS_SELF);
+        var button = mock(ActionButton.Builder.class, RETURNS_SELF);
+        var action = mock(ActionButton.class);
+        when(provider.dialogBaseBuilder(model.title())).thenReturn(base);
+        when(provider.actionButtonBuilder(back)).thenReturn(button);
+        when(button.build()).thenReturn(action);
+        try (var factory = mockStatic(DialogInstancesProvider.class);
+             var dialogs = mockStatic(Dialog.class)) {
+            factory.when(DialogInstancesProvider::instance).thenReturn(provider);
+            dialogs.when(() -> Dialog.create(any())).thenReturn(mock(Dialog.class));
+            new PaperDialogPresenter().show(mock(Player.class), model, mock(DialogTicket.class));
+        }
+        verify(base).canCloseWithEscape(true);
+        verify(provider).notice(action);
+        verify(provider, never()).multiAction(anyList());
+    }
+
+    @Test
+    void packedChoiceWithDynamicTextUsesDetailLinesAndResolvedServerInk() {
+        var next = Component.text("Next");
+        var detail = Component.text("From 1");
+        var pick = new DialogModel.Button(next, null, new ButtonRole.Pick(0), Tone.DEFAULT, null, detail);
+        var model = new DialogModel(Component.text("Pick"), List.of(Component.translatable("key.jump")), List.of(),
+                List.of(pick), null, DialogModel.Kind.MULTI_ACTION, true).inherit(Theme.serverOr(Theme.LIGHT));
+        var ticket = mock(DialogTicket.class);
+        when(ticket.detailLines()).thenReturn(true);
+        var presenter = new PanelPresenter(PanelTheme.read(Map.of("text", "#abcdef"), ignored -> {}));
+        var provider = mock(DialogInstancesProvider.class);
+        when(provider.dialogBaseBuilder(any())).thenReturn(mock(DialogBase.Builder.class, RETURNS_SELF));
+        when(provider.actionButtonBuilder(any())).thenReturn(mock(ActionButton.Builder.class, RETURNS_SELF));
+        when(provider.multiAction(anyList())).thenReturn(mock(MultiActionType.Builder.class, RETURNS_SELF));
+        try (var factory = mockStatic(DialogInstancesProvider.class);
+             var dialogs = mockStatic(Dialog.class)) {
+            factory.when(DialogInstancesProvider::instance).thenReturn(provider);
+            dialogs.when(() -> Dialog.create(any())).thenReturn(mock(Dialog.class));
+            assertThat(presenter.tryShow(mock(Player.class), model, ticket)).isNull();
+        }
+        var line = Component.empty().append(next).append(Component.text(" · ")).append(detail);
+        verify(provider).plainMessageDialogBody(line.color(TextColor.color(0xabcdef)).shadowColor(ShadowColor.none()));
+        verify(provider).actionButtonBuilder(next.shadowColor(ShadowColor.none()));
+    }
+
     @ParameterizedTest
     @CsvSource({"106,3,38", "194,4,56", "282,12,56"})
     void multilineWireGeometry(int width, int lines, int height) {

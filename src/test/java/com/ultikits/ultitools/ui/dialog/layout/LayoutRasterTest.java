@@ -24,6 +24,7 @@ import java.util.*;
 import javax.imageio.ImageIO;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.*;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -38,15 +39,23 @@ class LayoutRasterTest {
     private final Map<String, byte[]> files = new HashMap<>();
     private final Map<String, String> translations = new HashMap<>();
     private final Map<String, Map<Integer, Glyph>> fonts = new HashMap<>();
-    private final LayoutSprites sprites = new LayoutSprites(s -> {
-        s.registerAtlas("test/short.png",2,4,List.of("","","short"));
-        s.registerAtlas("test/layers.png",2,24,List.of("","","badge"));
-        s.registerObject("spinner",new LayoutSprites.ObjectTile(Key.key("minecraft:gui"),Key.key("test:spinner"),32));
-    });
+    private LayoutRasterTest messageRaster;
+    private LayoutSprites sprites;
     private final Layout<Integer> layout = Layout.<Integer>builder(Text.plain("Page")).root(Node.text(Text.plain("X"))).build();
     private final BuildScope scope = BuildScope.of(Theme.LIGHT,288,Locale.ENGLISH,LayoutFonts.INSTANCE,t -> Component.text("X"));
 
-    LayoutRasterTest() {
+    @BeforeAll void loadSprites() {
+        useSprites(new LayoutSprites(s -> {
+            s.registerAtlas("test/short.png",2,4,List.of("","","short"));
+            s.registerAtlas("test/layers.png",2,24,List.of("","","badge"));
+            s.registerObject("spinner",new LayoutSprites.ObjectTile(Key.key("minecraft:gui"),Key.key("test:spinner"),32));
+        }));
+        messageRaster = new LayoutRasterTest();
+        messageRaster.useSprites(LayoutSprites.INSTANCE);
+    }
+
+    private void useSprites(LayoutSprites sprites) {
+        this.sprites = sprites;
         sprites.write(files, translations);
     }
 
@@ -1067,6 +1076,14 @@ class LayoutRasterTest {
         assertFocusEdges(page.exit().label(),286,EDGE);
     }
 
+    @Test void oddWidthMessageFacesKeepBothOuterColumnsClear() {
+        var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,LayoutSprites.INSTANCE);
+        for (int width : List.of(55,95,141)) {
+            var face = Node.<Void>box(Style.builder().fill(INK).build(),Node.space(width,20));
+            assertFocusEdges(renderer.messageButton(face,scope,width,false),width,INK);
+        }
+    }
+
     private BufferedImage assertFocusEdges(Component label, int width, int fill) {
         assertFocusEdges(label,width,fill,0);
         return assertFocusEdges(label,width,fill,PAPER);
@@ -1074,9 +1091,18 @@ class LayoutRasterTest {
 
     private BufferedImage assertFocusEdges(Component label, int width, int fill, int rim) {
         var image = new BufferedImage(320,32,BufferedImage.TYPE_INT_RGB);
-        int left = 160-width/2;
+        int left = 16+(288-width)/2;
         rectangle(image,left,6,width,20,rim);
-        paintSubmit(image,label,0);
+        messageRaster.paintSubmit(image,label,0);
+        // The straight inner edges must be painted. Rounded corners can expose the backing.
+        for (int x=left+4;x<left+width-4;x++) {
+            assertNotEquals(rim,image.getRGB(x,7)&0xffffff,"inner top at "+x);
+            assertNotEquals(rim,image.getRGB(x,24)&0xffffff,"inner bottom at "+x);
+        }
+        for (int y=10;y<22;y++) {
+            assertNotEquals(rim,image.getRGB(left+1,y)&0xffffff,"inner left at "+y);
+            assertNotEquals(rim,image.getRGB(left+width-2,y)&0xffffff,"inner right at "+y);
+        }
         assertEquals(fill,image.getRGB(160,16)&0xffffff);
         for (int x=left;x<left+width;x++) {
             assertEquals(rim,image.getRGB(x,6)&0xffffff,"top at "+x);

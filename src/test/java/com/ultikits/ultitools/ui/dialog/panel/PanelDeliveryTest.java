@@ -17,6 +17,7 @@ import com.ultikits.ultitools.ui.UiSession;
 import com.ultikits.ultitools.ui.dialog.ButtonRole;
 import com.ultikits.ultitools.ui.dialog.ClockedDialogs;
 import com.ultikits.ultitools.ui.dialog.DialogModel;
+import com.ultikits.ultitools.ui.dialog.DialogMapper;
 import com.ultikits.ultitools.ui.dialog.DialogPresenter;
 import com.ultikits.ultitools.ui.dialog.DialogTicket;
 import com.ultikits.ultitools.ui.dialog.DialogTextLimit;
@@ -717,6 +718,27 @@ class PanelDeliveryTest {
             assertThat(warnings).hasSize(64).allSatisfy(m -> assertThat(m).contains("Shop","title").doesNotContain("private"));
             assertThat(warnings.getFirst()).contains("Shop0");
             assertThat(warnings.getLast()).contains("Shop63");
+        }
+    }
+
+    @Test
+    void emptyChoiceFallsBackToTheSameSingleExitWhenItsBodyOverflows() throws Exception {
+        config.set("dialog-panel.mode", "merged");
+        try (var panels = new PanelDelivery(dir, "7.16.0", warnings::add, plain, PanelPresenter::new, () -> {})) {
+            panels.reload(config);
+            var viewer = player();
+            var messages = mock(Messages.class);
+            when(messages.render(any(Text.class), eq(viewer))).thenAnswer(call -> ((Text.Literal) call.getArgument(0)).component());
+            var choice = Choice.<Integer>builder(Text.plain("Pick")).cancel(Text.plain("Back"))
+                    .body(java.util.Collections.nCopies(128, Text.plain("Line"))).emptyMessage(Text.plain("None")).build();
+            var model = new DialogMapper(messages).map(choice, viewer, false);
+            panels.show(viewer, model, ticket);
+            verify(plain).show(eq(viewer), same(model), same(ticket));
+            assertThat(model.kind()).isEqualTo(DialogModel.Kind.EXIT_ONLY);
+            assertThat(model.body().getLast()).isEqualTo(Component.text("None"));
+            assertThat(model.buttons()).containsExactly(new DialogModel.Button(Component.text("Back"), null, new ButtonRole.Cancel()));
+            assertThat(model.escapeCloses()).isTrue();
+            assertThat(warnings).anyMatch(warning -> warning.contains("body exceeds layout limits"));
         }
     }
 

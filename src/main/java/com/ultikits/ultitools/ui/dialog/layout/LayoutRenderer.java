@@ -164,7 +164,7 @@ public final class LayoutRenderer {
         if (!(command instanceof Box box)) return command;
         var rect = box.rect();
         int left = (288-width)/2+1;
-        int right = 288-left;
+        int right = left+width-2;
         int x = Math.max(left,rect.x());
         int y = Math.max(1,rect.y());
         int endX = Math.min(right,rect.x()+rect.width());

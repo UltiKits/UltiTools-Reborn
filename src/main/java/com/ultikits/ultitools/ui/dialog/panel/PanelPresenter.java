@@ -37,7 +37,7 @@ public final class PanelPresenter {
         var result = layout.layout(resolved,viewer);
         if (result.nativeTitle() != null) {
             if (result.reason() != null) PanelDelivery.nativeControls(result.reason());
-            paper.showNative(player, nativeText(resolved), ticket, result.nativeTitle());
+            paper.showNative(player, nativeText(PaperDialogPresenter.plain(resolved, ticket)), ticket, result.nativeTitle());
         } else if (result.reason() != null) {
             return result.reason();
         } else {

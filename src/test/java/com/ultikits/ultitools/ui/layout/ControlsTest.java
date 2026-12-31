@@ -47,6 +47,17 @@ class ControlsTest {
     }
 
     @Test
+    void pageKeysIgnoreTheTranslatedTitle() {
+        var chinese = BuildScope.of(Theme.LIGHT, Layout.contentWidth(), Locale.CHINESE, SCOPE.measure(),
+                t -> t instanceof Text.Translated ? Component.text("翻页") : SCOPE.resolve().apply(t));
+        var pages = Controls.pages(2, 3, i -> i);
+        for (var scope : List.of(SCOPE, chinese)) {
+            assertEquals(List.of("pages.page.PREVIOUS", "pages.page.NEXT"), commands(draw(pages, scope),
+                    DrawCommand.Hit.class).stream().map(DrawCommand.Hit::key).toList());
+        }
+    }
+
+    @Test
     void boundariesNeverOfferInvalidActions() {
         assertEquals(List.of("page2"), draw(Controls.pages(1, 2, n -> "page" + n)).actions());
         assertEquals(List.of(1), draw(Controls.pages(2, 2, n -> n)).actions());

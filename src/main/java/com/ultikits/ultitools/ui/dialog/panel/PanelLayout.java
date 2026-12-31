@@ -69,11 +69,12 @@ public record PanelLayout(PanelTheme theme, IntUnaryOperator widths) {
             try {
                 part = "button or detail";
                 var actions = new ArrayList<Action>();
-                for (var button : model.buttons()) actions.add(action(parts,button,cols,actions.size()));
+                boolean exitOnly = model.kind() == DialogModel.Kind.EXIT_ONLY;
+                for (var button : model.buttons()) actions.add(action(parts,button,cols,exitOnly ? -1 : actions.size()));
                 Action exit = model.exit() == null ? null : action(parts,model.exit(),1,-1);
                 part = "body";
                 return new Result(new Page(title, body(model), 286, List.copyOf(actions), exit, cols, model.escapeCloses(),
-                        model.kind() == DialogModel.Kind.NOTICE), null, null);
+                        exitOnly || model.kind() == DialogModel.Kind.NOTICE), null, null);
             } catch (PanelText.Unmeasurable unknown) {
                 return new Result(null, title, "unsupported " + part + " text");
             }

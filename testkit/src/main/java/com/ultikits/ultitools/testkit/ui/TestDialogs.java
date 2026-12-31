@@ -63,7 +63,7 @@ public final class TestDialogs {
             @Override public void presentLayout(Player viewer, DialogModel model, DialogTicket ticket,
                                                 Layout<?> layout, Drawing<?> drawing, BuildScope scope) {
                 UiIntent<?> content = layout.root() instanceof FormPage<?> page ? page.form() : layout;
-                frames.put(viewer.getUniqueId(), new Frame(ticket, content, model, new TestLayout<>(drawing, scope),
+                frames.put(viewer.getUniqueId(), new Frame(ticket, content, model, new TestLayout<>(drawing, scope, TestLayout.background(layout)),
                         scope.plain(layout.title()), layout.noTitle()));
             }
             @Override public void show(Player viewer, DialogModel model, DialogTicket ticket) {
