@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.ui.dialog.panel;
 
 import com.ultikits.ultitools.FrameworkConfigFile;
+import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.internal.FrameworkKeys;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.ui.CloseCause;
@@ -85,7 +86,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     private final Path marker;
     private final String version;
     private final Consumer<String> warn;
-    private Runnable announceFirstUse = () -> {};
+    private Consumer<String> info = _ -> {};
     private final DialogPresenter plain;
     private final Function<PanelTheme, PanelPresenter> renderer;
     private final byte[] hash;
@@ -120,7 +121,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
         try {
             var delivery = new PanelDelivery(plugin.getDataFolder().toPath(), plugin.getPluginMeta().getVersion(),
                     plugin.getLogger()::warning, new PaperDialogPresenter(), PanelPresenter::new, PanelWarmup::run);
-            delivery.announceFirstUse = () -> plugin.getLogger().info(FrameworkMessages.plain(FrameworkKeys.UI_PANEL_FIRST_USE));
+            delivery.info = plugin.getLogger()::info;
             delivery.controls.plugin = plugin;
             plugin.getServer().getPluginManager().registerEvents(delivery, plugin);
             delivery.reload(plugin.getConfig());
@@ -181,7 +182,6 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
             PanelPresenter nextPanel = renderer.apply(next.theme());
             boolean changed = settings == null || !settings.mode().equals(next.mode()) || !Objects.equals(settings.url(), next.url());
             images.reload(config, next, changed, warn);
-            if (started) images.checkKeys(warn);
             if (changed) {
                 routes.reset();
                 connections.replaceAll((player, state) -> State.STOPPED);
@@ -191,6 +191,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
             motion.enabled(next.animations() && !next.mode().equals("off"));
             settings = next;
             panel = nextPanel;
+            if (started) checkLoadedSettings();
             warmIfNeeded();
         } catch (RuntimeException | LinkageError unavailable) {
             images.clear();
@@ -209,7 +210,14 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     private void checkStartupKeys() {
         if (started) return;
         started = true;
+        checkLoadedSettings();
+    }
+
+    // The first config read runs before the framework message service is available.
+    private void checkLoadedSettings() {
         images.checkKeys(warn);
+        if (panel != null && settings.mode().equals("merged"))
+            info.accept(FrameworkMessages.plain(FrameworkKeys.UI_PANEL_MERGED, Arg.string("pack", PanelPack.FILE_NAME)));
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
@@ -362,7 +370,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
                 once("Cannot save dialog-used. After restart, offers resume after the next non-form dialog or component page (including FormPage).", failure);
                 return;
             }
-            if (canOffer()) announceFirstUse.run();
+            if (canOffer()) info.accept(FrameworkMessages.plain(FrameworkKeys.UI_PANEL_FIRST_USE));
         }
     }
 

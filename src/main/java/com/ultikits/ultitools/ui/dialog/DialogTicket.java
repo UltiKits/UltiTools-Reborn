@@ -52,7 +52,7 @@ public final class DialogTicket {
     record DraftHandlers(Function<DialogResponseView, Supplier<UiResult<?>>> decode,
                          BiConsumer<ButtonRole.Control, UiResult<?>> deliver) {}
 
-    private record ControlPosition(int row, String key) {}
+    private record ControlPosition(int row, String key, boolean layout) {}
     private final Map<ControlPosition,String> rowTokens = new HashMap<>();
     private final Map<ButtonRole.Control,String> identities = new HashMap<>();
     private final UUID viewerId;
@@ -67,7 +67,7 @@ public final class DialogTicket {
     boolean detailLines() { return detailLines; }
 
     // Queued clicks carry only an opaque identity in a shared, detachable mailbox.
-    // A redraw carries identities forward only for unchanged keys at the same position.
+    // A redraw carries identities forward only for unchanged keys at the same position and in the same presentation.
     private static final class Mailbox {
         DialogTicket active;
         final Deque<String> clicks = new ArrayDeque<>();
@@ -89,7 +89,7 @@ public final class DialogTicket {
                     navigation.add(role);
                     continue;
                 }
-                var position = new ControlPosition(row, role.key());
+                var position = new ControlPosition(row, role.key(), layout);
                 bindControl(position, role, reuse ? old.rowTokens.get(position) : null);
             }
         }
@@ -207,10 +207,11 @@ public final class DialogTicket {
         turns.clear();
         try {
             next.run();
-        } catch (DialogTextLimit failure) {
+        } catch (RuntimeException | LinkageError failure) {
             // Unlike a game interruption, the previous page still needs dismissal on close.
             var current = handler.getAndSet(null);
-            logger.warning("Dialog page failed for owner " + ownerName + ": " + failure.getMessage());
+            String reason = failure instanceof DialogTextLimit ? failure.getMessage() : failure.getClass().getName();
+            logger.warning("Dialog page failed for owner " + ownerName + ": " + reason);
             if (current != null) current.turnFailed().run();
         }
     }
