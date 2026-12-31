@@ -377,10 +377,11 @@ public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.
     @ApiStatus.Experimental
     static <A> Label<A> text(Text text) { return new Label<>(text, null, null, null, Overflow.WRAP); }
     /**
-     * Reserves a square of 8 or 16 pixels. The renderer chooses the nearest of three vertical
-     * offsets for 16-pixel item sprites, keeping them within 1 pixel at any row spacing.
-     * A head or an item without a 16-pixel sprite uses a centered 8-pixel icon in a 16-pixel slot.
-     * For player heads and 8-pixel icons, space the centers vertically in multiples of 9 pixels
+     * Reserves a square of 8 or 16 pixels. At 16 pixels, vanilla textures use the nearest
+     * of three vertical offsets (within 1 pixel) and bundled icons use the exact offset.
+     * A player head item shows a generic face at 16 pixels. A {@link UiIcon.Head} uses
+     * the native 8-pixel portrait, centered in a 16-pixel slot.
+     * For native heads and 8-pixel icons, space the centers vertically in multiples of 9 pixels
      * and leave room below the content for the renderer to shift it down by up to 8 pixels.
      * @since 7.15.0 */
     @ApiStatus.Experimental

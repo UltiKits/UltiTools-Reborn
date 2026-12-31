@@ -3,6 +3,7 @@ package com.ultikits.ultitools.ui.dialog.layout;
 import com.google.gson.Gson;
 import com.ultikits.ultitools.ui.layout.Rect;
 import com.ultikits.ultitools.ui.dialog.panel.PanelPack;
+import com.ultikits.ultitools.ui.dialog.panel.PanelSprites;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -22,6 +23,7 @@ public final class LayoutSprites {
     public static final LayoutSprites INSTANCE = new LayoutSprites(LayoutAssets::register);
 
     private final Map<String,Item> items = new TreeMap<>();
+    private final Map<String,String> itemIds = new HashMap<>();
     private final Map<String,ObjectTile> objects = new TreeMap<>();
     private final Map<String,byte[]> contributions = new TreeMap<>();
     private final Map<String, Cell> cells = new TreeMap<>();
@@ -71,7 +73,7 @@ public final class LayoutSprites {
         }
         images.put("paint.png",asset("paint.png"));
         sheets.put("paint",new Sheet("paint.png",7,7,6,8,strokes));
-        for (String name : List.of("under.png","narrow.png","wide.png")) images.put(name,asset(name));
+        for (String name : List.of("under.png","under16.png","narrow.png","wide.png")) images.put(name,asset(name));
         for (int i=0; i<6; i++) rectangle("full/"+i, 160, 180, 8, 9, 180, 20-180*i, 1);
         for (int i=1; i<=18; i++) {
             String id = "plate/"+i;
@@ -83,9 +85,25 @@ public final class LayoutSprites {
         // Cover the stone interior while retaining the native one-pixel focus rim.
         rectangle("leave/0",106,18,53,9,18,12,1);
         rectangle("full/plate",150,170,15,17,170,11,1);
+        registerItems();
+    }
+
+    private void registerItems() {
         for (String line : new String(asset("items.txt"), StandardCharsets.UTF_8).lines().toList()) {
             String[] parts = line.split(" ");
             items.put("item16/"+parts[0],new Item(items.size(),Integer.parseInt(parts[1])));
+        }
+        var names = new String(asset("item/icons.txt"), StandardCharsets.UTF_8);
+        var ids = Arrays.stream(names.split("\\s+")).map(n -> n.equals("-") ? "" : "item16/"+n).toList();
+        registerAtlas("item/icons.png",16,16,ids);
+        // Resolve once. Keep texture indices and the generated vanilla font batches unchanged.
+        items.keySet().forEach(id -> itemIds.put(id.substring(7),id));
+        for (String id : ids) if (!id.isEmpty()) itemIds.put(id.substring(7),id);
+        for (var material : org.bukkit.Material.values()) {
+            String name = material.name().toLowerCase(Locale.ROOT);
+            if (itemIds.containsKey(name)) continue;
+            String id = itemIds.get(PanelSprites.modelFace(name));
+            if (id != null) itemIds.put(name,id);
         }
     }
 
@@ -236,11 +254,19 @@ public final class LayoutSprites {
     /** Draw last. Other packs may change the rightmost opaque column. Empty means center an 8px object. */
     public Optional<Tile> item16(String name, int dy) {
         if (dy < 0 || dy > 8) throw new IllegalArgumentException("dy");
-        String id = "item16/"+name;
+        String id = itemIds.get(name);
+        if (id == null) return Optional.empty();
         Item item = items.get(id);
-        if (item == null) return Optional.empty();
+        if (item == null) return Optional.of(tile(id,dy));
         return Optional.of(new Tile(Key.key("ultitools",BASE+"i"+item.index/128+"_"+itemOffset(dy)),
                 itemKey(item.index),4*item.width,16,16));
+    }
+
+    // The bundled sheet covers every offset. Vanilla fonts use the nearest generated shift.
+    OptionalInt itemOffset(String name, int dy) {
+        String id = itemIds.get(name);
+        if (id == null) return OptionalInt.empty();
+        return OptionalInt.of(items.containsKey(id) ? itemOffset(dy) : dy);
     }
 
     static int itemOffset(int dy) {
@@ -328,6 +354,7 @@ public final class LayoutSprites {
 
     private void writeUnder(Map<String,byte[]> files, Map<String,String> lang) {
         var shortStrokes = new ArrayList<String>();
+        var fullWidth = new ArrayList<String>();
         var narrow = new ArrayList<String>();
         var wide = new ArrayList<String>();
         for (int offset=0; offset<9; offset++) {
@@ -338,14 +365,23 @@ public final class LayoutSprites {
                 if (k%25==24) lang.put(PREFIX+"strip."+offset,(glyph+"\uf800").repeat(3)+glyph);
                 line.append(glyph);
             }
-            shortStrokes.add(line.substring(0,20));
+            var small = new StringBuilder();
+            var large = new StringBuilder();
+            for (int i=0; i<20; i++) {
+                (i%5 == 4 ? large : small).append(line.charAt(i));
+            }
+            shortStrokes.add(small.toString());
+            fullWidth.add(large.toString());
             narrow.add(line.substring(20,23));
             wide.add(line.substring(23));
         }
         for (int band=-1; band<=com.ultikits.ultitools.ui.layout.FormPage.CANVAS_HEIGHT/9; band++) {
             if (band==0) continue;
             var providers = new ArrayList<Object>();
-            if (band<18) providers.add(strokes("under",16,band,shortStrokes));
+            if (band<18) {
+                providers.add(strokes("under",16,band,shortStrokes));
+                providers.add(strokes("under16",16,band,fullWidth));
+            }
             providers.add(strokes("narrow",24,band,narrow));
             providers.add(strokes("wide",24,band,wide));
             providers.add(new TreeMap<>(Map.of("type","space","advances",Map.of("\uf800",-1))));

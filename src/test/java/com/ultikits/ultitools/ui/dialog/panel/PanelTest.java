@@ -36,9 +36,11 @@ class PanelTest {
     @Test void reproducible() throws Exception {
         var pack = PanelPack.generate();
         assertArrayEquals(pack.bytes(), PanelPack.generate().bytes());
-        assertTrue(pack.bytes().length <= 2_100_000); // Includes all registered feature assets.
+        assertTrue(pack.bytes().length <= 2_200_000); // Includes all registered feature assets.
         // Released digests are append-only. Bump VERSION before adding a new one.
-        assertEquals(Map.of(1, "c070fc27494e37bbb5fc1a92311914810372ceb1", 2, "bc3b3047b6bd4e665b6e66d605d3b9a1501ffd0a").get(PanelPack.VERSION), pack.sha1());
+        assertEquals(Map.of(1, "c070fc27494e37bbb5fc1a92311914810372ceb1",
+                2, "bc3b3047b6bd4e665b6e66d605d3b9a1501ffd0a",
+                3, "b5e680c809b622750a01c8aa710ed96a7cd4919f").get(PanelPack.VERSION), pack.sha1());
         assertArrayEquals(pack.bytes(), java.nio.file.Files.readAllBytes(java.nio.file.Path.of("target", PanelPack.FILE_NAME)));
     }
 

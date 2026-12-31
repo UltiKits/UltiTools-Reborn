@@ -39,7 +39,8 @@ class ControlDeliveryTest {
         assertEquals("f9aa8e3216f3b834446e26b261f583e342a8ccb2",pack.sha1());
         assertArrayEquals(pack.bytes(), ControlDelivery.pack().bytes());
         assertArrayEquals(pack.bytes(), Files.readAllBytes(Path.of("target/ultitools-dialog-controls-1.zip")));
-        assertTrue(pack.bytes().length + PanelPack.generate().bytes().length <= 2_100_000);
+        // Keep about 5% headroom, well below the combined 5 MB limit.
+        assertTrue(pack.bytes().length + PanelPack.generate().bytes().length <= 2_220_000);
     }
 
     @Test void unknownPackWarnsOnceUnlessAdministratorConfirmsCompatibility() {

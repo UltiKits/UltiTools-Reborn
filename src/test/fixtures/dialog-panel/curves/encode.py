@@ -143,8 +143,8 @@ def components(layer):
         text.append(move(144*4096 - cursor))
         # The translation's value is "%s". Without the pack its empty fallback
         # hides the complete private-use string, including all its space moves.
-        yield row, {"translate":"ultitools.l2.edges", "fallback":"", "with":[''.join(text)],
-                    "color":"#%06x" % layer.color, "font":"ultitools:l2/edges"}
+        yield row, {"translate":"ultitools.l3.edges", "fallback":"", "with":[''.join(text)],
+                    "color":"#%06x" % layer.color, "font":"ultitools:l3/edges"}
 
 
 def page_delta(layer):

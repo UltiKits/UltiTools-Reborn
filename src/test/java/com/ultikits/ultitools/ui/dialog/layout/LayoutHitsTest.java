@@ -13,6 +13,17 @@ class LayoutHitsTest {
         return new Hit(new Rect(x,y,width,height), id, Text.plain("label"), null, key);
     }
 
+    @Test void exactItemOffsetsAllowTheOnlyAvailableShiftForAShortTopSprite() {
+        var item = org.mockito.Mockito.mock(com.ultikits.ultitools.ui.UiIcon.Item.class);
+        var drawing = new Drawing<>(List.of(new DrawCommand.Icon(item,10,1,16),
+                new DrawCommand.Sprite("solid/1x1",new Rect(0,5,1,1),0xffffff)), List.of(),17);
+        // Only one pixel is spare. The atlas has both offsets 1 and 2, vanilla only has 1.
+        org.mockito.Mockito.when(item.material()).thenReturn(org.bukkit.Material.CHEST);
+        assertThat(LayoutHits.of(drawing,2,null).shift()).isOne();
+        org.mockito.Mockito.when(item.material()).thenReturn(org.bukkit.Material.STONE);
+        assertThat(LayoutHits.of(drawing,2,null).shift()).isZero();
+    }
+
     @Test void nullActionBlocksTheCoveredArea() {
         var drawing = new Drawing<>(List.of(hit(0,0,20,10,0,"a"),hit(20,0,20,10,1,"b"),
                 hit(0,0,30,10,null,null),hit(4,2,8,6,2,"c")), List.of("a","b","c"), 18);

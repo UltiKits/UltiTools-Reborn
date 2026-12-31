@@ -952,6 +952,26 @@ for whether the theme follows the server.
 
 Keep the label meaningful when an icon is omitted in the plain view.
 
+As of 7.16.0, module authors and external plugins using `UltiToolsAPI.connect(this)`
+get full-size item icons in 16 px panel slots without code changes. Previously,
+570 items used a centered 8 px icon there. The panel now uses matching client
+textures (for example, a crossbow at rest) or original artwork for chests,
+shields, beds, banners and other models. Click areas, 8 px icons and their
+substitute warnings, and plain dialogs stay the same. At 16 px,
+`UiIcon.item(Material.PLAYER_HEAD)` shows a generic face. `UiIcon.head(UUID)`
+still uses the native head object. The server makes no skin lookup.
+
+As of 7.16.0, the panel uses `ultitools-dialog-panel-3.zip` (2,097,868 bytes,
+SHA-1 `b5e680c809b622750a01c8aa710ed96a7cd4919f`). The pack ID stays the same
+and the new digest lets clients replace cached v2 content. Server owners using
+the default automatic source or disabled panels need no changes. Mirrors must
+serve the matching v3 ZIP. If you explicitly set `dialog-panel.url` to the
+v7.15.0 panel download, clear it or point it to v3. Otherwise the downloaded
+ZIP fails the digest check and the client falls back to plain dialogs.
+For merged packs, replace the full `assets/ultitools` tree, including license
+notices, and update the merged pack digest. The optional controls pack
+`ultitools-dialog-controls-1.zip` is unchanged.
+
 ### Pages and actions (7.16)
 
 As of 7.16.0, module authors and external plugin developers can use the experimental
