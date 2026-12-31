@@ -49,7 +49,7 @@ As of `7.14.1`, `mvn -B clean verify` compares against `7.14.0` from Maven Centr
 As of `7.15.0`, `mvn -B clean verify` compares against `7.14.1` from Maven Central.
 As of `7.15.1`, `mvn -B clean verify` compares against `7.15.0` from Maven Central.
 As of `7.15.2`, `mvn -B clean verify` compares against `7.15.1` from Maven Central.
-As of `7.16.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.15.2` from Maven Central.
+As of `7.16.0`, `mvn -B clean verify` compares against `7.15.2` from Maven Central.
 Default build tests and the registry generator reject later versions with comparison disabled or a
 baseline older than 7.0.0. Subsequent releases compare against the previous released baseline.
 
@@ -971,7 +971,9 @@ As of 7.16.0, `Confirm` and `Notice` use the component page background, fonts an
 when the dialog resource pack is active. Long messages wrap across pages. Answer buttons
 stay in place as players turn pages. If a part cannot be drawn, only that part falls back.
 Body text the panel font cannot render, such as italic text, appears centered in the native
-font. Players in automatic mode who do not load the pack still see native dialogs.
+font. Translatable parts of the body, such as item names, occupy separate rows.
+To keep a sentence on one line, resolve those parts on the server first.
+Players in automatic mode who do not load the pack still see native dialogs.
 
 As of 7.16.0, packed `Confirm` and `Notice` titles default to left alignment.
 The `LayoutPart.TITLE` slot changed from 256 × 20 to 288 × 10 pixels. Module
@@ -1459,8 +1461,9 @@ contents. It provides no privacy. Operators who require HTTPS can set both URLs 
 The server returns the handshake host and port only to that player. Vanilla can send the resolved SRV
 target and port, or a reverse lookup name. The game connection alone cannot prove HTTP reachability.
 Velocity or Bungee forwarding, PROXY protocol, unusable addresses and failure to install Paper's internal
-`ChannelInitializeListenerHolder` hook bypass self-hosting. A release uses the v7.15.0 GitHub assets
-in those cases. On a self-hosted `FAILED_DOWNLOAD` or `INVALID_URL`, it retries that pack once on GitHub
+`ChannelInitializeListenerHolder` hook bypass self-hosting. In those cases, 7.15.x uses the GitHub assets
+from v7.15.0 and 7.16.0 uses those from v7.16.0.
+On a self-hosted `FAILED_DOWNLOAD` or `INVALID_URL`, it retries that pack once on GitHub
 with the same ID and digest. Declining never triggers a retry. Snapshots can self-host but skip GitHub.
 Each explicit URL overrides its own pack without automatic retries. For a game-only filter or proxy,
 set `dialog-panel.self-host: false` to restore 7.15.0 delivery, or supply reachable mirrors.
