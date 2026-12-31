@@ -6,6 +6,7 @@ import com.ultikits.ultitools.ui.layout.Theme;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Function;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
@@ -39,6 +40,46 @@ public final class Confirm implements UiIntent<Boolean> {
         body = List.copyOf(builder.body);
         yes = builder.yes;
         no = builder.no;
+    }
+
+    /** Maps Yes and No to a common page action type. Supply a pure, non-blocking function.
+     * A failure or null result interrupts the session. Ordinary failures log the exception type
+     * and stack frames and show the page error. Virtual machine errors propagate after closing.
+     * Leaving a page never invokes the function.
+     * @since 7.16.0 */
+    @ApiStatus.Experimental
+    public <A> UiIntent<A> mapAnswer(Function<? super Boolean, ? extends A> mapper) {
+        return new Mapped<>(this, Objects.requireNonNull(mapper, "mapper"));
+    }
+
+    /** The original confirmation and its answer conversion.
+     * @since 7.16.0 */
+    @ApiStatus.Experimental
+    public static final class Mapped<A> implements UiIntent<A> {
+        private final Confirm question;
+        private final Function<? super Boolean, ? extends A> mapper;
+
+        private Mapped(Confirm question, Function<? super Boolean, ? extends A> mapper) {
+            this.question = question;
+            this.mapper = mapper;
+        }
+
+        /** @since 7.16.0 */
+        @ApiStatus.Experimental public Confirm question() { return question; }
+        /** @since 7.16.0 */
+        @ApiStatus.Experimental public A answer(boolean yes) {
+            return Objects.requireNonNull(mapper.apply(yes), "Confirm.mapAnswer result");
+        }
+        /** @since 7.16.0 */
+        @Override @ApiStatus.Experimental public Text title() { return question.title(); }
+        /** @since 7.16.0 */
+        @Override @ApiStatus.Experimental public @Nullable Theme explicitTheme() { return question.explicitTheme(); }
+        /** @since 7.16.0 */
+        @Override @ApiStatus.Experimental public @Nullable UiIcon icon() { return question.icon(); }
+        /** @since 7.16.0 */
+        @Override @ApiStatus.Experimental public @Nullable Text summary() { return question.summary(); }
+        /** @since 7.16.0 */
+        @Override @ApiStatus.Experimental public @Nullable Text status() { return question.status(); }
     }
 
     /** Starts a question description. */

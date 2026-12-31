@@ -22,6 +22,7 @@ import com.ultikits.ultitools.ui.ShowOptions;
 import com.ultikits.ultitools.ui.UiIntent;
 import com.ultikits.ultitools.ui.UiPage;
 import com.ultikits.ultitools.ui.UiResult;
+import com.ultikits.ultitools.ui.dialog.DialogAnswers;
 import com.ultikits.ultitools.ui.dialog.DialogBackend;
 import com.ultikits.ultitools.ui.dialog.LayoutFallback;
 import java.time.Duration;
@@ -48,7 +49,7 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
     private final List<TaskHandle> timers = new ArrayList<>();
     private AtomicReference<BiConsumer<Optional<S>, Throwable>> receiver = new AtomicReference<>();
     private DialogBackend dialogs;
-    private long generation;
+    private volatile long generation;
     // Resolve an implicit page again after reload. A dialog never becomes the source for another dialog.
     private Supplier<Theme> pageTheme = () -> null;
     private Form draftForm;
@@ -206,7 +207,7 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
         try { error = form.firstError(response); }
         catch (Throwable failure) {
             UiRuntime.rethrowFatal(failure);
-            fail(diagnostic(failure));
+            fail(DialogAnswers.diagnostic(failure));
             return;
         }
         if (!active()) { return; }
@@ -245,7 +246,7 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
         later(LIMIT, this::timedOut);
         CompletionStage<Optional<S>> stage;
         try {
-            stage = page.on(state, answer);
+            stage = page.on(state, answer, context(operation));
         } catch (Throwable failure) {
             actionFailed(failure);
             return;
@@ -271,6 +272,15 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
         if (!inline.get()) dialogs.pending(this);
     }
 
+    private UiPage.Context context(long operation) {
+        // A callback retained by an unfinished stage must not retain a closed session.
+        var reference = new java.lang.ref.WeakReference<>(this);
+        return () -> {
+            var session = reference.get();
+            return session != null && session.isOpen() && session.generation == operation;
+        };
+    }
+
     private boolean expired(long started) {
         if (now() - started < LIMIT.toNanos()) { return false; }
         timedOut();
@@ -286,31 +296,13 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
     private void actionFailed(Throwable failure) {
         if (Refusals.find(failure) == null) { fail(failure); }
         else if (finish(CloseReason.INTERRUPTED)) {
-            if (sensitiveSubmission) dialogs.replyToRefusal(viewer, failure, RuntimePageSession::diagnostic);
+            if (sensitiveSubmission) dialogs.replyToRefusal(viewer, failure, DialogAnswers::diagnostic);
             else dialogs.replyToRefusal(viewer, failure);
         }
     }
 
-    private static Throwable diagnostic(Throwable failure) {
-        return diagnostic(failure, java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>()));
-    }
-
-    private static Throwable diagnostic(Throwable failure, java.util.Set<Throwable> seen) {
-        // Bound both depth and fan-out. An exception may also be reachable through a cycle.
-        seen.add(failure);
-        var diagnostic = new IllegalStateException(failure.getClass().getName());
-        diagnostic.setStackTrace(failure.getStackTrace());
-        var cause = failure.getCause();
-        if (cause != null && seen.size() < 32 && !seen.contains(cause)) diagnostic.initCause(diagnostic(cause, seen));
-        for (var other : failure.getSuppressed()) {
-            if (seen.size() >= 32) break;
-            if (!seen.contains(other)) diagnostic.addSuppressed(diagnostic(other, seen));
-        }
-        return diagnostic;
-    }
-
     private void fail(Throwable failure) {
-        runtime.warn(service.owner(), "Page failed", sensitiveSubmission ? diagnostic(failure) : failure);
+        runtime.warn(service.owner(), "Page failed", sensitiveSubmission ? DialogAnswers.diagnostic(failure) : failure);
         if (finish(page == null ? CloseReason.UNSUPPORTED : CloseReason.INTERRUPTED)) {
             dialogs.notifyViewer(viewer, labels.error());
         }

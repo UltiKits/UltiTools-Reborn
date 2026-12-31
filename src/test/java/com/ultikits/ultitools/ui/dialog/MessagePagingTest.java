@@ -1,9 +1,9 @@
 package com.ultikits.ultitools.ui.dialog;
 
 import com.ultikits.ultitools.text.Text;
-import com.ultikits.ultitools.ui.Confirm;
 import com.ultikits.ultitools.ui.CloseCause;
 import com.ultikits.ultitools.ui.CloseReason;
+import com.ultikits.ultitools.ui.Confirm;
 import com.ultikits.ultitools.ui.UiBackend;
 import com.ultikits.ultitools.ui.UiSession;
 import com.ultikits.ultitools.ui.dialog.layout.LayoutHits;
@@ -63,9 +63,10 @@ class MessagePagingTest {
         @SuppressWarnings("unchecked") UiBackend.BackendCallbacks<Boolean> callbacks = mock(UiBackend.BackendCallbacks.class);
         @SuppressWarnings("unchecked") UiSession<Boolean> session = mock(UiSession.class);
         when(session.viewer()).thenReturn(player);
+        when(session.intent()).thenReturn(Confirm.builder(Text.plain("Proceed?")).build().mapAnswer(yes -> !yes));
         var ticket = flow ? new DialogTicket(UUID.randomUUID(),"probe",logger,new AtomicReference<>(() -> {}),
                 (role,view) -> { throw new AssertionError("unexpected answer"); },callbacks::interrupted,null)
-                : new DialogTicket(session,callbacks,new DialogAnswers(logger),logger,"probe",null);
+                : new DialogTicket(session,callbacks,new DialogAnswers(logger),logger,"probe",null,() -> { throw new AssertionError("unexpected mapper error"); });
         var provider = mock(DialogInstancesProvider.class);
         var dialog = mock(Dialog.class);
         when(provider.dialogBaseBuilder(any())).thenReturn(mock(DialogBase.Builder.class,RETURNS_SELF));
@@ -175,7 +176,8 @@ class MessagePagingTest {
         @SuppressWarnings("unchecked") UiSession<Boolean> session = mock(UiSession.class);
         when(session.viewer()).thenReturn(player);
         when(session.intent()).thenReturn(Confirm.builder(Text.plain("Delete")).build());
-        return new DialogTicket(session,callbacks,new DialogAnswers(logger),logger,"probe",null);
+        return new DialogTicket(session,callbacks,new DialogAnswers(logger),logger,"probe",null,
+                () -> { throw new AssertionError("unexpected mapper error"); });
     }
 
     @Test void turnsAreSingleUseAndKeepTheSameAnswerAndExit() {

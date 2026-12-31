@@ -991,7 +991,45 @@ Keep the label meaningful when an icon is omitted in the plain view.
 
 ### Pages and actions (7.16)
 
+As of 7.16.0, module authors and external plugin developers can use the experimental
+`PagedBody.of(scope, source, start)` to wrap and page text with label metrics.
+Start at zero and pass `nextStart()` back as the UTF-16 offset in the same resolved
+text until the optional is empty. Reserve room for navigation with `scope.withSize`.
+Leave at least one pixel between the text and a button below it so the button
+does not cover descenders. For example, use `Node.column(2, page, nextButton)`.
+The area must fit one line and each measured grapheme. The ordinary fallback
+estimates unmeasurable text per grapheme and always fits at least one such
+grapheme per line. An ancestor line limit does not truncate a page. Save visited
+offsets for backward navigation. Resolve translatable item names first to avoid
+literal keys. Paging discards click and hover events, custom fonts and obfuscation.
+Existing labels and server configuration need no changes.
+
 Use the page session to handle navigation and completion.
+
+As of 7.16.0, module authors and external plugin developers can use
+`confirm.mapAnswer(yes -> yes ? Action.BUY : Action.BACK)` to share one action type
+across choices and confirmations. The dialog backend keeps the question's appearance,
+button order and dismissal behavior. A throwing mapper or a null result interrupts
+the session without invoking the action. Ordinary failures show the page error.
+Virtual machine errors propagate after interruption. Keep the mapper free of side effects.
+
+As of 7.16.0, the sealed `UiIntent` interface also permits `Confirm.Mapped`.
+Switches covering only the previous subtypes no longer compile over `UiIntent<?>`.
+Old bytecode still handles the original intents but throws `MatchException` when
+passed a mapped confirmation. Include a `default` branch as required since 7.15.
+
+As of 7.16.0, `onAsyncWithContext((state, answer, context) -> ...)` supplies a thread-safe
+`context.isCurrent()` snapshot for this action. A waiting screen keeps it current.
+Changing pages, closing, disconnecting or unloading the owner invalidates it.
+With delayed server ticks, even a current action can time out on a late result.
+The existing two-argument `onAsync` keeps its original signature.
+Recheck on the server thread immediately before a charge or item grant and still
+deduplicate by business ID. A direct `page.on(state, answer)` call has no current session.
+
+As of 7.16.0, `onResult` and `onResultAsync` accept `UiPage.continueWith(state)`
+or `UiPage.end(value)`. After `show`, use `result()` for the typed outcome and
+`session()` for the original `UiSession<Ack>`. A close keeps its reason even if
+the action subsequently returns a value. Existing page definitions need no changes.
 
 ### User interfaces and messages (7.16)
 
@@ -1009,6 +1047,11 @@ Server owners need no configuration change.
 ### Test kit (7.16)
 
 Use a matching test kit and framework version for in-process tests.
+
+As of 7.16.0, `TestDialogs.panelPack(player, false)` exercises ordinary layout
+fallback on subsequent renders. `panelPack(false)` applies to all players and
+clears overrides. The default remains true. These additions are experimental.
+Server operators need no configuration changes.
 
 ## 7.15
 

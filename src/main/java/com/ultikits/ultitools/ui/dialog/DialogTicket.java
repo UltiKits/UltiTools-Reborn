@@ -138,7 +138,7 @@ public final class DialogTicket {
      * @param <R> the intent's answer type
      */
     <R> DialogTicket(UiSession<R> session, BackendCallbacks<R> callbacks, DialogAnswers answers, Logger logger,
-                     String ownerName, @Nullable DialogModel packed) {
+                     String ownerName, @Nullable DialogModel packed, Runnable showError) {
         exit = null;
         transitionClock = null;
         viewerId = session.viewer().getUniqueId();
@@ -146,7 +146,8 @@ public final class DialogTicket {
         this.ownerName = ownerName;
         UiIntent<R> intent = session.intent();
         handler = new AtomicReference<>(new Callbacks(
-                (role, response) -> report(intent, callbacks, answers, role, response, ownerName, packed),
+                (role, response) -> report(() -> answers.read(intent, role, response, ownerName, packed, false),
+                        callbacks, callbacks::completed, showError),
                 callbacks::interrupted, () -> callbacks.closed(CloseReason.UNSUPPORTED)));
     }
 
@@ -216,14 +217,21 @@ public final class DialogTicket {
      * Forwards only the value type validated against this same intent.
      * @param <R> the intent's answer type
      */
-    private static <R> void report(UiIntent<R> intent, BackendCallbacks<R> callbacks, DialogAnswers answers,
-                                   ButtonRole role, @Nullable DialogResponseView response, String ownerName, @Nullable DialogModel packed) {
-        UiResult<?> result = answers.read(intent, role, response, ownerName, packed, false);
+    static <R> void report(Supplier<UiResult<?>> decode, BackendCallbacks<?> callbacks,
+                           Consumer<R> answer, Runnable showError) {
+        UiResult<?> result;
+        try {
+            result = decode.get();
+        } catch (VirtualMachineError fatal) {
+            callbacks.closed(CloseReason.INTERRUPTED);
+            throw fatal;
+        }
         if (result instanceof UiResult.Closed<?> closed) {
             callbacks.closed(closed.reason());
+            if (closed.reason() == CloseReason.INTERRUPTED) showError.run();
         } else {
             // The decoder only produces the value type of this very intent. The sealed generic SPI erases that relation.
-            callbacks.completed((R) result.value());
+            answer.accept((R) result.value());
         }
     }
 

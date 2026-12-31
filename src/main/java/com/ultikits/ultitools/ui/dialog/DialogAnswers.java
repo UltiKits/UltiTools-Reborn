@@ -46,11 +46,44 @@ public final class DialogAnswers {
 
     UiResult<?> read(UiIntent<?> intent, ButtonRole role, @Nullable DialogResponseView response, String owner,
                      @Nullable DialogModel model, boolean draft) {
+        UiResult<?> result;
         try {
-            return checked(intent, role, response, model, draft);
+            result = checked(DialogMapper.unwrap(intent), role, response, model, draft);
         } catch (RuntimeException invalid) {
             return rejected(owner, reason(intent, invalid));
         }
+        if (intent instanceof Confirm.Mapped<?> mapped && result instanceof UiResult.Completed<?>(Boolean yes)) {
+            try {
+                return new UiResult.Completed<>(mapped.answer(yes));
+            } catch (Throwable failure) {
+                if (failure instanceof VirtualMachineError fatal) throw fatal;
+                // A mapper may capture a previous form submission.
+                logger.log(Level.WARNING, "Confirm.mapAnswer failed for owner " + owner, diagnostic(failure));
+                return new UiResult.Closed<>(CloseReason.INTERRUPTED);
+            }
+        }
+        return result;
+    }
+
+    /** Retain bounded diagnostic structure without carrying user input across the logging boundary.
+     * @since 7.16.0 */
+    @ApiStatus.Internal
+    public static Throwable diagnostic(Throwable failure) {
+        return diagnostic(failure, java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>()));
+    }
+
+    private static Throwable diagnostic(Throwable failure, java.util.Set<Throwable> seen) {
+        // Bound both depth and fan-out. An exception may also be reachable through a cycle.
+        seen.add(failure);
+        var diagnostic = new IllegalStateException(failure.getClass().getName());
+        diagnostic.setStackTrace(failure.getStackTrace());
+        var cause = failure.getCause();
+        if (cause != null && seen.size() < 32 && !seen.contains(cause)) diagnostic.initCause(diagnostic(cause, seen));
+        for (var other : failure.getSuppressed()) {
+            if (seen.size() >= 32) break;
+            if (!seen.contains(other)) diagnostic.addSuppressed(diagnostic(other, seen));
+        }
+        return diagnostic;
     }
 
     private static RuntimeException reason(UiIntent<?> intent, RuntimeException failure) {
