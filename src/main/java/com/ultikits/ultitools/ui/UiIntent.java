@@ -11,7 +11,7 @@ import org.jetbrains.annotations.Nullable;
  * must not switch over it exhaustively without a {@code default} branch.
  * @param <R> the answer type
  */
-public sealed interface UiIntent<R> permits Notice, Confirm, Form, Choice, Grid, Layout {
+public sealed interface UiIntent<R> permits Notice, Confirm, Confirm.Mapped, Form, Choice, Grid, Layout {
     /** Title shown by every backend. */
     Text title();
 
