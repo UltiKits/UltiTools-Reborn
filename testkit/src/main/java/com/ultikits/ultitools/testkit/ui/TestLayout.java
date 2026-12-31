@@ -6,7 +6,9 @@ import com.ultikits.ultitools.ui.UiIntent;
 import com.ultikits.ultitools.ui.dialog.DialogBackend;
 import com.ultikits.ultitools.ui.dialog.LayoutFallback;
 import com.ultikits.ultitools.ui.dialog.layout.LayoutFonts;
+import com.ultikits.ultitools.ui.dialog.panel.PanelTheme;
 import com.ultikits.ultitools.ui.layout.*;
+import net.kyori.adventure.text.format.TextColor;
 import java.util.*;
 import java.util.function.Function;
 import net.kyori.adventure.text.Component;
@@ -31,11 +33,19 @@ public final class TestLayout<A> {
     }
 
     private final Drawing<A> drawing;
+    private final TextMeasure measure;
+    private final int background;
     private final List<DrawCommand.Hit> hits;
     private final List<Target> targets;
 
     TestLayout(Drawing<A> drawing, BuildScope scope) {
+        this(drawing, scope, scope.theme().background());
+    }
+
+    TestLayout(Drawing<A> drawing, BuildScope scope, int background) {
         this.drawing = drawing;
+        this.measure = scope.measure();
+        this.background = background;
         hits = drawing.commands().stream().filter(DrawCommand.Hit.class::isInstance)
                 .map(DrawCommand.Hit.class::cast).toList();
         var result = new ArrayList<Target>();
@@ -86,7 +96,7 @@ public final class TestLayout<A> {
     public static <A> TestLayout<A> record(Layout<A> layout, BuildScope scope) {
         var drawing = Drawing.layout(layout, scope.locale(), scope.measure(), scope.resolve());
         DialogBackend.checkFormLayout(layout, drawing, scope);
-        return new TestLayout<>(drawing, scope);
+        return new TestLayout<>(drawing, scope, layout.controlTheme().background());
     }
 
     /** Inspect ordinary dialog intents with styled Text values without changing the session.
@@ -94,6 +104,57 @@ public final class TestLayout<A> {
     @ApiStatus.Experimental
     public static List<UiIntent<?>> plainPages(Layout<?> layout, BuildScope scope) {
         return LayoutFallback.pages(layout, scope);
+    }
+
+    /** Reports every nonblank text run below 3:1 contrast, including colors supplied in
+     * the text itself. Samples the horizontal centerline against preceding box fills
+     * and gradients, using the theme background for uncovered areas. This drawing
+     * check excludes images, borders, rounded corners, native widgets and client effects.
+     * @throws AssertionError listing the text and foreground and background RGB values
+     * @since 7.16.0 */
+    @ApiStatus.Experimental
+    public void assertTextContrast() {
+        var fills = new ArrayList<DrawCommand.Box>();
+        var failures = new ArrayList<String>();
+        for (var command : drawing.commands()) {
+            if (command instanceof DrawCommand.Box box && box.fill() != null) fills.add(box);
+            if (command instanceof DrawCommand.Line line) checkLine(line, fills.reversed(), failures);
+        }
+        if (!failures.isEmpty()) throw new AssertionError("Text below 3:1 contrast\n" + String.join("\n", failures));
+    }
+
+    private void checkLine(DrawCommand.Line line, List<DrawCommand.Box> fills, List<String> failures) {
+        int y = line.y() + line.size().pixels() / 2;
+        int left = line.x();
+        for (int i = 0; i < line.runs().size(); i++) {
+            var run = line.runs().get(i);
+            int right = line.x() + measure.width(line.runs().subList(0, i + 1), line.size());
+            if (!run.text().isBlank()) checkRun(run, fills, failures, left, right, y);
+            left = right;
+        }
+    }
+
+    private void checkRun(DrawCommand.Run run, List<DrawCommand.Box> fills, List<String> failures,
+                          int left, int right, int y) {
+        for (int x = left; x < right; x++) {
+            int fill = backgroundAt(fills, x, y);
+            if (PanelTheme.contrast(run.color(), fill) < 3) {
+                failures.add("%s (#%06X on #%06X at %d,%d)".formatted(run.text(), run.color(), fill, x, y));
+                return;
+            }
+        }
+    }
+
+    private int backgroundAt(List<DrawCommand.Box> fills, int x, int y) {
+        for (var box : fills) {
+            var r = box.rect();
+            if (x < r.x() || x >= r.x() + r.width() || y < r.y() || y >= r.y() + r.height()) continue;
+            int last = (box.horizontalGradient() ? r.width() : r.height()) - 1;
+            if (box.gradientEnd() == null || last == 0) return box.fill();
+            int offset = box.horizontalGradient() ? x - r.x() : y - r.y();
+            return TextColor.lerp((float) offset / last, TextColor.color(box.fill()), TextColor.color(box.gradientEnd())).value();
+        }
+        return background;
     }
 
     /** Text lines in paint order, including the heading when drawn. Native inputs and buttons are separate.

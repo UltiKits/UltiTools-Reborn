@@ -162,8 +162,11 @@ public final class DialogBackend implements UiBackend {
     }
 
     private void present(Player viewer, DialogModel model, DialogTicket ticket, UiIntent<?> content, FormPanel panel) {
+        if (content instanceof Choice<?> choice) ticket.detailLines(choice.detailLines());
         if (panel != null) presentForm(viewer, panel.model(), ticket, panel.band());
-        else if (presenter instanceof DialogPresenter.Capture capture) { capture.present(viewer, model, ticket, content); }
+        else if (presenter instanceof DialogPresenter.Capture capture) {
+            capture.present(viewer, PaperDialogPresenter.plain(model, ticket), ticket, content);
+        }
         else if (presenter instanceof PanelDelivery delivery && !(content instanceof Form) && model.theme()!=null) {
             delivery.show(viewer,model,ticket,() -> layoutScope(model.theme(),viewer,true));
         } else { presenter.show(viewer, model, ticket); }

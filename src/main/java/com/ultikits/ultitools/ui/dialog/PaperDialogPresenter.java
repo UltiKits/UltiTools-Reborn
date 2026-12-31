@@ -49,7 +49,27 @@ public final class PaperDialogPresenter implements DialogPresenter {
 
     @Override
     public void show(Player viewer, DialogModel model, DialogTicket ticket) {
-        showNative(viewer, model, ticket, model.title());
+        showNative(viewer, plain(model, ticket), ticket, model.title());
+    }
+
+    /** Prepare this frame's native controls after deciding whether packed rendering is available.
+     * @since 7.16.0 */
+    @ApiStatus.Experimental
+    public static DialogModel plain(DialogModel model, DialogTicket ticket) {
+        if (!ticket.detailLines()) return model;
+        var body = new ArrayList<>(model.body());
+        var buttons = new ArrayList<DialogModel.Button>();
+        for (var button : model.buttons()) {
+            if (button.detail() == null) {
+                buttons.add(button);
+            } else {
+                body.add(label(button.label(), button.detail()));
+                buttons.add(new DialogModel.Button(button.label(), button.tooltip(), button.role(),
+                        button.tone(), button.icon(), null));
+            }
+        }
+        return new DialogModel(model.title(), body, model.inputs(), buttons, model.exit(), model.kind(),
+                model.escapeCloses(), model.icon(), model.summary(), model.status(), model.columns(), model.theme());
     }
 
     public void showNative(Player viewer, DialogModel model, DialogTicket ticket, Component title) {

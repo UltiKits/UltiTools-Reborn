@@ -134,7 +134,7 @@ class TestLayoutTest {
                 call.getArgument(0) instanceof Text.Literal l ? l.component() : net.kyori.adventure.text.Component.text("Cancel"));
         var backend = new DialogBackend(messages, dialogs.presenter(), java.util.logging.Logger.getAnonymousLogger(), s -> "test");
         var name = Text.plain("Save");
-        var page = Layout.<String>builder(name).root(Node.column(0, Collections.nCopies(8, Node.text(name))))
+        var page = Layout.<String>builder(name).root(Node.column(0, Collections.nCopies(9, Node.text(name))))
                 .footer(Node.target(name, "save", Node.text(name)).key("k")).build();
         var answers = new ArrayList<String>();
         var labels = UiPage.Labels.DEFAULT.withNext(Text.plain("More")).withPrevious(Text.plain("Less"))

@@ -17,6 +17,7 @@ public final class Choice<T> implements UiIntent<T> {
     private final @Nullable UiIcon icon;
     private final @Nullable Text summary;
     private final @Nullable Text status;
+    private final boolean detailLines;
     private final int columns;
     private final @Nullable Text cancel;
     private final Text title;
@@ -28,6 +29,7 @@ public final class Choice<T> implements UiIntent<T> {
         icon = builder.icon;
         summary = builder.summary;
         status = builder.status;
+        detailLines = builder.detailLines;
         columns = builder.columns;
         cancel = builder.cancel;
         title = builder.title;
@@ -52,6 +54,10 @@ public final class Choice<T> implements UiIntent<T> {
     /** @since 7.15.0 */
     @ApiStatus.Experimental
     public int columns() { return columns; }
+    /** Whether plain buttons move their details to the body.
+     * @since 7.16.0 */
+    @ApiStatus.Experimental
+    public boolean detailLines() { return detailLines; }
     /** Returns the custom cancel label, or {@code null} to use the framework default.
      * @since 7.15.0 */
     @ApiStatus.Experimental
@@ -71,16 +77,18 @@ public final class Choice<T> implements UiIntent<T> {
                 && Objects.equals(icon, other.icon)
                 && Objects.equals(summary, other.summary)
                 && Objects.equals(status, other.status)
+                && detailLines == other.detailLines
                 && columns == other.columns
                 && Objects.equals(cancel, other.cancel);
     }
 
-    @Override public int hashCode() { return Objects.hash(title, body, options, theme, icon, summary, status, columns, cancel); }
+    @Override public int hashCode() { return Objects.hash(title, body, options, theme, icon, summary, status, columns, cancel, detailLines); }
     @Override public String toString() { return "Choice[title=" + title + ", body=" + body + ", options=" + options
             + ", theme=" + theme
             + ", icon=" + icon
             + ", summary=" + summary
             + ", status=" + status
+            + ", detailLines=" + detailLines
             + ", columns=" + columns
             + ", cancel=" + cancel + ']'; }
 
@@ -93,6 +101,7 @@ public final class Choice<T> implements UiIntent<T> {
         private @Nullable UiIcon icon;
         private @Nullable Text summary;
         private @Nullable Text status;
+        private boolean detailLines;
         private int columns = 1;
         private @Nullable Text cancel;
         private final Text title;
@@ -120,6 +129,14 @@ public final class Choice<T> implements UiIntent<T> {
          * @since 7.15.0 */
         @ApiStatus.Experimental
         public Builder<T> status(Text value) { status = Objects.requireNonNull(value, "status"); return this; }
+        /** In plain dialogs, append one label and detail line below the body for each
+         * option with a detail on the current page. Buttons keep just the label because
+         * native buttons scroll on one line. Packed panels already show details and
+         * keep their usual layout. By default native buttons include the detail.
+         * @since 7.16.0 */
+        @ApiStatus.Experimental
+        public Builder<T> detailLines() { detailLines = true; return this; }
+
         /** Sets the number of columns (1 to 3, default 1).
          * @since 7.15.0 */
         @ApiStatus.Experimental
@@ -150,6 +167,23 @@ public final class Choice<T> implements UiIntent<T> {
         public Builder<T> option(T value, Text label) { return option(ChoiceOption.of(value, label)); }
         /** Appends an option. */
         public Builder<T> option(ChoiceOption<T> option) { options.add(Objects.requireNonNull(option, "option")); return this; }
+        /** Builds the choice when options exist. Otherwise returns a notice with the
+         * empty message after the body and any custom cancel label as its acknowledgement.
+         * A notice has no selected value. Duplicate values still fail validation.
+         * @since 7.16.0 */
+        @ApiStatus.Experimental
+        public UiIntent<?> buildOrNotice(Text emptyMessage) {
+            Objects.requireNonNull(emptyMessage, "emptyMessage");
+            if (!options.isEmpty()) return build();
+            var notice = Notice.builder(title).body(body).addBody(emptyMessage);
+            if (theme != null) notice.theme(theme);
+            if (icon != null) notice.icon(icon);
+            if (summary != null) notice.summary(summary);
+            if (status != null) notice.status(status);
+            if (cancel != null) notice.button(cancel);
+            return notice.build();
+        }
+
         /** @throws IllegalArgumentException if empty or values are not unique */
         public Choice<T> build() { return new Choice<>(this, Form.copyOptions(options)); }
     }

@@ -32,6 +32,7 @@ public final class DialogTicket {
     private String exitToken;
     private volatile LayoutHits hits;
     private boolean layout;
+    private boolean detailLines;
     private Runnable release;
 
     private boolean formPage;
@@ -50,6 +51,9 @@ public final class DialogTicket {
     private final AtomicReference<Callbacks> handler;
     private final AtomicBoolean claimed = new AtomicBoolean();
     private final @Nullable AtomicReference<Runnable> exit;
+
+    void detailLines(boolean enabled) { detailLines = enabled; }
+    boolean detailLines() { return detailLines; }
 
     // Queued clicks carry only an opaque identity in a shared, detachable mailbox.
     // A redraw carries identities forward only for unchanged keys at the same position.

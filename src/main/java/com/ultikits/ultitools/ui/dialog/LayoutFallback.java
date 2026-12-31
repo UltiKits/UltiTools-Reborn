@@ -89,15 +89,24 @@ public final class LayoutFallback<A> {
             visit(layout.footer(), scope);
         }
         var current = Choice.<Selection<A>>builder(layout.title());
+        int lines = 0;
+        int actions = 0;
         for (int i = 0; i < entries.size(); i++) {
-            if (i > 0 && i % PAGE_SIZE == 0) {
+            var entry = entries.get(i);
+            if ((entry.action == null ? lines : actions) == PAGE_SIZE) {
+                lines = 0;
+                actions = 0;
                 pages.add(current.option(new Selection<>(NEXT, null, null), labels.next()).build());
                 current = Choice.<Selection<A>>builder(layout.title())
                         .option(new Selection<>(PREVIOUS, null, null), labels.previous());
             }
-            var entry = entries.get(i);
-            if (entry.action == null) { current.addBody(entry.text); }
-            else { current.option(new ChoiceOption<>(new Selection<>(i, entry.key, entry.action), entry.text, entry.hint)); }
+            if (entry.action == null) {
+                lines++;
+                current.addBody(entry.text);
+            } else {
+                actions++;
+                current.option(new ChoiceOption<>(new Selection<>(i, entry.key, entry.action), entry.text, entry.hint));
+            }
         }
         if (pages.isEmpty() && entries.stream().noneMatch(e -> e.action != null)) {
             current.option(new Selection<>(CLOSE, null, null), labels.ok());
