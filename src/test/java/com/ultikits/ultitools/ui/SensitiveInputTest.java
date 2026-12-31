@@ -246,6 +246,27 @@ class SensitiveInputTest implements DialogPresenter.Capture {
                 org.mockito.ArgumentMatchers.<Throwable>argThat(e -> e.getMessage().contains("code") && !e.toString().contains(SAMPLE)));
     }
 
+    @Test void mappedConfirmationRetainsOnlyDiagnosticStructureAfterSubmission() {
+        var entry = FormPage.of(form, values -> values.get(field)).build();
+        var session = UiPage.of("").view(value -> value.isEmpty() ? entry
+                : Confirm.builder(title).build().<String>mapAnswer(_ -> {
+                    var failure = new IllegalStateException(value, new IllegalArgumentException(value));
+                    failure.addSuppressed(new UnsupportedOperationException(value));
+                    throw failure;
+                })).on((_, answer) -> UiPage.next(answer)).show(service(false), viewer);
+        fixture.advanceTicks(2);
+        press(0, response("ok"));
+        press(0, null);
+        assertThat(session.result().toCompletableFuture())
+                .isCompletedWithValue(new UiResult.Closed<>(CloseReason.INTERRUPTED));
+        var logged = org.mockito.ArgumentCaptor.forClass(Throwable.class);
+        verify(log).log(eq(java.util.logging.Level.WARNING), eq("Confirm.mapAnswer failed for owner Editor"), logged.capture());
+        assertThat(org.assertj.core.util.Throwables.getStackTrace(logged.getValue())).doesNotContain(SAMPLE);
+        assertThat(logged.getValue().getCause()).hasMessage(IllegalArgumentException.class.getName());
+        assertThat(logged.getValue().getSuppressed()).singleElement()
+                .satisfies(other -> assertThat(other).hasMessage(UnsupportedOperationException.class.getName()));
+    }
+
     @Test void submissionFailure() {
         var layout = FormPage.<String>of(form, v -> { throw new IllegalStateException(v.get(field)); }).build();
         var session = service(false).show(viewer, layout);

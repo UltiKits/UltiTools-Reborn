@@ -969,6 +969,31 @@ Existing labels and server configuration need no changes.
 
 Use the page session to handle navigation and completion.
 
+As of 7.16.0, module authors and external plugin developers can use
+`confirm.mapAnswer(yes -> yes ? Action.BUY : Action.BACK)` to share one action type
+across choices and confirmations. The dialog backend keeps the question's appearance,
+button order and dismissal behavior. A throwing mapper or a null result interrupts
+the session without invoking the action. Ordinary failures show the page error.
+Virtual machine errors propagate after interruption. Keep the mapper free of side effects.
+
+As of 7.16.0, the sealed `UiIntent` interface also permits `Confirm.Mapped`.
+Switches covering only the previous subtypes no longer compile over `UiIntent<?>`.
+Old bytecode still handles the original intents but throws `MatchException` when
+passed a mapped confirmation. Include a `default` branch as required since 7.15.
+
+As of 7.16.0, `onAsyncWithContext((state, answer, context) -> ...)` supplies a thread-safe
+`context.isCurrent()` snapshot for this action. A waiting screen keeps it current.
+Changing pages, closing, disconnecting or unloading the owner invalidates it.
+With delayed server ticks, even a current action can time out on a late result.
+The existing two-argument `onAsync` keeps its original signature.
+Recheck on the server thread immediately before a charge or item grant and still
+deduplicate by business ID. A direct `page.on(state, answer)` call has no current session.
+
+As of 7.16.0, `onResult` and `onResultAsync` accept `UiPage.continueWith(state)`
+or `UiPage.end(value)`. After `show`, use `result()` for the typed outcome and
+`session()` for the original `UiSession<Ack>`. A close keeps its reason even if
+the action subsequently returns a value. Existing page definitions need no changes.
+
 ### User interfaces and messages (7.16)
 
 The dialog guidance applies to both module authors and connected plugin developers.
@@ -1016,6 +1041,11 @@ underlying fills. This optional check samples the centerline of each drawn run.
 It checks solid circles and skips samples obscured by images or unsupported
 graphics. A skipped sample gives no evidence of readable contrast. Native
 controls, borders and client effects are outside the check.
+
+As of 7.16.0, `TestDialogs.panelPack(player, false)` exercises ordinary layout
+fallback on subsequent renders. `panelPack(false)` applies to all players and
+clears overrides. The default remains true. These additions are experimental.
+Server operators need no configuration changes.
 
 ## 7.15
 

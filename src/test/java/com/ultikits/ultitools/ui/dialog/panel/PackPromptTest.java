@@ -5,9 +5,19 @@ import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.*;
 import com.ultikits.ultitools.ui.dialog.*;
+import com.ultikits.ultitools.ui.dialog.layout.LayoutHits;
 import com.ultikits.ultitools.ui.runtime.NoContainerRuntime;
 import com.ultikits.ultitools.ui.runtime.UiRuntime;
+import io.papermc.paper.connection.PlayerGameConnection;
+import io.papermc.paper.dialog.Dialog;
+import io.papermc.paper.dialog.DialogResponseView;
 import io.papermc.paper.event.player.PlayerClientLoadedWorldEvent;
+import io.papermc.paper.event.player.PlayerCustomClickEvent;
+import io.papermc.paper.registry.data.dialog.ActionButton;
+import io.papermc.paper.registry.data.dialog.DialogBase;
+import io.papermc.paper.registry.data.dialog.DialogInstancesProvider;
+import io.papermc.paper.registry.data.dialog.body.PlainMessageDialogBody;
+import io.papermc.paper.registry.data.dialog.type.MultiActionType;
 import io.papermc.paper.threadedregions.scheduler.EntityScheduler;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import java.nio.file.Path;
@@ -17,6 +27,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.logging.Logger;
+import net.kyori.adventure.nbt.api.BinaryTagHolder;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Server;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -32,6 +43,7 @@ import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.mockito.ArgumentCaptor;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
@@ -213,6 +225,50 @@ class PackPromptTest {
         closed(question, CloseReason.CLOSED_BY_CODE);
         assertThat(question.wasShown()).isFalse();
         verifyNoInteractions(plain, panel);
+    }
+
+    @Test void mappedConfirmationUsesViewerScopeAndKeepsItsAnswerAcrossTurns() {
+        offer(PanelPack.ID);
+        answer(PanelPack.ID, Status.SUCCESSFULLY_LOADED);
+        var question = Confirm.builder(Text.plain("Town")).addBody(Text.plain("row\n".repeat(17) + "end"))
+                .build().mapAnswer(yes -> yes ? "enter" : "stay");
+        var renderer = new PanelPresenter(PanelTheme.read(Map.of(), warnings::add));
+        when(panel.tryShow(eq(viewer), any(), any(), any())).thenAnswer(call ->
+                renderer.tryShow(viewer, call.getArgument(1), call.getArgument(2), call.getArgument(3)));
+        var provider = mock(DialogInstancesProvider.class);
+        when(provider.dialogBaseBuilder(any())).thenReturn(mock(DialogBase.Builder.class, RETURNS_SELF));
+        when(provider.plainMessageDialogBody(any(), anyInt())).thenReturn(mock(PlainMessageDialogBody.class));
+        when(provider.actionButtonBuilder(any())).thenReturn(mock(ActionButton.Builder.class, RETURNS_SELF));
+        when(provider.multiAction(anyList())).thenReturn(mock(MultiActionType.Builder.class, RETURNS_SELF));
+        var dialog = mock(Dialog.class);
+        try (var factory = mockStatic(DialogInstancesProvider.class); var paper = mockStatic(Dialog.class)) {
+            factory.when(DialogInstancesProvider::instance).thenReturn(provider);
+            paper.when(() -> Dialog.create(any())).thenReturn(dialog);
+            var session = ui.show(viewer, question);
+            clock.advanceTicks(1);
+            verify(panel).tryShow(eq(viewer), any(), any(), isNotNull());
+            var payload = ArgumentCaptor.forClass(BinaryTagHolder.class);
+            verify(provider, times(4)).customClick(eq(LayoutHits.KEY), payload.capture());
+            click(payload.getAllValues().getLast());
+            verify(viewer, times(2)).showDialog(dialog);
+            assertThat(session.isOpen()).isTrue();
+            click(payload.getAllValues().getFirst());
+            clock.advanceTicks(1);
+            assertThat(session.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Completed<>("enter"));
+        }
+    }
+
+    private void click(BinaryTagHolder payload) {
+        var connection = mock(PlayerGameConnection.class);
+        when(viewer.getConnection()).thenReturn(connection);
+        when(connection.getPlayer()).thenReturn(viewer);
+        var event = mock(PlayerCustomClickEvent.class);
+        var response = mock(DialogResponseView.class);
+        when(event.getIdentifier()).thenReturn(LayoutHits.KEY);
+        when(event.getCommonConnection()).thenReturn(connection);
+        when(event.getDialogResponseView()).thenReturn(response);
+        when(response.getText("u")).thenReturn(payload.string().split("\"")[1]);
+        dialogs.click(event);
     }
 
     @Test void controlsCanBeTheFirstPromptInMergedMode() {

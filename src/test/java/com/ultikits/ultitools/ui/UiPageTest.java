@@ -69,6 +69,7 @@ class UiPageTest implements DialogPresenter {
     private int dismissals;
     private int views;
     private int actions;
+    private UiPage.Context current;
 
     @BeforeEach void setup() {
         player = MockBukkit.mock().addPlayer("Viewer");
@@ -104,13 +105,98 @@ class UiPageTest implements DialogPresenter {
             views++;
             contexts.add(RecordingScheduler.inEntityTask(player));
             return Confirm.builder(Text.plain("Step " + n)).build();
-        }).onAsync((n, yes) -> {
+        }).onAsyncWithContext((n, yes, context) -> {
+            current = context;
             actions++;
             contexts.add(RecordingScheduler.inEntityTask(player));
             return pending;
         }).show(ui, player);
         tick();
         return result.result().toCompletableFuture();
+    }
+
+    @Test void contextFollowsTheActionAcrossThreads() throws Exception {
+        start();
+        click(new ButtonRole.Yes());
+        tick();
+        try (var worker = Executors.newSingleThreadExecutor()) {
+            assertThat(worker.submit(current::isCurrent).get()).isTrue();
+            pending.complete(UiPage.next(2));
+            tick();
+            assertThat(worker.submit(current::isCurrent).get()).isFalse();
+        }
+    }
+
+    @Test void contextExpiresOnEscapeWhileWaiting() {
+        start();
+        click(new ButtonRole.No());
+        fixture.advanceTicks(24);
+        assertThat(current.isCurrent()).isTrue();
+        click(new ButtonRole.Cancel());
+        assertThat(current.isCurrent()).isFalse();
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {true, false})
+    void mapperFailureInterruptsWithoutCallingAction(boolean throwsError) {
+        var mapped = Confirm.builder(Text.plain("Sure?")).build().<Integer>mapAnswer(yes -> {
+            if (throwsError) throw new IllegalArgumentException("bad mapping");
+            return null;
+        });
+        var session = UiPage.of(1).view(n -> mapped).on((n, answer) -> {
+            actions++;
+            return UiPage.end();
+        }).show(ui, player);
+        tick();
+        assertThat(models.getLast().columns()).isEqualTo(2);
+        click(new ButtonRole.Yes());
+        tick();
+        assertThat(actions).isZero();
+        assertThat(session.result().toCompletableFuture())
+                .isCompletedWithValue(new UiResult.Closed<>(CloseReason.INTERRUPTED));
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {true, false})
+    void fatalMapperClosesBeforeRethrow(boolean inPage) {
+        var fatal = new StackOverflowError();
+        var mapped = Confirm.builder(Text.plain("Sure?")).build().<Ack>mapAnswer(yes -> { throw fatal; });
+        var session = inPage ? UiPage.of(1).view(n -> mapped).on((n, answer) -> {
+            actions++;
+            return UiPage.end();
+        }).show(ui, player) : ui.show(player, mapped);
+        tick();
+        assertThat(assertThrows(StackOverflowError.class, () -> click(new ButtonRole.No()))).isSameAs(fatal);
+        assertThat(session.isOpen()).isFalse();
+        tick();
+        assertThat(actions).isZero();
+        assertThat(session.result().toCompletableFuture())
+                .isCompletedWithValue(new UiResult.Closed<>(CloseReason.INTERRUPTED));
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {true, false})
+    void failedMapperSendsOnlyTheConfiguredError(boolean inPage) {
+        var mapped = Confirm.builder(Text.plain("Sure?")).build().<Ack>mapAnswer(yes -> null);
+        var error = Text.plain("Could not save");
+        var session = inPage ? UiPage.of(1).view(n -> mapped).on((n, answer) -> UiPage.end())
+                .labels(UiPage.Labels.DEFAULT.withError(error)).show(ui, player) : ui.show(player, mapped);
+        tick();
+        click(new ButtonRole.Yes());
+        tick();
+        assertThat(session.isOpen()).isFalse();
+        verify(messages).send(player, inPage ? error : UiPage.Labels.DEFAULT.error());
+    }
+
+    @Test void lateTypedAnswerCannotOverrideClose() {
+        var step = new CompletableFuture<UiPage.Step<Integer, String>>();
+        var session = UiPage.of(1).view(i -> Confirm.builder(Text.plain("Sure?")).build())
+                .onResultAsync((state, yes, context) -> step).show(ui, player);
+        tick();
+        click(new ButtonRole.Yes());
+        tick();
+        session.session().close();
+        step.complete(UiPage.end("late"));
+        tick();
+        assertThat(session.result().toCompletableFuture())
+                .isCompletedWithValue(new UiResult.Closed<>(CloseReason.CLOSED_BY_CODE));
     }
 
     @Test void customizedWaitingScreenRetainsEscape() {
@@ -585,6 +671,7 @@ class UiPageTest implements DialogPresenter {
         click(new ButtonRole.Yes());
         fixture.advanceTicks(24);
         assertThat(tickets).hasSize(2);
+        assertThat(current.isCurrent()).isTrue();
         CloseReason reason = switch (event) {
             case "quit" -> { fixture.disconnect(player); yield CloseReason.DISCONNECTED; }
             case "unload" -> { fixture.unload("PageOwner"); yield CloseReason.OWNER_UNLOADED; }
@@ -595,6 +682,7 @@ class UiPageTest implements DialogPresenter {
             default -> { backend.interrupt(player, CloseCause.valueOf(event)); yield CloseReason.INTERRUPTED; }
         };
         tick();
+        assertThat(current.isCurrent()).isFalse();
         assertThat(result).isCompletedWithValue(new UiResult.Closed<>(reason));
         if (reason == CloseReason.INTERRUPTED) { assertThat(dismissals).isZero(); }
         if (reason == CloseReason.REPLACED) {
