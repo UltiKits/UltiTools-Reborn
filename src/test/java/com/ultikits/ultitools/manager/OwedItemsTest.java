@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -887,12 +888,23 @@ class OwedItemsTest {
             assertThat(await(shop.deliver(alice))).isEqualTo(Outcome.UNCLEAR);
         }
 
+        private enum HandOver { CANCELLED, PARTIAL, COMPLETE, FAILED }
+
         @ParameterizedTest
-        @ValueSource(booleans = {false, true})
-        void aStopBeforeResultRegistrationStoresOnlyWhatWasNotGiven(boolean partial) throws Exception {
+        @CsvSource({"CANCELLED, WAITING, WAITING, 0", "PARTIAL, WAITING, WAITING, 64",
+                "COMPLETE, DELIVERED, DELIVERED, 69", "FAILED, UNCLEAR, DELIVERING, 64"})
+        void aStopBeforeResultRegistrationStoresOnlyWhatWasNotGiven(
+                HandOver handOver, Outcome expected, String state, int received) throws Exception {
             OwedItemManager manager = start();
-            SavedPlayer alice = join();
-            fillAllButTheFirstSlot(alice);
+            SavedPlayer alice = spy(new SavedPlayer(server));
+            server.addPlayer(alice);
+            if (handOver == HandOver.PARTIAL) { fillAllButTheFirstSlot(alice); }
+            if (handOver == HandOver.FAILED) {
+                var inventory = spy(alice.getInventory());
+                when(alice.getInventory()).thenReturn(inventory);
+                doCallRealMethod().doThrow(new IllegalStateException("second stack"))
+                        .when(inventory).addItem(any(ItemStack[].class));
+            }
             var field = OwedItemManager.class.getDeclaredField("storage");
             field.setAccessible(true); // NOPMD - observe shutdown without changing the manager's executor
             ExecutorService storage = (ExecutorService) field.get(manager);
@@ -915,19 +927,21 @@ class OwedItemsTest {
                 var given = manager.serviceFor(true, "Shop").give(ALICE, diamonds(64, 5), "prize").toCompletableFuture();
                 assertThat(scheduled.await(5, TimeUnit.SECONDS)).isTrue();
                 assertThat(row().getState()).isEqualTo(OwedItemRow.DELIVERING);
-                if (partial) { clock.advanceTicks(1); }
+                if (handOver != HandOver.CANCELLED) { clock.advanceTicks(1); }
                 clock.unload("UltiTools");
                 manager.close();
-                assertThat(given).isCompletedWithValue(Outcome.WAITING);
-                assertThat(logged(Level.SEVERE)).isEmpty();
+                assertThat(given).isCompletedWithValue(expected);
+                if (handOver == HandOver.FAILED) {
+                    assertThat(logged(Level.SEVERE)).singleElement().asString().contains("failed halfway");
+                } else { assertThat(logged(Level.SEVERE)).isEmpty(); }
             } finally {
                 FrameworkScheduling.install(original);
             }
             DataStoreManager.unregister(stores.removeLast());
             start();
-            assertThat(row().getState()).isEqualTo(OwedItemRow.WAITING);
-            assertThat(row().readItems()).isEqualTo(partial ? diamonds(5) : diamonds(64, 5));
-            assertThat(diamonds(alice)).isEqualTo(partial ? 64 : 0);
+            assertThat(row().getState()).isEqualTo(state);
+            assertThat(row().readItems()).isEqualTo(handOver == HandOver.PARTIAL ? diamonds(5) : diamonds(64, 5));
+            assertThat(diamonds(alice)).isEqualTo(received);
         }
 
         @Test
