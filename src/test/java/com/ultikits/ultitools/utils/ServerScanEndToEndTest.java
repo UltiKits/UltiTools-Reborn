@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockbukkit.mockbukkit.MockBukkit;
+import org.mockbukkit.mockbukkit.scheduler.RepeatingTask;
 import org.mockito.Mockito;
 
 /** {@code server.scan} through the production wiring and the Bukkit scheduler, on the in-process gateway. */
@@ -67,7 +68,10 @@ class ServerScanEndToEndTest {
         List<BukkitTask> started = List.of();
         for (int i = 0; started.isEmpty() && i < 1_000; i++) {
             Thread.sleep(10);
-            started = Bukkit.getScheduler().getPendingTasks().stream().filter(task -> !before.contains(task)).toList();
+            started = Bukkit.getScheduler().getPendingTasks().stream()
+                    .filter(task -> !before.contains(task) && task.getOwner() == session.plugin())
+                    .filter(task -> task instanceof RepeatingTask timer && timer.getPeriod() == 1L)
+                    .toList();
         }
         assertThat(started).hasSize(1);
         CloudFeatures.installed().shutdown();
