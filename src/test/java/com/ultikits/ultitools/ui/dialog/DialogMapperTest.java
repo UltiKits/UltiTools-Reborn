@@ -22,6 +22,7 @@ import com.ultikits.ultitools.ui.Notice;
 import com.ultikits.ultitools.ui.SliderInput;
 import com.ultikits.ultitools.ui.TextInput;
 import com.ultikits.ultitools.ui.ToggleInput;
+import com.ultikits.ultitools.ui.UiPage;
 import com.ultikits.ultitools.ui.UiResult;
 import com.ultikits.ultitools.ui.Tone;
 import com.ultikits.ultitools.ui.UiIcon;
@@ -133,6 +134,16 @@ class DialogMapperTest {
     }
 
     @Test
+    void emptyChoiceKeepsThePopulatedPageExitLabel() {
+        var labels = UiPage.Labels.DEFAULT.withOk(Text.plain("Accept")).withCancel(Text.plain("Return"));
+        var builder = Choice.<Integer>builder(Text.plain("Pick")).emptyMessage(Text.plain("None"));
+        var empty = mapper.page(builder.build(), viewer, false, null, labels);
+        var populated = mapper.page(builder.option(1, Text.plain("One")).build(), viewer, false, null, labels);
+        assertThat(populated.exit().label()).isEqualTo(Component.text("Return"));
+        assertThat(empty.buttons()).containsExactly(populated.exit());
+    }
+
+    @Test
     void emptyChoiceMapsToOneExitOnBothSurfaces() {
         var indices = new ArrayList<Integer>();
         var theme = Theme.LIGHT.toBuilder().style(ButtonPart.LABEL, (style, state) -> {
@@ -226,9 +237,9 @@ class DialogMapperTest {
             assertThat(choice.exit()).isNotNull();
             assertThat(choice.exit().label()).isEqualTo(expected.getLast());
             var empty = Choice.<Integer>builder(Text.plain("Pick")).emptyMessage(Text.plain("None")).build();
-            for (var model : List.of(bundledMapper.map(empty, viewer, false), bundledMapper.page(empty, viewer, false, null))) {
-                assertThat(model.buttons()).containsExactly(new DialogModel.Button(expected.getFirst(), null, new ButtonRole.Cancel()));
-            }
+            assertThat(bundledMapper.map(empty, viewer, false).buttons())
+                    .containsExactly(new DialogModel.Button(expected.getFirst(), null, new ButtonRole.Cancel()));
+            assertThat(bundledMapper.page(empty, viewer, false, null).buttons()).containsExactly(choice.exit());
         }
     }
 

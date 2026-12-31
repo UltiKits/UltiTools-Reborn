@@ -1077,7 +1077,9 @@ As of 7.16.0, `Choice.Builder<T>.emptyMessage(Text)` lets `build()` return
 a `Choice<T>` with no options. Without this setting an empty list still throws
 `IllegalArgumentException`. Duplicate option values still fail validation.
 With options, the message stays hidden. With none, the message follows the body
-and the only button uses the choice's cancel label or the localized OK label.
+and the only button uses the choice's cancel label when set. Otherwise a
+`UiPage` keeps its cancel label, just as it does with options. A standalone
+empty choice defaults to localized OK.
 The button and Escape both return `Closed(PLAYER)` without calling a page action.
 Custom button parts receive the exit index (-1). Code that accepts choices from
 other callers should check `options().isEmpty()` before reading the first value.

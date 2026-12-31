@@ -178,7 +178,8 @@ public final class Choice<T> implements UiIntent<T> {
         public Builder<T> option(ChoiceOption<T> option) { options.add(Objects.requireNonNull(option, "option")); return this; }
 
         /** Allows an empty choice and appends this message after the body only when empty.
-         * The sole button uses the custom cancel label or the localized OK label.
+         * The sole button uses this choice's {@link #cancel(Text)} label when set.
+         * Otherwise it uses the page's cancel label in a {@link UiPage}, or localized OK when shown alone.
          * Clicking it or pressing Escape closes with {@link CloseReason#PLAYER} without
          * selecting a value or invoking the page action.
          * @since 7.16.0 */
