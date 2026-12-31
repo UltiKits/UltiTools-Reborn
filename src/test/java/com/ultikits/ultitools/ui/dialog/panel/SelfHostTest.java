@@ -44,6 +44,7 @@ class SelfHostTest {
         delivery = new PanelDelivery(dir, snapshot ? "7.15.1-SNAPSHOT" : "7.15.1", warnings::add,
                 mock(DialogPresenter.class), _ -> mock(PanelPresenter.class), () -> {});
         delivery.controls.plugin = mock(Plugin.class);
+        when(delivery.controls.plugin.getLogger()).thenReturn(mock(java.util.logging.Logger.class));
         when(delivery.controls.plugin.getServer()).thenReturn(server);
         var http = spy(delivery.routes.http);
         doReturn((Runnable) () -> {}).when(http).listen();
