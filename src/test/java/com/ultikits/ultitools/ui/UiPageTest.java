@@ -719,9 +719,15 @@ class UiPageTest implements DialogPresenter {
         }
     }
 
-    @Test void implicitDialogBeforeFirstLayoutUsesThePageDefault() {
-        start();
-        assertThat(models.getFirst().theme()).isSameAs(Theme.LIGHT);
+    @Test void implicitDialogBeforeFirstLayoutKeepsDarkDialogColors() {
+        var title = Text.plain("First");
+        UiPage.of(1).view(n -> Choice.<Integer>builder(title).option(1,title).build())
+                .on((n,answer) -> UiPage.end()).show(ui,player);
+        tick();
+        var model = models.getFirst();
+        assertThat(model.theme()).isNull();
+        var colors = PanelTheme.read(java.util.Map.of(),ignored -> {});
+        assertThat(colors.colors().get("panel").value()).isEqualTo(0x10141c);
     }
 
     @Test void themeSurvivesWaitingAndAnExplicitDialogUntilAnotherLayout() {

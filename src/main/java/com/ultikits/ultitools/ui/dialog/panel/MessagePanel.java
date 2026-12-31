@@ -11,6 +11,8 @@ import com.ultikits.ultitools.ui.layout.*;
 import java.util.*;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.JoinConfiguration;
+import net.kyori.adventure.text.TextComponent;
+import net.kyori.adventure.text.format.Style;
 import net.kyori.adventure.text.format.ShadowColor;
 import net.kyori.adventure.text.format.TextColor;
 import org.jetbrains.annotations.Nullable;
@@ -59,19 +61,26 @@ final class MessagePanel {
         }
     }
 
-    List<PanelLayout.Page> pages() {
+    private List<Row> rows() {
         var rows = new ArrayList<Row>();
         boolean danger = model.buttons().stream().anyMatch(b -> b.role() instanceof ButtonRole.Yes && b.tone()==Tone.DANGER);
         if (model.status()!=null) add(rows,model.status(),danger ? "danger-status" : "status");
         if (model.summary()!=null) add(rows,model.summary(),"secondary");
         for (var line : model.body()) add(rows,line,"text");
 
+        return rows;
+    }
+
+    List<PanelLayout.Page> pages() {
+        var rows = rows();
         boolean paged = rows.size()>LINES;
         int columns = paged && model.buttons().size()==1 ? 3 : model.buttons().size();
         var buttons = new ArrayList<PanelLayout.Action>();
         for (var button : model.buttons()) buttons.add(action(button,buttons.size(),columns));
         var exit = model.exit()==null ? null : action(model.exit(),-1,1);
         var answers = List.copyOf(buttons);
+        var render = PanelDelivery.scopedPages(start -> page(rows.subList(start,Math.min(start+LINES,rows.size())),
+                paged,answers,exit,columns));
         // Freeze the callbacks and line breaks above. Only encode the visible slice, even for a book.
         return new AbstractList<>() {
             private PanelLayout.Page current;
@@ -82,8 +91,7 @@ final class MessagePanel {
             @Override public PanelLayout.Page get(int index) {
                 int start = Objects.checkIndex(index,size()) * LINES;
                 if (index != visible) {
-                    var slice = rows.subList(start,Math.min(start+LINES,rows.size()));
-                    current = page(slice,paged,answers,exit,columns);
+                    current = render.apply(start);
                     visible = index;
                 }
                 return current;
@@ -98,8 +106,34 @@ final class MessagePanel {
             for (var command : drawing.commands()) rows.add(new Row(((DrawCommand.Line)command).runs(),null));
         } catch (RuntimeException | LinkageError invalid) {
             PanelDelivery.nativePart("body text");
-            rows.add(new Row(List.of(),line.colorIfAbsent(TextColor.color(color(key))).shadowColor(ShadowColor.none())));
+            var glyphs = new ArrayList<PanelText.Glyph>();
+            nativeRows(line,Style.style(TextColor.color(color(key))),rows,glyphs);
+            flush(rows,glyphs);
         }
+    }
+
+    private void nativeRows(Component value, Style parent, List<Row> rows, List<PanelText.Glyph> glyphs) {
+        var style = value.style().merge(parent,Style.Merge.Strategy.IF_ABSENT_ON_TARGET);
+        if (value instanceof TextComponent text) {
+            PanelText.nativeText(text.content(),style,glyphs);
+        } else {
+            flush(rows,glyphs);
+            // Only the client knows the translation or key binding. Reserve two adjacent rows
+            // and measure its literal children separately, even when they form a long paragraph.
+            if (rows.size()%LINES == LINES-1) rows.add(new Row(List.of(),null));
+            rows.add(new Row(List.of(),value.children(List.of()).style(style).shadowColor(ShadowColor.none())));
+            rows.add(new Row(List.of(),null));
+        }
+        for (var child : value.children()) nativeRows(child,style,rows,glyphs);
+    }
+
+    private void flush(List<Row> rows, List<PanelText.Glyph> glyphs) {
+        if (glyphs.isEmpty()) return;
+        for (var line : new PanelText(glyphs).wrap(288)) {
+            var text = line.glyphs().isEmpty() ? null : line.render().compact().shadowColor(ShadowColor.none());
+            rows.add(new Row(List.of(),text));
+        }
+        glyphs.clear();
     }
 
     private PanelLayout.Page page(List<Row> slice, boolean paged, List<PanelLayout.Action> answers,
@@ -134,6 +168,12 @@ final class MessagePanel {
         return renderer.message(plate,drawing,parts.scope(),nativeLines);
     }
 
+    private Component fallback(DialogModel.Button button, String part) {
+        parts.clipped();
+        PanelDelivery.nativePart(part);
+        return PaperDialogPresenter.label(button.label(),button.detail());
+    }
+
     private PanelLayout.Action action(DialogModel.Button button, int index, int columns) {
         int width = PanelPack.buttonWidth(columns);
         Component label;
@@ -141,11 +181,10 @@ final class MessagePanel {
         try {
             label = parts.button(button,index,columns,button.label(),button.detail());
             hints.addAll(parts.clipped());
+        } catch (PageParts.CallbackFailure callback) {
+            label = fallback(button,callback.part());
         } catch (RuntimeException | LinkageError invalid) {
-            parts.clipped();
-            PanelDelivery.nativePart(invalid instanceof PageParts.CallbackFailure callback
-                    ? callback.part() : "button or detail text");
-            label = PaperDialogPresenter.label(button.label(),button.detail());
+            label = fallback(button,"button or detail text");
         }
         if (button.tooltip()!=null) hints.add(button.tooltip());
         var tooltip = hints.isEmpty() ? null : Component.join(JoinConfiguration.newlines(),hints).shadowColor(ShadowColor.none());

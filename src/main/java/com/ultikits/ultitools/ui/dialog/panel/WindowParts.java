@@ -43,21 +43,28 @@ final class WindowParts {
         page = new LayoutPart.State(Text.literal(model.title()));
         // A form here has already failed its own preflight. Never retry its callbacks.
         Theme theme = form || model.theme() == null ? panel.theme().formTheme() : model.theme();
-        var callbacks = message ? PageParts.simpleFormTheme(theme) : theme;
-        scope = BuildScope.of(callbacks,288,viewer == null ? Locale.ROOT : viewer.locale(),
-                message && smoothPlate ? LayoutFonts.CURVES : LayoutFonts.INSTANCE,text -> {
-            if (viewer == null && !(text instanceof Text.Literal))
-                throw new IllegalArgumentException("missing message resolver");
-            var value = text instanceof Text.Literal literal ? literal.component() : viewer.resolve().apply(text);
-            try {
-                if (message) PanelText.checkComponent(value,0);
-                else PanelPresenter.checkLabel(value);
-            }
-            catch (PanelText.Unmeasurable ex) { throw new IllegalArgumentException("unsupported window text",ex); }
-            return value;
-        });
+        scope = buildScope(theme,viewer);
         plate = message ? messagePlate(theme) : PageParts.plate(PAGE.style(theme,LayoutPart.PLATE,page,
                 Style.builder().fill(color("panel")).border(color("border"))));
+    }
+
+    private BuildScope buildScope(Theme theme, BuildScope viewer) {
+        var callbacks = message ? PageParts.simpleFormTheme(theme) : theme;
+        return BuildScope.of(callbacks,288,viewer == null ? Locale.ROOT : viewer.locale(),
+                message && smoothPlate ? LayoutFonts.CURVES : LayoutFonts.INSTANCE,text -> resolve(text,viewer));
+    }
+
+    private Component resolve(Text text, BuildScope viewer) {
+        if (viewer == null && !(text instanceof Text.Literal))
+            throw new IllegalArgumentException("missing message resolver");
+        var value = text instanceof Text.Literal literal ? literal.component() : viewer.resolve().apply(text);
+        try {
+            if (message) PanelText.checkComponent(value,0);
+            else PanelPresenter.checkLabel(value);
+        } catch (PanelText.Unmeasurable ex) {
+            throw new IllegalArgumentException("unsupported window text",ex);
+        }
+        return value;
     }
 
     private Style messagePlate(Theme theme) {

@@ -92,7 +92,7 @@ public final class Theme {
      * Use the operator's component palette when any valid dialog-panel.colors entry is present.
      * Otherwise use the supplied colors. Part styles and renderers are retained in both cases.
      * A fixed theme always wins over operator colors. An unset dialog inherits the latest layout
-     * in its UiPage, or the component default before the first layout. Standalone defaults are unchanged.
+     * in its UiPage. Before the first layout it uses the standalone dialog palette (dark by default).
      * Before display, color getters and toBuilder() describe the fallback. At display time use
      * the resolved BuildScope.theme(). Equality includes the policy as well as the fallback.
      * Example: {@code builder.theme(Theme.serverOr(Theme.DARK))}.

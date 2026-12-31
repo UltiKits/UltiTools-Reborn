@@ -7,6 +7,7 @@ import com.ultikits.ultitools.ui.layout.*;
 import java.util.*;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
+import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -84,6 +85,63 @@ class MessagePanelTest {
         assertThat(json(page.body())).contains("key.jump","readable","town","#eaf1f7");
         assertThat(json(page.actions().getFirst().label())).contains("back");
         assertThat(json(page.actions().getLast().label())).contains("erase","#b33142");
+    }
+
+    @Test void decoratedAndMixedParagraphsUseTheActualNumberOfLines() {
+        var text = Component.text("Read this paragraph. ".repeat(36));
+        for (Component content : List.<Component>of(text.decorate(TextDecoration.ITALIC),text.decorate(TextDecoration.UNDERLINED),
+                text.append(Component.text("last").decorate(TextDecoration.STRIKETHROUGH)),
+                Component.text("❤️").append(text),text.hoverEvent(Component.text("More")),
+                Component.text("عربي ".repeat(130)),Component.translatable("key.jump").append(text))) {
+            checkPages(content);
+        }
+        var numbered = Component.text("line\n".repeat(20)+"end").decorate(TextDecoration.ITALIC);
+        assertThat(checkPages(numbered)).hasSize(3);
+    }
+
+    private List<PanelLayout.Page> checkPages(Component body) {
+        var model = new DialogModel(Component.text("Town"),List.of(body),List.of(),List.of(no,yes),
+                exit,DialogModel.Kind.MULTI_ACTION,true);
+        var pages = new PanelLayout(PanelTheme.read(Map.of(),ignored -> {})).messages(model,null);
+        assertThat(pages.size()).isGreaterThan(1);
+        for (var page : pages) {
+            assertThat(page.actions()).extracting(PanelLayout.Action::role).containsExactly(no.role(),yes.role());
+            assertThat(page.exit().role()).isEqualTo(exit.role());
+            var parts = page.body().children();
+            assertThat(parts).hasSize(19); // Ten plate rows, nine separators.
+            for (int i=0; i<parts.size(); i+=2) {
+                var row = parts.get(i);
+                assertThat(json(row)).doesNotContain("\\n");
+                if (json(row).contains("italic")) assertThat(PanelText.read(row,PanelText.defaults()).width()).isLessThanOrEqualTo(288);
+            }
+        }
+        return pages;
+    }
+
+    @Test void variationSelectorsKeepTheStyledHeadingStatusSummaryAndButton() {
+        var label = Component.text("Love ❤️");
+        var button = new DialogModel.Button(label,null,new ButtonRole.Ack(),Tone.PRIMARY,null,label);
+        var model = new DialogModel(label,List.of(label),List.of(),List.of(button),null,DialogModel.Kind.NOTICE,
+                false,null,label,label,1,null);
+        var page = sent(model);
+        assertThat(page.title()).isEqualTo(Component.empty());
+        assertThat(json(page.body())).contains("love","#ffd666","#a8b4c6");
+        assertThat(json(page.actions().getFirst().label())).contains("love","#4a86ff");
+    }
+
+    @Test void deferredRenderingKeepsTheOwnerForDiagnostics(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
+            throws Exception {
+        var warnings = new ArrayList<String>();
+        var theme = Theme.DARK.toBuilder().render(LayoutPart.TITLE,
+                ctx -> TestNodes.sprite("motion/missing",8,8,0xffffff)).build();
+        var model = new DialogModel(Component.text("Town"),List.of(Component.text("read\n".repeat(11))),
+                List.of(),List.of(ok),null,DialogModel.Kind.NOTICE,false,null,null,null,1,theme);
+        try (var panels = new PanelDelivery(dir,"7.16.0",warnings::add,mock(DialogPresenter.class),PanelPresenter::new,() -> {})) {
+            var panel = new PanelLayout(PanelTheme.read(Map.of(),ignored -> {}));
+            var pages = PanelDelivery.renderFor(panels,"Shop",() -> panel.messages(model,null));
+            pages.getLast();
+            assertThat(warnings).singleElement().asString().contains("Shop","TITLE");
+        }
     }
 
     @Test void overOneCompactWindowBudgetStillReachesTheLastLine() {

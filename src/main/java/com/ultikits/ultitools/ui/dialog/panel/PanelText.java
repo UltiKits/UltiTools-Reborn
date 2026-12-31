@@ -70,6 +70,21 @@ record PanelText(List<Glyph> glyphs) {
         }
     }
 
+    // Native decorations and events change the rendering but not the vanilla advances.
+    // Keep unrecognized characters and budget a full 16px cell for unknown widths.
+    static void nativeText(String content, Style style, List<Glyph> out) {
+        var widths = defaults();
+        for (int i = 0; i < content.length();) {
+            int cp = content.codePointAt(i);
+            i += Character.charCount(cp);
+            if (cp == 0xfe0e || cp == 0xfe0f) continue;
+            int width = style.font() == null ? widths.applyAsInt(cp) : 0;
+            int advance = width <= 0 || unsafe(cp) ? 32 : 2*width;
+            int bold = cp < TABLE.length && TABLE[cp] < 0 ? 1 : 2;
+            out.add(new Glyph(cp,style,advance + (style.hasDecoration(TextDecoration.BOLD) ? bold : 0)));
+        }
+    }
+
     // Component pages measure their own runs. Validate the source without allocating compact
     // glyphs or imposing a single compact window's character budget on a paged message.
     static void checkComponent(Component value, int depth) {
@@ -78,7 +93,7 @@ record PanelText(List<Glyph> glyphs) {
         var style = text.style();
         if (style.hasDecoration(TextDecoration.STRIKETHROUGH) || style.hasDecoration(TextDecoration.UNDERLINED)
                 || style.hasDecoration(TextDecoration.ITALIC)) throw new Unmeasurable();
-        if (text.content().codePoints().anyMatch(cp -> cp!='\n' && unsafe(cp))) throw new Unmeasurable();
+        if (text.content().codePoints().anyMatch(cp -> cp!='\n' && cp!=0xfe0e && cp!=0xfe0f && unsafe(cp))) throw new Unmeasurable();
         for (var child : value.children()) checkComponent(child,depth+1);
     }
 
