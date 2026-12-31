@@ -40,6 +40,7 @@ class DialogOwnerWarningTest {
     private ManualScheduler.Engine clock;
     private UiRuntime runtime;
     private Logger logger;
+    private Messages messages;
     private PlayerMock viewer;
     private DialogBackend backend;
     private final AtomicReference<DialogTicket> ticket = new AtomicReference<>();
@@ -51,7 +52,7 @@ class DialogOwnerWarningTest {
         clock = new ManualScheduler.Engine();
         logger = mock(Logger.class);
         runtime = new UiRuntime(clock.scheduler("OwnerWarning"), new NoContainerRuntime(), logger, Thread.currentThread());
-        Messages messages = mock(Messages.class);
+        messages = mock(Messages.class);
         when(messages.render(any(Text.class), any(Audience.class))).thenReturn(Component.text("Form"));
         DialogPresenter presenter = new DialogPresenter() {
             @Override public void show(Player player, DialogModel model, DialogTicket shown) { ticket.set(shown); }
@@ -117,6 +118,29 @@ class DialogOwnerWarningTest {
         assertThat(warning.getValue()).contains("alpha").doesNotContain("unavailable");
         assertThat(nameReads).hasValue(1);
         backend.close(session);
+    }
+
+    @Test
+    void accepts21845ChineseCharactersPerString() {
+        runtime.register(backend);
+        var limit = Component.text("汉".repeat(21845));
+        when(messages.render(any(Text.class), any(Audience.class))).thenReturn(limit.append(limit));
+        assertThat(show().isOpen()).isTrue();
+        assertThat(ticket.get()).isNotNull();
+    }
+
+    @Test
+    void refuses21846ChineseCharactersBeforePresentation() {
+        runtime.register(backend);
+        when(messages.render(any(Text.class), any(Audience.class))).thenReturn(Component.text("汉".repeat(21846)));
+        UiSession<?> session = show();
+        clock.advanceTicks(2);
+        assertThat(session.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Closed<>(CloseReason.UNSUPPORTED));
+        assertThat(ticket.get()).isNull();
+        var warning = ArgumentCaptor.forClass(java.util.logging.LogRecord.class);
+        verify(logger).log(warning.capture());
+        assertThat(warning.getValue().getMessage()).contains("alpha").doesNotContain("汉");
+        assertThat(warning.getValue().getThrown()).hasMessageContaining("65538").hasMessageNotContaining("汉");
     }
 
     private UiSession<?> show() {

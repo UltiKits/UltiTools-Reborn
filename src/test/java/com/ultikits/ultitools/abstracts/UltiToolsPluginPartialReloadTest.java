@@ -16,7 +16,6 @@ import java.util.Locale;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
-import java.util.logging.Logger;
 
 import org.bukkit.command.CommandSender;
 import org.junit.jupiter.api.AfterEach;
@@ -30,6 +29,7 @@ import com.ultikits.ultitools.interfaces.impl.logger.PluginLogger;
 import com.ultikits.ultitools.manager.ConfigManager;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.utils.TestHelper;
+import com.ultikits.ultitools.utils.TestLogCapture;
 
 /**
  * #529: a module's reload hook can report a partial reload through {@link ReloadReport}, and the
@@ -42,7 +42,7 @@ import com.ultikits.ultitools.utils.TestHelper;
 class UltiToolsPluginPartialReloadTest {
 
     private final List<LogRecord> capturedLogs = new ArrayList<>();
-    private Handler captureHandler;
+    private final TestLogCapture logCapture = new TestLogCapture();
 
     /** Records one part it could not reload. */
     abstract static class PartialFixturePlugin extends UltiToolsPlugin {
@@ -66,7 +66,7 @@ class UltiToolsPluginPartialReloadTest {
     void setUp() {
         ConfigManager configManager = mock(ConfigManager.class);
         TestHelper.mockUltiToolsInstance(ultiTools -> when(ultiTools.getConfigManager()).thenReturn(configManager));
-        captureHandler = new Handler() {
+        Handler captureHandler = new Handler() {
             @Override
             public void publish(LogRecord record) {
                 capturedLogs.add(record);
@@ -82,12 +82,12 @@ class UltiToolsPluginPartialReloadTest {
                 // records outlive the handler on purpose
             }
         };
-        Logger.getLogger(UltiToolsPlugin.class.getName()).addHandler(captureHandler);
+        logCapture.attach(UltiToolsPlugin.class, captureHandler);
     }
 
     @AfterEach
     void tearDown() {
-        Logger.getLogger(UltiToolsPlugin.class.getName()).removeHandler(captureHandler);
+        logCapture.close();
     }
 
     @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // same idiom as UltiToolsPluginLifecycleHookTest

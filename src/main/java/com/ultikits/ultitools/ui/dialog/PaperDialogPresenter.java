@@ -81,6 +81,7 @@ public final class PaperDialogPresenter implements DialogPresenter {
     }
 
     private void showNative(Player viewer, DialogModel model, DialogTicket ticket, Component title, boolean packed) {
+        DialogTextLimit.check(model, title);
         DialogBase base = base(title, model.escapeCloses(), ticket)
                 .body(body(model).stream().map(line -> packed ? DialogBody.plainMessage(line, 300) : DialogBody.plainMessage(line)).toList())
                 .inputs(model.inputs().stream().map(field -> input(field, packed)).toList())
@@ -108,6 +109,7 @@ public final class PaperDialogPresenter implements DialogPresenter {
 
     void showPanel(Player viewer, PanelLayout.Page page, DialogTicket ticket, @Nullable PanelMotion motion,
                    int rows, Duration fade, int background) {
+        DialogTextLimit.check(page);
         List<DialogBody> body = new ArrayList<>();
         if (page.body() != null) body.add(DialogBody.plainMessage(page.body(), page.width()));
         boolean veil = motion != null && rows > 0 && rows <= 18;
