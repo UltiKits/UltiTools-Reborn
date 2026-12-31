@@ -67,6 +67,43 @@ class LayoutPackTest {
         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
     }
 
+    @Test void itemSheetMapsEveryDrawingToItsGlyphAtAllNineOffsets() throws IOException {
+        var files = new TreeMap<String,byte[]>();
+        var lang = new TreeMap<String,String>();
+        INSTANCE.write(files,lang);
+        var sheet = ImageIO.read(new ByteArrayInputStream(files.get(ROOT+"textures/"+BASE+"item/icons.png")));
+        var ids = new String(asset("item/icons.txt"),UTF_8).split("\\s+");
+        assertEquals(80,ids.length);
+        var pixels = new HashSet<String>();
+        for (int i=0; i<ids.length; i++) {
+            if (ids[i].equals("-")) continue;
+            int[] cell = sheet.getRGB(i%10*16,i/10*16,16,16,null,0,16);
+            assertTrue(pixels.add(Arrays.toString(cell)), ids[i]);
+            int right = 0;
+            for (int j=0; j<cell.length; j++) if ((cell[j]>>>24)!=0) right = Math.max(right,j%16+1);
+            assertTrue(right>0,ids[i]);
+            assertEquals(4*(right+1),INSTANCE.item16(ids[i],0).orElseThrow().advance4(),ids[i]);
+        }
+        assertEquals(77,pixels.size());
+        for (int dy=0; dy<9; dy++) {
+            var font = BASE+"g"+dy;
+            var json = new String(files.get(ROOT+"font/"+font+".json"),UTF_8);
+            var providers = JsonParser.parseString(json).getAsJsonObject().getAsJsonArray("providers");
+            var provider = providers.asList().stream().map(p -> p.getAsJsonObject())
+                    .filter(p -> p.has("file") && p.get("file").getAsString().equals("ultitools:"+BASE+"item/icons.png"))
+                    .findFirst().orElseThrow();
+            assertEquals(16,provider.get("height").getAsInt());
+            assertEquals(7-dy,provider.get("ascent").getAsInt());
+            var rows = provider.getAsJsonArray("chars");
+            for (int i=0; i<ids.length; i++) {
+                if (ids[i].equals("-")) continue;
+                Tile tile = INSTANCE.item16(ids[i],dy).orElseThrow();
+                assertEquals(font,tile.font().value(),ids[i]);
+                assertEquals(lang.get(tile.translationKey()),rows.get(i/10).getAsString().substring(i%10,i%10+1),ids[i]);
+            }
+        }
+    }
+
     @Test void checkAssets() throws Exception {
         var files = new LinkedHashMap<String,byte[]>();
         try (var zip = new ZipInputStream(new ByteArrayInputStream(PanelPack.generate().bytes()))) {
@@ -83,6 +120,7 @@ class LayoutPackTest {
         assertTrue(new String(files.get(ROOT+"UNICODE.txt"),UTF_8).contains("Unicode"));
         var lang = JsonParser.parseString(new String(files.get(ROOT+"lang/en_us.json"),UTF_8)).getAsJsonObject();
         long decoded = 0;
+        long itemBytes = 0;
         int main=0;
         var extra = new TreeSet<String>();
         int icons=0;
@@ -121,7 +159,9 @@ class LayoutPackTest {
                     assertEquals(lang.get(tile.translationKey()).getAsString(),p.getAsJsonArray("chars").get(0).getAsString());
                     assertTrue(file.matches("minecraft:(item|block)/[a-z0-9_]+[.]png"));
                 } else {
-                    decoded += checkBitmap(files, file, p.getAsJsonArray("chars"), height);
+                    long bytes = checkBitmap(files, file, p.getAsJsonArray("chars"), height);
+                    if (file.equals("ultitools:"+BASE+"item/icons.png")) itemBytes += bytes;
+                    else decoded += bytes;
                 }
             }
         }
@@ -129,7 +169,10 @@ class LayoutPackTest {
         assertEquals(36,main);
         assertEquals(Set.of("8_-4","8_-2","8_0","8_2","8_4","10_-3","10_0","10_3"),extra);
         assertEquals(3*1984,icons);
-        assertTrue(decoded <= 74_000_000L, "Pack bitmap providers decode to " + decoded + " bytes");
+        assertTrue(decoded <= 74_000_000L, "Original bitmap providers decode to " + decoded + " bytes");
+        assertEquals(9L * 160 * 128 * 4, itemBytes);
+        long total = decoded + itemBytes;
+        assertTrue(total <= 74_000_000L, "Pack bitmap providers decode to " + total + " bytes");
         assertThrows(IllegalArgumentException.class, () -> INSTANCE.tile("click/1x128",0));
     }
 

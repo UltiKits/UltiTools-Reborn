@@ -69,6 +69,13 @@ released digests when bumping the content version.
   `panel-sprites.properties` with their measured advances. Each font references at
   most 128 textures. Draw items last when nothing
   overlaps them because resource overrides can change widths.
+- Run [icons.py](icons.py) with Pillow and an optional output path for a 4x
+  preview on light and dark backgrounds. It draws 77 original icons without
+  reading client textures. `item/icons.txt` lists their 16 by 16 cells in
+  `item/icons.png` in row order, with `-` for unused cells. Their nine vertical
+  positions cost 737,280 decoded bytes. The catalog resolves model faces and
+  aliases once, including waxed copper variants. At 16 pixels a player head
+  item uses a generic face. UUID heads remain native client objects.
 - Each 26.3 bitmap provider allocates a code point map with 4,352 page references
   plus two 256-entry arrays. Budget about 19 KiB per provider with four-byte
   references, before pixel storage. The 1,984 item textures cost 1,984 providers
@@ -94,8 +101,9 @@ released digests when bumping the content version.
   keeping it above any underlying foreground. Short strokes share six providers
   for the 24 masks in `paint.png`. For a fill displaced by whole rows,
   the mask index remains `25 * floorMod(dy, 9) + 5 * log2(height) + log2(width)`.
-  For row distances −1 and 1 through 17, `under.png` stores the 180 masks up to
-  8 pixels high in 16 by 16 cells. The 16-pixel-high strips extend through row 60.
+  For row distances −1 and 1 through 17, run [under.py](under.py) to generate 180 masks
+  up to 8 pixels high. Widths through 8 use 8 by 16 cells in `under.png`.
+  Width 16 uses 16 by 16 cells in `under16.png` to preserve the same advances. The 16-pixel-high strips extend through row 60.
   Widths 1, 2 and 4 share `narrow.png` (4 by 24 cells), widths 8 and 16 share
   `wide.png` (16 by 24 cells). The scrolling plate reuses those strips below the header.
 - Run `skin.py` after generating the bitmap sheets. It stores layer identifiers
@@ -104,8 +112,8 @@ released digests when bumping the content version.
   Custom plate corners use the rim font, with an 8-pixel fallback scanline
   and a ninth transparent tag pixel. Opposite fractional moves encode the
   corner side, clipping, radius, depth and vertical direction without drift.
-- The base v2 ZIP with these masks has SHA-1
-  `bc3b3047b6bd4e665b6e66d605d3b9a1501ffd0a` and occupies 2,082,235 bytes.
-  Its 7,994 providers include 7,872 bitmap providers. Counting PNG dimensions
-  once per provider gives 73,932,628 decoded RGBA bytes for bundled bitmaps
-  and 80,027,476 bytes including vanilla textures from the 26.3 client.
+- The v3 ZIP with these masks and icons has SHA-1
+  `b5e680c809b622750a01c8aa710ed96a7cd4919f` and occupies 2,097,868 bytes.
+  Its 8,021 providers include 7,899 bitmap providers. Counting PNG dimensions
+  once per provider gives 73,342,804 decoded RGBA bytes for bundled bitmaps
+  and 79,437,652 bytes including vanilla textures from the 26.3 client.

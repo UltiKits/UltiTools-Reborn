@@ -424,7 +424,7 @@ class PanelDeliveryTest {
         join(next);
         load(next);
         verify(next).addResourcePack(eq(PanelPack.ID),
-                eq("https://github.com/UltiKits/UltiTools-Reborn/releases/download/v7.15.0/ultitools-dialog-panel-2.zip"),
+                eq("https://github.com/UltiKits/UltiTools-Reborn/releases/download/v7.16.0/ultitools-dialog-panel-3.zip"),
                 eq(HexFormat.of().parseHex(PanelPack.generate().sha1())), isNull(), eq(false));
         verify(next, never()).removeResourcePacks();
         verify(next, never()).removeResourcePack(any());
@@ -684,6 +684,10 @@ class PanelDeliveryTest {
         for (String owner : List.of("First","Second")) {
             delivery.reload(config);
             var backend = ClockedDialogs.create(messages,delivery,mock(Logger.class),owner,System::nanoTime);
+            var large = Layout.builder(Text.plain("Items")).root(Node.icon(chest,16)).build();
+            int before = warnings.size();
+            assertThat(backend.prepare(session,large,UiPage.Labels.DEFAULT).page()).isNotNull();
+            assertThat(warnings).hasSize(before);
             var layout = Layout.builder(Text.plain("Items")).root(Node.row(2,Node.icon(chest,16),Node.icon(chest,8))).build();
             assertThat(backend.prepare(session,layout,UiPage.Labels.DEFAULT).page()).isNotNull();
             PanelDelivery.renderFor(delivery,owner,() -> PanelLayout.sprite("clock"));
