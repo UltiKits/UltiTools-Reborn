@@ -43,7 +43,7 @@ class FormResponseTest {
         assertThat(checked).isTrue();
         assertThat(amount).isEqualTo(2);
         assertThat(selected).isEqualTo(2);
-        assertThat(response.toString()).contains("Ada");
+        assertThat(response.toString()).isEqualTo("FormResponse[fields=[name, flag, count, choice]]");
     }
 
     @Test

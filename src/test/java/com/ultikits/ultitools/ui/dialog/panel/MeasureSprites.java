@@ -4,7 +4,7 @@ import java.nio.file.*;
 import java.util.*;
 import java.util.zip.ZipFile;
 
-/** Run on the same 26.3 client JAR as MeasureFont. Store names only, never client textures. */
+/** Run on the same 26.3 client JAR as fonts.py. Store names only, never client textures. */
 final class MeasureSprites {
     public static void main(String[] args) throws Exception {
         try (var jar = new ZipFile(args[0])) {

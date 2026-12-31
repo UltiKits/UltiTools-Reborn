@@ -48,6 +48,27 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     private final Map<Player, State> connections = new IdentityHashMap<>();
     private final Set<UUID> failedDownloads = new HashSet<>();
     private final Set<String> warnings = new HashSet<>();
+    private final Set<String> layoutWarnings = new HashSet<>();
+    private final Set<String> iconWarnings = new HashSet<>();
+
+    private record Render(PanelDelivery delivery, String owner) {}
+    private static final ScopedValue<Render> RENDER = ScopedValue.newInstance();
+
+    /** Bind diagnostics only for the synchronous render, including nested component and window icons. */
+    @ApiStatus.Internal
+    public static <T> T renderFor(DialogPresenter presenter, String owner, Supplier<T> render) {
+        if (!(presenter instanceof PanelDelivery delivery)) return render.get();
+        return ScopedValue.where(RENDER,new Render(delivery,owner)).call(render::get);
+    }
+
+    static void substituted(String item, String texture) {
+        if (!RENDER.isBound()) return;
+        var current = RENDER.get();
+        var panels = current.delivery();
+        if (panels.iconWarnings.add(item))
+            panels.warn.accept("Using substitute sprite " + texture + " for " + item + " in " + current.owner() + ".");
+    }
+
     final ImageDelivery images = new ImageDelivery();
     private final Path marker;
     private final String version;
@@ -358,7 +379,11 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
             var reason = scope == null ? panel.tryShow(viewer,model,ticket)
                     : panel.tryShow(viewer,model,ticket,scope.get());
             if (reason != null) {
-                if (!form) once("Unsupported panel layout. Showing the original plain dialog.");
+                if (!form && layoutWarnings.size() < 64) {
+                    var owner = RENDER.isBound() ? RENDER.get().owner() : "unknown owner";
+                    String message = "Unsupported panel layout for " + owner + " (" + reason + "). Showing the original plain dialog.";
+                    if (layoutWarnings.add(message)) warn.accept(message);
+                }
                 return false;
             }
             drawFailures = 0;

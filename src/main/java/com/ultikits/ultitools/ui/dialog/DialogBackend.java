@@ -118,6 +118,10 @@ public final class DialogBackend implements UiBackend {
     }
 
     private DialogModel compileForm(String owner, Layout<FormResponse> layout, BuildScope scope, DialogModel plain) {
+        return PanelDelivery.renderFor(presenter,owner,() -> renderForm(owner,layout,scope,plain));
+    }
+
+    private DialogModel renderForm(String owner, Layout<FormResponse> layout, BuildScope scope, DialogModel plain) {
         var root = (FormPage<FormResponse>) layout.root();
         var drawing = Drawing.layout(layout, scope.locale(), scope.measure(), scope.resolve());
         root.checkDrawing(drawing);
@@ -271,7 +275,10 @@ public final class DialogBackend implements UiBackend {
         if (!session.isOpen()) { ticket.invalidate(); return; }
         ticket.inheritExit(tickets.get(session));
         try {
-            sendDialog.run();
+            PanelDelivery.renderFor(presenter, ticket.ownerName(), () -> {
+                sendDialog.run();
+                return null;
+            });
         } catch (Throwable failure) {
             ticket.invalidate();
             throw failure;
@@ -420,7 +427,7 @@ public final class DialogBackend implements UiBackend {
         var frame = new Prepared<>(layout, scope, drawing, hits, model, null);
         if (presenter instanceof DialogPresenter.Capture && root == null) return frame;
         try {
-            return compilePage(session, viewer, frame, root, labels, retry, owner);
+            return PanelDelivery.renderFor(presenter,owner,() -> compilePage(session, viewer, frame, root, labels, retry, owner));
         } catch (RuntimeException | LinkageError failure) {
             if (failure instanceof LayoutRenderer.Failure known) {
                 // Rebuild the drawing and its hit map together, before sending anything.

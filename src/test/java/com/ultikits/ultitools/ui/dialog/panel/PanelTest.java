@@ -159,10 +159,10 @@ class PanelTest {
         loadPack();
         var submit = notice(text("Form"), new ButtonRole.Submit());
         var unknown = notice(text("Title"), new ButtonRole.Ack());
-        var star = text("★");
-        var button = new DialogModel.Button(star, null, new ButtonRole.Ack());
+        var combining = text("a\u0301");
+        var button = new DialogModel.Button(combining, null, new ButtonRole.Ack());
         for (var model : List.of(submit,
-                new DialogModel(unknown.title(),List.of(star),List.of(),unknown.buttons(),null,unknown.kind(),false),
+                new DialogModel(unknown.title(),List.of(combining),List.of(),unknown.buttons(),null,unknown.kind(),false),
                 new DialogModel(unknown.title(),List.of(),List.of(),List.of(button),null,unknown.kind(),false))) {
             var result = layout.layout(model);
             assertNull(result.reason());
@@ -250,6 +250,50 @@ class PanelTest {
             assertNotNull(layout.layout(large).reason());
     }
 
+    @Test void fiveLineDangerWithSymbols() throws Exception {
+        loadPack();
+        var no = new DialogModel.Button(text("No"),null,new ButtonRole.No());
+        for (String title : List.of("确认强制恢复", "⚠ 确认强制恢复")) {
+            var yes = new DialogModel.Button(text("Go"),null,new ButtonRole.Yes(),Tone.DANGER,null,null);
+            var model = new DialogModel(text(title),Collections.nCopies(5,text("Warning")),List.of(),List.of(yes,no),null,
+                    DialogModel.Kind.CONFIRMATION,false);
+            var result = layout.layout(model);
+            assertNotNull(result.page(),result.reason());
+            assertEquals(title,visible(result.page().title()));
+            assertEquals(5,visible(result.page().body()).lines().count());
+            assertEquals(2,result.page().actions().size());
+        }
+    }
+
+    @Test void symbolWidthsAndButtonDetail() throws Exception {
+        loadPack();
+        String marks = "⚠✔✖⭐❤→▶";
+        assertArrayEquals(new int[]{10,7,8,8,8,8,7},marks.chars().map(layout.widths()).toArray());
+        assertEquals(125,PanelText.read(text(marks).decorate(TextDecoration.BOLD),layout.widths()).halves());
+        var button = new DialogModel.Button(text("✔ Yes"),null,new ButtonRole.Ack(),Tone.DEFAULT,null,text("→ ▶"));
+        var result = layout.layout(new DialogModel(text("Title"),List.of(text(marks)),List.of(),List.of(button),null,
+                DialogModel.Kind.NOTICE,false));
+        assertEquals(marks,visible(result.page().body()));
+        assertEquals("✔ Yes  → ▶",visible(result.page().actions().getFirst().label()));
+    }
+
+    @Test void failuresUseCategoriesWithoutEchoingExceptionMessages() {
+        var plain = notice(text("Private"),new ButtonRole.Ack());
+        var oversized = new DialogModel(plain.title(),Collections.nCopies(129,text("Private")),List.of(),
+                plain.buttons(),null,plain.kind(),false);
+        assertEquals("body exceeds layout limits",layout.layout(oversized).reason());
+        assertEquals("unsupported title text",layout.layout(notice(text("Private§"),new ButtonRole.Ack())).reason());
+        var broken = new PanelLayout(theme,cp -> { throw new IllegalArgumentException("Private"); });
+        assertEquals("title does not fit",broken.layout(plain).reason());
+    }
+
+    @Test void unknownStandaloneCharacterStaysLocal() throws Exception {
+        loadPack();
+        var result = layout.layout(notice(text("Before\ufe45After⚠️😀"),new ButtonRole.Ack()));
+        assertNotNull(result.page(),result.reason());
+        assertEquals("Before□After⚠😀",visible(result.page().title()));
+    }
+
     @Test void dangerUsesDistinctStatusFaceAndStripe() throws Exception {
         loadPack();
         assertEquals(15, theme.colors().size());
@@ -267,7 +311,7 @@ class PanelTest {
     @Test void plainFallbackBeforeAnySend() {
         var presenter = new PanelPresenter(theme);
         for (var title : List.<Component>of(Component.translatable("key"), Component.keybind("key.jump"),
-                text("\ue002"), text("§a"), text("😀"), text("X").append(Component.translatable("nested")))) {
+                text("\ue002"), text("§a"), text("a\u0301"), text("X").append(Component.translatable("nested")))) {
             var model = notice(title, new ButtonRole.Ack());
             assertNull(layout.layout(model).page());
             assertNotNull(presenter.tryShow(null, model, null));
@@ -317,7 +361,11 @@ class PanelTest {
     @Test void spriteAtlasAndMissingSprite() {
         assertTrue(PanelLayout.sprite("diamond").toString().contains("minecraft:items"));
         assertTrue(PanelLayout.sprite("stone").toString().contains("minecraft:blocks"));
-        assertNull(PanelLayout.sprite("chest"));
+        assertEquals(PanelLayout.sprite("chest_minecart"),PanelLayout.sprite("chest"));
+        assertEquals(PanelLayout.sprite("barrier"),PanelLayout.sprite("future_material"));
+        assertNull(PanelLayout.sprite("air"));
+        for (String texture : List.of("compass_00", "clock_00", "crossbow_standby", "tnt_side", "barrel_side", "grass_block_side"))
+            assertEquals(PanelLayout.sprite(texture), PanelLayout.sprite(texture.substring(0,texture.lastIndexOf('_'))));
     }
 
     @Test void fractionalBoldAndOptionalDecorations() throws Exception {
@@ -335,7 +383,7 @@ class PanelTest {
         measure(page.body(), page.width(), true);
         var action = page.actions().getFirst();
         assertEquals(hint.shadowColor(ShadowColor.none()), action.tooltip());
-        assertEquals("中〒中中  é", visible(action.label()));
+        assertEquals(" 中〒中中  é", visible(action.label()));
         assertTrue(action.label().children().contains(text("  ")));
         measure(action.label(), action.width(), false);
     }
@@ -366,7 +414,7 @@ class PanelTest {
 
     @Test void noticeWithAndWithoutMeasuredBodySendsOnce() {
         var model = notice(text("Notice"),new ButtonRole.Ack());
-        for (var body : List.of(text("Known"),text("★")))
+        for (var body : List.of(text("Known"),text("a\u0301")))
             verifySend(new DialogModel(model.title(),List.of(body),List.of(),model.buttons(),null,model.kind(),true),
                     mock(DialogInstancesProvider.class));
     }

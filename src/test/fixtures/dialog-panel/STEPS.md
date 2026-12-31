@@ -50,7 +50,7 @@ Continue on the loaded client. Run the following sequence first in en_us, then i
 
 ## ultitools.ui.dialog-panel.neg-width
 
-With the same pack and English client, open `harborx label-en Alex`. Hover the first button. The label ends in an ellipsis and the tooltip includes “Move every passenger on this booking to the first ferry from Old Bridge Pier tomorrow morning”, “Free” and “Keep current seats”. Click it for `change`. Open `harborx unknown-en Alex` and check the ★ body, decorated title and native buttons. Click Show ticket for `pass`. Open `harborx long-en Alex` and check that the long title is presented without decorations. Click Decide later for `later`. Check one result per open.
+With the same pack and English client, open `harborx label-en Alex`. Hover the first button. The label ends in an ellipsis and the tooltip includes “Move every passenger on this booking to the first ferry from Old Bridge Pier tomorrow morning”, “Free” and “Keep current seats”. Click it for `change`. Open `harborx unknown-en Alex` and check the ★ body, decorated title and themed Show ticket button. Click Show ticket for `pass`. Open `harborx long-en Alex` and check that the long title is presented without decorations. Click Decide later for `later`. Check one result per open.
 
 ## ultitools.ui.panel-pages
 

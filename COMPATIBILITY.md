@@ -1215,6 +1215,19 @@ Narrow step lists keep `STEP` and `LABEL` edits. Customized narrow bar charts st
 `LABEL` and `VALUE` vertically. Neither text list draws tracks or bars.
 Existing pages and operator settings need no changes.
 
+As of 7.15.2, panel icons that used to appear blank now use a vanilla texture from the
+item model or a related item. For example, a clock uses its first frame and a chest uses
+a chest minecart. A 16 px slot without a large glyph keeps its centered 8 px icon and
+the same click target. Air stays empty. Panels measure symbols such as ⚠, ✔ and ★
+in titles, buttons, details and body text. A missing standalone glyph appears as □.
+Dynamic text and scripts that need special shaping can still use native controls.
+
+Operators can keep the existing packs and configuration. Each substitute item produces
+one warning per server run. When a non-form layout exceeds a panel limit, the warning
+names the module or plugin and the limit once per pair, up to 64 pairs per run.
+Module authors and external plugin developers need no UI changes. The framework's
+`FormResponse.toString()` lists field names only. Use `get(input)` to read a typed answer.
+
 As of 7.15.1, the game server offers the two built-in dialog ZIPs over HTTP on the game port by default.
 This also applies when an older configuration omits `dialog-panel.self-host`. Module authors and external
 plugin developers need no code changes. Author-supplied image packs keep their own hosting.

@@ -83,6 +83,8 @@ public record DialogModel(Component title, List<Component> body, List<Input> inp
      */
     @ApiStatus.Internal
     public record Text(String key, Component label, String initial, int maxLength, int maxLines, int panelWidth) implements Input {
+        @Override public String toString() { return "Text[" + key + ']'; }
+
         public Text(String key, Component label, String initial, int maxLength, int maxLines) {
             this(key,label,initial,maxLength,maxLines,278);
         }
@@ -95,7 +97,9 @@ public record DialogModel(Component title, List<Component> body, List<Input> inp
      * @param initial initial checked state
      */
     @ApiStatus.Internal
-    public record Toggle(String key, Component label, boolean initial) implements Input {}
+    public record Toggle(String key, Component label, boolean initial) implements Input {
+        @Override public String toString() { return "Toggle[" + key + ']'; }
+    }
 
     /**
      * Single-option control.
@@ -105,6 +109,8 @@ public record DialogModel(Component title, List<Component> body, List<Input> inp
      */
     @ApiStatus.Internal
     public record Single(String key, Component label, List<Option> options) implements Input {
+        @Override public String toString() { return "Single[" + key + ']'; }
+
         /** Copies options before publication. */
         public Single { options = List.copyOf(options); }
     }
@@ -117,6 +123,8 @@ public record DialogModel(Component title, List<Component> body, List<Input> inp
      */
     @ApiStatus.Internal
     public record Option(String id, Component display, boolean initial, @Nullable Component detail) {
+        @Override public String toString() { return "Option[" + id + ']'; }
+
         public Option(String id, Component display, boolean initial) {
             this(id, display, initial, null);
         }
@@ -136,6 +144,8 @@ public record DialogModel(Component title, List<Component> body, List<Input> inp
     @ApiStatus.Internal
     public record Range(String key, Component label, float start, float end, float step, float initial,
                         int panelWidth, String labelFormat) implements Input {
+        @Override public String toString() { return "Range[" + key + ']'; }
+
         static final String DEFAULT_FORMAT = "%2$s%1$s";
 
         public Range(String key, Component label, float start, float end, float step, float initial, int panelWidth) {
