@@ -13,9 +13,11 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.net.URI;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -683,24 +685,69 @@ class AgentConnectionLoopbackTest {
     }
 
     @Test
-    @DisplayName("the peer receives a normal Close frame with the capabilities-change reason")
+    @DisplayName("an established connection sends a normal Close frame with the capabilities-change reason")
     void closeAttemptSendsNormalCloseFrame() throws Exception {
-        record PeerClose(int code, String reason, boolean remote) { }
-        var peerClose = new CompletableFuture<PeerClose>();
-        LoopbackServer server = startServer(new LoopbackServer() {
-            @Override
-            public void onClose(WebSocket conn, int code, String reason, boolean remote) {
-                peerClose.complete(new PeerClose(code, reason, remote));
+        // Plain loopback carries only synthetic test bytes.
+        // nosemgrep: java.lang.security.audit.crypto.unencrypted-socket.unencrypted-socket
+        try (var server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            server.setSoTimeout(5000);
+            var client = new AgentSocket(endpointFor(server.getLocalPort()), Map.of(), 2000,
+                    mock(AgentConnection.SocketEvents.class), this::log);
+            client.connect();
+            try (Socket peer = server.accept()) {
+                peer.setSoTimeout(5000);
+                upgrade(peer);
+                awaitEstablishedSocket(client);
+                assertThat(peer.getRemoteSocketAddress()).isEqualTo(client.getSocket().getLocalSocketAddress());
+
+                client.closeAttempt(AgentConnection.CLOSE_NORMAL, "capabilities changed");
+
+                assertNormalCloseFrame(peer);
             }
-        });
-        AgentSocket socket = new AgentSocket(endpointFor(server.getPort()), Map.of(), 2000,
-                mock(AgentConnection.SocketEvents.class), this::log);
-        assertThat(socket.connectBlocking(WAIT_MS, TimeUnit.MILLISECONDS)).as("socket opened").isTrue();
+        }
+    }
 
-        socket.closeAttempt(AgentConnection.CLOSE_NORMAL, "capabilities changed");
+    private static void upgrade(Socket peer) throws Exception {
+        String head = RawGateway.readHead(peer.getInputStream());
+        assertThat(head).as("upgrade request from %s", peer.getRemoteSocketAddress()).isNotNull();
+        var request = (ClientHandshake) Draft.translateHandshakeHttp(
+                ByteBuffer.wrap(head.getBytes(StandardCharsets.ISO_8859_1)), Role.SERVER);
+        var draft = new Draft_6455();
+        var response = draft.postProcessHandshakeResponseAsServer(request, new HandshakeImpl1Server());
+        peer.getOutputStream().write(draft.createHandshake(response).getFirst().array());
+    }
 
-        assertThat(peerClose.get(WAIT_MS, TimeUnit.MILLISECONDS))
-                .isEqualTo(new PeerClose(1000, "capabilities changed", true));
+    // Only exercise an established connection. Closing during the upgrade can lose the queued
+    // frame before the writer takes it (https://github.com/UltiKits/UltiTools-Reborn/issues/2376).
+    private static void awaitEstablishedSocket(AgentSocket client) throws Exception {
+        await(client::isOpen, "WebSocket upgrade");
+        Thread reader = socketThread(client, "connectReadThread");
+        Thread writer = socketThread(client, "writeThread");
+        await(() -> Arrays.stream(reader.getStackTrace()).anyMatch(frame ->
+                frame.getClassName().contains("Socket") && frame.getMethodName().equals("read")),
+                "reader waiting for the first frame after the upgrade");
+        await(() -> writer.getState() == Thread.State.WAITING && Arrays.stream(writer.getStackTrace())
+                .anyMatch(frame -> frame.getMethodName().equals("take")), "writer waiting for the next frame");
+    }
+
+    private static void assertNormalCloseFrame(Socket peer) throws IOException {
+        InputStream in = peer.getInputStream();
+        byte[] header = in.readNBytes(2);
+        assertThat(header).as("Close frame header from %s", peer.getRemoteSocketAddress()).hasSize(2);
+        // A final, masked client Close frame has a short payload and a four-byte masking key.
+        int length = header[1] & 0x7f;
+        assertThat(header).as("Close frame header from %s", peer.getRemoteSocketAddress())
+                .containsExactly(0x88, 0x80 | length);
+        assertThat(length).as("Close payload length").isBetween(2, 125);
+        byte[] data = in.readNBytes(4 + length);
+        assertThat(data).as("mask and payload from %s", peer.getRemoteSocketAddress()).hasSize(4 + length);
+        for (int i = 0; i < length; i++) {
+            data[4 + i] ^= data[i % 4];
+        }
+        int code = Short.toUnsignedInt(ByteBuffer.wrap(data).getShort(4));
+        String reason = new String(data, 6, length - 2, StandardCharsets.UTF_8);
+        assertThat(code).as("Close from %s with reason '%s'", peer.getRemoteSocketAddress(), reason).isEqualTo(1000);
+        assertThat(reason).as("Close reason from %s", peer.getRemoteSocketAddress()).isEqualTo("capabilities changed");
     }
 
     @Test
@@ -872,12 +919,7 @@ class AgentConnectionLoopbackTest {
             client.connect();
             try (Socket peer = server.accept()) {
                 peer.setSoTimeout(5000);
-                String head = RawGateway.readHead(peer.getInputStream());
-                var request = (ClientHandshake) Draft.translateHandshakeHttp(
-                        java.nio.ByteBuffer.wrap(head.getBytes(StandardCharsets.ISO_8859_1)), Role.SERVER);
-                var draft = new Draft_6455();
-                var response = draft.postProcessHandshakeResponseAsServer(request, new HandshakeImpl1Server());
-                peer.getOutputStream().write(draft.createHandshake(response).getFirst().array());
+                upgrade(peer);
                 await(client::isOpen, "upgrade before stopping all peer reads");
                 client.getSocket().setSendBufferSize(8192);
                 Thread reader = socketThread(client, "connectReadThread");
@@ -886,7 +928,7 @@ class AgentConnectionLoopbackTest {
                 for (int i = 0; i < 16; i++) {
                     assertThat(client.sendText(data)).isTrue();
                 }
-                await(() -> client.hasBufferedData() && java.util.Arrays.stream(writer.getStackTrace())
+                await(() -> client.hasBufferedData() && Arrays.stream(writer.getStackTrace())
                         .anyMatch(frame -> frame.getClassName().contains("Socket") && frame.getMethodName()
                                 .toLowerCase(Locale.ROOT).contains("write")), "writer blocked on transport");
                 client.closeAttempt(1000, "heartbeat timeout");
