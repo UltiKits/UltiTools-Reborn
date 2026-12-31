@@ -311,14 +311,15 @@ class BuildVerificationConfigurationTest {
         assertThat(calls(workflowRuns("maven-ci.yml", "testkit")))
                 .containsExactly("-B install -DskipTests", "-B -f testkit/pom.xml verify");
         assertThat(calls(workflowRuns("maven-ci.yml", "test")))
-                .containsExactly("-B test -Dgroups=isolated -DexcludedGroups=",
+                .containsExactly("-B compile jacoco:report",
                         "-B jacoco:check@check");
         for (String shard : List.of("unit-1", "unit-2", "unit-3")) {
             String script = workflowRuns("maven-ci.yml", shard);
             assertThat(calls(script)).containsExactly(
                     "-B clean test-compile dependency:build-classpath -Dmdep.outputFile=target/test.cp \\",
                     "-B verify -Dtest=\"$classes\"", "-B test -Dtest=\"$classes\"",
-                    "-B clean verify", "-B test -Dgroups=isolated -DexcludedGroups=", "-B jacoco:check@check");
+                    "-B clean verify", "-B test -Dgroups=isolated -DexcludedGroups=",
+                    "-B test -Dgroups=isolated -DexcludedGroups=", "-B jacoco:check@check");
             assertThat(script).contains("classes=$(python3 -I .github/scripts/ci_shards.py unit)",
                     "if [[ \"$PART\" == 1 ]]; then\n  mvn -B verify -Dtest=\"$classes\"");
         }
@@ -484,9 +485,9 @@ class BuildVerificationConfigurationTest {
         assertThat(concurrency).containsEntry("group",
                 "${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}")
                 .containsEntry("cancel-in-progress", "${{ github.event_name == 'pull_request' }}");
+        assertThat(workflowRuns("maven-ci.yml", "unit-2").split("\\n")).contains(".github/scripts/check-cjk-scope.sh");
         String runs = workflowRuns("maven-ci.yml", "test");
         assertThat(runs.split("\\n")).contains("python3 -I .github/scripts/ci_shards.py verify unit",
-                ".github/scripts/check-cjk-scope.sh",
                 "bash .github/scripts/check-cjk-scope.sh --self-test",
                 "bash .github/scripts/test-buildtool-lifecycle.sh --self-test");
         assertThat(runs).doesNotContain("--matrix", "check-comment-only-diff.sh --self-test",

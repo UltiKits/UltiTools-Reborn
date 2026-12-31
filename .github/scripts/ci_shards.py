@@ -153,7 +153,7 @@ def reconcile(expected, actual):
     print(f"Suites: {len(found)}, tests: {sum(row[1] for row in actual)}, skipped: {sum(row[2] for row in actual)}")
 
 
-def verify(group, base=SHARDS, isolated=None):
+def verify(group, base=SHARDS):
     expected = None
     actual = []
     for part in range(1, SIZES[group] + 1):
@@ -170,8 +170,11 @@ def verify(group, base=SHARDS, isolated=None):
             raise ValueError(f"Empty reports or inconsistent inventory: {folder}")
         expected = inventory
         actual.extend(rows)
-    if isolated:
-        actual.extend(unit_rows(isolated))
+    if group == "unit":
+        isolated = unit_rows(base / "unit-2/surefire-reports")
+        if not isolated:
+            raise ValueError("Empty isolated reports")
+        actual.extend(isolated)
     reconcile(expected, actual)
 
 
@@ -217,7 +220,7 @@ def main(args):
     elif args == ["verify", "paper"]:
         verify_paper(json.loads(os.environ["NEEDS"]))
     elif args == ["verify", "unit"]:
-        verify("unit", isolated=TARGET / "surefire-reports")
+        verify("unit")
     elif args == ["verify", "tooling"]:
         verify("tooling")
     else:

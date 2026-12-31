@@ -310,13 +310,13 @@ class MainOnlyWorkflowTests(unittest.TestCase):
         test_job = workflow["jobs"]["test"]
         steps = test_job["steps"]
         build = step_named(test_job, "Download unit evidence")
-        isolated = step_named(test_job, "🧪 Run isolated-tagged tests")
+        combined = step_named(test_job, "Combine coverage sessions")
         coverage = step_named(test_job, "Check combined line coverage")
         self.assertEqual(coverage["if"], "steps.changes.outputs.build == 'true'")
-        self.assertLess(steps.index(build), steps.index(isolated))
+        self.assertLess(steps.index(build), steps.index(combined))
         upload = step_named(test_job, "📤 Upload Coverage Report")
-        self.assertLess(steps.index(isolated), steps.index(upload))
-        for name in ("📤 Upload Coverage Report", "CJK Comment/Javadoc Scope Gate",
+        self.assertLess(steps.index(combined), steps.index(upload))
+        for name in ("📤 Upload Coverage Report", "Reconcile unit reports",
                      "Verification instrument self-tests"):
             with self.subTest(step=name):
                 self.assertLess(steps.index(step_named(test_job, name)), steps.index(coverage))
@@ -348,16 +348,26 @@ class MainOnlyWorkflowTests(unittest.TestCase):
         self.assertEqual(job["if"], "${{ always() && !cancelled() && (github.event_name != 'push' || github.ref != 'refs/heads/main' || "
                                     "needs.queue.result != 'success' || needs.queue.outputs.skip != 'true') }}")
         self.assertEqual(job["needs"], ["queue", "unit-1", "unit-2", "unit-3"])
-        for name in ("☕ Set up JDK 25", "Download unit evidence", "Reconcile unit reports", "🧪 Run isolated-tagged tests",
+        for name in ("☕ Set up JDK 25", "Download unit evidence", "Reconcile unit reports", "Combine coverage sessions",
                      "📤 Upload Coverage Report"):
             self.assertEqual(step_named(job, name)["if"], "steps.changes.outputs.build == 'true'")
-        isolated = step_named(job, "🧪 Run isolated-tagged tests")["run"]
-        self.assertIn("-Dgroups=isolated -DexcludedGroups=", isolated)
-        worker = workflow["jobs"]["unit-1"]
-        self.assertEqual(step_named(worker, "Preserve regular reports")["run"],
-                         "mv target/surefire-reports target/regular-surefire-reports")
-        self.assertIn("for shard in unit-1 unit-2 unit-3; do", isolated)
-        self.assertIn('cat "target/shards/$shard/jacoco.exec" >> target/jacoco.exec', isolated)
+        worker = workflow["jobs"]["unit-2"]
+        self.assertIn("unit-2", job["needs"])
+        self.assertEqual(step_named(worker, "CJK Comment/Javadoc Scope Gate")["if"], "env.PART == '2'")
+        isolated = step_named(worker, "🧪 Run isolated-tagged tests")
+        self.assertEqual(isolated["if"], "steps.changes.outputs.build == 'true' && env.PART == '2'")
+        self.assertEqual(isolated["run"], "mvn -B test -Dgroups=isolated -DexcludedGroups=")
+        preserve = step_named(worker, "Preserve regular reports")
+        self.assertEqual(preserve["run"], "mv target/surefire-reports target/regular-surefire-reports")
+        upload = step_named(worker, "Upload unit evidence")
+        self.assertLess(worker["steps"].index(preserve), worker["steps"].index(isolated))
+        self.assertLess(worker["steps"].index(isolated), worker["steps"].index(upload))
+        self.assertIn("target/surefire-reports/", upload["with"]["path"])
+        combined = step_named(job, "Combine coverage sessions")["run"]
+        self.assertIn("for shard in unit-1 unit-2 unit-3; do", combined)
+        self.assertIn('cat "target/shards/$shard/jacoco.exec" >> target/jacoco.exec', combined)
+        self.assertIn("cp -R target/shards/unit-2/surefire-reports target/surefire-reports", combined)
+        self.assertIn("mvn -B compile jacoco:report", combined)
         self.assertIn("target/regular-surefire-reports/", step_named(job, "📤 Upload Test Results")["with"]["path"])
         self.assertEqual(step_named(job, "Plain-documentation fast path")["if"], "steps.changes.outputs.build != 'true'")
         self.assertNotIn("build-snapshot", workflow["jobs"])

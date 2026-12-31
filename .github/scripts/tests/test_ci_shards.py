@@ -27,7 +27,7 @@ class Shards(unittest.TestCase):
     def test_missing_duplicate_and_absent_reports(self):
         with tempfile.TemporaryDirectory() as temp:
             base = Path(temp)
-            names = ["AlphaTest", "BetaTest", "GammaTest", "FourthTest"]
+            names = ["AlphaTest", "BetaTest", "GammaTest", "FourthTest", "IsolatedTest"]
             for i, name in enumerate(names[:3], 1):
                 folder = base / f"unit-{i}"
                 folder.mkdir()
@@ -38,8 +38,21 @@ class Shards(unittest.TestCase):
                     f'<testsuite name="{name}" tests="1" errors="0" failures="0" skipped="0" time="1"/>')
             (base / "unit-1/regular-surefire-reports/TEST-FourthTest.xml").write_text(
                 '<testsuite name="FourthTest" tests="2" errors="0" failures="0" skipped="1" time="1"/>')
+            isolated = base / "unit-2/surefire-reports"
+            isolated.mkdir()
+            report = isolated / "TEST-IsolatedTest.xml"
+            report.write_text('<testsuite name="IsolatedTest" tests="1" errors="0" failures="0" skipped="0" time="1"/>')
             verify = self.script["verify"]
             verify("unit", base)
+            extra = base / "unit-1/regular-surefire-reports/TEST-IsolatedTest.xml"
+            extra.write_bytes(report.read_bytes())
+            with self.assertRaisesRegex(ValueError, "IsolatedTest"):
+                verify("unit", base)
+            extra.unlink()
+            report.rename(isolated / "moved.xml")
+            with self.assertRaisesRegex(ValueError, "isolated"):
+                verify("unit", base)
+            (isolated / "moved.xml").rename(report)
             first = base / "unit-1/regular-surefire-reports/TEST-AlphaTest.xml"
             duplicate = base / "unit-2/regular-surefire-reports/TEST-AlphaTest.xml"
             duplicate.write_bytes(first.read_bytes())

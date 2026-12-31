@@ -3,8 +3,10 @@
 JUnit discovers top-level suites in the compiled test tree using Surefire's default
 file patterns. The three workers independently generate the same inventory. The
 first also runs Maven verification, including packaging, japicmp and root integration
-tests. The aggregate runs the isolated tag in a fresh JVM, checks the Surefire XML
-against the inventory and applies the existing coverage check to all JaCoCo sessions.
+tests. The second runs the isolated tag in a fresh JVM and checks CJK scope.
+The aggregate compiles only production classes, checks regular and isolated
+Surefire XML against the inventory and applies the existing coverage check to
+all JaCoCo sessions.
 
 To update the 100 slowest classes, unpack a complete `test-results` artifact and run
 `python3 -I .github/scripts/ci_shards.py refresh path/to/unpacked/test-results`
