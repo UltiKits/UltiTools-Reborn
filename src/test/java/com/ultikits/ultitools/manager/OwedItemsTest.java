@@ -897,7 +897,6 @@ class OwedItemsTest {
                 HandOver handOver, Outcome expected, String state, int received) throws Exception {
             OwedItemManager manager = start();
             SavedPlayer alice = spy(new SavedPlayer(server));
-            server.addPlayer(alice);
             if (handOver == HandOver.PARTIAL) { fillAllButTheFirstSlot(alice); }
             if (handOver == HandOver.FAILED) {
                 var inventory = spy(alice.getInventory());
@@ -922,6 +921,8 @@ class OwedItemsTest {
                 assertThat(storage.isShutdown()).isTrue();
                 return result;
             });
+            // Joining starts a storage task that reads the player spy. Finish stubbing before it can run.
+            server.addPlayer(alice);
             FrameworkScheduling.install(delayed);
             try {
                 var given = manager.serviceFor(true, "Shop").give(ALICE, diamonds(64, 5), "prize").toCompletableFuture();
