@@ -318,8 +318,7 @@ class BuildVerificationConfigurationTest {
             assertThat(calls(script)).containsExactly(
                     "-B clean test-compile dependency:build-classpath -Dmdep.outputFile=target/test.cp \\",
                     "-B verify -Dtest=\"$classes\"", "-B test -Dtest=\"$classes\"",
-                    "-B clean verify", "-B test -Dgroups=isolated -DexcludedGroups=",
-                    "-B test -Dgroups=isolated -DexcludedGroups=", "-B jacoco:check@check");
+                    "-B test -Dgroups=isolated -DexcludedGroups=");
             assertThat(script).contains("classes=$(python3 -I .github/scripts/ci_shards.py unit)",
                     "if [[ \"$PART\" == 1 ]]; then\n  mvn -B verify -Dtest=\"$classes\"");
         }
@@ -428,7 +427,7 @@ class BuildVerificationConfigurationTest {
         Map<String, Map<String, Object>> jobs = (Map<String, Map<String, Object>>) workflow.get("jobs");
         assertThat(jobs).containsOnlyKeys("queue", "warm", "test", "release-tooling", "real-mysql",
                 "testkit", "demo-module", "demo-server", "unit-1", "unit-2", "unit-3",
-                "tooling-1", "tooling-2", "paper-1", "paper-2", "unit-0", "paper-0", "tooling-0");
+                "tooling-1", "tooling-2", "paper-1", "paper-2");
         Map<String, List<String>> summaries = Map.of(
                 "test", List.of("queue", "unit-1", "unit-2", "unit-3"),
                 "demo-server", List.of("queue", "paper-1", "paper-2"),

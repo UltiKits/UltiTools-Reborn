@@ -300,7 +300,7 @@ class ReleaseValidationTests(unittest.TestCase):
                                 self.assertIn("hashFiles('pom.xml', '.github/scripts/setup-pinned-maven.sh')",
                                               config["key"])
         self.assertFalse(pending, f"Missing explicit Maven cache steps: {pending}")
-        self.assertEqual(checked, 16)
+        self.assertEqual(checked, 14)
 
     def test_random_order_retries_provider_resolution_without_running_tests(self):
         ns = {"m": "http://maven.apache.org/POM/4.0.0"}
@@ -342,7 +342,7 @@ class ReleaseValidationTests(unittest.TestCase):
                              "the real Paper job invokes Failsafe directly, skipping initialize")
 
     def test_staging_jobs_pin_maven_before_every_maven_run(self):
-        required = {("maven-ci.yml", shard) for shard in ("tooling-1", "tooling-2", "tooling-0")}
+        required = {("maven-ci.yml", shard) for shard in ("tooling-1", "tooling-2")}
         required.add(("publish-packages.yml", "publish-central"))
         exempt = {
             ("published-artifact-smoke.yml", "smoke"),  # Consumer verification, no staging.
@@ -351,7 +351,6 @@ class ReleaseValidationTests(unittest.TestCase):
             ("maven-ci.yml", "real-mysql"),  # Disposable database verification, no Central staging.
             ("maven-ci.yml", "paper-1"), ("maven-ci.yml", "paper-2"),
             ("maven-ci.yml", "unit-1"), ("maven-ci.yml", "unit-2"), ("maven-ci.yml", "unit-3"),
-            ("maven-ci.yml", "unit-0"), ("maven-ci.yml", "paper-0"),
             ("maven-ci.yml", "demo-module"),  # Isolated local install and example verification, no staging.
             ("maven-ci.yml", "testkit"),  # Local install and independent verification, no Central staging.
             ("publish-packages.yml", "publish-github"),  # deploy-file, not Central staging.
@@ -393,7 +392,7 @@ class ReleaseValidationTests(unittest.TestCase):
         # the steps allowed before the pin are listed by name: anything new placed before it fails here.
         allowed = {
             **{("maven-ci.yml", shard): ["📥 Checkout code", "Classify changed paths", "☕ Set up JDK 25"]
-               for shard in ("tooling-1", "tooling-2", "tooling-0")},
+               for shard in ("tooling-1", "tooling-2")},
             ("publish-packages.yml", "publish-central"): [
                 "📥 Checkout code", "☕ Set up JDK 25 with Sonatype credentials", "🔑 Check GPG key expiry",
                 "📥 Download and verify the retained release files", "🔍 Check Maven Central for this coordinate"],
@@ -615,7 +614,7 @@ class ReleaseValidationTests(unittest.TestCase):
         self.assertLess(steps.index(pin), suites[0])
         self.assertEqual(pin["run"], "bash .github/scripts/setup-pinned-maven.sh")
         self.assertEqual(pin["if"], "steps.changes.outputs.tooling == 'true'")
-        self.assertEqual(steps[suites[0]]["if"], pin["if"] + " && env.PART != '0'")
+        self.assertEqual(steps[suites[0]]["if"], pin["if"])
         self.assertNotIn("continue-on-error", steps[suites[0]])
         resolve = step_named(job, "Resolve release probe dependencies")
         self.assertLess(steps.index(pin), steps.index(resolve))

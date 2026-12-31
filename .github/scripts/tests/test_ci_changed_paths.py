@@ -301,8 +301,8 @@ class MainOnlyWorkflowTests(unittest.TestCase):
         self.assertIn('if [[ "$PART" == 1 ]]; then\n  mvn -B verify -Dtest="$classes"', build["run"])
         self.assertEqual(check["run"], "python3 -I .github/scripts/check_testkit_integration_tests.py "
                          "--source src/test/java --reports target/failsafe-reports")
-        self.assertEqual(check["if"], "steps.changes.outputs.build == 'true' && env.PART != '2' && env.PART != '3'")
-        self.assertEqual(steps.index(check), steps.index(build) + 2)
+        self.assertEqual(check["if"], "steps.changes.outputs.build == 'true' && env.PART == '1'")
+        self.assertEqual(steps.index(check), steps.index(build) + 1)
         self.assertLess(steps.index(check), steps.index(step_named(job, "Upload unit evidence")))
 
     def test_coverage_floor_uses_combined_framework_execution_data(self):
@@ -326,7 +326,7 @@ class MainOnlyWorkflowTests(unittest.TestCase):
         ])
 
     def test_build_and_publication_workflows_use_jdk25(self):
-        expected = {"maven-ci.yml": 15, "publish-packages.yml": 2,
+        expected = {"maven-ci.yml": 12, "publish-packages.yml": 2,
                     "random-order-tests.yml": 1, "snapshot-publish.yml": 1}
         for name, count in expected.items():
             with self.subTest(workflow=name):

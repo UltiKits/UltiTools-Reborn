@@ -40,7 +40,7 @@ class DemoServerWorkflowTests(unittest.TestCase):
                 self.assertNotIn('continue-on-error', step)
                 condition = "steps.changes.outputs.build == 'true'"
                 if mode == 'ran' and step == steps[check]:
-                    condition += " && env.PART != '2'"
+                    condition += " && env.PART == '1'"
                 self.assertEqual(step.get('if'), condition)
 
     def test_each_execution_requires_its_own_server_report(self):

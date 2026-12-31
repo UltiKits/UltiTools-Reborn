@@ -112,9 +112,6 @@ def executions():
 
 def paper_keys(part):
     entries = executions()
-    if not part:
-        return ["bukkit-external-plugin", "paper-external-plugin", "also-install-plugin", "also-install-module",
-                "test-player", "restart-plugin", "restart-module", "player-holds"]
     weights = {"restart-plugin": 134, "restart-module": 57, "player-holds": 59, "test-player": 36, "demo": 80}
     groups = split([*entries, "demo"], SIZES["paper"], weights, 23)
     groups.sort(key=lambda group: "demo" not in group)
@@ -130,11 +127,11 @@ def paper_record(part):
     if problems:
         raise ValueError(problems)
     record = [(folder + "/" + name, counts["tests"], counts["skipped"]) for name, folder, counts, _ in actual]
-    if part != 2:
+    if part == 1:
         for directory in (Path("examples/demo-module/target/failsafe-reports"), TARGET / "surefire-reports"):
             record.extend((name, counts["tests"], counts["skipped"]) for name, _, counts, _ in reports(directory))
     expected = ["/".join(pair) for pair in required]
-    if part != 2:
+    if part == 1:
         expected.extend(demo_suites())
     reconcile(expected, record)
     print(json.dumps(record))
