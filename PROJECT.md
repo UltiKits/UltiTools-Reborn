@@ -112,6 +112,8 @@ The standalone test kit uses its own publication model.
 - Do not force-push `main`; preserve its history and keep branch protection enabled. If the push's
   `before` commit is unreadable, snapshot publication fails closed. Main verification relies on the
   exact queue SHA and runs in full if the queue evidence is missing.
+- If a dependency outage breaks `Populate main dependency caches` after a POM change, the merge queue
+  has already verified that commit. Once the dependency service recovers, rerun just that job on `main`.
 - Queue builds and fallback `main` builds require the repository's Codacy project token (`CODACY_PROJECT_TOKEN`) for coverage upload and fail visibly if it is empty.
   Restore the repository secret before rerunning the failed CI job. Pull requests without a token
   (including Dependabot) skip that upload; fork pull requests never receive the token.
