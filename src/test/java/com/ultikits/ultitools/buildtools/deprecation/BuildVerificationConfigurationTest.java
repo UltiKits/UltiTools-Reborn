@@ -35,6 +35,10 @@ class BuildVerificationConfigurationTest {
             "(?m)(?:^\\h*(?:if\\h+)?|\\$\\()mvn\\h+([^\\r\\n]+)");
     private static final String COMPILER = "/project/build/plugins/plugin[artifactId='maven-compiler-plugin']";
     private static final String EXEC = "/project/build/plugins/plugin[artifactId='exec-maven-plugin']";
+    private static final String VERIFY_CONDITION = "${{ !cancelled() && (github.event_name != 'push' || "
+            + "github.ref != 'refs/heads/main' || needs.queue.result != 'success' || needs.queue.outputs.skip != 'true') }}";
+    private static final String CHECK_PREFIX = "${{ needs.queue.result == 'success' && "
+            + "needs.queue.outputs.skip == 'true' && 'Reused / ' || '' }}";
 
     // Minimal plugin-free Maven fixture only; never recursively build this product.
     private static final String LIFECYCLE_PROBE = String.join("\n",
@@ -403,7 +407,7 @@ class BuildVerificationConfigurationTest {
         Map<String, Object> workflow = yaml(Paths.get(".github/workflows/maven-ci.yml"));
         // SnakeYAML's YAML 1.1 resolver represents the unquoted GitHub Actions `on` key as true.
         Map<String, Object> triggers = (Map<String, Object>) workflow.get(Boolean.TRUE);
-        assertThat(triggers).containsOnlyKeys("push", "pull_request", "merge_group");
+        assertThat(triggers).containsOnlyKeys("push", "pull_request", "merge_group", "workflow_call");
         assertThat(triggers.get("merge_group")).isEqualTo(java.util.Collections.singletonMap(
                 "types", java.util.Collections.singletonList("checks_requested")));
         for (String event : java.util.Arrays.asList("push", "pull_request")) {
@@ -411,19 +415,30 @@ class BuildVerificationConfigurationTest {
                     "branches", java.util.Arrays.asList("main", "release/**")));
         }
         Map<String, Map<String, Object>> jobs = (Map<String, Map<String, Object>>) workflow.get("jobs");
-        assertThat(jobs).containsOnlyKeys("test", "release-tooling", "real-mysql", "testkit", "demo-module", "demo-server");
-        for (Map<String, Object> job : jobs.values()) {
-            assertThat(job.get("permissions")).isEqualTo(java.util.Collections.singletonMap("contents", "read"));
+        assertThat(jobs).containsOnlyKeys("queue", "warm", "test", "release-tooling", "real-mysql",
+                "testkit", "demo-module", "demo-server");
+        for (var entry : jobs.entrySet()) {
+            Map<String, Object> job = entry.getValue();
             assertThat(job.get("runs-on")).isEqualTo("ubuntu-latest");
-            assertThat(job).containsKey("timeout-minutes").doesNotContainKeys("if", "needs");
+            assertThat(job).containsKey("timeout-minutes").doesNotContainKey("continue-on-error");
+            if ("queue".equals(entry.getKey())) {
+                assertThat(job.get("permissions")).isEqualTo(Map.of("contents", "read", "actions", "read"));
+                assertThat(job.get("if")).isEqualTo("github.event_name == 'push' && github.ref == 'refs/heads/main'");
+                continue;
+            }
+            assertThat(job.get("permissions")).isEqualTo(Map.of("contents", "read"));
+            assertThat(job.get("needs")).isEqualTo("queue");
+            if (!"warm".equals(entry.getKey())) {
+                assertThat(job.get("if")).isEqualTo(VERIFY_CONDITION);
+            }
         }
-        assertThat(jobs.get("test").get("name")).isEqualTo("🧪 Test & Coverage");
+        assertThat(jobs.get("test").get("name")).isEqualTo(CHECK_PREFIX + "🧪 Test & Coverage");
         List<Map<String, Object>> requiredSteps = (List<Map<String, Object>>) jobs.get("test").get("steps");
         assertThat(requiredSteps).filteredOn(step ->
                 ".github/scripts/check-testkit-version.sh --self-test".equals(step.get("run")))
                 .singleElement().satisfies(step -> assertThat(step).doesNotContainKeys("if", "continue-on-error"));
-        assertThat(jobs.get("release-tooling").get("name")).isEqualTo("Release tooling regression suites");
-        assertThat(jobs.get("demo-module").get("name")).isEqualTo("Standalone demo module");
+        assertThat(jobs.get("release-tooling").get("name")).isEqualTo(CHECK_PREFIX + "Release tooling regression suites");
+        assertThat(jobs.get("demo-module").get("name")).isEqualTo(CHECK_PREFIX + "Standalone demo module");
         List<String> demoCalls = calls(workflowRuns("maven-ci.yml", "demo-module"));
         String versionQuery = "-v)"; // calls() retains the closing parenthesis in $(mvn -v).
         assertThat(demoCalls).hasSize(5).containsOnlyOnce(versionQuery);
@@ -439,7 +454,7 @@ class BuildVerificationConfigurationTest {
                         + " -Dmaven.test.additionalClasspath=\"$paper\"");
         assertThat(serverCalls).filteredOn(call -> !versionQuery.equals(call))
                 .allSatisfy(call -> assertThat(call).contains("-Dmaven.repo.local=\"$RUNNER_TEMP/m2\""));
-        assertThat(jobs.get("testkit").get("name")).isEqualTo("Test kit build");
+        assertThat(jobs.get("testkit").get("name")).isEqualTo(CHECK_PREFIX + "Test kit build");
         assertThat(workflowRuns("maven-ci.yml", "testkit").split("\n"))
                 .contains(".github/scripts/check-testkit-version.sh --self-test");
         Map<String, Object> concurrency = (Map<String, Object>) workflow.get("concurrency");
@@ -460,8 +475,9 @@ class BuildVerificationConfigurationTest {
         Map<String, Map<String, Object>> jobs = (Map<String, Map<String, Object>>)
                 yaml(Paths.get(".github/workflows/maven-ci.yml")).get("jobs");
         Map<String, Object> job = jobs.get("real-mysql");
-        assertThat(job).containsEntry("name", "Real MySQL comparison contracts")
-                .doesNotContainKeys("if", "needs", "continue-on-error");
+        assertThat(job).containsEntry("name", CHECK_PREFIX + "Real MySQL comparison contracts")
+                .containsEntry("if", VERIFY_CONDITION).containsEntry("needs", "queue")
+                .doesNotContainKey("continue-on-error");
         Map<String, Map<String, Object>> services = (Map<String, Map<String, Object>>) job.get("services");
         assertThat(services).containsOnlyKeys("mysql");
         Map<String, Object> mysql = services.get("mysql");

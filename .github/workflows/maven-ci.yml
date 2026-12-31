@@ -1,6 +1,7 @@
 name: UltiTools API CI
 
 on:
+  workflow_call:
   merge_group:
     types: [checks_requested]
   push:
@@ -13,8 +14,126 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  queue:
+    name: Check merge queue evidence
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      skip: ${{ steps.check.outputs.skip }}
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - name: Check the latest queue run for this SHA
+      id: check
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: python3 -I .github/scripts/ci_queue.py
+
+  # The queue can read main caches but cannot populate them for the next PR.
+  warm:
+    name: Populate main dependency caches
+    needs: queue
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.queue.result == 'success' && needs.queue.outputs.skip == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - name: Set up JDK 25
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        java-version: '25'
+        distribution: 'temurin'
+    - name: Read Maven version for the cache key
+      id: maven
+      run: bash .github/scripts/demo-cache-version.sh "$(mvn -v)"
+
+    # Exact hits skip both download and save. Misses save only after successful preparation.
+    - name: Look up test cache
+      id: test
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.m2/repository
+        key: maven-${{ runner.os }}-${{ runner.arch }}-test-${{ hashFiles('pom.xml', '.github/scripts/setup-pinned-maven.sh') }}
+        lookup-only: true
+    - name: Look up mysql cache
+      id: mysql
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.m2/repository
+        key: maven-${{ runner.os }}-${{ runner.arch }}-real-mysql-${{ hashFiles('pom.xml', '.github/scripts/setup-pinned-maven.sh') }}
+        lookup-only: true
+    - name: Look up kit cache
+      id: kit
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.m2/repository
+        # Include the pinned Maven version in the dependency hash.
+        key: maven-${{ runner.os }}-${{ runner.arch }}-testkit-${{ hashFiles('pom.xml', 'testkit/pom.xml', '.github/scripts/setup-pinned-maven.sh') }}
+        lookup-only: true
+    - name: Look up tools cache
+      id: tools
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.m2/repository
+        key: maven-${{ runner.os }}-${{ runner.arch }}-release-tooling-${{ hashFiles('pom.xml', '.github/scripts/setup-pinned-maven.sh') }}
+        lookup-only: true
+    - name: Look up demo cache
+      id: demo
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        # Select siblings, never an ancestor that tar would archive recursively.
+        path: |
+          ${{ runner.temp }}/m2/*
+          !${{ runner.temp }}/m2/com
+          ${{ runner.temp }}/m2/com/*
+          !${{ runner.temp }}/m2/com/ultikits
+        key: demo-m2-${{ runner.os }}-temurin-25-maven-${{ steps.maven.outputs.version }}-${{ hashFiles('pom.xml', 'testkit/pom.xml', 'examples/demo-module/pom.xml', 'examples/external-plugin/pom.xml') }}
+        lookup-only: true
+    - name: Look up paper cache
+      id: paper
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cache/ultitools-testkit/paper/*/*/paper.jar
+          ~/.cache/ultitools-testkit/paper/*/*/paper.sha256
+        key: demo-paper-${{ runner.os }}-${{ hashFiles('pom.xml', 'testkit/src/main/buildtools/**/GeneratePaperTarget.java') }}
+        lookup-only: true
+    - name: Look up codacy cache
+      id: codacy
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/codacy-coverage-reporter/14.1.3
+        key: codacy-coverage-reporter-14.1.3-15c5f052207d27b8501ab5d5910c68c206ea70b0157ee1725132780530580875
+        lookup-only: true
+
+    - name: Prepare missing dependencies
+      env:
+        CACHE_HITS: ${{ toJSON(steps) }}
+      run: python3 -I .github/scripts/ci_cache.py
+
+    - name: Set up pinned Maven for release probe dependencies
+      if: steps.tools.outputs.cache-hit != 'true'
+      run: bash .github/scripts/setup-pinned-maven.sh
+    - name: Resolve release probe dependencies
+      if: steps.tools.outputs.cache-hit != 'true'
+      run: mvn -B -ntp -Pcentral-publishing process-resources dependency:resolve-plugins
+
+  # A skipped job must never issue a second check under a required queue name.
   test:
-    name: 🧪 Test & Coverage
+    name: ${{ needs.queue.result == 'success' && needs.queue.outputs.skip == 'true' && 'Reused / ' || '' }}🧪 Test & Coverage
+    needs: queue
+    if: ${{ !cancelled() && (github.event_name != 'push' || github.ref != 'refs/heads/main' || needs.queue.result != 'success' || needs.queue.outputs.skip != 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -31,6 +150,8 @@ jobs:
 
     - name: Classify changed paths
       id: changes
+      env:
+        FULL_CI: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
       run: python3 -I .github/scripts/ci_changed_paths.py
 
     - name: Check test kit version and dependencies
@@ -135,15 +256,15 @@ jobs:
 
     - name: 📦 Cache Codacy Coverage Reporter
       # Same guard as the upload step; the cached binary is still SHA-256 verified before every use.
-      if: steps.changes.outputs.build == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' || steps.changes.outputs.build == 'true' && env.CODACY_TOKEN_PRESENT == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+      if: steps.changes.outputs.build == 'true' && github.event_name == 'merge_group' || steps.changes.outputs.build == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' || steps.changes.outputs.build == 'true' && env.CODACY_TOKEN_PRESENT == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/codacy-coverage-reporter/14.1.3
         key: codacy-coverage-reporter-14.1.3-15c5f052207d27b8501ab5d5910c68c206ea70b0157ee1725132780530580875
 
     - name: 📤 Upload Coverage to Codacy
-      # Main pushes must fail visibly if the secret is missing; secret-free PRs still skip upload.
-      if: steps.changes.outputs.build == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' || steps.changes.outputs.build == 'true' && env.CODACY_TOKEN_PRESENT == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+      # Queues and main pushes must fail visibly if the secret is missing; secret-free PRs still skip upload.
+      if: steps.changes.outputs.build == 'true' && github.event_name == 'merge_group' || steps.changes.outputs.build == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' || steps.changes.outputs.build == 'true' && env.CODACY_TOKEN_PRESENT == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
       env:
         # A project token identifies the repository by itself; no organisation, user or project name is needed.
         CODACY_PROJECT_TOKEN: ${{ secrets.CODACY_PROJECT_TOKEN }}
@@ -164,10 +285,16 @@ jobs:
         # Verified on every run, whether the binary came from the cache or from a fresh download.
         printf '%s  %s\n' '15c5f052207d27b8501ab5d5910c68c206ea70b0157ee1725132780530580875' "$REPORTER" | sha256sum --check --strict
         chmod +x "$REPORTER"
-        "$REPORTER" report -r target/site/jacoco/jacoco.xml
+        args=()
+        if [[ "$GITHUB_EVENT_NAME" == merge_group ]]; then
+          args+=(--commit-uuid "$GITHUB_SHA")
+        fi
+        "$REPORTER" report "${args[@]}" -r target/site/jacoco/jacoco.xml
 
   real-mysql:
-    name: Real MySQL comparison contracts
+    name: ${{ needs.queue.result == 'success' && needs.queue.outputs.skip == 'true' && 'Reused / ' || '' }}Real MySQL comparison contracts
+    needs: queue
+    if: ${{ !cancelled() && (github.event_name != 'push' || github.ref != 'refs/heads/main' || needs.queue.result != 'success' || needs.queue.outputs.skip != 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -229,7 +356,9 @@ jobs:
         PYTHON
 
   testkit:
-    name: Test kit build
+    name: ${{ needs.queue.result == 'success' && needs.queue.outputs.skip == 'true' && 'Reused / ' || '' }}Test kit build
+    needs: queue
+    if: ${{ !cancelled() && (github.event_name != 'push' || github.ref != 'refs/heads/main' || needs.queue.result != 'success' || needs.queue.outputs.skip != 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -243,6 +372,8 @@ jobs:
 
     - name: Classify changed paths
       id: changes
+      env:
+        FULL_CI: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
       run: python3 -I .github/scripts/ci_changed_paths.py
 
     - name: Set up JDK 25
@@ -279,7 +410,9 @@ jobs:
       run: python3 -I .github/scripts/check_testkit_integration_tests.py
 
   demo-module:
-    name: Standalone demo module
+    name: ${{ needs.queue.result == 'success' && needs.queue.outputs.skip == 'true' && 'Reused / ' || '' }}Standalone demo module
+    needs: queue
+    if: ${{ !cancelled() && (github.event_name != 'push' || github.ref != 'refs/heads/main' || needs.queue.result != 'success' || needs.queue.outputs.skip != 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -293,6 +426,8 @@ jobs:
 
     - name: Classify changed paths
       id: changes
+      env:
+        FULL_CI: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
       run: python3 -I .github/scripts/ci_changed_paths.py
 
     - name: Set up JDK 25
@@ -398,7 +533,9 @@ jobs:
         fi
 
   demo-server:
-    name: Demo module on real Paper
+    name: ${{ needs.queue.result == 'success' && needs.queue.outputs.skip == 'true' && 'Reused / ' || '' }}Demo module on real Paper
+    needs: queue
+    if: ${{ !cancelled() && (github.event_name != 'push' || github.ref != 'refs/heads/main' || needs.queue.result != 'success' || needs.queue.outputs.skip != 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     permissions:
@@ -412,6 +549,8 @@ jobs:
 
     - name: Classify changed paths
       id: changes
+      env:
+        FULL_CI: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
       run: python3 -I .github/scripts/ci_changed_paths.py
 
     - name: Set up JDK 25
@@ -542,7 +681,9 @@ jobs:
       run: bash .github/scripts/check-demo-jars.sh
 
   release-tooling:
-    name: Release tooling regression suites
+    name: ${{ needs.queue.result == 'success' && needs.queue.outputs.skip == 'true' && 'Reused / ' || '' }}Release tooling regression suites
+    needs: queue
+    if: ${{ !cancelled() && (github.event_name != 'push' || github.ref != 'refs/heads/main' || needs.queue.result != 'success' || needs.queue.outputs.skip != 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -556,6 +697,8 @@ jobs:
 
     - name: Classify changed paths
       id: changes
+      env:
+        FULL_CI: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
       run: python3 -I .github/scripts/ci_changed_paths.py
 
     - name: ☕ Set up JDK 25

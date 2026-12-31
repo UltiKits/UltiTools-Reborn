@@ -287,7 +287,11 @@ class ReleaseValidationTests(unittest.TestCase):
                         elif (step.get("uses", "").startswith("actions/cache@")
                               and config.get("path") == "~/.m2/repository"):
                             checked += 1
-                            if (path.name, name) in pending:
+                            if (path.name, name) == ("maven-ci.yml", "warm"):
+                                self.assertIn(".github/scripts/setup-pinned-maven.sh", config["key"])
+                                self.assertIn("pom.xml", config["key"])
+                                self.assertEqual(config["lookup-only"], "true")
+                            elif (path.name, name) in pending:
                                 self.assertEqual(step.get("if"), pending.pop((path.name, name)))
                                 self.assertEqual(config["key"], job_prefix + "${{ hashFiles('pom.xml', "
                                                  "'testkit/pom.xml', '.github/scripts/setup-pinned-maven.sh') }}")
@@ -296,7 +300,7 @@ class ReleaseValidationTests(unittest.TestCase):
                                 self.assertIn("hashFiles('pom.xml', '.github/scripts/setup-pinned-maven.sh')",
                                               config["key"])
         self.assertFalse(pending, f"Missing explicit Maven cache steps: {pending}")
-        self.assertEqual(checked, 6)
+        self.assertEqual(checked, 10)
 
     def test_random_order_retries_provider_resolution_without_running_tests(self):
         ns = {"m": "http://maven.apache.org/POM/4.0.0"}
@@ -341,6 +345,7 @@ class ReleaseValidationTests(unittest.TestCase):
         required = {("maven-ci.yml", "release-tooling"), ("publish-packages.yml", "publish-central")}
         exempt = {
             ("published-artifact-smoke.yml", "smoke"),  # Consumer verification, no staging.
+            ("maven-ci.yml", "warm"),  # Dependency cache version detection.
             ("maven-ci.yml", "test"),  # Verification, no staging or release probes.
             ("maven-ci.yml", "real-mysql"),  # Disposable database verification, no Central staging.
             ("maven-ci.yml", "demo-server"),  # Local demo on Paper, no Central staging.
@@ -595,8 +600,9 @@ class ReleaseValidationTests(unittest.TestCase):
     def test_parallel_ci_runs_all_release_suites_with_the_pinned_maven(self):
         workflow = load_workflow(WORKFLOWS / "maven-ci.yml")
         job = workflow["jobs"]["release-tooling"]
-        self.assertNotIn("needs", job)
-        self.assertNotIn("if", job)
+        self.assertEqual(job["needs"], "queue")
+        self.assertEqual(job["if"], "${{ !cancelled() && (github.event_name != 'push' || github.ref != 'refs/heads/main' || "
+                                    "needs.queue.result != 'success' || needs.queue.outputs.skip != 'true') }}")
         steps = job["steps"]
         command = "python3 -B -I -m unittest discover -s .github/scripts/tests -p 'test_*.py' -v"
         suites = [i for i, step in enumerate(steps) if step.get("run") == command]

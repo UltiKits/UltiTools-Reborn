@@ -86,7 +86,8 @@ All jobs run on JDK 25 (temurin). **Workflow files change more often than this c
 
 | Workflow | Trigger | What it does |
 |---|---|---|
-| `maven-ci.yml` | `push` and `pull_request` into `main` | The required `🧪 Test & Coverage` job always reports. Only plain Markdown documentation and documentation images take the lightweight path; generated or test-read Markdown, configuration and all other changes run `mvn -B clean verify` and the isolated-tagged invocation. Release-tooling Python suites run in parallel for workflow/script or `pom.xml` changes, after online resource processing and plugin resolution prime the offline probes. Built main pushes and same-repository PRs upload coverage to Codacy; fork PRs never receive its token. PR runs share a cancellable per-ref group; main pushes have distinct per-SHA groups. |
+| `maven-ci.yml` | PR, merge queue, push to `main` or `release/**`, reusable workflow | PRs and queue entries always report six required checks. Plain documentation can skip Maven build steps. Release tooling runs for workflow, script, compatibility or POM changes. A main push reuses the latest queue run for the same SHA only when the run and all six jobs succeeded. It fills missing dependency caches on main. Missing or uncertain evidence triggers full verification. |
+| `nightly-ci.yml` | Daily at 02:37 UTC or manually on `main` | Runs all six jobs without path filtering, including MySQL and Paper. Failures, open code scanning alerts on main and scan query errors are reported on one open issue. Maintainers close it after investigation. |
 | `publish-packages.yml` | `release: [published]` — a published GitHub Release, **not** a tag push | Validates the tag and retained manifest, then publishes the already accepted assets without rebuilding. GitHub Packages uses lowercase `ultitools-api`; the Maven Central job runs only if `PUBLISH_TO_CENTRAL == 'true'`. |
 | `snapshot-publish.yml` | `push` to `main`, `workflow_dispatch` on `main` only | Publishes well-formed `-SNAPSHOT` versions to Central only when product paths changed in the full pushed range (or on manual dispatch). Formal versions succeed without publishing; malformed versions fail. |
 | `gpg-key-expiry.yml` | monthly `schedule`, `workflow_dispatch`, and pull requests touching its own script | Warns before the Maven Central signing key expires. Uses the public key only. `schedule` fires only for workflows living on the **default** branch. |
@@ -109,9 +110,11 @@ The standalone test kit uses its own publication model.
   cache before the `test` cache and stops at the first match. If a repository outage then blocks
   a missing dependency, wait for the repository to recover and dispatch the workflow as above.
 - Do not force-push `main`; preserve its history and keep branch protection enabled. If the push's
-  `before` commit is unreadable, changed-path classification fails closed and both main-push workflows
-  fail rather than guessing which checks or publication to skip.
-- Built `main` pushes require the repository's Codacy project token (`CODACY_PROJECT_TOKEN`) for coverage upload and fail visibly if it is empty.
+  `before` commit is unreadable, snapshot publication fails closed. Main verification relies on the
+  exact queue SHA and runs in full if the queue evidence is missing.
+- If a dependency outage breaks `Populate main dependency caches` after a POM change, the merge queue
+  has already verified that commit. Once the dependency service recovers, rerun just that job on `main`.
+- Queue builds and fallback `main` builds require the repository's Codacy project token (`CODACY_PROJECT_TOKEN`) for coverage upload and fail visibly if it is empty.
   Restore the repository secret before rerunning the failed CI job. Pull requests without a token
   (including Dependabot) skip that upload; fork pull requests never receive the token.
 - Maven minor/patch updates remain one monthly Dependabot group. If an incompatible bump blocks the
