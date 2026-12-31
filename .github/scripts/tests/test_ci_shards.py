@@ -76,6 +76,21 @@ class Shards(unittest.TestCase):
         self.assertEqual(groups, split(reversed(items), 3, {"a": 3}))
         self.assertCountEqual([name for group in groups for name in group], items)
         self.assertTrue(all(groups))
+        self.assertEqual(split(items, 3, {}, first_overhead=2), [["e"], list("acf"), list("bd")])
+
+    def test_junit_launcher_follows_the_engine(self):
+        pom = b"""<project><dependencies><dependency>
+            <artifactId>junit-jupiter-engine</artifactId><version>6.9.7</version>
+            </dependency></dependencies></project>"""
+        with patch.object(Path, "read_bytes", return_value=pom):
+            self.assertEqual(self.script["launcher_version"](), "6.9.7")
+        jobs = load_workflow(WORKFLOWS / "maven-ci.yml")["jobs"]
+        build = step_named(jobs["unit-1"], "🧪 Build & Test with Coverage")["run"]
+        self.assertIn("junit=$(python3 -I .github/scripts/ci_shards.py launcher-version)", build)
+        self.assertIn('org.junit.platform:junit-platform-launcher:"$junit"', build)
+        probe = step_named(jobs["unit-2"], "Check discovery rejects missing dependencies")
+        self.assertEqual(probe["run"], "python3 -I .github/scripts/tests/discovery_probe.py")
+        self.assertEqual(probe["if"], "steps.changes.outputs.build == 'true' && env.PART == '2'")
 
     def test_three_aggregates_fail_closed(self):
         jobs = load_workflow(WORKFLOWS / "maven-ci.yml")["jobs"]
@@ -88,6 +103,12 @@ class Shards(unittest.TestCase):
             self.assertEqual(check["env"], {"NEEDS": "${{ toJSON(needs) }}"})
             self.assertEqual(check["run"], f"python3 -I .github/scripts/ci_shards.py results {group}")
             self.assertNotIn("if", check)
+            verify, = [step for step in job["steps"]
+                       if step.get("run") == f"python3 -I .github/scripts/ci_shards.py verify {group}"]
+            flag = "tooling" if group == "tooling" else "build"
+            self.assertEqual(verify["if"], f"steps.changes.outputs.{flag} == 'true'")
+            if group == "paper":
+                self.assertEqual(verify["env"], check["env"])
             for i, part in enumerate(parts, 1):
                 self.assertEqual(jobs[part]["env"], {"PART": str(i)})
                 self.assertEqual(jobs[part]["steps"], jobs[parts[0]]["steps"])

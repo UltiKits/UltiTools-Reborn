@@ -284,7 +284,7 @@ class ReleaseValidationTests(unittest.TestCase):
                             inputs = config.get("cache-dependency-path", "").splitlines()
                             self.assertIn(".github/scripts/setup-pinned-maven.sh", inputs)
                             self.assertIn("pom.xml", inputs)
-                        elif (step.get("uses", "").startswith("actions/cache@")
+                        elif (step.get("uses", "").startswith(("actions/cache@", "actions/cache/restore@"))
                               and config.get("path") == "~/.m2/repository"):
                             checked += 1
                             if (path.name, name) == ("maven-ci.yml", "warm"):
@@ -300,7 +300,7 @@ class ReleaseValidationTests(unittest.TestCase):
                                 self.assertIn("hashFiles('pom.xml', '.github/scripts/setup-pinned-maven.sh')",
                                               config["key"])
         self.assertFalse(pending, f"Missing explicit Maven cache steps: {pending}")
-        self.assertEqual(checked, 14)
+        self.assertEqual(checked, 17)
 
     def test_random_order_retries_provider_resolution_without_running_tests(self):
         ns = {"m": "http://maven.apache.org/POM/4.0.0"}

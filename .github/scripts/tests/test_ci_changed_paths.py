@@ -284,12 +284,20 @@ class MainOnlyWorkflowTests(unittest.TestCase):
                 setup = setups[0]
                 self.assertNotEqual(setup["with"].get("cache"), "maven")
                 cache = step_named(job, "Cache Maven repository")
-                self.assertTrue(cache["uses"].startswith("actions/cache@"))
+                action = "actions/cache/restore@" if name == "test" else "actions/cache@"
+                self.assertTrue(cache["uses"].startswith(action))
                 self.assertEqual(cache["with"]["path"], "~/.m2/repository")
                 self.assertEqual(cache["with"]["key"],
                                  cache_prefix + "${{ hashFiles('pom.xml', '.github/scripts/setup-pinned-maven.sh') }}")
                 self.assertEqual(cache["with"].get("restore-keys"), cache_prefix)
-                self.assertEqual(cache.get("if"), setup.get("if"))
+                if name.startswith("unit-"):
+                    self.assertEqual(cache["if"], setup["if"] + " && env.PART == '1'")
+                    restore = step_named(job, "Restore Maven repository")
+                    self.assertEqual(restore["if"], setup["if"] + " && env.PART != '1'")
+                    self.assertTrue(restore["uses"].startswith("actions/cache/restore@"))
+                    self.assertEqual(restore["with"], cache["with"])
+                else:
+                    self.assertEqual(cache.get("if"), setup.get("if"))
 
     def test_root_integration_report_check_runs_after_verify_before_coverage_gate(self):
         jobs = load_workflow(WORKFLOWS / "maven-ci.yml")["jobs"]

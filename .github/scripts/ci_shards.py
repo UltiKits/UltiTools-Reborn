@@ -18,9 +18,9 @@ SHARDS = TARGET / "shards"
 PROBE = "com.ultikits.ultitools.ui.dialog.panel.PackListenerPaperProbe"
 
 
-def split(items, count, weights, default=1):
+def split(items, count, weights, default=1, *, first_overhead=0):
     groups = [[] for _ in range(count)]
-    totals = [0] * count
+    totals = [first_overhead] + [0] * (count - 1)
     for item in sorted(items, key=lambda name: (-weights.get(name, default), name)):
         index = totals.index(min(totals))
         groups[index].append(item)
@@ -51,10 +51,20 @@ def refresh(directory):
     TIMES.write_text(json.dumps(dict(default=default, slow=slow), indent=2) + "\n")
 
 
+def launcher_version():
+    # JUnit 6 uses the same version for Jupiter and the Platform launcher.
+    pom = element_tree.fromstring(Path("pom.xml").read_bytes(), parser=element_tree.XMLParser())  # nosemgrep
+    version = pom.findtext("./{*}dependencies/{*}dependency[{*}artifactId='junit-jupiter-engine']/{*}version")
+    if not version or not re.fullmatch(r"[0-9][a-zA-Z0-9.-]*", version):
+        raise ValueError("Expected a literal JUnit engine version")
+    return version
+
+
 def select_unit(part):
     classes = json.loads((TARGET / "expected.json").read_text())
     history = json.loads(TIMES.read_text())
-    group = split(classes, SIZES["unit"], history["slow"], history["default"])[part - 1]
+    # Worker 1 also spends about 35 seconds packaging and running verification checks.
+    group = split(classes, SIZES["unit"], history["slow"], history["default"], first_overhead=35)[part - 1]
     if not group:
         raise ValueError("Empty unit shard")
     print(",".join(group))
@@ -206,6 +216,8 @@ def main(args):
         results(args[1], json.loads(os.environ["NEEDS"]))
     elif args[0] == "refresh":
         refresh(Path(args[1]))
+    elif args == ["launcher-version"]:
+        print(launcher_version())
     elif args[0] == "unit":
         select_unit(part)
     elif args[0] == "tooling":

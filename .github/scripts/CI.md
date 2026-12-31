@@ -1,9 +1,11 @@
 # CI test distribution
 
-JUnit discovers top-level suites in the compiled test tree using Surefire's default
-file patterns. The three workers independently generate the same inventory. The
-first also runs Maven verification, including packaging, japicmp and root integration
-tests. The second runs the isolated tag in a fresh JVM and checks CJK scope.
+Each JUnit worker selects compiled top-level classes by Surefire's default file
+patterns and asks JUnit to discover them explicitly. A discovery error stops the
+worker before it writes the inventory. Worker 1 starts with a 35-second allowance
+for packaging, japicmp and root integration tests. Only this worker can save the
+shared test cache during verification. Worker 2 checks discovery with a missing
+dependency, runs the isolated tag in a fresh JVM and checks CJK scope.
 The aggregate compiles only production classes, checks regular and isolated
 Surefire XML against the inventory and applies the existing coverage check to
 all JaCoCo sessions.
