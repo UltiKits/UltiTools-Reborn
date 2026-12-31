@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.ui.dialog;
 
 import com.ultikits.ultitools.ui.CloseCause;
+import com.ultikits.ultitools.ui.CloseReason;
 import com.ultikits.ultitools.ui.Form;
 import com.ultikits.ultitools.ui.UiBackend.BackendCallbacks;
 import com.ultikits.ultitools.ui.UiIntent;
@@ -14,7 +15,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 import java.util.logging.Logger;
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.nbt.api.BinaryTagHolder;
@@ -29,6 +33,7 @@ public final class DialogTicket {
     private final @Nullable LongSupplier transitionClock;
     private long shownAt;
     private final Map<String, ButtonRole> buttons = new HashMap<>();
+    private final Map<String,Runnable> turns = new HashMap<>();
     private String exitToken;
     private volatile LayoutHits hits;
     private boolean layout;
@@ -40,6 +45,12 @@ public final class DialogTicket {
     private final Set<String> stableControls = new HashSet<>();
     private long sequence;
     private Form form;
+    private DraftHandlers drafts;
+    private final Set<ButtonRole.Control> navigation = new HashSet<>();
+
+    record DraftHandlers(Function<DialogResponseView, Supplier<UiResult<?>>> decode,
+                         BiConsumer<ButtonRole.Control, UiResult<?>> deliver) {}
+
     private record ControlPosition(int row, String key) {}
     private final Map<ControlPosition,String> rowTokens = new HashMap<>();
     private final Map<ButtonRole.Control,String> identities = new HashMap<>();
@@ -56,11 +67,13 @@ public final class DialogTicket {
     private static final class Mailbox {
         DialogTicket active;
         final Deque<String> clicks = new ArrayDeque<>();
-        DialogResponseView latest;
+        Supplier<UiResult<?>> latest;
         long newest;
     }
 
-    void controls(DialogTicket old, Form current, List<DialogModel.Button> buttons) {
+    void controls(DialogTicket old, Form current, List<DialogModel.Button> buttons,
+                  Predicate<ButtonRole.Control> discards, DraftHandlers handlers) {
+        drafts = handlers;
         form = current;
         boolean reuse = old != null && old.acceptingControls && old.mailbox != null && current == old.form;
         mailbox = reuse ? old.mailbox : new Mailbox();
@@ -68,6 +81,10 @@ public final class DialogTicket {
         // Disabled rows occupy space but have no action index or token.
         for (int row = 0; row < buttons.size(); row++) {
             if (buttons.get(row).role() instanceof ButtonRole.Control role) {
+                if (discards.test(role)) {
+                    navigation.add(role);
+                    continue;
+                }
                 var position = new ControlPosition(row, role.key());
                 bindControl(position, role, reuse ? old.rowTokens.get(position) : null);
             }
@@ -90,7 +107,7 @@ public final class DialogTicket {
         while (!claimed.get() && !mailbox.clicks.isEmpty()) {
             var id = mailbox.clicks.removeFirst();
             for (var entry : identities.entrySet()) if (entry.getValue().equals(id)) {
-                if (claimed.compareAndSet(false, true)) handler.get().answer().accept(entry.getKey(), mailbox.latest);
+                if (claimed.compareAndSet(false, true)) drafts.deliver().accept(entry.getKey(), mailbox.latest.get());
                 return;
             }
         }
@@ -130,7 +147,7 @@ public final class DialogTicket {
         UiIntent<R> intent = session.intent();
         handler = new AtomicReference<>(new Callbacks(
                 (role, response) -> report(intent, callbacks, answers, role, response, ownerName, packed),
-                callbacks::interrupted));
+                callbacks::interrupted, () -> callbacks.closed(CloseReason.UNSUPPORTED)));
     }
 
     DialogTicket(UUID viewerId, String ownerName, Logger logger, AtomicReference<Runnable> exit,
@@ -140,7 +157,7 @@ public final class DialogTicket {
         this.ownerName = ownerName;
         this.logger = logger;
         this.exit = exit;
-        handler = new AtomicReference<>(new Callbacks(click, interrupt));
+        handler = new AtomicReference<>(new Callbacks(click, interrupt, () -> interrupt.accept(CloseCause.OTHER)));
     }
 
     /** @since 7.15.0 */
@@ -169,6 +186,28 @@ public final class DialogTicket {
         if (role instanceof ButtonRole.Control)
             return BinaryTagHolder.binaryTagHolder("{u:\"" + token + "\",v:\"" + sequence + "\"}");
         return LayoutHits.payload(token);
+    }
+
+    String turnToken(Runnable turn) {
+        String token = "p." + LayoutHits.nonce();
+        turns.put(token,turn);
+        return token;
+    }
+
+    // The backend has checked the connection and session. A turn never consumes an answer.
+    void turn(String token) {
+        Runnable next = turns.get(token);
+        if (next == null || !showing.get() || transitioning() || claimed.get() || handler.get() == null
+                || exit != null && exit.get() == null) return;
+        turns.clear();
+        try {
+            next.run();
+        } catch (DialogTextLimit failure) {
+            // Unlike a game interruption, the previous page still needs dismissal on close.
+            var current = handler.getAndSet(null);
+            logger.warning("Dialog page failed for owner " + ownerName + ": " + failure.getMessage());
+            if (current != null) current.turnFailed().run();
+        }
     }
 
     @Nullable ButtonRole button(String token) { return buttons.get(token); }
@@ -214,7 +253,8 @@ public final class DialogTicket {
             return;
         }
         if (role instanceof ButtonRole.Control control && mailbox != null) {
-            acceptControl(control, response);
+            if (navigation.contains(control)) acceptPage(current, control, null);
+            else acceptControl(control, response);
             return;
         }
         // An Escape already in flight still belongs to this session after the next frame arrives.
@@ -240,7 +280,8 @@ public final class DialogTicket {
         if (source < 1 || source > sequence) return;
         if (source >= mailbox.newest) {
             mailbox.newest = source;
-            mailbox.latest = response;
+            // Never queue the raw packet. Even navigation packets can carry every text field.
+            mailbox.latest = live.drafts.decode().apply(response);
         }
         mailbox.clicks.addLast(id);
         live.drain();
@@ -265,7 +306,7 @@ public final class DialogTicket {
             if (!showing.get() || targets == null) return;
             if (role instanceof ButtonRole.Pick pick && targets.tokens().containsKey(pick.index())) {
                 stable = targets.stable().contains(pick.index());
-            } else if (!formPage || !(role instanceof ButtonRole.Submit)) return;
+            } else if (!formPage || !(role instanceof ButtonRole.Submit || navigation.contains(role))) return;
         }
         if (!stable && transitioning()) {
             return;
@@ -288,7 +329,7 @@ public final class DialogTicket {
     }
 
     private record Callbacks(BiConsumer<ButtonRole, @Nullable DialogResponseView> answer,
-                             Consumer<CloseCause> interruption) { }
+                             Consumer<CloseCause> interruption, Runnable turnFailed) { }
 
     void releaseOnClose(Runnable callback) { release = callback; }
 
@@ -299,11 +340,13 @@ public final class DialogTicket {
             release = null;
         }
         form = null;
+        drafts = null;
         if (mailbox != null && mailbox.active == this) {
             mailbox.active = null;
             mailbox.latest = null;
             mailbox.clicks.clear();
         }
+        turns.clear();
         buttons.clear();
         hits = null;
         handler.set(null);

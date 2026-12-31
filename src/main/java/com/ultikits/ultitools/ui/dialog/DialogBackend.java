@@ -83,7 +83,7 @@ public final class DialogBackend implements UiBackend {
                 || retry != null && retry.source() != null || !delivery.ready(viewer)) return null;
         try {
             PanelPresenter.checkFormText(plain);
-            var theme = plain.theme() == null ? delivery.formTheme() : PageParts.simpleFormTheme(plain.theme());
+            var theme = plain.theme() == null ? delivery.formTheme() : PageParts.simpleFormTheme(delivery.resolve(plain.theme()));
             var layout = FormPage.of(form, Function.<FormResponse>identity()).theme(theme).build();
             if (retry != null && retry.error() != null) layout = displayLayout(layout,retry);
             var scope = layoutScope(theme, viewer, true);
@@ -165,8 +165,10 @@ public final class DialogBackend implements UiBackend {
         DialogTextLimit.check(model, model.title());
         if (panel != null) presentForm(viewer, panel.model(), ticket, panel.band());
         else if (presenter instanceof DialogPresenter.Capture capture) { capture.present(viewer, model, ticket, content); }
-        else if (presenter instanceof PanelDelivery delivery && !(content instanceof Form) && model.theme()!=null) {
-            delivery.show(viewer,model,ticket,() -> layoutScope(model.theme(),viewer,true));
+        else if (presenter instanceof PanelDelivery delivery && !(content instanceof Form)
+                && (model.theme()!=null || content instanceof Confirm || content instanceof Notice)) {
+            delivery.show(viewer,model,ticket,() -> layoutScope(
+                    model.theme()==null ? delivery.formTheme() : delivery.resolve(model.theme()),viewer,true));
         } else { presenter.show(viewer, model, ticket); }
     }
 
@@ -367,10 +369,7 @@ public final class DialogBackend implements UiBackend {
     private <A> Prepared<A> preparePlain(Layout<A> layout, Player viewer, DialogMapper.Retry retry,
                                          UiPage.Labels labels, String owner) {
         var scope = layoutScope(layout.theme(), viewer, false);
-        TextMeasure plain = (line, size) -> {
-            try { return scope.measure().width(line,size); }
-            catch (LayoutFonts.Unmeasurable unsupported) { return line.stream().mapToInt(r -> r.text().codePointCount(0,r.text().length())).sum() * (size.pixels()+1); }
-        };
+        var plain = new PlainMeasure(scope.measure());
         var text = BuildScope.of(scope.theme(),scope.width(),scope.locale(),plain,scope.resolve());
         if (layout.root() instanceof FormPage<A> root && (layout.fallback() == null || retry != null && retry.error() != null)) {
             var values = retry == null ? new DialogMapper.Retry(null,null,root)
@@ -381,6 +380,29 @@ public final class DialogBackend implements UiBackend {
             return new Prepared<>(layout,text,null,null,model,null,List.copyOf(actions));
         }
         return new Prepared<>(layout,text,null,null,null,null);
+    }
+
+    private record PlainMeasure(TextMeasure exact) implements TextMeasure {
+        private static final java.util.regex.Pattern GRAPHEME = java.util.regex.Pattern.compile("\\X");
+
+        @Override public int width(List<DrawCommand.Run> line, FontSize size) {
+            try { return exact.width(line, size); }
+            catch (LayoutFonts.Unmeasurable unsupported) {
+                return line.stream().mapToInt(r -> r.text().codePointCount(0, r.text().length())).sum() * (size.pixels() + 1);
+            }
+        }
+
+        @Override public int wrappedWidth(List<DrawCommand.Run> line, FontSize size, int limit) {
+            try { return exact.width(line, size); }
+            catch (LayoutFonts.Unmeasurable unsupported) {
+                var text = new StringBuilder();
+                for (var run : line) text.append(run.text());
+                var chars = GRAPHEME.matcher(text);
+                int count = 0;
+                while (chars.find()) count++;
+                return count * Math.min(size.pixels() + 1, limit);
+            }
+        }
     }
 
     private static BuildScope packedScope(BuildScope scope) {
@@ -399,7 +421,11 @@ public final class DialogBackend implements UiBackend {
 
     private <A> Layout<A> displayLayout(Layout<A> original, DialogMapper.Retry retry) {
         var layout = original;
-        if (original.explicitTheme() == null) {
+        if (original.explicitTheme() != null) {
+            var resolved = presenter instanceof PanelDelivery delivery
+                    ? delivery.resolve(original.theme()) : original.theme().resolve(null);
+            if (!resolved.equals(original.theme())) layout = original.toBuilder().theme(resolved).build();
+        } else {
             var defaults = defaultTheme();
             if (!Theme.LIGHT.equals(defaults)) layout = original.toBuilder().theme(defaults).build();
         }
@@ -534,18 +560,27 @@ public final class DialogBackend implements UiBackend {
                 (role, response) -> {
                     if (role instanceof ButtonRole.Pick pick) answer.accept(frame.drawing == null
                             ? frame.controls.get(pick.index()) : frame.drawing.actions().get(pick.index()));
-                    else if (submit != null && frame.layout.root() instanceof FormPage<?> root) {
-                        var result = answers.read(root.form(), new ButtonRole.Submit(), response, ownerNames.apply(session), frame.model);
-                        if (result.isCompleted() && role instanceof ButtonRole.Control button) {
-                            control.accept(button,(FormResponse)result.value());
-                        } else if (result.isCompleted()) submit.accept((FormResponse) result.value());
+                    else if (role instanceof ButtonRole.Control button) {
+                        // Discard buttons bypass the draft queue and deliver only their fixed action.
+                        answer.accept(frame.controls.get(button.index()));
+                    } else if (submit != null && frame.layout.root() instanceof FormPage<?> root) {
+                        var result = answers.read(root.form(), role, response, ownerNames.apply(session), frame.model);
+                        if (result.isCompleted()) submit.accept((FormResponse) result.value());
                         else callbacks.closed(CloseReason.PLAYER);
                     }
                 },
                 callbacks::interrupted, session.wasShown() ? clock : null);
         if (frame.hits != null) ticket.layout(frame.hits, submit != null);
-        if (!frame.controls.isEmpty() && frame.layout.root() instanceof FormPage<?> root)
-            ticket.controls(tickets.get(session), root.form(), frame.model.buttons());
+        if (!frame.controls.isEmpty() && frame.layout.root() instanceof FormPage<?> root) {
+            ticket.controls(tickets.get(session), root.form(), frame.model.buttons(),
+                    button -> root.discardsEdits(frame.drawing == null ? button.key().substring("below/".length()) : button.key()),
+                    new DialogTicket.DraftHandlers(
+                            response -> answers.draft(root.form(), response, ticket.ownerName(), frame.model),
+                            (button, result) -> {
+                                if (result.isCompleted()) control.accept(button, (FormResponse) result.value());
+                                else callbacks.closed(CloseReason.PLAYER);
+                            }));
+        }
         install(session, ticket, callbacks, frame.hits == null ? null : frame, () -> presentFrame(session, frame, viewer, ticket, submit != null));
     }
 
@@ -593,7 +628,9 @@ public final class DialogBackend implements UiBackend {
         ButtonRole role = active.ticket.button(token);
         if (role != null) {
             active.ticket.accept(role, response, player);
-        } else if (active.hits != null) {
+        } else if (active.hits == null) {
+            active.ticket.turn(token);
+        } else {
             Integer id = active.hits.actions().get(token);
             if (id != null) active.ticket.accept(new ButtonRole.Pick(id), null, player);
         }
@@ -614,6 +651,13 @@ public final class DialogBackend implements UiBackend {
     @ApiStatus.Experimental
     public void replyToRefusal(Player viewer, Throwable failure) {
         Refusals.reply(() -> messages, viewer, failure);
+    }
+
+    /** Uses a separate diagnostic for logging while preserving the refusal text.
+     * @since 7.16.0 */
+    @ApiStatus.Experimental
+    public void replyToRefusal(Player viewer, Throwable failure, java.util.function.UnaryOperator<Throwable> diagnostic) {
+        Refusals.reply(() -> messages, viewer, failure, diagnostic);
     }
 
     /** Keep one not-yet-rendered frame per viewer, including a page awaiting its first display. */

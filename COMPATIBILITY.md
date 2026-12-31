@@ -920,11 +920,33 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Forms and confirmations (7.16)
 
-Check both the submitted result and the close reason when handling a form or confirmation.
+As of 7.16.0, module authors and external plugin developers can call `TextInput.Builder.sensitive()`
+to leave a field blank on retries and redraws. Omit `initial(...)`. Submission rules and the
+submitted answer can read the text. Draft actions receive an empty string for this field.
+The vanilla client still shows what the player types and may send it with other clicks.
+Use `FormPage.Builder.belowDiscarding(key, node)` for a Back button that sends only its action
+and discards all edits. Ordinary fields and existing buttons keep their behavior.
+Server operators need no configuration changes.
 
 ### Panel appearance (7.16)
 
-Panel styling requires the dialog resource pack. Keep plain dialogs usable for players who decline it.
+As of 7.16.0, `Confirm` and `Notice` use the component page background, fonts and buttons
+when the dialog resource pack is active. Long messages wrap across pages. Answer buttons
+stay in place as players turn pages. If a part cannot be drawn, only that part falls back.
+Body text the panel font cannot render, such as italic text, appears centered in the native
+font. Players without the pack still see native dialogs. Server owners need no configuration
+change.
+
+As of 7.16.0, a dialog with no explicit theme in a `UiPage` uses the standalone palette
+(dark by default) until the first layout appears. Subsequent dialogs inherit the most recent
+layout's theme. An explicit dialog theme applies only to that dialog. Standalone defaults
+are unchanged.
+
+Module authors and connected plugin developers can keep a fixed theme or use
+`Theme.serverOr(Theme.DARK)` to follow the server palette. A valid `dialog-panel.colors`
+override selects the server palette on the next display. Otherwise the supplied fallback
+applies. Before display, color getters describe the fallback. Theme equality also accounts
+for whether the theme follows the server.
 
 ### Icons and resource packs (7.16)
 
@@ -951,6 +973,19 @@ notices, and update the merged pack digest. The optional controls pack
 `ultitools-dialog-controls-1.zip` is unchanged.
 
 ### Pages and actions (7.16)
+
+As of 7.16.0, module authors and external plugin developers can use the experimental
+`PagedBody.of(scope, source, start)` to wrap and page text with label metrics.
+Start at zero and pass `nextStart()` back as the UTF-16 offset in the same resolved
+text until the optional is empty. Reserve room for navigation with `scope.withSize`.
+Leave at least one pixel between the text and a button below it so the button
+does not cover descenders. For example, use `Node.column(2, page, nextButton)`.
+The area must fit one line and each measured grapheme. The ordinary fallback
+estimates unmeasurable text per grapheme and always fits at least one such
+grapheme per line. An ancestor line limit does not truncate a page. Save visited
+offsets for backward navigation. Resolve translatable item names first to avoid
+literal keys. Paging discards click and hover events, custom fonts and obfuscation.
+Existing labels and server configuration need no changes.
 
 Use the page session to handle navigation and completion.
 
