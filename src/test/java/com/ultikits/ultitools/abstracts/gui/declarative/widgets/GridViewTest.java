@@ -7,6 +7,7 @@ import com.ultikits.ultitools.abstracts.gui.declarative.core.RenderObjectElement
 import com.ultikits.ultitools.abstracts.gui.declarative.engine.GuiRenderer;
 import com.ultikits.ultitools.abstracts.gui.declarative.engine.GuiScheduler;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
+import com.ultikits.ultitools.utils.TestLogCapture;
 import com.ultikits.ultitools.abstracts.gui.declarative.engine.GuiTestHarness;
 import com.ultikits.ultitools.abstracts.gui.declarative.engine.GuiTestHarness.SnapshotProbe;
 import com.ultikits.ultitools.text.Text;
@@ -25,7 +26,6 @@ import java.util.List;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
-import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -46,6 +46,7 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 public class GridViewTest {
 
+    private final TestLogCapture logCapture = new TestLogCapture();
     private Plugin mockPlugin;
     private GuiTestHarness harness;
     private Player player;
@@ -119,9 +120,8 @@ public class GridViewTest {
     }
 
     private CapturingHandler attachCapturingHandler() {
-        Logger logger = Logger.getLogger(GridViewElement.class.getName());
         CapturingHandler handler = new CapturingHandler();
-        logger.addHandler(handler);
+        logCapture.attach(GridViewElement.class, handler);
         return handler;
     }
 
@@ -218,7 +218,7 @@ public class GridViewTest {
             assertTrue(handler.records.stream().anyMatch(r -> r.getLevel() == Level.WARNING),
                     "an explicit child slot conflicting with the GridView must emit a WARNING");
         } finally {
-            Logger.getLogger(GridViewElement.class.getName()).removeHandler(handler);
+            logCapture.close();
         }
     }
 
@@ -240,7 +240,7 @@ public class GridViewTest {
 
             assertTrue(handler.records.isEmpty(), "no explicit slot means no conflict, so no warning");
         } finally {
-            Logger.getLogger(GridViewElement.class.getName()).removeHandler(handler);
+            logCapture.close();
         }
     }
 
@@ -262,7 +262,7 @@ public class GridViewTest {
                     "slot 0 is this codebase's builder default and must never itself trigger the "
                             + "conflict warning, since ItemDisplay/TextButton have no separate unset flag");
         } finally {
-            Logger.getLogger(GridViewElement.class.getName()).removeHandler(handler);
+            logCapture.close();
         }
     }
 
