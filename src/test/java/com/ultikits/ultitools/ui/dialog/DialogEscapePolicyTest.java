@@ -64,12 +64,30 @@ class DialogEscapePolicyTest {
     }
 
     @Test
-    void noticeAndConfirm_cannotCloseWithEscape() {
+    void notice_cannotCloseWithEscape() {
         DialogMapper mapper = new DialogMapper(messages);
         assertThat(mapper.map(Notice.builder(Text.plain("t")).build(), viewer, DialogBackend.ESCAPE_CLOSES).escapeCloses()).isFalse();
-        assertThat(mapper.map(Confirm.builder(Text.plain("t")).build(), viewer, DialogBackend.ESCAPE_CLOSES).escapeCloses()).isFalse();
         assertThat(new DialogBackend(messages, new PaperDialogPresenter(), logger, runtime::ownerName).priority())
                 .isEqualTo(100);
+    }
+
+    @Test
+    void standaloneConfirmationExitClosesOnceEvenIfYesArrivesNext() {
+        runtime.register(backend);
+        var confirm = Confirm.builder(Text.plain("Delete")).yesTone(com.ultikits.ultitools.ui.Tone.DANGER).build();
+        var session = runtime.service("EscapePolicy").show(viewer, confirm);
+        clock.advanceTicks(3);
+        var captured = ArgumentCaptor.forClass(DialogModel.class);
+        var ticket = ArgumentCaptor.forClass(DialogTicket.class);
+        verify(presenter).show(eq(viewer), captured.capture(), ticket.capture());
+        var model = captured.getValue();
+        assertThat(model.escapeCloses()).isTrue();
+        assertThat(model.exit().role()).isEqualTo(new ButtonRole.Cancel());
+        ticket.getValue().accept(model.exit().role(), null, viewer);
+        ticket.getValue().accept(model.buttons().getLast().role(), null, viewer);
+        clock.advanceTicks(3);
+        assertThat(session.result().toCompletableFuture())
+                .isCompletedWithValue(new com.ultikits.ultitools.ui.UiResult.Closed<>(CloseReason.PLAYER));
     }
 
     @Test

@@ -37,6 +37,7 @@ import com.ultikits.ultitools.ui.layout.Theme;
 import com.ultikits.ultitools.ui.BindingMode;
 import com.ultikits.ultitools.ui.CloseReason;
 import com.ultikits.ultitools.ui.Confirm;
+import com.ultikits.ultitools.ui.Tone;
 import com.ultikits.ultitools.ui.ContainerSpec;
 import com.ultikits.ultitools.ui.Disposition;
 import com.ultikits.ultitools.ui.EndOutcome;
@@ -300,6 +301,44 @@ class PluginUiLifecycleTest {
             assertThat(plugin.ui.owner()).isEqualTo(plugin.getName());
         } finally {
             UltiToolsAPI.disconnect(plugin);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void confirmationOrderPreservesAnswersForBothHosts(boolean moduleHost) throws Exception {
+        if (moduleHost) {
+            var module = load(null, false);
+            try { exerciseConfirmations(injected(module)); }
+            finally { plugins.unregister(module); }
+        } else {
+            var plugin = connectExternal(RequiredUiPlugin.class);
+            try { exerciseConfirmations(plugin.ui); }
+            finally { UltiToolsAPI.disconnect(plugin); }
+        }
+    }
+
+    private void exerciseConfirmations(UiService service) {
+        var viewer = server.addPlayer();
+        var ticket = new AtomicReference<DialogTicket>();
+        var frame = new AtomicReference<DialogModel>();
+        doAnswer(call -> {
+            frame.set(call.getArgument(1));
+            ticket.set(call.getArgument(2));
+            return null;
+        }).when(capture).present(any(), any(), any(), any());
+        var title = Text.plain("Delete?");
+        var safe = Confirm.builder(title).cancelFirst().build();
+        var optOut = Confirm.builder(title).cancelFirst(false).yesTone(Tone.DANGER).build();
+        assertThat(safe.cancelFirst()).isTrue();
+        assertThat(optOut.cancelFirst()).isFalse();
+        for (var confirm : List.of(safe, optOut)) {
+            var session = service.show(viewer, confirm);
+            clock.advanceTicks(2);
+            ticket.get().accept(frame.get().buttons().getFirst().role(), null, viewer);
+            clock.advanceTicks(2);
+            assertThat(session.result().toCompletableFuture())
+                    .isCompletedWithValue(new UiResult.Completed<>(!confirm.cancelFirst()));
         }
     }
 

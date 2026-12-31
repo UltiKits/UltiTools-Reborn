@@ -11,7 +11,8 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * A yes/no question. Completes with {@code true} for yes. A backend that cannot tell "no" from dismissal
- * reports {@code false}; callers must treat anything other than {@code Completed(true)} as "not confirmed".
+ * reports {@code false}. Only {@code Completed(true)} confirms the action. In Paper dialogs, Escape
+ * and Leave close the session with {@link CloseReason#PLAYER} independently of the answer order.
  */
 public final class Confirm implements UiIntent<Boolean> {
     private final @Nullable Theme theme;
@@ -19,6 +20,7 @@ public final class Confirm implements UiIntent<Boolean> {
     private final @Nullable Text summary;
     private final @Nullable Text status;
     private final Tone yesTone;
+    private final boolean cancelFirst;
     private final Text title;
     private final List<Text> body;
     private final Text yes;
@@ -30,6 +32,7 @@ public final class Confirm implements UiIntent<Boolean> {
         summary = builder.summary;
         status = builder.status;
         yesTone = builder.yesTone;
+        cancelFirst = builder.cancelFirst != null ? builder.cancelFirst : yesTone == Tone.DANGER;
         title = builder.title;
         body = List.copyOf(builder.body);
         yes = builder.yes;
@@ -54,6 +57,11 @@ public final class Confirm implements UiIntent<Boolean> {
     @ApiStatus.Experimental
     public Tone yesTone() { return yesTone; }
 
+    /** Whether the negative answer appears first.
+     * @since 7.16.0 */
+    @ApiStatus.Experimental
+    public boolean cancelFirst() { return cancelFirst; }
+
     @Override public Text title() { return title; }
     /** Body lines in display order; unmodifiable. */
     public List<Text> body() { return body; }
@@ -70,16 +78,16 @@ public final class Confirm implements UiIntent<Boolean> {
                 && Objects.equals(icon, other.icon)
                 && Objects.equals(summary, other.summary)
                 && Objects.equals(status, other.status)
-                && yesTone == other.yesTone;
+                && yesTone == other.yesTone && cancelFirst == other.cancelFirst;
     }
 
-    @Override public int hashCode() { return Objects.hash(title, body, yes, no, theme, icon, summary, status, yesTone); }
+    @Override public int hashCode() { return Objects.hash(title, body, yes, no, theme, icon, summary, status, yesTone, cancelFirst); }
     @Override public String toString() { return "Confirm[title=" + title + ", body=" + body + ", yes=" + yes + ", no=" + no
             + ", theme=" + theme
             + ", icon=" + icon
             + ", summary=" + summary
             + ", status=" + status
-            + ", yesTone=" + yesTone + ']'; }
+            + ", yesTone=" + yesTone + ", cancelFirst=" + cancelFirst + ']'; }
 
     /** A reusable, non-thread-safe builder. */
     public static final class Builder {
@@ -88,6 +96,7 @@ public final class Confirm implements UiIntent<Boolean> {
         private @Nullable Text summary;
         private @Nullable Text status;
         private Tone yesTone = Tone.PRIMARY;
+        private @Nullable Boolean cancelFirst;
         private final Text title;
         private final List<Text> body = new ArrayList<>();
         private Text yes = Text.of(MessageKey.of("ultitools", "ui.yes"));
@@ -115,10 +124,21 @@ public final class Confirm implements UiIntent<Boolean> {
         @ApiStatus.Experimental
         public Builder status(Text value) { status = Objects.requireNonNull(value, "status"); return this; }
         /** Sets the tone of the yes button, which defaults to {@link Tone#PRIMARY}.
+         * As of 7.16.0, {@link Tone#DANGER} puts No first unless overridden by {@link #cancelFirst(boolean)}.
          * @since 7.15.0 */
         @ApiStatus.Experimental
         public Builder yesTone(Tone value) { yesTone = Objects.requireNonNull(value, "yesTone"); return this; }
 
+        /** Puts No first, keeping its answer {@code false}.
+         * @since 7.16.0 */
+        @ApiStatus.Experimental
+        public Builder cancelFirst() { return cancelFirst(true); }
+
+        /** Sets the order regardless of the yes tone. Pass {@code false} to keep Yes first
+         * even for a dangerous action. Escape always leaves without choosing an answer.
+         * @since 7.16.0 */
+        @ApiStatus.Experimental
+        public Builder cancelFirst(boolean value) { cancelFirst = value; return this; }
 
         /** Replaces the body with a defensive copy. */
         public Builder body(List<? extends Text> lines) {
