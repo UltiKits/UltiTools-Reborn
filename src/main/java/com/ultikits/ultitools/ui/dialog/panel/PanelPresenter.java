@@ -27,9 +27,14 @@ public final class PanelPresenter {
 
     @Nullable String tryShow(Player player, DialogModel model, DialogTicket ticket, @Nullable BuildScope viewer) {
         var result = layout.layout(model,viewer);
-        if (result.reason() != null) return result.reason();
-        if (result.nativeTitle() != null) paper.showNative(player, nativeText(model), ticket, result.nativeTitle());
-        else paper.showPanel(player, result.page(), ticket);
+        if (result.nativeTitle() != null) {
+            if (result.reason() != null) PanelDelivery.nativeControls(result.reason());
+            paper.showNative(player, nativeText(model), ticket, result.nativeTitle());
+        } else if (result.reason() != null) {
+            return result.reason();
+        } else {
+            paper.showPanel(player, result.page(), ticket);
+        }
         return null;
     }
 

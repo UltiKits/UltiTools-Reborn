@@ -50,8 +50,7 @@ public final class SliderInput implements FormInput<Double> {
     }
 
     @Override public int hashCode() { return Objects.hash(key, label, min, max, step, initial); }
-    @Override public String toString() { return "SliderInput[key=" + key + ", label=" + label + ", min=" + min
-            + ", max=" + max + ", step=" + step + ", initial=" + initial + ']'; }
+    @Override public String toString() { return "SliderInput[key=" + key + ']'; }
 
     static long steps(double from, double to, double step) {
         double q = (to - from) / step;

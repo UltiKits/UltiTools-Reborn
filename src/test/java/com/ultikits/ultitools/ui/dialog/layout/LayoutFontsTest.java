@@ -13,6 +13,15 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class LayoutFontsTest {
+    @Test void commonSymbolsInTitlesAndBodyUseMeasuredGlyphs() {
+        var fonts = LayoutFonts.INSTANCE;
+        for (FontSize size : List.of(FontSize.TITLE,FontSize.BODY)) {
+            var runs = fonts.runs("⚠️✔✖⭐❤→▶\ufe45",size,false,0);
+            assertEquals("⚠✔✖⭐❤→▶□",String.join("",runs.stream().map(LayoutFonts.Run::text).toList()));
+            assertEquals(fonts.width("⚠",size,false),fonts.width("⚠️",size,false));
+        }
+    }
+
     @Test void roundsOnlyOnce() {
         var fonts = LayoutFonts.INSTANCE;
         assertEquals(29, fonts.width("A中i W0", FontSize.BODY, false));

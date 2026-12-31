@@ -146,6 +146,7 @@ public final class DialogTicket {
     /** @since 7.15.0 */
     @ApiStatus.Experimental
     public boolean showing() { return showing.get(); }
+    String ownerName() { return ownerName; }
     boolean isPage() { return exit != null; }
 
     // Escape is a session action. A packet in flight during a redraw must still close it.

@@ -1,7 +1,6 @@
 package com.ultikits.ultitools.ui.dialog.panel;
 
 import java.io.*;
-import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.function.IntUnaryOperator;
 import net.kyori.adventure.text.*;
@@ -10,11 +9,11 @@ import org.jetbrains.annotations.ApiStatus;
 
 @ApiStatus.Internal
 record PanelText(List<Glyph> glyphs) {
-    private static final String TABLE = loadTable();
+    private static final byte[] TABLE = loadTable();
     private static final String CLOSING = "\uff0c\u3002\u3001\uff1b\uff1a\uff1f\uff01\uff09\u300d\u300f\u201d\u2019\u2026";
 
     @ApiStatus.Internal
-    record Glyph(char ch, Style style, int halves) {}
+    record Glyph(int ch, Style style, int halves) {}
 
     @ApiStatus.Internal
     static final class Unmeasurable extends IllegalArgumentException {
@@ -23,12 +22,16 @@ record PanelText(List<Glyph> glyphs) {
     }
 
     static IntUnaryOperator defaults() {
-        return cp -> TABLE.charAt(cp) - (TABLE.charAt(cp) >= '@' ? '@' : '0');
+        return cp -> cp < TABLE.length ? Math.abs(TABLE[cp]) : 0;
     }
 
-    private static String loadTable() {
-        try (var input = PanelText.class.getResourceAsStream("/panel-widths.txt")) {
-            return new String(Objects.requireNonNull(input).readAllBytes(), StandardCharsets.US_ASCII);
+    // The same four signed vanilla planes used by LayoutFonts. Unihex bold adds half a pixel.
+    private static byte[] loadTable() {
+        try (var input = PanelText.class.getResourceAsStream("/dialog-assets/widths.bin")) {
+            byte[] advances = Objects.requireNonNull(input).readNBytes(0x40000);
+            advances[32] = 4;
+            advances[0x3000] = -9;
+            return advances;
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -53,15 +56,34 @@ record PanelText(List<Glyph> glyphs) {
     }
 
     private static void appendText(String content, Style style, IntUnaryOperator widths, List<Glyph> out) {
-        for (int i = 0; i < content.length(); i++) {
-            char c = content.charAt(i);
-            int w = c == '\n' ? 0 : widths.applyAsInt(c);
+        for (int i = 0; i < content.length();) {
+            int c = content.codePointAt(i);
+            i += Character.charCount(c);
+            if (c == 0xfe0e || c == 0xfe0f) continue; // No emoji presentation variants in the client font.
             if (out.size() >= 8192) throw new IllegalArgumentException("oversized content");
-            if (c != '\n' && (w <= 0 || w > 16 || Character.getType(c) == Character.PRIVATE_USE))
-                throw new Unmeasurable();
-            int bold = TABLE.charAt(c) >= '@' ? 1 : 2;
+            if (c != '\n' && unsafe(c)) throw new Unmeasurable();
+            int w = c == '\n' ? 0 : widths.applyAsInt(c);
+            if (c != '\n' && (w <= 0 || w > 16)) {
+                c = 0x25a1;
+                w = widths.applyAsInt(c);
+                if (w <= 0 || w > 16) throw new Unmeasurable();
+            }
+            int bold = c < TABLE.length && TABLE[c] < 0 ? 1 : 2;
             out.add(new Glyph(c, style, 2*w + (style.hasDecoration(TextDecoration.BOLD) ? bold : 0)));
         }
+    }
+
+    private static boolean unsafe(int cp) {
+        if (cp == 0xa7 || Character.isISOControl(cp)) return true;
+        int direction = Character.getDirectionality(cp);
+        if (direction == Character.DIRECTIONALITY_RIGHT_TO_LEFT || direction == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC)
+            return true;
+        return switch (Character.getType(cp)) {
+            case Character.PRIVATE_USE, Character.SURROGATE, Character.FORMAT, Character.LINE_SEPARATOR,
+                    Character.PARAGRAPH_SEPARATOR, Character.NON_SPACING_MARK, Character.ENCLOSING_MARK,
+                    Character.COMBINING_SPACING_MARK -> true;
+            default -> false;
+        };
     }
 
     int halves() { return glyphs.stream().mapToInt(Glyph::halves).sum(); }
@@ -72,7 +94,7 @@ record PanelText(List<Glyph> glyphs) {
         for (int i = 0; i < glyphs.size();) {
             var style = glyphs.get(i).style();
             var run = new StringBuilder();
-            do { run.append(glyphs.get(i++).ch()); }
+            do { run.appendCodePoint(glyphs.get(i++).ch()); }
             while (i < glyphs.size() && style.equals(glyphs.get(i).style()));
             result.append(Component.text(run.toString(), style));
         }

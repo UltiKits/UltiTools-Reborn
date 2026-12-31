@@ -38,6 +38,7 @@ import static org.mockito.Mockito.*;
 
 class PackPromptTest {
     private final ManualScheduler.Engine clock = new ManualScheduler.Engine();
+    private final List<String> warnings = new ArrayList<>();
     private final Logger logger = Logger.getAnonymousLogger();
     private final UiRuntime runtime = new UiRuntime(clock.scheduler("Test"), new NoContainerRuntime(), logger, Thread.currentThread());
     private final UiService ui = runtime.service("Harbor");
@@ -72,7 +73,7 @@ class PackPromptTest {
             });
             return mock(ScheduledTask.class);
         });
-        delivery = new PanelDelivery(dir, "7.15.2", logger::warning, plain, _ -> panel, () -> {});
+        delivery = new PanelDelivery(dir, "7.15.2", warnings::add, plain, _ -> panel, () -> {});
         delivery.controls.plugin = mock(Plugin.class);
         config.set("dialog-panel.self-host", false);
         delivery.reload(config);
@@ -225,6 +226,23 @@ class PackPromptTest {
         answer(ControlDelivery.ID, Status.DECLINED);
         assertThat(session.wasShown()).isTrue();
         verify(panel).tryShow(eq(viewer), any(), any());
+    }
+
+    @Test void deferredLayoutWarningNamesTheOwnerOfTheReplacement() {
+        when(panel.tryShow(eq(viewer), any(), any())).thenReturn("title");
+        offer(PanelPack.ID);
+        var previous = ui.show(viewer, notice);
+        clock.advanceTicks(1);
+        var replacement = runtime.service("Marina").show(viewer, notice);
+        clock.advanceTicks(1);
+        closed(previous, CloseReason.REPLACED);
+        assertThat(replacement.wasShown()).isFalse();
+        assertThat(warnings).isEmpty();
+
+        answer(PanelPack.ID, Status.SUCCESSFULLY_LOADED);
+        assertThat(replacement.wasShown()).isTrue();
+        assertThat(warnings).containsExactly(
+                "Unsupported panel layout for Marina (title). Showing the original plain dialog.");
     }
 
     @Test void imageBatchAfterAcceptanceDoesNotDelayDialogs() {

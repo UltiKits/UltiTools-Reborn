@@ -150,14 +150,27 @@ class FormPageInputsTest {
                     leave,DialogModel.Kind.MULTI_ACTION,true);
             var result = FormPageInputs.packed(model,page,leave,Theme.LIGHT,(FormPage<Integer>)panel.root(),
                     scope,renderer,new java.util.ArrayList<>());
-            var matcher = java.util.regex.Pattern.compile("ultitools:(l[0-9]+/fc[0-9_]+)").matcher(result.toString());
-            int masks = 0;
-            while (matcher.find()) {
-                masks++;
-                assertTrue(files.containsKey("assets/ultitools/font/"+matcher.group(1)+".json"),matcher.group());
-            }
-            assertTrue(masks>n);
+            var masks = maskFonts(result);
+            assertTrue(masks.size()>n);
+            for (String font : masks) assertTrue(files.containsKey("assets/ultitools/font/"+font+".json"),font);
         }
+    }
+
+    private static List<String> maskFonts(DialogModel model) {
+        var labels = new java.util.ArrayList<Component>();
+        for (var field : model.inputs()) {
+            labels.add(field.label());
+            if (field instanceof DialogModel.Single choice)
+                for (var option : choice.options()) labels.add(option.display());
+        }
+        for (var button : model.buttons()) labels.add(button.label());
+        if (model.exit()!=null) labels.add(model.exit().label());
+        var masks = new java.util.ArrayList<String>();
+        for (var label : labels) for (var part : label.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST)) {
+            var font = part.font();
+            if (font != null && font.namespace().equals("ultitools") && font.value().contains("/fc")) masks.add(font.value());
+        }
+        return masks;
     }
 
     @Test void anchorFormatKeepsTheSecondNumberBeyondTheScrollClip() {
@@ -254,7 +267,7 @@ class FormPageInputsTest {
             var result = FormPageInputs.packed(model,page,leave,Theme.LIGHT,(FormPage<Integer>)layout.root(),
                     scope,renderer,new java.util.ArrayList<>());
             assertEquals(2,result.buttons().size());
-            assertTrue(result.toString().contains("/fc"+test.font()),test.font());
+            assertTrue(maskFonts(result).stream().anyMatch(path -> path.endsWith("/fc"+test.font())),test.font());
         }
     }
 

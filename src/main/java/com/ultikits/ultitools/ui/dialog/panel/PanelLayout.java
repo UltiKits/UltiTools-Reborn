@@ -38,6 +38,7 @@ public record PanelLayout(PanelTheme theme, IntUnaryOperator widths) {
     }
 
     private Result draw(DialogModel model, @Nullable BuildScope viewer) {
+        String part = "title";
         try {
             int cols = model.kind() == DialogModel.Kind.CONFIRMATION ? 2 : model.columns();
             if (cols < 1 || cols > 3 || model.buttons().size() > 60 || model.buttons().isEmpty())
@@ -48,16 +49,22 @@ public record PanelLayout(PanelTheme theme, IntUnaryOperator widths) {
             if (form || model.escapeCloses() && model.kind() == DialogModel.Kind.CONFIRMATION)
                 return new Result(null, title, null);
             try {
+                part = "button or detail";
                 var actions = new ArrayList<Action>();
                 for (var button : model.buttons()) actions.add(action(parts,button,cols,actions.size()));
                 Action exit = model.exit() == null ? null : action(parts,model.exit(),1,-1);
+                part = "body";
                 return new Result(new Page(title, body(model), 286, List.copyOf(actions), exit, cols, model.escapeCloses(),
                         model.kind() == DialogModel.Kind.NOTICE), null, null);
             } catch (PanelText.Unmeasurable unknown) {
-                return new Result(null, title, null);
+                return new Result(null, title, "unsupported " + part + " text");
             }
         } catch (RuntimeException | LinkageError failure) {
-            return new Result(null, null, Objects.toString(failure.getMessage(), "layout failed"));
+            // A callback can throw with arbitrary dialog content in the message.
+            if (failure instanceof PanelText.Unmeasurable || failure.getCause() instanceof PanelText.Unmeasurable)
+                return new Result(null, null, "unsupported " + part + " text");
+            String limit = part.equals("body") ? "body exceeds layout limits" : part + " does not fit";
+            return new Result(null, null, limit);
         }
     }
 
@@ -81,8 +88,9 @@ public record PanelLayout(PanelTheme theme, IntUnaryOperator widths) {
     }
 
     public static @Nullable ObjectContents sprite(String name) {
+        if ("air".equals(name)) return null;
+        name = PanelSprites.texture(name,SPRITES);
         String type = SPRITES.getProperty(name);
-        if (type == null) return null;
         return ObjectContents.sprite(Key.key("minecraft:" + type + "s"), Key.key("minecraft:" + type + "/" + name));
     }
 

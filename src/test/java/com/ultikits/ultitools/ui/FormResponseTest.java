@@ -26,6 +26,15 @@ class FormResponseTest {
     }
 
     @Test
+    void inputSummariesIdentifyFieldsByKey() {
+        var inputs = List.of(TextInput.builder("name",LABEL).initial("Ada").build(),
+                ToggleInput.of("flag",LABEL,true), SliderInput.builder("count",LABEL,0,10).initial(7).build(),
+                ChoiceInput.of("choice",LABEL,List.of(ChoiceOption.of("One",LABEL),ChoiceOption.of("Two",LABEL)),"Two"));
+        assertThat(inputs).extracting(Object::toString).containsExactly("TextInput[key=name]", "ToggleInput[key=flag]",
+                "SliderInput[key=count]", "ChoiceInput[key=choice]");
+    }
+
+    @Test
     void get_returnsEveryTypedValueAndCopiesMap() {
         TextInput name = TextInput.builder("name", LABEL).build();
         ToggleInput flag = ToggleInput.of("flag", LABEL, false);
@@ -43,7 +52,7 @@ class FormResponseTest {
         assertThat(checked).isTrue();
         assertThat(amount).isEqualTo(2);
         assertThat(selected).isEqualTo(2);
-        assertThat(response.toString()).contains("Ada");
+        assertThat(response.toString()).isEqualTo("FormResponse[fields=[name, flag, count, choice]]");
     }
 
     @Test

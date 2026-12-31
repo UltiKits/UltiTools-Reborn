@@ -55,8 +55,7 @@ public final class TextInput implements FormInput<String> {
     }
 
     @Override public int hashCode() { return Objects.hash(key, label, initial, maxLength, maxLines); }
-    @Override public String toString() { return "TextInput[key=" + key + ", label=" + label + ", initial=" + initial
-            + ", maxLength=" + maxLength + ", maxLines=" + maxLines + ']'; }
+    @Override public String toString() { return "TextInput[key=" + key + ']'; }
 
     /** A reusable, non-thread-safe builder. */
     public static final class Builder {

@@ -127,7 +127,7 @@ class WindowPartsTest {
                 Theme.LIGHT.toBuilder().style(ButtonPart.LABEL,(s,st) -> { throw new ClassCastException(); }).build(),
                 Theme.LIGHT.toBuilder().render(LayoutPart.LEAVE,c -> { throw new NoSuchMethodError(); }).build(),
                 Theme.LIGHT.toBuilder().render(LayoutPart.TITLE,c -> Node.space(600,10)).build(),
-                Theme.LIGHT.toBuilder().render(ButtonPart.BODY,c -> Node.text(Text.plain("😃"))).build())) {
+                Theme.LIGHT.toBuilder().render(ButtonPart.BODY,c -> Node.text(Text.plain("a\u0301"))).build())) {
             var model = window(DialogModel.Kind.MULTI_ACTION,theme);
             var result = renderer.layout(model);
             assertThat(result.page()).isNull();
