@@ -23,6 +23,7 @@ public final class Theme {
             .accent(0x50DBC9).success(0x73D99F).warning(0xFFCA68).danger(0xFF8896).info(0x88BBFF)
             .build();
 
+    private final boolean followServer;
     private final int background;
     private final int surface;
     private final int border;
@@ -62,6 +63,7 @@ public final class Theme {
     }
 
     private Theme(Builder b) {
+        followServer = b.followServer;
         styles = Map.copyOf(b.styles);
         renders = Map.copyOf(b.renders);
         background = b.background;
@@ -84,6 +86,36 @@ public final class Theme {
         LayoutChecks.rgb(warning, "warning");
         LayoutChecks.rgb(danger, "danger");
         LayoutChecks.rgb(info, "info");
+    }
+
+    /**
+     * Use the operator's component palette when any valid dialog-panel.colors entry is present.
+     * Otherwise use the supplied colors. Part styles and renderers are retained in both cases.
+     * A fixed theme always wins over operator colors. An unset dialog inherits the latest layout
+     * in its UiPage. Before the first layout it uses the standalone dialog palette (dark by default).
+     * Before display, color getters and toBuilder() describe the fallback. At display time use
+     * the resolved BuildScope.theme(). Equality includes the policy as well as the fallback.
+     * Example: {@code builder.theme(Theme.serverOr(Theme.DARK))}.
+     * @since 7.16.0
+     */
+    @ApiStatus.Experimental
+    public static Theme serverOr(Theme fallback) {
+        var copy = java.util.Objects.requireNonNull(fallback, "fallback").toBuilder();
+        copy.followServer = true;
+        return copy.build();
+    }
+
+    /** Resolve once per display, before invoking component callbacks.
+     * @since 7.16.0 */
+    @ApiStatus.Internal
+    @ApiStatus.Experimental
+    public Theme resolve(Theme configured) {
+        if (!followServer) return this;
+        var copy = configured == null ? toBuilder() : configured.toBuilder();
+        copy.followServer = false;
+        copy.styles.putAll(styles);
+        copy.renders.putAll(renders);
+        return copy.build();
     }
 
     /** @since 7.15.0 */
@@ -116,6 +148,7 @@ public final class Theme {
     @ApiStatus.Experimental
     public static final class Builder {
         private final Map<Enum<?>,Function<?,?>> renders = new HashMap<>();
+        private boolean followServer;
         private int background = 0xEAF1F7;
         private int surface = 0xFFFFFF;
         private int border = 0xBFD0E3;
@@ -155,6 +188,7 @@ public final class Theme {
         private Builder() {}
 
         private Builder(Theme source) {
+            followServer = source.followServer;
             styles.putAll(source.styles);
             renders.putAll(source.renders);
             background = source.background;
