@@ -3,6 +3,8 @@ package com.ultikits.ultitools.ui.dialog.panel;
 import com.ultikits.ultitools.FrameworkConfigFile;
 import com.ultikits.ultitools.text.internal.FrameworkKeys;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
+import com.ultikits.ultitools.ui.CloseCause;
+import com.ultikits.ultitools.ui.UiSession;
 import com.ultikits.ultitools.ui.dialog.DialogModel;
 import com.ultikits.ultitools.ui.dialog.DialogPresenter;
 import com.ultikits.ultitools.ui.dialog.DialogTicket;
@@ -48,6 +50,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     private final Map<Player, State> connections = new IdentityHashMap<>();
     private final Set<UUID> failedDownloads = new HashSet<>();
     private final Set<String> warnings = new HashSet<>();
+    private final PackPrompts prompts = new PackPrompts();
     private final Set<String> layoutWarnings = new HashSet<>();
     private final Set<String> iconWarnings = new HashSet<>();
 
@@ -140,7 +143,19 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
         controls.routes = routes = new PackRoutes(base,overlay,version.endsWith("-SNAPSHOT"),this::once);
     }
 
+    @ApiStatus.Internal
+    public boolean defer(UiSession<?> session, Consumer<Runnable> dispatch, Runnable render, Consumer<CloseCause> interrupt) {
+        return prompts.defer(session, dispatch, render, interrupt);
+    }
+
+    @ApiStatus.Internal
+    public void forget(UiSession<?> session) { prompts.forget(session); }
+
+    @ApiStatus.Internal
+    public void interrupt(Player player, CloseCause cause) { prompts.interrupt(player, cause); }
+
     public void reload(ConfigurationSection config) {
+        prompts.reload();
         try {
             boolean local = routes.configure(config,controls.plugin);
             PanelSettings next = PanelSettings.read(config, version, message -> {
@@ -202,7 +217,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     public void loaded(PlayerClientLoadedWorldEvent event) {
         Player player = event.getPlayer();
         if (mergedReady(player)) {
-            controls.offer(player, this::once);
+            if (controls.offer(player, this::once)) prompts.offered(player, ControlDelivery.ID, controls.plugin);
             return;
         }
         // Paper also fires this on timeout and will not fire it again for the late acknowledgment.
@@ -218,6 +233,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
             }
             connections.put(player, State.WAITING);
             if (!routes.send(player,PanelPack.ID,hash,settings.url())) connections.put(player,State.STOPPED);
+            else prompts.offered(player, PanelPack.ID, controls.plugin);
         } catch (RuntimeException | LinkageError failure) {
             connections.replace(player, State.STOPPED);
             once("Cannot offer the dialog panel pack. Using plain dialogs.", failure);
@@ -230,6 +246,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
 
     @EventHandler
     public void status(PlayerResourcePackStatusEvent event) {
+        prompts.answer(event.getPlayer(), event.getID());
         if (routes.consume(event)) return;
         if (!PanelPack.ID.equals(event.getID())) {
             auxiliaryStatus(event);
@@ -272,10 +289,12 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
         if (!images.pending(player)) controls.offer(player, this::once);
         else if (controls.plugin != null) {
             // Missing status events must not block the optional pack indefinitely.
-            player.getScheduler().runDelayed(controls.plugin, _ -> {
+            Runnable offer = () -> {
                 if (connections.get(player) == State.LOADED && player.isOnline())
                     controls.offer(player, this::once);
-            }, null, 1200L);
+            };
+            player.getScheduler().runDelayed(controls.plugin, _ -> offer.run(),
+                    () -> player.getServer().getGlobalRegionScheduler().execute(controls.plugin, offer), 1200L);
         }
     }
 
@@ -287,6 +306,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
 
     @EventHandler
     public void quit(PlayerQuitEvent event) {
+        prompts.quit(event.getPlayer());
         routes.quit(event.getPlayer());
         controls.quit(event.getPlayer());
         motion.quit(event.getPlayer());
@@ -305,6 +325,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
 
     @EventHandler
     public void respawn(PlayerRespawnEvent event) {
+        prompts.interrupt(event.getPlayer(), CloseCause.DEATH);
         controls.stop(event.getPlayer());
         motion.stop(event.getPlayer());
     }
@@ -426,6 +447,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
 
     @Override
     public void close() {
+        prompts.clear();
         routes.close();
         if (worker != null && worker.isAlive()) {
             worker.interrupt();

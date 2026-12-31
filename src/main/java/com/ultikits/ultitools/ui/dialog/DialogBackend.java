@@ -609,11 +609,18 @@ public final class DialogBackend implements UiBackend {
         Refusals.reply(() -> messages, viewer, failure);
     }
 
-    /** Reports game-driven dismissal only for this backend's shown dialogs, on the server thread. */
+    /** Keep one not-yet-rendered frame per viewer, including a page awaiting its first display. */
+    @ApiStatus.Internal
+    public boolean defer(UiSession<?> session, Consumer<Runnable> dispatch, Runnable render, Consumer<CloseCause> interrupt) {
+        return presenter instanceof PanelDelivery delivery && delivery.defer(session, dispatch, render, interrupt);
+    }
+
+    /** Reports game-driven dismissal on the server thread. */
     public void interrupt(Player player) { interrupt(player, CloseCause.OTHER); }
 
-    /** Reports a dismissal and what caused it, only for this backend's shown dialogs, on the server thread. */
+    /** Reports a game interruption for visible dialogs and frames waiting for a pack reply. */
     public void interrupt(Player player, CloseCause cause) {
+        if (presenter instanceof PanelDelivery delivery) delivery.interrupt(player, cause);
         tickets.forEach((session, ticket) -> {
             if (session.viewer().getUniqueId().equals(player.getUniqueId())) { ticket.interrupt(cause); }
         });
@@ -629,6 +636,7 @@ public final class DialogBackend implements UiBackend {
      */
     @Override
     public void close(UiSession<?> session) {
+        if (presenter instanceof PanelDelivery delivery) delivery.forget(session);
         DialogTicket ticket = tickets.remove(session);
         if (ticket != null && retire(session, ticket) && session.viewer().isOnline()) {
             presenter.dismiss(session.viewer());

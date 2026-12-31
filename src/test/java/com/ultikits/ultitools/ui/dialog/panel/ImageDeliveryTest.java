@@ -421,11 +421,27 @@ class ImageDeliveryTest {
             assertThat(images.available(player, first)).isSameAs(a);
         }
     }
+    @Test void missingImageStatusStillOffersControlsAfterEntityRetirement() {
+        panels.controls.plugin = mock(org.bukkit.plugin.Plugin.class);
+        var global = mock(io.papermc.paper.threadedregions.scheduler.GlobalRegionScheduler.class);
+        when(server.getGlobalRegionScheduler()).thenReturn(global);
+        var player = loaded();
+        var retired = ArgumentCaptor.forClass(Runnable.class);
+        verify(player.getScheduler()).runDelayed(eq(panels.controls.plugin), any(), retired.capture(), eq(1200L));
+        when(player.isDead()).thenReturn(true);
+        if (retired.getValue() != null) retired.getValue().run();
+        var fallback = ArgumentCaptor.forClass(Runnable.class);
+        verify(global).execute(eq(panels.controls.plugin), fallback.capture());
+        verify(player, never()).addResourcePack(eq(ControlDelivery.ID), anyString(), any(), isNull(), eq(false));
+        fallback.getValue().run();
+        verify(player).addResourcePack(eq(ControlDelivery.ID), anyString(), any(), isNull(), eq(false));
+    }
+
     @Test void missingImageStatusEventuallyOffersControlsAndRecoversDiscardedImages() {
         panels.controls.plugin = mock(org.bukkit.plugin.Plugin.class);
         var player = loaded();
         ArgumentCaptor<java.util.function.Consumer<io.papermc.paper.threadedregions.scheduler.ScheduledTask>> task = ArgumentCaptor.captor();
-        verify(player.getScheduler()).runDelayed(eq(panels.controls.plugin), task.capture(), isNull(), eq(1200L));
+        verify(player.getScheduler()).runDelayed(eq(panels.controls.plugin), task.capture(), any(), eq(1200L));
         task.getValue().accept(null);
         verify(player).addResourcePack(eq(ControlDelivery.ID), anyString(), any(), isNull(), eq(false));
         report(player, a.id, DISCARDED);

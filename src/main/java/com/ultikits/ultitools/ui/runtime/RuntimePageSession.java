@@ -97,7 +97,23 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
         return true;
     }
 
+    private boolean defer(Runnable render) {
+        return defer(render, false);
+    }
+
+    private boolean defer(Runnable render, boolean replaceFrame) {
+        long expected = replaceFrame ? generation + 1 : generation;
+        if (!deferDialog(dialogs, () -> runIfCurrent(expected, render))) return false;
+        if (replaceFrame) advance(); // Stop the previous idle timer or action deadline and waiting notice.
+        if (backend == null) {
+            runtime.replacePrevious(this);
+            if (!runtime.activate(this, dialogs)) dialogs.close(this);
+        }
+        return true;
+    }
+
     private void display(S state) {
+        if (defer(() -> display(state), wasShown())) return;
         var content = page.view(state);
         Retry retained = null;
         if (draftForm != null && content instanceof Layout<?> layout && layout.root() instanceof FormPage<?> root
@@ -111,6 +127,7 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
 
     private <V> void frame(UiIntent<V> content, Consumer<? super V> accepted, Retry retry) {
         if (!active()) { return; }
+        if (defer(() -> frame(content, accepted, retry), wasShown())) return;
         if (content instanceof Layout<V> pageLayout) {
             var declared = pageLayout.explicitTheme();
             pageTheme = declared == null ? dialogs::defaultTheme : () -> declared;
@@ -130,8 +147,10 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
     private <V> void showFrame(UiIntent<V> content, Consumer<? super V> accepted, Retry retry,
                                DialogBackend.Prepared<V> prepared, FormPage<V> root) {
         if (!wasShown()) {
-            runtime.replacePrevious(this);
-            if (!runtime.activate(this, dialogs)) { return; }
+            if (backend == null) {
+                runtime.replacePrevious(this);
+                if (!runtime.activate(this, dialogs)) { return; }
+            }
             PlayerInventoryPreparation.beforeShow(viewer);
             if (!active()) { return; }
         }
@@ -205,7 +224,10 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
         long started = now();
         long operation = generation;
         later(WAIT, () -> {
-            if (!expired(started)) { dialogs.page(this, intent(), exit, ignored -> { }, callbacks(), null, labels, pageTheme.get()); }
+            Runnable waiting = () -> {
+                if (!expired(started)) dialogs.page(this, intent(), exit, ignored -> { }, callbacks(), null, labels, pageTheme.get());
+            };
+            if (!defer(waiting)) waiting.run();
         });
         later(LIMIT, this::timedOut);
         CompletionStage<Optional<S>> stage;
@@ -269,7 +291,7 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
 
     @Override public void navigate(Runnable render) {
         long expected = generation;
-        dispatch(() -> runIfCurrent(expected, render));
+        dispatch(() -> runIfCurrent(expected, () -> { if (!defer(render)) render.run(); }));
     }
 
     private void runIfCurrent(long expected, Runnable body) {
