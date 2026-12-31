@@ -196,7 +196,8 @@ class MessagePagingTest {
         ticket.accept(new ButtonRole.Yes(),null,viewer);
         verify(callbacks).closed(CloseReason.UNSUPPORTED);
         verifyNoMoreInteractions(callbacks);
-        verify(logger).warning(argThat((String line) -> line.contains("probe") && !line.contains("private body")));
+        verify(logger).warning(argThat((String line) -> line.contains("probe") && line.contains("MessagePagingTest.java:")
+                && line.contains("IllegalStateException") && !line.contains("private body")));
         assertThat(ticket.invalidate()).isTrue();
     }
 

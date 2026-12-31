@@ -67,7 +67,7 @@ public final class DialogTicket {
     boolean detailLines() { return detailLines; }
 
     // Queued clicks carry only an opaque identity in a shared, detachable mailbox.
-    // A redraw carries identities forward only for unchanged keys at the same position and in the same presentation.
+    // A redraw carries identities forward only for unchanged keys at the same position.
     private static final class Mailbox {
         DialogTicket active;
         final Deque<String> clicks = new ArrayDeque<>();
@@ -210,7 +210,8 @@ public final class DialogTicket {
         } catch (RuntimeException | LinkageError failure) {
             // Unlike a game interruption, the previous page still needs dismissal on close.
             var current = handler.getAndSet(null);
-            String reason = failure instanceof DialogTextLimit ? failure.getMessage() : failure.getClass().getName();
+            var reason = new StringBuilder(failure instanceof DialogTextLimit ? failure.getMessage() : failure.getClass().getName());
+            for (var frame : failure.getStackTrace()) reason.append("\n\tat ").append(frame);
             logger.warning("Dialog page failed for owner " + ownerName + ": " + reason);
             if (current != null) current.turnFailed().run();
         }
