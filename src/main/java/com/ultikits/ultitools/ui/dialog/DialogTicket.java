@@ -33,6 +33,7 @@ public final class DialogTicket {
     private final @Nullable LongSupplier transitionClock;
     private long shownAt;
     private final Map<String, ButtonRole> buttons = new HashMap<>();
+    private final Map<String,Runnable> turns = new HashMap<>();
     private String exitToken;
     private volatile LayoutHits hits;
     private boolean layout;
@@ -147,7 +148,7 @@ public final class DialogTicket {
         handler = new AtomicReference<>(new Callbacks(
                 (role, response) -> report(() -> answers.read(intent, role, response, ownerName, packed, false),
                         callbacks, callbacks::completed, showError),
-                callbacks::interrupted));
+                callbacks::interrupted, () -> callbacks.closed(CloseReason.UNSUPPORTED)));
     }
 
     DialogTicket(UUID viewerId, String ownerName, Logger logger, AtomicReference<Runnable> exit,
@@ -157,7 +158,7 @@ public final class DialogTicket {
         this.ownerName = ownerName;
         this.logger = logger;
         this.exit = exit;
-        handler = new AtomicReference<>(new Callbacks(click, interrupt));
+        handler = new AtomicReference<>(new Callbacks(click, interrupt, () -> interrupt.accept(CloseCause.OTHER)));
     }
 
     /** @since 7.15.0 */
@@ -186,6 +187,28 @@ public final class DialogTicket {
         if (role instanceof ButtonRole.Control)
             return BinaryTagHolder.binaryTagHolder("{u:\"" + token + "\",v:\"" + sequence + "\"}");
         return LayoutHits.payload(token);
+    }
+
+    String turnToken(Runnable turn) {
+        String token = "p." + LayoutHits.nonce();
+        turns.put(token,turn);
+        return token;
+    }
+
+    // The backend has checked the connection and session. A turn never consumes an answer.
+    void turn(String token) {
+        Runnable next = turns.get(token);
+        if (next == null || !showing.get() || transitioning() || claimed.get() || handler.get() == null
+                || exit != null && exit.get() == null) return;
+        turns.clear();
+        try {
+            next.run();
+        } catch (DialogTextLimit failure) {
+            // Unlike a game interruption, the previous page still needs dismissal on close.
+            var current = handler.getAndSet(null);
+            logger.warning("Dialog page failed for owner " + ownerName + ": " + failure.getMessage());
+            if (current != null) current.turnFailed().run();
+        }
     }
 
     @Nullable ButtonRole button(String token) { return buttons.get(token); }
@@ -314,7 +337,7 @@ public final class DialogTicket {
     }
 
     private record Callbacks(BiConsumer<ButtonRole, @Nullable DialogResponseView> answer,
-                             Consumer<CloseCause> interruption) { }
+                             Consumer<CloseCause> interruption, Runnable turnFailed) { }
 
     void releaseOnClose(Runnable callback) { release = callback; }
 
@@ -331,6 +354,7 @@ public final class DialogTicket {
             mailbox.latest = null;
             mailbox.clicks.clear();
         }
+        turns.clear();
         buttons.clear();
         hits = null;
         handler.set(null);

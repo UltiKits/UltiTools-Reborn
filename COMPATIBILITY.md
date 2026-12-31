@@ -930,7 +930,23 @@ Server operators need no configuration changes.
 
 ### Panel appearance (7.16)
 
-Panel styling requires the dialog resource pack. Keep plain dialogs usable for players who decline it.
+As of 7.16.0, `Confirm` and `Notice` use the component page background, fonts and buttons
+when the dialog resource pack is active. Long messages wrap across pages. Answer buttons
+stay in place as players turn pages. If a part cannot be drawn, only that part falls back.
+Body text the panel font cannot render, such as italic text, appears centered in the native
+font. Players without the pack still see native dialogs. Server owners need no configuration
+change.
+
+As of 7.16.0, a dialog with no explicit theme in a `UiPage` uses the standalone palette
+(dark by default) until the first layout appears. Subsequent dialogs inherit the most recent
+layout's theme. An explicit dialog theme applies only to that dialog. Standalone defaults
+are unchanged.
+
+Module authors and connected plugin developers can keep a fixed theme or use
+`Theme.serverOr(Theme.DARK)` to follow the server palette. A valid `dialog-panel.colors`
+override selects the server palette on the next display. Otherwise the supplied fallback
+applies. Before display, color getters describe the fallback. Theme equality also accounts
+for whether the theme follows the server.
 
 ### Icons and resource packs (7.16)
 

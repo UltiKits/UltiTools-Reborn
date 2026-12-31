@@ -84,7 +84,7 @@ public final class DialogBackend implements UiBackend {
                 || retry != null && retry.source() != null || !delivery.ready(viewer)) return null;
         try {
             PanelPresenter.checkFormText(plain);
-            var theme = plain.theme() == null ? delivery.formTheme() : PageParts.simpleFormTheme(plain.theme());
+            var theme = plain.theme() == null ? delivery.formTheme() : PageParts.simpleFormTheme(delivery.resolve(plain.theme()));
             var layout = FormPage.of(form, Function.<FormResponse>identity()).theme(theme).build();
             if (retry != null && retry.error() != null) layout = displayLayout(layout,retry);
             var scope = layoutScope(theme, viewer, true);
@@ -166,8 +166,10 @@ public final class DialogBackend implements UiBackend {
         DialogTextLimit.check(model, model.title());
         if (panel != null) presentForm(viewer, panel.model(), ticket, panel.band());
         else if (presenter instanceof DialogPresenter.Capture capture) { capture.present(viewer, model, ticket, content); }
-        else if (presenter instanceof PanelDelivery delivery && !(content instanceof Form) && model.theme()!=null) {
-            delivery.show(viewer,model,ticket,() -> layoutScope(model.theme(),viewer,true));
+        else if (presenter instanceof PanelDelivery delivery && !(content instanceof Form)
+                && (model.theme()!=null || DialogMapper.unwrap(content) instanceof Confirm || content instanceof Notice)) {
+            delivery.show(viewer,model,ticket,() -> layoutScope(
+                    model.theme()==null ? delivery.formTheme() : delivery.resolve(model.theme()),viewer,true));
         } else { presenter.show(viewer, model, ticket); }
     }
 
@@ -394,7 +396,11 @@ public final class DialogBackend implements UiBackend {
 
     private <A> Layout<A> displayLayout(Layout<A> original, DialogMapper.Retry retry) {
         var layout = original;
-        if (original.explicitTheme() == null) {
+        if (original.explicitTheme() != null) {
+            var resolved = presenter instanceof PanelDelivery delivery
+                    ? delivery.resolve(original.theme()) : original.theme().resolve(null);
+            if (!resolved.equals(original.theme())) layout = original.toBuilder().theme(resolved).build();
+        } else {
             var defaults = defaultTheme();
             if (!Theme.LIGHT.equals(defaults)) layout = original.toBuilder().theme(defaults).build();
         }
@@ -597,7 +603,9 @@ public final class DialogBackend implements UiBackend {
         ButtonRole role = active.ticket.button(token);
         if (role != null) {
             active.ticket.accept(role, response, player);
-        } else if (active.hits != null) {
+        } else if (active.hits == null) {
+            active.ticket.turn(token);
+        } else {
             Integer id = active.hits.actions().get(token);
             if (id != null) active.ticket.accept(new ButtonRole.Pick(id), null, player);
         }

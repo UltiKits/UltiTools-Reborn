@@ -766,6 +766,58 @@ class UiPageTest implements DialogPresenter {
         assertThat(notice.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Completed<>(Ack.ACK));
     }
 
+    @ParameterizedTest @ValueSource(booleans = {false,true})
+    void packedMessagesKeepTheirSessionAcrossDoubleClicksAndDisconnect(boolean flow) {
+        try (var papers = mockConstruction(PaperDialogPresenter.class)) {
+            var panel = new PanelPresenter(PanelTheme.read(java.util.Map.of(),ignored -> {}));
+            renderer = mock(DialogPresenter.class);
+            doAnswer(call -> {
+                assertThat(panel.tryShow(call.getArgument(0),call.getArgument(1),call.getArgument(2))).isNull();
+                return null;
+            }).when(renderer).show(any(),any(),any());
+            var question = Confirm.builder(Text.plain("Erase?")).addBody(Text.plain("line\n".repeat(12))).build();
+            var first = flow ? UiPage.of(1).view(n -> question).on((n,answer) -> {
+                assertThat(answer).isTrue();
+                actions++;
+                return UiPage.end();
+            }).show(ui,player) : ui.show(player,question);
+            tick();
+            now += Duration.ofMillis(300).toNanos();
+            click(new ButtonRole.Yes());
+            click(new ButtonRole.No());
+            tick();
+            assertThat(first.result().toCompletableFuture().join().value()).isEqualTo(flow ? Ack.ACK : Boolean.TRUE);
+            assertThat(actions).isEqualTo(flow ? 1 : 0);
+            var notice = Notice.builder(Text.plain("Done")).build();
+            var second = flow ? UiPage.of(1).view(n -> notice).on((n,answer) -> {
+                actions++;
+                return UiPage.end();
+            }).show(ui,player) : ui.show(player,notice);
+            tick();
+            tickets.getFirst().accept(new ButtonRole.Yes(),null,player);
+            assertThat(second.isOpen()).isTrue();
+            fixture.disconnect(player);
+            tick();
+            click(new ButtonRole.Ack());
+            tick();
+            assertThat(second.result().toCompletableFuture().join()).isEqualTo(new UiResult.Closed<>(CloseReason.DISCONNECTED));
+            assertThat(actions).isEqualTo(flow ? 1 : 0);
+            verify(papers.constructed().getFirst()).showPages(same(player),any(),same(tickets.getFirst()));
+            verify(papers.constructed().getFirst()).showPanel(same(player),any(),same(tickets.getLast()));
+        }
+    }
+
+    @Test void implicitDialogBeforeFirstLayoutKeepsDarkDialogColors() {
+        var title = Text.plain("First");
+        UiPage.of(1).view(n -> Choice.<Integer>builder(title).option(1,title).build())
+                .on((n,answer) -> UiPage.end()).show(ui,player);
+        tick();
+        var model = models.getFirst();
+        assertThat(model.theme()).isNull();
+        var colors = PanelTheme.read(java.util.Map.of(),ignored -> {});
+        assertThat(colors.colors().get("panel").value()).isEqualTo(0x10141c);
+    }
+
     @Test void themeSurvivesWaitingAndAnExplicitDialogUntilAnotherLayout() {
         var title = Text.plain("Visit");
         var page = Layout.<Boolean>builder(title).root(Controls.button(title, true)).theme(Theme.DARK).build();

@@ -46,11 +46,8 @@ record PanelText(List<Glyph> glyphs) {
     private static void collect(Component value, Style parent, IntUnaryOperator widths, List<Glyph> out, int depth) {
         if (depth > 32)
             throw new IllegalArgumentException("dynamic or deeply nested content");
-        if (!(value instanceof TextComponent text)) throw new Unmeasurable();
+        var text = measurable(value);
         Style style = value.style().merge(parent, Style.Merge.Strategy.IF_ABSENT_ON_TARGET);
-        if (style.font() != null || style.hasDecoration(TextDecoration.OBFUSCATED)
-                || style.hoverEvent() != null || style.clickEvent() != null || style.insertion() != null)
-            throw new Unmeasurable();
         appendText(text.content(), style, widths, out);
         for (var child : value.children()) collect(child, style, widths, out, depth+1);
     }
@@ -71,6 +68,41 @@ record PanelText(List<Glyph> glyphs) {
             int bold = c < TABLE.length && TABLE[c] < 0 ? 1 : 2;
             out.add(new Glyph(c, style, 2*w + (style.hasDecoration(TextDecoration.BOLD) ? bold : 0)));
         }
+    }
+
+    // Native decorations and events change the rendering but not the vanilla advances.
+    // Keep unrecognized characters and budget a full 16px cell for unknown widths.
+    static void nativeText(String content, Style style, List<Glyph> out) {
+        var widths = defaults();
+        for (int i = 0; i < content.length();) {
+            int cp = content.codePointAt(i);
+            i += Character.charCount(cp);
+            if (cp == 0xfe0e || cp == 0xfe0f) continue;
+            int width = style.font() == null ? widths.applyAsInt(cp) : 0;
+            int advance = width <= 0 || unsafe(cp) ? 32 : 2*width;
+            int bold = cp < TABLE.length && TABLE[cp] < 0 ? 1 : 2;
+            out.add(new Glyph(cp,style,advance + (style.hasDecoration(TextDecoration.BOLD) ? bold : 0)));
+        }
+    }
+
+    // Component pages measure their own runs. Validate the source without allocating compact
+    // glyphs or imposing a single compact window's character budget on a paged message.
+    static void checkComponent(Component value, int depth) {
+        if (depth > 32) throw new Unmeasurable();
+        var text = measurable(value);
+        var style = text.style();
+        if (style.hasDecoration(TextDecoration.STRIKETHROUGH) || style.hasDecoration(TextDecoration.UNDERLINED)
+                || style.hasDecoration(TextDecoration.ITALIC)) throw new Unmeasurable();
+        if (text.content().codePoints().anyMatch(cp -> cp!='\n' && cp!=0xfe0e && cp!=0xfe0f && unsafe(cp))) throw new Unmeasurable();
+        for (var child : value.children()) checkComponent(child,depth+1);
+    }
+
+    private static TextComponent measurable(Component value) {
+        var style = value.style();
+        if (!(value instanceof TextComponent text) || style.font()!=null || style.hoverEvent()!=null
+                || style.clickEvent()!=null || style.insertion()!=null || style.hasDecoration(TextDecoration.OBFUSCATED))
+            throw new Unmeasurable();
+        return text;
     }
 
     private static boolean unsafe(int cp) {

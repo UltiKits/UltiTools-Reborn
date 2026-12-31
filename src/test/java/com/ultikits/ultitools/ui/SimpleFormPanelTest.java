@@ -52,6 +52,8 @@ class SimpleFormPanelTest {
                 call.getArgument(0) instanceof Text.Literal literal ? literal.component() : Component.text("Default"));
         when(delivery.ready(viewer)).thenReturn(true);
         when(delivery.formTheme()).thenReturn(PanelTheme.read(Map.of(), ignored -> {}).formTheme());
+        // Resolve explicit themes and validation retries as a server without theme settings would.
+        when(delivery.resolve(any(Theme.class))).thenCallRealMethod();
         org.mockito.stubbing.Answer<Void> nativeView = call -> {
             capture(call.getArgument(1),call.getArgument(2),false);
             return null;

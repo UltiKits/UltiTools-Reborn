@@ -27,6 +27,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.IntFunction;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -63,6 +64,13 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     public static <T> T renderFor(DialogPresenter presenter, String owner, Supplier<T> render) {
         if (!(presenter instanceof PanelDelivery delivery)) return render.get();
         return ScopedValue.where(RENDER,new Render(delivery,owner)).call(render::get);
+    }
+
+    // A navigation click may encode a page after the original render scope has closed.
+    static <T> IntFunction<T> scopedPages(IntFunction<T> draw) {
+        if (!RENDER.isBound()) return draw;
+        var current = RENDER.get();
+        return index -> ScopedValue.where(RENDER,current).call(() -> draw.apply(index));
     }
 
     static void substituted(String item, String texture) {
@@ -385,6 +393,13 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
         return settings.theme().formTheme();
     }
 
+    /** @since 7.16.0 */
+    @ApiStatus.Internal
+    @ApiStatus.Experimental
+    public Theme resolve(Theme declared) {
+        return settings == null ? declared.resolve(null) : settings.theme().resolve(declared);
+    }
+
     public Theme componentTheme() {
         return settings == null ? Theme.LIGHT : settings.theme().components();
     }
@@ -413,6 +428,11 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
             if (drawFailures == LIMIT) warn.accept("Dialog panels disabled after three rendering failures until restart.");
             return false;
         }
+    }
+
+    static void nativePart(String part) {
+        if (RENDER.isBound()) RENDER.get().delivery().warnLayout("unsupported " + part,
+                "Using the default for this part. Use plain text within the slot or remove its custom style or renderer.");
     }
 
     static void nativeControls(String reason) {
