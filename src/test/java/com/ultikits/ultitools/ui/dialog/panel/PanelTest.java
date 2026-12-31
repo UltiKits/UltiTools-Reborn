@@ -155,6 +155,35 @@ class PanelTest {
         }
     }
 
+    @Test void styledButtonsIdentifyTheButtonStage() {
+        for (var style : List.of(TextDecoration.STRIKETHROUGH,TextDecoration.ITALIC,TextDecoration.UNDERLINED)) {
+            var button = new DialogModel.Button(text("Private").decorate(style),null,new ButtonRole.Ack());
+            var model = new DialogModel(text("Title"),List.of(),List.of(),List.of(button),null,DialogModel.Kind.NOTICE,false);
+            assertEquals("unsupported button or detail text",layout.layout(model).reason());
+        }
+    }
+
+    @Test void nativeControlsWarnOncePerOwnerAndPart(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        var warnings = new ArrayList<String>();
+        var plain = notice(text("Title"),new ButtonRole.Ack());
+        var combining = text("Private a\u0301");
+        var button = new DialogModel.Button(combining,null,new ButtonRole.Ack());
+        var body = new DialogModel(plain.title(),List.of(combining),List.of(),plain.buttons(),null,plain.kind(),false);
+        var action = new DialogModel(plain.title(),List.of(),List.of(),List.of(button),null,plain.kind(),false);
+        try (var panels = new PanelDelivery(dir,"7.15.2",warnings::add,mock(DialogPresenter.class),PanelPresenter::new,() -> {})) {
+            for (var model : List.of(body,action,body,action)) {
+                PanelDelivery.renderFor(panels,"Shop",() -> {
+                    verifySend(model,mock(DialogInstancesProvider.class));
+                    return null;
+                });
+            }
+        }
+        assertEquals(List.of(
+                "Unsupported panel layout for Shop (unsupported body text). Using native controls with a decorated title.",
+                "Unsupported panel layout for Shop (unsupported button or detail text). Using native controls with a decorated title."),
+                warnings);
+    }
+
     @Test void nativeControlsOnlyReplaceTitle() throws Exception {
         loadPack();
         var submit = notice(text("Form"), new ButtonRole.Submit());
@@ -165,7 +194,8 @@ class PanelTest {
                 new DialogModel(unknown.title(),List.of(combining),List.of(),unknown.buttons(),null,unknown.kind(),false),
                 new DialogModel(unknown.title(),List.of(),List.of(),List.of(button),null,unknown.kind(),false))) {
             var result = layout.layout(model);
-            assertNull(result.reason());
+            if (model == submit) assertNull(result.reason());
+            else assertEquals(model.body().isEmpty() ? "unsupported button or detail text" : "unsupported body text",result.reason());
             assertNull(result.page());
             assertEquals(visible(model.title()),visible(result.nativeTitle()));
         }

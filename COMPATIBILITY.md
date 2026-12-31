@@ -1223,10 +1223,12 @@ in titles, buttons, details and body text. A missing standalone glyph appears as
 Dynamic text and scripts that need special shaping can still use native controls.
 
 Operators can keep the existing packs and configuration. Each substitute item produces
-one warning per server run. When a non-form layout exceeds a panel limit, the warning
-names the module or plugin and the limit once per pair, up to 64 pairs per run.
-Module authors and external plugin developers need no UI changes. The framework's
-`FormResponse.toString()` lists field names only. Use `get(input)` to read a typed answer.
+one warning per server run. When a non-form layout falls back to a plain dialog or
+keeps only the decorated title, the warning identifies the module or plugin and the
+affected part once per owner and limit, up to 64 pairs per run. Module authors and
+external plugin developers need no UI changes. The framework's `FormResponse.toString()`
+lists field names only. Each form input's summary gives its type and key.
+Use `get(input)` to read a typed answer and `input.initial()` on a concrete input to read its default.
 
 As of 7.15.1, the game server offers the two built-in dialog ZIPs over HTTP on the game port by default.
 This also applies when an older configuration omits `dialog-panel.self-host`. Module authors and external

@@ -379,11 +379,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
             var reason = scope == null ? panel.tryShow(viewer,model,ticket)
                     : panel.tryShow(viewer,model,ticket,scope.get());
             if (reason != null) {
-                if (!form && layoutWarnings.size() < 64) {
-                    var owner = RENDER.isBound() ? RENDER.get().owner() : "unknown owner";
-                    String message = "Unsupported panel layout for " + owner + " (" + reason + "). Showing the original plain dialog.";
-                    if (layoutWarnings.add(message)) warn.accept(message);
-                }
+                if (!form) warnLayout(reason, "Showing the original plain dialog.");
                 return false;
             }
             drawFailures = 0;
@@ -394,6 +390,17 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
             if (drawFailures == LIMIT) warn.accept("Dialog panels disabled after three rendering failures until restart.");
             return false;
         }
+    }
+
+    static void nativeControls(String reason) {
+        if (RENDER.isBound()) RENDER.get().delivery().warnLayout(reason, "Using native controls with a decorated title.");
+    }
+
+    private void warnLayout(String reason, String action) {
+        if (layoutWarnings.size() >= 64) return;
+        var owner = RENDER.isBound() ? RENDER.get().owner() : "unknown owner";
+        String category = "Unsupported panel layout for " + owner + " (" + reason + "). ";
+        if (layoutWarnings.add(category)) warn.accept(category + action);
     }
 
     private void once(String message) {

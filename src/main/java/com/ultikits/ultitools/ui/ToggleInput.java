@@ -33,5 +33,5 @@ public final class ToggleInput implements FormInput<Boolean> {
     }
 
     @Override public int hashCode() { return Objects.hash(key, label, initial); }
-    @Override public String toString() { return "ToggleInput[key=" + key + ", label=" + label + ", initial=" + initial + ']'; }
+    @Override public String toString() { return "ToggleInput[key=" + key + ']'; }
 }

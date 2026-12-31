@@ -24,9 +24,17 @@ final class PanelSprites {
         if (name.endsWith("_hyphae")) return name.replace("_hyphae","_stem");
         if (name.endsWith("_pane")) return name.substring(0,name.length()-5);
         if (name.endsWith("_carpet")) return name.equals("moss_carpet") ? "moss_block" : name.replace("_carpet","_wool");
+        return blockVariant(name);
+    }
+
+    private static String blockVariant(String name) {
         for (var suffix : List.of("_slab","_stairs","_wall","_fence_gate","_fence","_button","_pressure_plate")) {
             if (name.endsWith(suffix)) return material(name.substring(0,name.length()-suffix.length()));
         }
+        return modelTexture(name);
+    }
+
+    private static String modelTexture(String name) {
         return switch (name) {
             case "clock", "compass", "recovery_compass" -> name+"_00";
             case "crossbow" -> "crossbow_standby";
