@@ -1,6 +1,11 @@
 {
   "7.16": [
-    "User interfaces and messages (7.16)"
+    "Forms and confirmations (7.16)",
+    "Panel appearance (7.16)",
+    "Icons and resource packs (7.16)",
+    "Pages and actions (7.16)",
+    "User interfaces and messages (7.16)",
+    "Test kit (7.16)"
   ],
   "7.15": [
     "Storage (7.15)",
