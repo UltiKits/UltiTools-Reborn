@@ -31,7 +31,7 @@ class SelfHostTest {
     final UUID main = PanelPack.ID, controls = ControlDelivery.ID;
     PanelDelivery delivery;
     static final String SITE = "http://srv.example.org:24444";
-    static final String PANEL = "/0aa66acfde4b61802dd87f5d313f7ba21070158e.zip";
+    static final String PANEL = "/b5e680c809b622750a01c8aa710ed96a7cd4919f.zip";
     static final String EXTRA = "/f9aa8e3216f3b834446e26b261f583e342a8ccb2.zip";
 
     @BeforeEach void setup() {

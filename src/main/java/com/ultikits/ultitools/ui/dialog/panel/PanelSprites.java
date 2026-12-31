@@ -2,23 +2,37 @@ package com.ultikits.ultitools.ui.dialog.panel;
 
 import java.util.List;
 import java.util.Properties;
+import org.jetbrains.annotations.ApiStatus;
 
-/** Texture names from the 26.3 item models, independent of the pack's 16px glyphs. */
-final class PanelSprites {
+/** Shared texture names from the 26.3 item models.
+ * @since 7.16.0 */
+@ApiStatus.Internal
+@ApiStatus.Experimental
+public final class PanelSprites {
     private PanelSprites() {}
 
     static String texture(String item, Properties atlas) {
         if (atlas.containsKey(item)) return item;
-        String base = item.replaceFirst("^(waxed|infested)_", "");
-        String face = face(base);
+        String face = modelFace(item);
         if (atlas.containsKey(face)) return face;
-        String substitute = substitute(base);
+        String substitute = substitute(base(item));
         String texture = atlas.containsKey(substitute) ? substitute : "barrier";
         PanelDelivery.substituted(item,texture);
         return texture;
     }
 
-    private static String face(String name) {
+    private static String base(String item) {
+        if (item.startsWith("waxed_")) return item.substring(6);
+        if (item.startsWith("infested_")) return item.substring(9);
+        return item;
+    }
+
+    /** Resolve the model before considering small-icon substitutes.
+     * @since 7.16.0 */
+    @ApiStatus.Internal
+    @ApiStatus.Experimental
+    public static String modelFace(String item) {
+        String name = base(item);
         if (name.endsWith("_bed")) return name+"_head_up";
         if (name.endsWith("_wood")) return name.replace("_wood","_log");
         if (name.endsWith("_hyphae")) return name.replace("_hyphae","_stem");

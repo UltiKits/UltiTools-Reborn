@@ -168,14 +168,15 @@ public record LayoutHits(Map<Hit,List<Rect>> regions, Map<String,Integer> action
         return true;
     }
 
-    private static boolean hasItemTile(Icon icon) {
-        return icon.size()==16 && icon.icon() instanceof UiIcon.Item item &&
-                LayoutSprites.INSTANCE.item16(item.material().name().toLowerCase(Locale.ROOT),0).isPresent();
+    private static OptionalInt itemOffset(Icon icon, int dy) {
+        if (icon.size()!=16 || !(icon.icon() instanceof UiIcon.Item item)) return OptionalInt.empty();
+        return LayoutSprites.INSTANCE.itemOffset(item.material().name().toLowerCase(Locale.ROOT),dy);
     }
 
     private static int iconError(Icon icon, int shift) {
         int y = icon.y()+shift;
-        if (hasItemTile(icon)) return Math.abs(LayoutSprites.itemOffset(y%9)-y%9);
+        var offset = itemOffset(icon,y%9);
+        if (offset.isPresent()) return Math.abs(offset.getAsInt()-y%9);
         y += (icon.size()-8)/2;
         return Math.abs(objectRow(y)*9-1-y);
     }
@@ -189,7 +190,7 @@ public record LayoutHits(Map<Hit,List<Rect>> regions, Map<String,Integer> action
         }
         int[] costs = new int[9];
         for (var c : drawing.commands()) if (c instanceof Icon i) {
-            if (hasItemTile(i)) continue;
+            if (itemOffset(i,0).isPresent()) continue;
             for (int delta=0; delta<9; delta++) {
                 int y = i.y()+(i.size()-8)/2+delta;
                 costs[delta] += Math.abs(objectRow(y)*9-1-y);

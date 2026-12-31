@@ -105,10 +105,16 @@ class LayoutRendererTest {
         assertThat(fonts.width("我的好友",FontSize.BODY,true)).isEqualTo(fonts.width("我的好友",FontSize.BODY,false)+1);
     }
 
-    @Test void missingLargeSpriteCentersTheSmallOneWithoutShrinkingTheHit() {
+    @Test void fullGlyphsKeepTheSameHitsAsCenteredSmallIcons() {
+        checkIcon(org.bukkit.Material.CLOCK,"clock_00","item/clock_00");
+        checkIcon(org.bukkit.Material.CHEST,"chest","item/chest_minecart");
+        checkIcon(org.bukkit.Material.PLAYER_HEAD,"player_head","item/leather_helmet");
+    }
+
+    private void checkIcon(org.bukkit.Material material, String name, String smallSprite) {
         var item = org.mockito.Mockito.mock(com.ultikits.ultitools.ui.UiIcon.Item.class);
-        org.mockito.Mockito.when(item.material()).thenReturn(org.bukkit.Material.CLOCK);
-        var hit = LayoutHitsTest.hit(10,4,16,16,0,"clock");
+        org.mockito.Mockito.when(item.material()).thenReturn(material);
+        var hit = LayoutHitsTest.hit(10,4,16,16,0,name);
         var layout = Layout.<Integer>builder(TITLE).root(Node.text(TITLE)).build();
         var drawing = new Drawing<>(List.of(new DrawCommand.Icon(item,10,4,16),hit),List.of(1),27);
         var hits = LayoutHits.of(drawing,3,null);
@@ -118,8 +124,10 @@ class LayoutRendererTest {
         var small = new Drawing<>(List.of(new DrawCommand.Icon(item,14,8,8),hit),List.of(1),27);
         var centered = new LayoutRenderer(fonts,LayoutSprites.INSTANCE).compile(layout,small,hits,scope,
                 Component.text("Leave"),s -> fail(s));
-        assertThat(page.body()).isEqualTo(centered.body());
-        assertThat(GsonComponentSerializer.gson().serialize(page.body())).contains("item/clock_00");
+        var glyph = LayoutSprites.INSTANCE.item16(name,4).orElseThrow();
+        assertThat(GsonComponentSerializer.gson().serialize(page.body()))
+                .contains(glyph.translationKey()).doesNotContain(smallSprite);
+        assertThat(GsonComponentSerializer.gson().serialize(centered.body())).contains(smallSprite);
     }
 
     @Test void alignsHeadsToTheMeasuredClientGridAndReportsUnavoidableDisplacements() {

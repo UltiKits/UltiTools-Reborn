@@ -76,7 +76,9 @@ class LayoutSpritesTest {
             var advances = providers.get(0).getAsJsonObject().getAsJsonObject("advances");
             assertEquals(-5,advances.get(text.substring(1,2)).getAsInt());
             assertEquals(-9,advances.get(text.substring(3,4)).getAsInt());
-            var sheet = providers.get(1).getAsJsonObject();
+            var sheet = providers.asList().stream().map(p -> p.getAsJsonObject())
+                    .filter(p -> p.has("file") && p.get("file").getAsString().endsWith("/test/layers.png"))
+                    .findFirst().orElseThrow();
             assertEquals(7-i,sheet.get("ascent").getAsInt());
             assertEquals(text.substring(0,1)+"\0"+text.substring(2,3),sheet.getAsJsonArray("chars").get(0).getAsString());
         }

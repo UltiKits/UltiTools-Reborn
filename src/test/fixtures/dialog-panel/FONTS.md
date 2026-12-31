@@ -69,6 +69,13 @@ released digests when bumping the content version.
   `panel-sprites.properties` with their measured advances. Each font references at
   most 128 textures. Draw items last when nothing
   overlaps them because resource overrides can change widths.
+- Run [icons.py](icons.py) with Pillow and an optional output path for a 4x
+  preview on light and dark backgrounds. It draws 77 original icons without
+  reading client textures. `item/icons.txt` lists their 16 by 16 cells in
+  `item/icons.png` in row order, with `-` for unused cells. Their nine vertical
+  positions cost 737,280 decoded bytes. The catalog resolves model faces and
+  aliases once, including waxed copper variants. At 16 pixels a player head
+  item uses a generic face. UUID heads remain native client objects.
 - Each 26.3 bitmap provider allocates a code point map with 4,352 page references
   plus two 256-entry arrays. Budget about 19 KiB per provider with four-byte
   references, before pixel storage. The 1,984 item textures cost 1,984 providers
@@ -105,8 +112,8 @@ released digests when bumping the content version.
   Custom plate corners use the rim font, with an 8-pixel fallback scanline
   and a ninth transparent tag pixel. Opposite fractional moves encode the
   corner side, clipping, radius, depth and vertical direction without drift.
-- The base v3 ZIP with these masks has SHA-1
-  `0aa66acfde4b61802dd87f5d313f7ba21070158e` and occupies 2,084,681 bytes.
-  Its 8,012 providers include 7,890 bitmap providers. Counting PNG dimensions
-  once per provider gives 72,605,524 decoded RGBA bytes for bundled bitmaps
-  and 78,700,372 bytes including vanilla textures from the 26.3 client.
+- The v3 ZIP with these masks and icons has SHA-1
+  `b5e680c809b622750a01c8aa710ed96a7cd4919f` and occupies 2,097,868 bytes.
+  Its 8,021 providers include 7,899 bitmap providers. Counting PNG dimensions
+  once per provider gives 73,342,804 decoded RGBA bytes for bundled bitmaps
+  and 79,437,652 bytes including vanilla textures from the 26.3 client.

@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.ui.dialog.panel;
 
+import com.ultikits.ultitools.ui.dialog.layout.LayoutSprites;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import java.util.*;
 import net.kyori.adventure.text.object.SpriteObjectContents;
@@ -20,6 +21,7 @@ class PanelSpritesTest {
         try {
             var missing = new ArrayList<String>();
             int checked = 0;
+            int custom = 0;
             for (Material material : Material.values()) {
                 if (material.isLegacy() || material == Material.AIR || !material.isItem()) continue;
                 checked++;
@@ -30,12 +32,21 @@ class PanelSpritesTest {
                 }
                 if (material != Material.BARRIER) assertNotEquals("item/barrier",icon.sprite().value(),name);
                 String[] path = icon.sprite().value().split("/");
+                var large = LayoutSprites.INSTANCE.item16(name,4);
+                if (large.isEmpty()) {
+                    missing.add(name);
+                } else if (large.get().font().value().startsWith("l"+PanelPack.VERSION+"/g")) {
+                    custom++;
+                } else {
+                    assertEquals(LayoutSprites.INSTANCE.item16(path[1],4),large,name);
+                }
                 assertEquals("minecraft:"+path[0]+"s",icon.atlas().asString(),name);
                 assertEquals("minecraft",icon.sprite().namespace());
                 assertEquals(path[0],sprites.getProperty(path[1]),name);
             }
             assertEquals(1657,checked);
             assertEquals(0,missing.size(),missing::toString);
+            assertEquals(90,custom);
         } finally {
             if (start) MockBukkitHelper.safeUnmock();
         }
