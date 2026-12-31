@@ -954,6 +954,19 @@ Keep the label meaningful when an icon is omitted in the plain view.
 
 ### Pages and actions (7.16)
 
+As of 7.16.0, module authors and external plugin developers can use the experimental
+`PagedBody.of(scope, source, start)` to wrap and page text with label metrics.
+Start at zero and pass `nextStart()` back as the UTF-16 offset in the same resolved
+text until the optional is empty. Reserve room for navigation with `scope.withSize`.
+Leave at least one pixel between the text and a button below it so the button
+does not cover descenders. For example, use `Node.column(2, page, nextButton)`.
+The area must fit one line and each measured grapheme. The ordinary fallback
+estimates unmeasurable text per grapheme and always fits at least one such
+grapheme per line. An ancestor line limit does not truncate a page. Save visited
+offsets for backward navigation. Resolve translatable item names first to avoid
+literal keys. Paging discards click and hover events, custom fonts and obfuscation.
+Existing labels and server configuration need no changes.
+
 Use the page session to handle navigation and completion.
 
 ### User interfaces and messages (7.16)

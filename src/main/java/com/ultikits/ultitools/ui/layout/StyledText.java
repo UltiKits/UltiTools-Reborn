@@ -22,6 +22,10 @@ record StyledText(String text, List<Span> spans) {
     }
 
     static StyledText read(Component component) {
+        return read(component, false);
+    }
+
+    static StyledText read(Component component, boolean keepDecorations) {
         var text = new StringBuilder();
         var spans = new ArrayList<Span>();
         var parents = new ArrayDeque<Style>();
@@ -29,7 +33,13 @@ record StyledText(String text, List<Span> spans) {
         ComponentFlattener.basic().flatten(component, new FlattenerListener() {
             @Override public void pushStyle(Style style) {
                 var merged = style.merge(parents.element(), Style.Merge.Strategy.IF_ABSENT_ON_TARGET);
-                parents.push(Style.style().color(merged.color()).decoration(BOLD, merged.decoration(BOLD)).build());
+                var ink = Style.style().color(merged.color()).decoration(BOLD, merged.decoration(BOLD));
+                if (keepDecorations) {
+                    for (var decoration : List.of(TextDecoration.ITALIC, TextDecoration.UNDERLINED, TextDecoration.STRIKETHROUGH)) {
+                        ink.decoration(decoration, merged.decoration(decoration));
+                    }
+                }
+                parents.push(ink.build());
             }
 
             @Override public void component(String value) {

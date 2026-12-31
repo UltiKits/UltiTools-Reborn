@@ -24,6 +24,14 @@ public interface TextMeasure {
     /** Whole-line measures can instead use bounded searches at character boundaries. */
     default @org.jetbrains.annotations.Nullable Cursor cursor(FontSize size) { return null; }
 
+    /** Wrapping may bound the estimate for an unsupported grapheme by the local line width.
+     * @since 7.16.0 */
+    @ApiStatus.Experimental
+    @ApiStatus.Internal
+    default int wrappedWidth(List<DrawCommand.Run> runs, FontSize size, int limit) {
+        return width(runs, size);
+    }
+
     /** @since 7.15.0 */
     @ApiStatus.Experimental
     @ApiStatus.Internal
