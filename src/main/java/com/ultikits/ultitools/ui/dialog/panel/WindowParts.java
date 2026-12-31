@@ -164,7 +164,7 @@ final class WindowParts {
         var face = leave ? PAGE.button(local,LayoutPart.LEAVE,page,state,box)
                 : BUTTON.node(local,ButtonPart.BODY,state,frame,row);
         boolean replaced = !box.equals(face);
-        if (message) return renderer.window(face,scope,width,replaced,null);
+        if (message) return renderer.messageButton(face,scope,width,replaced);
         boolean flat = !replaced && flatButton(frame,text,width);
         var value = slot(face,width,leave && replaced,flat ? commands -> flatRow(commands,cols) : null);
         return leave ? footer(value) : value;

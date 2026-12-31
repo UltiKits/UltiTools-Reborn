@@ -11,6 +11,8 @@ import com.ultikits.ultitools.ui.SliderInput;
 import com.ultikits.ultitools.ui.TextInput;
 import com.ultikits.ultitools.ui.ToggleInput;
 import com.ultikits.ultitools.ui.UiIcon;
+import com.ultikits.ultitools.ui.dialog.ButtonRole;
+import com.ultikits.ultitools.ui.dialog.panel.MessageButtons;
 import com.ultikits.ultitools.ui.dialog.panel.PanelLayout;
 import org.bukkit.Material;
 import org.mockbukkit.mockbukkit.MockBukkit;
@@ -943,6 +945,11 @@ class LayoutRasterTest {
         for (var child : label.children()) {
             if (!child.children().isEmpty()) { paintSubmit(image,child,top,scale); continue; }
             if (child instanceof TranslatableComponent t) {
+                if (t.key().endsWith(".edges")) {
+                    CurveOrderTest.edges(top+12,((TextComponent)t.arguments().getFirst().value()).content(),
+                            r -> rectangle(image,(16+r.x())*scale,r.y()*scale,r.width()*scale,scale,t.color().value()));
+                    continue;
+                }
                 var face = fonts.computeIfAbsent(t.font().value(),this::font);
                 for (int cp : translations.get(t.key()).codePoints().toArray()) {
                     var glyph = face.get(cp);
@@ -995,6 +1002,91 @@ class LayoutRasterTest {
         var image = render(List.of(),18,full);
         for (int y=6; y<176; y++) for (int x=0; x<320; x++)
             assertEquals(x>=10 && x<310 ? Theme.LIGHT.background() : 0,image.getRGB(x,y)&0xffffff);
+    }
+
+    @Test void messageButtonsKeepAllFourNativeFocusEdges() {
+        var purple = Theme.DARK.toBuilder().surface(0x603485).border(0xa480cf).build();
+        for (var theme : List.of(Theme.DARK,purple)) {
+            for (var measure : List.of(LayoutFonts.INSTANCE,LayoutFonts.CURVES)) {
+                var viewer = BuildScope.of(theme,288,Locale.ENGLISH,measure,t -> ((Text.Literal)t).component());
+                for (boolean confirm : List.of(false,true)) {
+                    checkMessageButtons(viewer,confirm,false);
+                    checkMessageButtons(viewer,confirm,true);
+                }
+            }
+        }
+    }
+
+    private void checkMessageButtons(BuildScope viewer, boolean confirm, boolean paged) {
+        var pages = MessageButtons.pages(viewer,confirm,paged);
+        assertEquals(paged ? 2 : 1,pages.size());
+        int width = confirm ? 142 : paged ? 94 : 286;
+        boolean defaults = viewer.theme()==Theme.DARK;
+        int fill = defaults ? 0x262c38 : viewer.theme().surface();
+        for (var message : pages) {
+            var page = message.page();
+            for (var action : page.actions()) {
+                assertEquals(width,action.width());
+                boolean danger = action.role() instanceof ButtonRole.Yes;
+                var image = assertFocusEdges(action.label(),width,defaults && danger ? 0x3a222a : fill);
+                if (danger) assertEquals(defaults ? 0xeb4858 : viewer.theme().danger(),
+                        image.getRGB(161-width/2,16)&0xffffff);
+            }
+            assertFocusEdges(page.exit().label(),286,fill);
+            if (paged) {
+                assertFocusEdges(message.previous(),width,fill);
+                assertFocusEdges(message.next(),width,fill);
+            }
+        }
+    }
+
+    @Test void standalonePagedConfirmationKeepsTheNoButtonRimInTheFooter() {
+        var viewer = BuildScope.of(Theme.DARK,288,Locale.ENGLISH,LayoutFonts.INSTANCE,t -> ((Text.Literal)t).component());
+        for (var message : MessageButtons.standaloneConfirmation(viewer)) {
+            var footer = message.page().exit();
+            assertInstanceOf(ButtonRole.No.class,footer.role());
+            assertEquals(286,footer.width());
+            assertFocusEdges(footer.label(),286,0x262c38);
+            assertFocusEdges(message.page().actions().getFirst().label(),94,0x3a222a);
+        }
+    }
+
+    @Test void replacingMessageFacesKeepsTheNativeSlotAndFocusEdges() {
+        var theme = Theme.DARK.toBuilder().render(ButtonPart.BODY,ctx -> {
+            assertEquals(286,ctx.scope().width());
+            assertEquals(20,ctx.scope().height());
+            return Node.box(Style.builder().fill(INK).shadow(true).build(),Node.space(286,20));
+        }).render(LayoutPart.LEAVE,ctx -> {
+            assertEquals(286,ctx.scope().width());
+            assertEquals(20,ctx.scope().height());
+            return Node.box(Style.builder().fill(EDGE).build(),Node.space(286,20));
+        }).build();
+        var viewer = BuildScope.of(theme,288,Locale.ENGLISH,LayoutFonts.INSTANCE,t -> ((Text.Literal)t).component());
+        var page = MessageButtons.pages(viewer,false,false).getFirst().page();
+        assertFocusEdges(page.actions().getFirst().label(),286,INK);
+        assertFocusEdges(page.exit().label(),286,EDGE);
+    }
+
+    private BufferedImage assertFocusEdges(Component label, int width, int fill) {
+        assertFocusEdges(label,width,fill,0);
+        return assertFocusEdges(label,width,fill,PAPER);
+    }
+
+    private BufferedImage assertFocusEdges(Component label, int width, int fill, int rim) {
+        var image = new BufferedImage(320,32,BufferedImage.TYPE_INT_RGB);
+        int left = 160-width/2;
+        rectangle(image,left,6,width,20,rim);
+        paintSubmit(image,label,0);
+        assertEquals(fill,image.getRGB(160,16)&0xffffff);
+        for (int x=left;x<left+width;x++) {
+            assertEquals(rim,image.getRGB(x,6)&0xffffff,"top at "+x);
+            assertEquals(rim,image.getRGB(x,25)&0xffffff,"bottom at "+x);
+        }
+        for (int y=6;y<26;y++) {
+            assertEquals(rim,image.getRGB(left,y)&0xffffff,"left at "+y);
+            assertEquals(rim,image.getRGB(left+width-1,y)&0xffffff,"right at "+y);
+        }
+        return image;
     }
 
     @Test void leaveCoversTheEntireNativeFillButKeepsTheHoverRim() {

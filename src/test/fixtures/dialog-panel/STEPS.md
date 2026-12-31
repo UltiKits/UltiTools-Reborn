@@ -39,14 +39,14 @@ Start a separate clean server with only the two JARs from `control/` under `plug
 
 ## ultitools.ui.dialog-panel
 
-Continue on the loaded client. Run the following sequence first in en_us, then in zh_cn, changing every command suffix from `-en` to `-zh`. Capture each screen before acting. Require a dark sheet with side borders, a readable title and the original yellow warning icon. Check for overlapping text, missing glyphs, stray keys, line breaks through a row and clipped controls. Hover a button to check the native highlight. Match each click to one `Completed[value=…]` in the log.
+Continue on the loaded client. Run the following sequence first in en_us, then in zh_cn, changing every command suffix from `-en` to `-zh`. Capture each screen before acting. Require a dark sheet with side borders, a readable title and the original yellow warning icon. Check for overlapping text, missing glyphs, stray keys, line breaks through a row and clipped controls. In each window, hover over each button, then move the pointer away and use Tab to focus each button. Skip the warning icon without activating it. Check all four sides for a continuous white outline one GUI pixel wide in both cases. Match each click to one `Completed[value=…]` in the log.
 
 1. `harborx menu-en Alex` shows a lantern, status, summary and six icons with right-hand details. Compare the six left stripes in order (slate, blue, green, amber, red, cyan). Abandon job has a darker red background. Choose Board ferry / 搭乘渡船 for `service2`.
 2. `harborm friends-en Alex` shows ten head icons in two columns. Choose Pine / 松风 for `Pine`. Default heads are valid offline.
 3. `harborx grid9-en Alex` and `harborx grid7-en Alex` use three columns. Choose the last item on each, Diamond / 钻石 then Amethyst / 紫晶. Verify `Diamond`, `Amethyst` and that the short last row is visible and clickable.
 4. `harborm scroll-en Alex` lists 20 stops. Scroll to 20 and choose Sailhaven / 归帆港 for `stop20`.
 5. `harborm notice-en Alex` shows the wrapped ferry guide. Read to the end and acknowledge with Got it / 收好船票 for `ACK`.
-6. `harborx confirm-en Alex` shows a red status, Keep warp before Remove warp and a separate exit. Press Esc and verify one `Closed[reason=PLAYER]` result. Reopen and click Remove warp / 确认拆除 for `true`, then reopen and click Keep warp / 保留 for `false`. Restore en_us.
+6. `harborx confirm-en Alex` shows a red status, Keep warp before Remove warp and a separate exit. Press Esc and verify one `Closed[reason=PLAYER]` result. Reopen and click Leave for the same close result. Reopen and click Remove warp / 确认拆除 for `true`, then reopen and click Keep warp / 保留 for `false`. Restore en_us.
 
 ## ultitools.ui.dialog-panel.neg-width
 

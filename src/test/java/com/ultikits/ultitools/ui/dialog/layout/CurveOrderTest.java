@@ -67,6 +67,23 @@ class CurveOrderTest {
             for (var t : sprites.move4(d)) remember(t,0,false);
     }
 
+    static void edges(int y, String text, java.util.function.Consumer<Rect> paint) {
+        int x = 144<<12;
+        for (char ch : text.toCharArray()) {
+            if (ch>=0xf890) x += ch-0xf890;
+            else if (ch>=0xf850) x += (ch-0xf850)<<6;
+            else if (ch>=0xf5e0) x += (ch-0xf720)<<12;
+            else {
+                int index = (ch-0xe000)%280;
+                int dy = (ch-0xe000)/280-6;
+                int w = index>=24 ? 1 : 1<<(index/3);
+                paint.accept(new Rect((x>>12)+(index>=24 ? 1 : 0),y+dy,w,1));
+                x += (Math.max(2,w)+1)<<12;
+            }
+        }
+        assertEquals(144<<12,x);
+    }
+
     // Compare contrasting ink masks. Treat even partially covered edge cells as
     // opaque and use the complete icon quad so a hole in a texture cannot hide a bug.
     private final class Raster {
@@ -116,29 +133,14 @@ class CurveOrderTest {
             return x4;
         }
 
-        void edges(int y, String text) {
-            int x = 144<<12;
-            for (char ch : text.toCharArray()) {
-                if (ch>=0xf890) x += ch-0xf890;
-                else if (ch>=0xf850) x += (ch-0xf850)<<6;
-                else if (ch>=0xf5e0) x += (ch-0xf720)<<12;
-                else {
-                    int index = (ch-0xe000)%280, dy = (ch-0xe000)/280-6;
-                    int w = index>=24 ? 1 : 1<<(index/3);
-                    box((x>>12)+(index>=24 ? 1 : 0),y+dy,w,1);
-                    x += (Math.max(2,w)+1)<<12;
-                }
-            }
-            assertEquals(144<<12,x);
-        }
-
         void line(Component line, int origin, int y) {
             int cursor = (144-origin)*4;
             for (var child : line.children()) {
                 int x = cursor/4;
                 if (child instanceof TranslatableComponent t) {
                     if (t.key().endsWith(".edges")) {
-                        edges(y,((TextComponent)t.arguments().getFirst().value()).content());
+                        edges(y,((TextComponent)t.arguments().getFirst().value()).content(),
+                                r -> box(r.x(),r.y(),r.width(),r.height()));
                         continue;
                     }
                     var tile = tiles.get(t.font()+"|"+t.key());

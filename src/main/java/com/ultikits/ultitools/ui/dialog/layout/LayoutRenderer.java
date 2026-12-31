@@ -110,8 +110,18 @@ public final class LayoutRenderer {
     public Component window(Node<Void> node, BuildScope scope, int width, boolean outside,
                             java.util.function.Function<List<DrawCommand>,Component> compact) {
         var value = control(node,scope,null,width,20,outside,compact);
-        if (compact == null && (windowBytes += bytes(value)) > 262144)
-            throw new Failure("size","Window controls exceed 256 KiB");
+        return compact == null ? checkedWindow(value) : value;
+    }
+
+    /** @since 7.16.0 */
+    @ApiStatus.Internal @ApiStatus.Experimental
+    public Component messageButton(Node<Void> node, BuildScope scope, int width, boolean outside) {
+        return checkedWindow(control(node,scope,null,width,20,outside,commands ->
+                paintControl(commands.stream().map(c -> messageFace(c,width)).toList(),scope,20,true)));
+    }
+
+    private Component checkedWindow(Component value) {
+        if ((windowBytes += bytes(value)) > 262144) throw new Failure("size","Window controls exceed 256 KiB");
         return value;
     }
 
@@ -127,15 +137,18 @@ public final class LayoutRenderer {
             if (drawing.actions().size() > 1) throw new Failure("control", "Expected at most one action per form button");
             actions.addAll(drawing.actions());
         }
+        return paintControl(drawing.commands(),scope,height,actions == null);
+    }
+
+    private Component paintControl(List<DrawCommand> commands, BuildScope scope, int height, boolean passive) {
         var local = new LayoutRenderer(fonts,sprites,animations,images);
         local.control = true;
         if (height == 10) local.controlCenter = 5;
         var row = new LayoutRow(sprites,0,false);
         local.rows = new LayoutRow[]{row,row,row};
         var paint = new LayoutPaint(local.rows,sprites,0,true);
-        var commands = drawing.commands();
         for (int i=0; i<commands.size(); i++) {
-            if (actions == null && commands.get(i) instanceof Hit hit) {
+            if (passive && commands.get(i) instanceof Hit hit) {
                 if (hit.actionId()!=null || hit.hint()==null) throw new Failure("control","Nested targets in a native option");
                 clipped.add(scope.resolve().apply(hit.hint()));
                 continue;
@@ -144,6 +157,23 @@ public final class LayoutRenderer {
         }
         paint.flush();
         return row.finish();
+    }
+
+    // Reserve the focus rim after measurement so full-slot replacements keep their original dimensions.
+    private static DrawCommand messageFace(DrawCommand command, int width) {
+        if (!(command instanceof Box box)) return command;
+        var rect = box.rect();
+        int left = (288-width)/2+1;
+        int right = 288-left;
+        int x = Math.max(left,rect.x());
+        int y = Math.max(1,rect.y());
+        int endX = Math.min(right,rect.x()+rect.width());
+        int endY = Math.min(19,rect.y()+rect.height());
+        var face = new Rect(x,y,Math.max(0,endX-x),Math.max(0,endY-y));
+        return new Box(face,box.fill(),box.gradientEnd(),box.horizontalGradient(),box.border(),box.borderWidth(),
+                box.topLeftRadius(),box.topRightRadius(),box.bottomRightRadius(),box.bottomLeftRadius(),
+                box.shadow(),box.shadowColor(),Math.clamp(box.shadowOffsetX(),left-x,right-endX),
+                Math.clamp(box.shadowOffsetY(),1-y,19-endY));
     }
 
     public LayoutRenderer(LayoutFonts fonts, LayoutSprites sprites, boolean animations) {
