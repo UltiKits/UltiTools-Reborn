@@ -6,7 +6,7 @@
 <p align="center">UltiTools-API 是一个 Paper 插件框架：可以把功能写成由 UltiTools 加载的模块，也可以让现有的 Paper 插件接入，使用它的命令、依赖注入、数据存储和消息。<br>
 <a href="#编写-ultitools-模块">编写模块</a> · <a href="#已有-paper-插件">在自己的插件中使用</a></p>
 <p align="center">
-  <a href="https://central.sonatype.com/artifact/com.ultikits/UltiTools-API/7.15.2"><img src="https://img.shields.io/badge/Maven_Central-7.15.2-blue?style=flat-square" alt="Maven Central: 7.15.2"></a>
+  <a href="https://central.sonatype.com/artifact/com.ultikits/UltiTools-API/7.16.0"><img src="https://img.shields.io/badge/Maven_Central-7.16.0-blue?style=flat-square" alt="Maven Central: 7.16.0"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="MIT 许可证"></a>
   <img src="https://img.shields.io/badge/Paper-26.3-blue?style=flat-square" alt="Paper 26.3">
   <img src="https://img.shields.io/badge/Java-25-orange?style=flat-square" alt="Java 25">
@@ -19,7 +19,7 @@
 <p align="center">
   <a href="https://dev.ultikits.com/zh/guide/introduction">开发文档</a> · <a href="README.md">English</a> · <a href="#快速开始">快速开始</a> ·
   <a href="https://doc.ultikits.com/module/">模块列表</a> ·
-  <a href="https://github.com/UltiKits/UltiTools-Reborn/releases/tag/v7.15.2">下载</a>
+  <a href="https://github.com/UltiKits/UltiTools-Reborn/releases/tag/v7.16.0">下载</a>
 </p>
 <!-- markdownlint-enable MD033 -->
 
@@ -40,6 +40,10 @@
 | 在计分板和聊天格式里显示数值 | 自己编写 PlaceholderAPI 扩展 | 用 [`@Placeholder`](https://dev.ultikits.com/zh/guide/advanced/placeholders) 标注方法即可提供 PlaceholderAPI 占位符，无须依赖该插件 | ✓ | ✓ |
 | 让玩家自己开关功能 | 保存每个玩家的选择并制作设置菜单 | [`PlayerToggles`](https://dev.ultikits.com/zh/guide/advanced/player-toggles) 保存选择，并在 `/settings` 一个页面上列出所有开关 | ✓ | ✓ |
 | 用组件搭建整页界面 | 手动排列对话框控件 | [`Layout`](COMPATIBILITY.md#user-interfaces-and-messages-715)（实验性）支持可选资源包，未加载面板包时显示普通对话框 | ✓ | ✓ |
+| 重绘时清空敏感字段 | 每次重试都手动清空 | [`TextInput.Builder.sensitive()`](COMPATIBILITY.md#forms-and-confirmations-716)（实验性）重绘时不回填，输入时文字仍可见 | ✓ | ✓ |
+| 显示确认和通知 | 为每条消息搭建面板 | [`Confirm` 和 `Notice`](COMPATIBILITY.md#panel-appearance-716)在面板包可用时使用面板，长消息自动分页 | ✓ | ✓ |
+| 显示完整尺寸的物品图标 | 自备图案 | [`Node.icon16`](COMPATIBILITY.md#icons-and-resource-packs-716)（实验性）在面板的 16 像素图标位显示物品图标 | ✓ | ✓ |
+| 为长正文分页 | 手动估算换行位置 | [`PagedBody`](COMPATIBILITY.md#pages-and-actions-716)（实验性）测量一页能容纳的文字并返回下一页的起始位置 | ✓ | ✓ |
 | 游戏期间保管玩家背包 | 手动保存、清空和恢复 | [`PlayerHolds`](https://dev.ultikits.com/zh/guide/advanced/player-holds) 保管背包和经验并原样归还，服务器崩溃后也能归还 | ✓ | ✓ |
 | 为已存储的数据保留副本 | 自己编写备份代码 | SQLite 和 JSON 数据的[数据快照](https://dev.ultikits.com/zh/guide/essentials/data-storage#data-snapshots)，每天一次、更新前一次，无须编写代码 | ✓ | ✓ |
 
@@ -147,7 +151,7 @@ public class AccountService {
 
 ## 快速开始
 
-两种接入方式都面向 **UltiTools-API 7.15.2、Paper 26.3 build 258 和 Java 25**。使用 JDK 25 构建，并将编译目标设为 Java 25。
+两种接入方式都面向 **UltiTools-API 7.16.0、Paper 26.3 build 258 和 Java 25**。使用 JDK 25 构建，并将编译目标设为 Java 25。
 
 ### 添加依赖
 
@@ -163,7 +167,7 @@ public class AccountService {
 <dependencies>
     <dependency>
         <groupId>com.ultikits</groupId><artifactId>UltiTools-API</artifactId>
-        <version>7.15.2</version><scope>provided</scope>
+        <version>7.16.0</version><scope>provided</scope>
     </dependency>
     <dependency>
         <groupId>io.papermc.paper</groupId><artifactId>paper-api</artifactId>
@@ -182,7 +186,7 @@ repositories {
     maven { url = uri('https://repo.papermc.io/repository/maven-public/') }
 }
 dependencies {
-    compileOnly 'com.ultikits:UltiTools-API:7.15.2'
+    compileOnly 'com.ultikits:UltiTools-API:7.16.0'
     compileOnly 'io.papermc.paper:paper-api:26.3.build.258-stable'
 }
 java { toolchain { languageVersion = JavaLanguageVersion.of(25) } }
@@ -247,11 +251,11 @@ api-version: 700
 
 ## 开发工具
 
-UltiTools-API 7.15.2 为模块作者和外部插件开发者提供以下工具。
+UltiTools-API 7.16.0 为模块作者和外部插件开发者提供以下工具。
 运行 `docs` 或 `check-migration` 前，请先把项目的 `UltiTools-API` 依赖设为 7.1.0 或更高版本。两个目标都读取这个依赖的 JAR。
 7.0.0 及更早版本的 JAR 既不含框架参考文档，也不含迁移规则：`docs` 不会提取框架参考文档，`check-migration` 会直接通过，不检查任何源码。
 
-- **[测试包](https://dev.ultikits.com/zh/guide/advanced/testing)**（实验性）：使用 `com.ultikits:ultitools-testkit:7.15.2` 的 `@UltiToolsTest` 在进程内测试启动和命令。
+- **[测试包](https://dev.ultikits.com/zh/guide/advanced/testing)**（实验性）：使用 `com.ultikits:ultitools-testkit:7.16.0` 的 `@UltiToolsTest` 在进程内测试启动和命令。
   只有模块测试支持替换 Bean、覆盖启动配置或向测试类字段注入 Bean。
   要在 Paper 上测试打包后的 JAR，请将 `@UltiToolsServerTest` 测试类命名为 `*IT`，用 `mvn verify` 交给 Failsafe 运行；除非你接受 Mojang EULA 并设置 `ULTITOOLS_ACCEPT_MOJANG_EULA=true`，否则测试会跳过。
   在这类测试中，[`RealServer`](https://dev.ultikits.com/zh/guide/advanced/testing#restart-the-server) 可以停止、强制结束并重新启动服务器，检查重启或崩溃对数据的影响。
@@ -264,9 +268,9 @@ UltiTools-API 7.15.2 为模块作者和外部插件开发者提供以下工具�
 ## 服务器运维
 
 1. 运行 **Paper 26.3 build 258 和 Java 25**。
-2. 从 [GitHub 上的 7.15.2 发布页](https://github.com/UltiKits/UltiTools-Reborn/releases/tag/v7.15.2)下载 `UltiTools-API-7.15.2.jar`，放入服务器的 `plugins/` 目录，然后启动服务器。
+2. 从 [GitHub 上的 7.16.0 发布页](https://github.com/UltiKits/UltiTools-Reborn/releases/tag/v7.16.0)下载 `UltiTools-API-7.16.0.jar`，放入服务器的 `plugins/` 目录，然后启动服务器。
    除非运行时依赖库已缓存，否则首次启动需要联网。
-3. 查看模块 JAR 中的 `plugin.yml`：UltiTools 7.15.2 接受 700 至 71502（含两端）的整数 `api-version`。面向 7.0 构建且声明为 700 的模块已经满足这项要求，无须专门发布新版。
+3. 查看模块 JAR 中的 `plugin.yml`：UltiTools 7.16.0 接受 700 至 71600（含两端）的整数 `api-version`。面向 7.0 构建且声明为 700 的模块已经满足这项要求，无须专门发布新版。
    停止服务器，将 JAR 放入 `plugins/UltiTools/plugins/`，移除旧版文件，再启动服务器。
 
 更换 JAR 后请完整重启。`/ul reload` 会重载框架、模块和已接入外部插件的配置及消息覆盖。
@@ -281,18 +285,18 @@ UltiTools 自己的 `plugins/UltiTools/config.yml` 要在服务器上本地编�
 
 - [配置文件](https://dev.ultikits.com/zh/guide/essentials/config-file) · [消息与语言](https://dev.ultikits.com/zh/guide/essentials/messages)
 - [定时任务](https://dev.ultikits.com/zh/guide/advanced/scheduled-tasks) · [模块事件总线](https://dev.ultikits.com/zh/guide/advanced/module-eventbus)
-- [声明式 GUI](https://dev.ultikits.com/zh/guide/advanced/declarative-gui)（实验性） · [7.15.2 Javadoc](https://dev.ultikits.com/api/7.15.2/index.html)
+- [声明式 GUI](https://dev.ultikits.com/zh/guide/advanced/declarative-gui)（实验性） · [7.16.0 Javadoc](https://dev.ultikits.com/api/7.16.0/index.html)
 
 ## 兼容性与升级
 
-UltiTools 7.15.2 的目标环境是 **Paper 26.3 build 258 和 Java 25**；这是指定版本，不是最低版本，不支持纯 Spigot。
+UltiTools 7.16.0 的目标环境是 **Paper 26.3 build 258 和 Java 25**；这是指定版本，不是最低版本，不支持纯 Spigot。
 如果需要在不重启服务器的情况下加载新的模块 JAR，这一版本并不适合。
 
 [公开 API 政策](COMPATIBILITY.md#what-the-version-number-means)要求至少提前一个次版本，指明将被移除的 API 并发出弃用警告。
 
 要迁移 6.x 模块？请按[从 6.x 升级到 7.0](https://dev.ultikits.com/zh/guide/advanced/upgrading-to-7)的说明操作，并用新 API 重新构建。仅修改描述文件无法让 6.x JAR 兼容。外部插件开发者请参阅[独立 Paper 插件迁移说明](https://dev.ultikits.com/zh/guide/advanced/upgrading-to-7#external-paper-plugins)。
 
-另请参阅[支持矩阵](COMPATIBILITY.md#support-matrix)、[启动限制](COMPATIBILITY.md#two-stage-paper-startup-and-known-limitations-as-of-700)和 [7.15.2 更新说明](https://dev.ultikits.com/zh/guide/release-notes/7.15.2)。
+另请参阅[支持矩阵](COMPATIBILITY.md#support-matrix)、[启动限制](COMPATIBILITY.md#two-stage-paper-startup-and-known-limitations-as-of-700)和 [7.16.0 更新说明](https://dev.ultikits.com/zh/guide/release-notes/7.16.0)。
 
 ## 社区
 
@@ -304,7 +308,7 @@ UltiTools 7.15.2 的目标环境是 **Paper 26.3 build 258 和 Java 25**；这�
 
 报告问题时，请提供框架版本、Paper 构建号和 Java 版本。
 
-要从源代码构建此版本的框架，请检出 `v7.15.2` 标签，并使用 JDK 25 运行 `mvn clean package`。框架 JAR 位于 `target/UltiTools-API-7.15.2.jar`。
+要从源代码构建此版本的框架，请检出 `v7.16.0` 标签，并使用 JDK 25 运行 `mvn clean package`。框架 JAR 位于 `target/UltiTools-API-7.16.0.jar`。
 
 ## 许可证
 
