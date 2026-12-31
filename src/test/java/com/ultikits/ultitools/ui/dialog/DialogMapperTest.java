@@ -396,6 +396,9 @@ class DialogMapperTest {
         var layout = new PanelLayout(theme);
         var title = Text.plain("Delete");
         var confirm = Confirm.builder(title).status(title).yesTone(Tone.DANGER).yes(title).no(title).build();
+        var mapped = confirm.mapAnswer(yes -> yes ? "delete" : "keep");
+        assertThat(mapper.map(mapped, viewer, false)).isEqualTo(mapper.map(confirm, viewer, false));
+        assertThat(mapper.page(mapped, viewer, false, null)).isEqualTo(mapper.page(confirm, viewer, false, null));
         for (var model : List.of(mapper.map(confirm, viewer, false), mapper.page(confirm, viewer, false, null))) {
             var body = layout.layout(model).page().body();
             assertThat(body.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST))

@@ -24,6 +24,11 @@ public interface DialogPresenter {
     /** @since 7.15.0 */
     @ApiStatus.Experimental
     interface Capture extends DialogPresenter {
+        /** Whether the capture requests the ordinary no-pack layout for this viewer.
+         * @since 7.16.0 */
+        @ApiStatus.Experimental
+        default boolean withoutPanelPack(Player viewer) { return false; }
+
         /** @since 7.15.0 */
         @ApiStatus.Experimental
         void present(Player viewer, DialogModel model, DialogTicket ticket,
