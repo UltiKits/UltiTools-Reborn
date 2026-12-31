@@ -189,7 +189,7 @@ class WindowPartsTest {
     }
 
     @ParameterizedTest @EnumSource(DialogModel.Kind.class)
-    void noPackAndBrokenThemesSendOnlyTheOriginalModel(DialogModel.Kind kind, @TempDir Path dir) throws Exception {
+    void noPackSkipsCallbacksAndBrokenMessageLabelsStayLocal(DialogModel.Kind kind, @TempDir Path dir) throws Exception {
         var plain = mock(DialogPresenter.class);
         var viewer = mock(Player.class,RETURNS_DEEP_STUBS);
         when(viewer.getUniqueId()).thenReturn(UUID.randomUUID());
@@ -203,7 +203,8 @@ class WindowPartsTest {
         }).build();
         var model = window(kind,theme);
         var config = new YamlConfiguration();
-        try (var delivery = new PanelDelivery(dir,"7.15.0",ignored -> {},plain,PanelPresenter::new,() -> {})) {
+        try (var papers = mockConstruction(PaperDialogPresenter.class);
+             var delivery = new PanelDelivery(dir,"7.15.0",ignored -> {},plain,PanelPresenter::new,() -> {})) {
             config.set("dialog-panel.mode","off");
             delivery.reload(config);
             delivery.show(viewer,model,ticket,() -> { throw new AssertionError("plain resolved a theme"); });
@@ -213,8 +214,14 @@ class WindowPartsTest {
             delivery.reload(config);
             delivery.show(viewer,model,ticket,() -> BuildScope.of(theme,288,Locale.US,LayoutFonts.INSTANCE,
                     text -> ((Text.Literal)text).component()));
-            assertThat(invoked).containsExactly("label");
-            verify(plain,times(2)).show(same(viewer),same(model),same(ticket));
+            if (kind == DialogModel.Kind.MULTI_ACTION || kind == DialogModel.Kind.EXIT_ONLY) {
+                assertThat(invoked).containsExactly("label");
+                verify(plain,times(2)).show(same(viewer),same(model),same(ticket));
+            } else {
+                assertThat(invoked).hasSize(model.buttons().size());
+                verifyNoMoreInteractions(plain);
+                verify(papers.constructed().getLast()).showPanel(same(viewer),any(),same(ticket));
+            }
         }
     }
 }

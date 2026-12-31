@@ -94,6 +94,8 @@ public record LayoutHits(Map<Hit,List<Rect>> regions, Map<String,Integer> action
     }
 
     private static Map<Hit,List<Rect>> visible(Drawing<?> drawing, List<Hit> hits, Map<String,Integer> counts) {
+        // Native message actions live outside the plate. Most message pages have no hover regions.
+        if (hits.isEmpty()) return Map.of();
         var grid = new Hit[contentHeight()][contentWidth()];
         var occupied = new BitSet(contentHeight() * contentWidth());
         for (var hit : hits.reversed()) {

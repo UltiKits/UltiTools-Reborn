@@ -27,26 +27,68 @@ final class WindowParts {
     private final BuildScope scope;
     private final Style plate;
     private final boolean smoothPlate;
+    private final boolean message;
 
     private int headingWidth;
 
     WindowParts(PanelLayout panel, DialogModel model, BuildScope viewer, boolean form) {
+        this(panel,model,viewer,form,false);
+    }
+
+    WindowParts(PanelLayout panel, DialogModel model, BuildScope viewer, boolean paletteOnly, boolean message) {
+        this.message = message;
         this.panel = panel;
-        // Only the title band uses the viewer's curve support. Keep native row metrics.
+        // Compact windows keep native row metrics. Messages use the full component measure.
         smoothPlate = viewer != null && viewer.measure() instanceof TextMeasure.Curves;
         page = new LayoutPart.State(Text.literal(model.title()));
-        // A form here has already failed its own preflight. Never retry its callbacks.
-        Theme theme = form || model.theme() == null ? panel.theme().formTheme() : model.theme();
-        scope = BuildScope.of(theme,288,viewer == null ? Locale.ROOT : viewer.locale(),LayoutFonts.INSTANCE,text -> {
-            if (viewer == null && !(text instanceof Text.Literal))
-                throw new IllegalArgumentException("missing message resolver");
-            var value = text instanceof Text.Literal literal ? literal.component() : viewer.resolve().apply(text);
-            try { PanelPresenter.checkLabel(value); }
-            catch (PanelText.Unmeasurable ex) { throw new IllegalArgumentException("unsupported window text",ex); }
-            return value;
-        });
-        plate = PageParts.plate(PAGE.style(theme,LayoutPart.PLATE,page,
+        // Never retry failed form callbacks or expose internal navigation to application callbacks.
+        Theme theme = paletteOnly || model.theme() == null ? panel.theme().formTheme() : model.theme();
+        scope = buildScope(theme,viewer);
+        plate = message ? messagePlate(theme) : PageParts.plate(PAGE.style(theme,LayoutPart.PLATE,page,
                 Style.builder().fill(color("panel")).border(color("border"))));
+    }
+
+    private BuildScope buildScope(Theme theme, BuildScope viewer) {
+        var callbacks = message ? PageParts.simpleFormTheme(theme) : theme;
+        return BuildScope.of(callbacks,288,viewer == null ? Locale.ROOT : viewer.locale(),
+                message && smoothPlate ? LayoutFonts.CURVES : LayoutFonts.INSTANCE,text -> resolve(text,viewer));
+    }
+
+    private Component resolve(Text text, BuildScope viewer) {
+        if (viewer == null && !(text instanceof Text.Literal))
+            throw new IllegalArgumentException("missing message resolver");
+        var value = text instanceof Text.Literal literal ? literal.component() : viewer.resolve().apply(text);
+        try {
+            if (message) PanelText.checkComponent(value,0);
+            else PanelPresenter.checkLabel(value);
+        } catch (PanelText.Unmeasurable ex) {
+            throw new IllegalArgumentException("unsupported window text",ex);
+        }
+        return value;
+    }
+
+    private Style messagePlate(Theme theme) {
+        var defaults = Style.builder().fill(color("panel")).border(color("border")).radius(7).build();
+        try {
+            return PageParts.plate(PAGE.style(theme,LayoutPart.PLATE,page,defaults.toBuilder()));
+        } catch (RuntimeException | LinkageError invalid) {
+            PanelDelivery.nativePart("PLATE");
+            return defaults;
+        }
+    }
+
+    BuildScope scope() { return scope; }
+    Style plate() { return plate; }
+
+    Drawing<Void> heading(UiIcon icon) {
+        var local = scope.withSize(288,10);
+        var style = PAGE.style(scope.theme(),LayoutPart.TITLE,page);
+        PageParts.slot(LayoutPart.TITLE,style,288,10);
+        var text = Node.<Void>text(page.title()).size(style.fontSize()==null ? FontSize.TITLE : style.fontSize())
+                .color(style.textColor()).bold(style.bold()==null || style.bold()).overflow(Node.Overflow.ELLIPSIS);
+        var content = icon == null ? text : Node.row(4,Node.icon(icon,8),Node.fill(text));
+        var node = PAGE.node(local,LayoutPart.TITLE,page,style,content);
+        return Drawing.record(node,local,10);
     }
 
     private int color(String key) { return panel.theme().colors().get(key).value(); }
@@ -112,6 +154,7 @@ final class WindowParts {
         var local = scope.withSize(width,20);
         int fill = color(button.tone() == Tone.DANGER ? "danger-button" : "button");
         var base = buttonStyle(width,color("text"),fill);
+        if (message) base.radius(3).border(color("border"));
         var frame = BUTTON.style(scope.theme(),ButtonPart.BODY,state,base);
         if (leave) frame = PAGE.style(scope.theme(),LayoutPart.LEAVE,page,frame.toBuilder());
         var type = BUTTON.style(scope.theme(),ButtonPart.LABEL,state);
@@ -121,10 +164,13 @@ final class WindowParts {
         var face = leave ? PAGE.button(local,LayoutPart.LEAVE,page,state,box)
                 : BUTTON.node(local,ButtonPart.BODY,state,frame,row);
         boolean replaced = !box.equals(face);
+        if (message) return renderer.window(face,scope,width,replaced,null);
         boolean flat = !replaced && flatButton(frame,text,width);
         var value = slot(face,width,leave && replaced,flat ? commands -> flatRow(commands,cols) : null);
         return leave ? footer(value) : value;
     }
+
+    List<Component> clipped() { return renderer.takeClippedLabels(); }
 
     private Node<Void> buttonRow(DialogModel.Button button, Node<Void> text, Component detail, Style frame) {
         var content = withIcon(button.icon(),text);

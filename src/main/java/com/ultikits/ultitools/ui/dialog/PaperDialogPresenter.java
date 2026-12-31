@@ -134,6 +134,47 @@ public final class PaperDialogPresenter implements DialogPresenter {
         viewer.showDialog(Dialog.create(builder -> builder.empty().base(base).type(type.build())));
     }
 
+    /** Answer buttons retain their order and identities across passive message pages.
+     * @since 7.16.0 */
+    @ApiStatus.Internal
+    @ApiStatus.Experimental
+    public void showPages(Player viewer, List<PanelLayout.MessagePage> pages, DialogTicket ticket) {
+        var message = checked(pages.getFirst());
+        var first = message.page();
+        var answers = first.actions().stream().map(action -> panelButton(action,ticket)).toList();
+        var leave = first.exit()==null ? null : panelButton(first.exit(),ticket);
+        new MessagePages(viewer,pages,ticket,answers,leave,first.actions().getFirst().width()).show(0,message);
+    }
+
+    private static PanelLayout.MessagePage checked(PanelLayout.MessagePage message) {
+        DialogTextLimit.check(message.page());
+        DialogTextLimit.component(message.previous());
+        DialogTextLimit.component(message.next());
+        return message;
+    }
+
+    private record MessagePages(Player viewer, List<PanelLayout.MessagePage> pages, DialogTicket ticket,
+                                List<ActionButton> answers, @Nullable ActionButton leave, int width) {
+        void show(int index, PanelLayout.MessagePage message) {
+            var page = message.page();
+            var buttons = new ArrayList<>(answers);
+            buttons.add(turn(message.previous(),index-1));
+            buttons.add(turn(message.next(),index+1));
+            var type = DialogType.multiAction(buttons).columns(page.columns());
+            if (leave!=null) type.exitAction(leave);
+            var base = base(page.title(),page.escapeCloses(),ticket)
+                    .body(List.of(DialogBody.plainMessage(page.body(),page.width()))).build();
+            viewer.showDialog(Dialog.create(builder -> builder.empty().base(base).type(type.build())));
+        }
+
+        private ActionButton turn(Component label, int target) {
+            var button = ActionButton.builder(label).width(width);
+            // Every navigation button needs an action. Even an empty click can close a standalone dialog.
+            int index = Math.floorMod(target,pages.size());
+            return button.action(customClick(ticket.turnToken(() -> show(index,checked(pages.get(index)))))).build();
+        }
+    }
+
     private static ActionButton formButton(DialogModel.Button button, DialogTicket ticket) {
         // With afterAction NONE an absent action keeps the same screen and its input widgets.
         if (button.role() instanceof ButtonRole.Disabled)

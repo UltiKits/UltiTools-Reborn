@@ -187,6 +187,36 @@ public final class LayoutRenderer {
 
     public PanelLayout.Page compile(Layout<?> layout, Drawing<?> drawing, LayoutHits hits, BuildScope scope,
                                     Component leave, Consumer<String> warn) {
+        boolean form = layout.root() instanceof FormPage<?>;
+        var message = paintBody(layout,drawing,hits,scope,warn,Map.of());
+        var title = title(layout,scope);
+        Component exitLabel = exit(layout,scope,leave);
+        // Repeated hover text can be much larger than the packet budget. Never expand it as one string.
+        checkSize(title, message, exitLabel, rows.length, form, warn);
+        var tooltip = clipped.isEmpty() ? null : Component.join(JoinConfiguration.newlines(),clipped);
+        var action = new PanelLayout.Action(exitLabel,tooltip,new ButtonRole.Cancel(),108);
+        if (form) {
+            var root = (FormPage<?>)layout.root();
+            var label = submit(root,scope,layout,drawing.height());
+            var button = new PanelLayout.Action(label,null,new ButtonRole.Submit(),108);
+            return new PanelLayout.Page(title,message,300,List.of(button),action,1,true,false);
+        }
+        return new PanelLayout.Page(title,message,300,List.of(action),null,1,true,true);
+    }
+
+    /** A message uses the same plate and glyphs as a component page, with native actions below.
+     * @since 7.16.0 */
+    @ApiStatus.Internal
+    @ApiStatus.Experimental
+    public Component message(Layout<?> layout, Drawing<?> drawing, BuildScope scope, Map<Integer,Component> nativeLines) {
+        var hits = LayoutHits.of(drawing,2,null);
+        var result = paintBody(layout,drawing,hits,scope,ignored -> {},nativeLines);
+        checkSize(Component.empty(),result,Component.empty(),rows.length,false,ignored -> {});
+        return result;
+    }
+
+    private Component paintBody(Layout<?> layout, Drawing<?> drawing, LayoutHits hits, BuildScope scope,
+                                Consumer<String> warn, Map<Integer,Component> nativeLines) {
         clipped.clear();
         smoothPlate = scope.measure() instanceof TextMeasure.Curves;
         actionPlate = null;
@@ -202,23 +232,12 @@ public final class LayoutRenderer {
         var body = Component.text();
         for (int i=0; i<count; i++) {
             if (i>0) body.appendNewline();
-            body.append(rows[i].finish());
+            var encoded = rows[i].finish();
+            // The client centers an unmeasurable paragraph on its own reserved row.
+            body.append(nativeLines.getOrDefault(i-(shift+4)/9,encoded));
         }
         LayoutRow.verify(rows);
-        var title = title(layout,scope);
-        Component exitLabel = exit(layout,scope,leave);
-        var message = body.build();
-        // Repeated hover text can be much larger than the packet budget. Never expand it as one string.
-        checkSize(title, message, exitLabel, count, form, warn);
-        var tooltip = clipped.isEmpty() ? null : Component.join(JoinConfiguration.newlines(),clipped);
-        var action = new PanelLayout.Action(exitLabel,tooltip,new ButtonRole.Cancel(),108);
-        if (form) {
-            var root = (FormPage<?>)layout.root();
-            var label = submit(root,scope,layout,drawing.height());
-            var button = new PanelLayout.Action(label,null,new ButtonRole.Submit(),108);
-            return new PanelLayout.Page(title,message,300,List.of(button),action,1,true,false);
-        }
-        return new PanelLayout.Page(title,message,300,List.of(action),null,1,true,true);
+        return body.build();
     }
 
     private <A> Component exit(Layout<A> layout, BuildScope scope, Component label) {
