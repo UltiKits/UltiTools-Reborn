@@ -39,7 +39,8 @@ import static com.ultikits.ultitools.ui.Layout.contentWidth;
  *     Node.fill(Controls.button(Text.plain("Back"), "back")),
  *     Node.fill(Controls.button(Text.plain("Buy"), "buy", Tone.PRIMARY)));
  * }</pre>
- * Only pages, steppers and quantity bars derive repeat keys from the control type and displayed name.
+ * Steppers and quantity bars derive repeat keys from the control type and displayed name.
+ * Pages use {@code pages.page.PREVIOUS} and {@code pages.page.NEXT} in every locale.
  * Supply a unique key per instance when names coincide or rapid clicks will be dropped.
  * Pages and steppers append the
  * direction, as do compact quantity controls. Numbered segments append the value.
@@ -470,7 +471,7 @@ public final class Controls {
         Node<A> button = plain ? cell(scope, true, active, false, symbol, stretch)
                 : p.part(key, st, active, style, stretch ? centered(text) : text);
         Text name = active ? numbered(scope, title, destination) : title;
-        return targets.target(name, active ? action.apply(destination) : null, button, key.name(), scope.plain(title));
+        return targets.target(name, active ? action.apply(destination) : null, button, key.name(), stretch ? "page" : scope.plain(title));
     }
 
     private static String binaryState(BuildScope scope, boolean toggle, boolean value, boolean plain) {

@@ -27,7 +27,16 @@ public final class Card {
         private Node<A> content;
         private Node<A> footer;
 
+        private boolean compact;
+
         private Builder() {}
+
+        /** Halves packed padding and slot spacing. Plain dialogs keep the same lines.
+         * @since 7.16.0 */
+        @ApiStatus.Experimental public Builder<A> compact() {
+            compact = true;
+            return this;
+        }
 
         /** @since 7.15.0 */
         @ApiStatus.Experimental public Builder<A> title(Text value) {
@@ -55,11 +64,11 @@ public final class Card {
 
         /** @since 7.15.0 */
         @ApiStatus.Experimental public PartComponent<A,CardPart,ControlState> build() {
-            return new View<>(title, description, content, footer).create();
+            return new View<>(title, description, content, footer, compact).create();
         }
     }
 
-    private record View<A>(Text title, Text description, Node<A> content, Node<A> footer) {
+    private record View<A>(Text title, Text description, Node<A> content, Node<A> footer, boolean compact) {
         PartComponent<A,CardPart,ControlState> create() {
             var builder = PartComponent.<A,CardPart,ControlState>builder("Card").arrangeable();
             return builder.packed(this::packed).plain(this::plain).build();
@@ -72,8 +81,8 @@ public final class Card {
             frame.headings(CardPart.TITLE,CardPart.DESCRIPTION,title,description);
             frame.add(CardPart.CONTENT,Style.builder(),content);
             frame.add(CardPart.FOOTER,Style.builder(),footer);
-            return frame.finish(Style.builder().width(scope.defaultWidth()).padding(6).radius(4)
-                    .fill(theme.surface()).border(theme.border()),Node.Alignment.START);
+            return frame.finish(Style.builder().width(scope.defaultWidth()).padding(compact ? 3 : 6).radius(4)
+                    .fill(theme.surface()).border(theme.border()),Node.Alignment.START, compact ? 2 : 4);
         }
 
         Node<A> plain(BuildScope scope, PartComponent<A,CardPart,ControlState> parts) {

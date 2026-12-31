@@ -31,6 +31,7 @@ class WindowPartsTest {
     private DialogModel window(DialogModel.Kind kind, Theme theme) {
         var first = new DialogModel.Button(Component.text("Pay"),hover,switch (kind) {
             case NOTICE -> new ButtonRole.Ack();
+            case EXIT_ONLY -> new ButtonRole.Cancel();
             case CONFIRMATION -> new ButtonRole.Yes();
             case MULTI_ACTION -> new ButtonRole.Pick(0);
         },Tone.DANGER,null,Component.text("5g"));
@@ -61,7 +62,8 @@ class WindowPartsTest {
         assertThat(result.reason()).isNull();
         var page = result.page();
         assertThat(json(page.title())).contains("#314159","#123987","#123456");
-        assertThat(json(page.actions().getFirst().label())).contains("#774411","#887755","5g");
+        boolean exitOnly = kind == DialogModel.Kind.EXIT_ONLY;
+        assertThat(json(page.actions().getFirst().label())).contains(exitOnly ? "#321456" : "#774411","#887755","5g");
         assertThat(page.actions().getFirst().tooltip()).isEqualTo(hover.shadowColor(ShadowColor.none()));
         assertThat(page.actions().getFirst().role()).isSameAs(model.buttons().getFirst().role());
         if (page.exit()!=null) assertThat(json(page.exit().label())).contains("#321456");
@@ -72,7 +74,8 @@ class WindowPartsTest {
                 .render(LayoutPart.LEAVE,c -> Node.text(Text.plain("Return"))).build();
         var other = renderer.layout(window(kind,replacements)).page();
         assertThat(json(other.title())).contains("harbor").doesNotContain("town","#123456");
-        assertThat(json(other.actions().getFirst().label())).contains("charge","5g","#774411").doesNotContain("pay","#887755");
+        if (exitOnly) assertThat(json(other.actions().getFirst().label())).contains("return").doesNotContain("pay");
+        else assertThat(json(other.actions().getFirst().label())).contains("charge","5g","#774411").doesNotContain("pay","#887755");
         if (other.exit()!=null) assertThat(json(other.exit().label())).contains("return").doesNotContain("exit","#321456");
     }
 
@@ -211,7 +214,7 @@ class WindowPartsTest {
             delivery.reload(config);
             delivery.show(viewer,model,ticket,() -> BuildScope.of(theme,288,Locale.US,LayoutFonts.INSTANCE,
                     text -> ((Text.Literal)text).component()));
-            if (kind == DialogModel.Kind.MULTI_ACTION) {
+            if (kind == DialogModel.Kind.MULTI_ACTION || kind == DialogModel.Kind.EXIT_ONLY) {
                 assertThat(invoked).containsExactly("label");
                 verify(plain,times(2)).show(same(viewer),same(model),same(ticket));
             } else {

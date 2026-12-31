@@ -30,6 +30,7 @@ class WindowShadowTest {
     private void checkWindow(DialogModel.Kind kind, Theme theme, UiIcon icon) {
         var role = switch (kind) {
             case NOTICE -> new ButtonRole.Ack();
+            case EXIT_ONLY -> new ButtonRole.Cancel();
             case CONFIRMATION -> new ButtonRole.Yes();
             case MULTI_ACTION -> new ButtonRole.Pick(0);
         };

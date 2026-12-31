@@ -53,7 +53,7 @@ public final class DialogMapper {
                     List.of(button(notice.button(), new ButtonRole.Ack(), viewer)), DialogModel.Kind.NOTICE, escapeCloses);
             case Confirm confirm -> confirmation(confirm, viewer, null);
             case Form form -> form(form, viewer, escapeCloses, null);
-            case Choice<?> choice -> choice(choice, viewer, escapeCloses);
+            case Choice<?> choice -> choice(choice, viewer, escapeCloses, UiPage.Labels.DEFAULT.ok());
             case Grid ignored -> throw new IllegalArgumentException("Dialogs do not support grids");
             case Layout<?> _ -> throw new UnsupportedOperationException("Layout rendering is not implemented yet");
             default -> throw new IllegalArgumentException("Unsupported dialog intent");
@@ -93,7 +93,9 @@ public final class DialogMapper {
         if (intent instanceof Form form) {
             return formFrame(form, viewer, retry, cancel);
         }
-        DialogModel content = map(intent, viewer, false);
+        DialogModel content = intent instanceof Choice<?> choice
+                ? choice(choice, viewer, false, labels.cancel()) : map(intent, viewer, false);
+        if (content.kind() == DialogModel.Kind.EXIT_ONLY) return content;
         DialogModel.Button leave = button(labels.leave(), new ButtonRole.Cancel(), viewer);
         if (waiting) {
             return new DialogModel(content.title(), List.of(), List.of(), List.of(leave), null,
@@ -116,7 +118,7 @@ public final class DialogMapper {
                 body.stream().map(line -> messages.render(line, viewer)).toList(), inputs, buttons, exit, kind, escapeCloses,
                 intent.icon(), render(intent.summary(), viewer), render(intent.status(), viewer),
                 switch (intent) {
-                    case Choice<?> choice -> choice.columns();
+                    case Choice<?> choice when kind == DialogModel.Kind.MULTI_ACTION -> choice.columns();
                     case Confirm _ -> 2;
                     default -> 1;
                 }, intent.explicitTheme());
@@ -162,8 +164,16 @@ public final class DialogMapper {
         return new DialogModel.Button(messages.render(label, viewer), null, role);
     }
 
-    private DialogModel choice(Choice<?> choice, Player viewer, boolean escapeCloses) {
+    private DialogModel choice(Choice<?> choice, Player viewer, boolean escapeCloses, Text emptyExit) {
         List<DialogModel.Button> buttons = new ArrayList<>();
+        if (choice.options().isEmpty()) {
+            // A native multi-action dialog requires a primary action. A notice also routes Escape to its button.
+            var body = new ArrayList<>(choice.body());
+            body.add(Objects.requireNonNull(choice.emptyMessage()));
+            Text label = choice.cancel() == null ? emptyExit : choice.cancel();
+            return model(choice, viewer, body, List.of(), List.of(button(label, new ButtonRole.Cancel(), viewer)),
+                    DialogModel.Kind.EXIT_ONLY, true);
+        }
         for (int index = 0; index < choice.options().size(); index++) {
             ChoiceOption<?> option = choice.options().get(index);
             buttons.add(new DialogModel.Button(messages.render(option.label(), viewer), render(option.tooltip(), viewer),

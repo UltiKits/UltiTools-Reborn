@@ -1064,9 +1064,42 @@ count and omits the string. Module authors and connected plugin developers shoul
 split long content into separate strings and shorten initial values and labels.
 Server owners need no configuration change.
 
+As of 7.16.0, automatic plain layout pages allow up to eight body entries and
+eight actions separately. Eight lines and a Save button now fit on one page.
+Module authors and connected plugin developers should update tests that depend
+on the previous page breaks or call `clickKey` with automatic `Controls.pages`
+keys. Replace `pages.Page.NEXT` (English) or `pages.页.NEXT` (Chinese) with
+`pages.page.NEXT` and use `pages.page.PREVIOUS` for the previous page.
+Explicit `key(...)` values are unchanged. Use a unique key per pager on the
+same page. Stepper and quantity keys still depend on the displayed name.
+
+As of 7.16.0, `Choice.Builder<T>.emptyMessage(Text)` lets `build()` return
+a `Choice<T>` with no options. Without this setting an empty list still throws
+`IllegalArgumentException`. Duplicate option values still fail validation.
+With options, the message stays hidden. With none, the message follows the body
+and the only button uses the choice's cancel label when set. Otherwise a
+`UiPage` keeps its cancel label, just as it does with options. A standalone
+empty choice defaults to localized OK.
+The button and Escape both return `Closed(PLAYER)` without calling a page action.
+Custom button parts receive the exit index (-1). Code that accepts choices from
+other callers should check `options().isEmpty()` before reading the first value.
+
+As of 7.16.0, both kinds of developer may use `Choice.Builder.detailLines()`
+to move native button details below the body, `Node.icon8` and `Node.icon16`
+to select fixed slots and `Card.Builder.compact()` to reduce spacing. The defaults
+and the integer icon factory remain available. Server owners need no configuration
+change.
+
 ### Test kit (7.16)
 
 Use a matching test kit and framework version for in-process tests.
+
+As of 7.16.0, module and connected plugin tests can call
+`TestLayout.assertTextContrast()` to report text below 3:1 contrast with the
+underlying fills. This optional check samples the centerline of each drawn run.
+It checks solid circles and skips samples obscured by images or unsupported
+graphics. A skipped sample gives no evidence of readable contrast. Native
+controls, borders and client effects are outside the check.
 
 As of 7.16.0, `TestDialogs.panelPack(player, false)` exercises ordinary layout
 fallback on subsequent renders. `panelPack(false)` applies to all players and

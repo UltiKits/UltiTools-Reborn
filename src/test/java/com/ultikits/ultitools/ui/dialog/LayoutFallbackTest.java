@@ -80,6 +80,20 @@ class LayoutFallbackTest {
         assertEquals(1, ((Choice<?>) LayoutFallback.pages(layout, scope).getFirst()).options().size());
     }
 
+    @Test void headingDoesNotTakeAnOptionSlot() {
+        var nodes = new ArrayList<Node<String>>();
+        nodes.add(Node.text(title));
+        for (int i = 0; i < 8; i++) nodes.add(Controls.button(title, "item" + i));
+        var layout = Layout.<String>builder(title).root(Node.column(0, nodes)).build();
+        var pages = LayoutFallback.pages(layout, scope);
+        assertEquals(1, pages.size());
+        var page = (Choice<?>) pages.getFirst();
+        assertEquals(List.of(title), page.body());
+        assertEquals(8, page.options().size());
+        nodes.add(Controls.button(title, "last"));
+        assertEquals(2, LayoutFallback.pages(Layout.<String>builder(title).root(Node.column(0, nodes)).build(), scope).size());
+    }
+
     @Test void navigationPreservesTicketGuardAndForwardsOnlyAction() {
         var player = mock(Player.class);
         when(player.getUniqueId()).thenReturn(UUID.randomUUID());
@@ -99,7 +113,7 @@ class LayoutFallbackTest {
         }).when(presenter).show(eq(player), any(), any());
         var time = new java.util.concurrent.atomic.AtomicLong();
         var backend = new DialogBackend(messages, presenter, Logger.getAnonymousLogger(), ignored -> "Test", time::get);
-        var layout = Layout.<String>builder(title).root(Node.column(0, Collections.nCopies(8, Node.text(title))))
+        var layout = Layout.<String>builder(title).root(Node.column(0, Collections.nCopies(9, Node.text(title))))
                 .footer(Controls.button(title, "value")).build();
         var results = new ArrayList<String>();
         LayoutFallback.show(backend, session, layout, new AtomicReference<>(() -> results.add("exit")),

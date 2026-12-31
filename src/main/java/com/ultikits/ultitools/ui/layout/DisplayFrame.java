@@ -59,7 +59,11 @@ final class DisplayFrame<A,P extends Enum<P> & Part<ControlState>> {
     }
 
     Node<A> finish(Style.Builder style, Node.Alignment align) {
-        return finish(style,Node.<A>column(4,java.util.List.copyOf(nodes.values())).crossAxis(align));
+        return finish(style, align, 4);
+    }
+
+    Node<A> finish(Style.Builder style, Node.Alignment align, int gap) {
+        return finish(style,Node.<A>column(gap,java.util.List.copyOf(nodes.values())).crossAxis(align));
     }
 
     Node<A> notice(Style.Builder style, P leading) {

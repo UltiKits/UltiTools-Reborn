@@ -405,11 +405,22 @@ public sealed interface Node<A> permits UiComponent, Node.Flow, Node.Fill, Node.
         /** @since 7.15.0 */
         @ApiStatus.Experimental public int size() { return size; }
     }
-    /** @since 7.15.0 */
+    /** Prefer {@link #icon8} or {@link #icon16} for a fixed slot to avoid invalid sizes.
+     * @since 7.15.0 */
     @ApiStatus.Experimental
     static <A> Icon<A> icon(UiIcon icon, int size) {
         return new Icon<>(icon, size);
     }
+
+    /** An eight-pixel icon slot.
+     * @since 7.16.0 */
+    @ApiStatus.Experimental
+    static <A> Icon<A> icon8(UiIcon icon) { return icon(icon, 8); }
+
+    /** A sixteen-pixel icon slot. Player heads stay centered at eight pixels.
+     * @since 7.16.0 */
+    @ApiStatus.Experimental
+    static <A> Icon<A> icon16(UiIcon icon) { return icon(icon, 16); }
 
     /** Wrap any content in a named click target. A null action is reserved for a hover-only hint.
      * Passes constraints through and uses the child's bounds. For a box, including one built
