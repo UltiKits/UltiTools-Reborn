@@ -29,7 +29,7 @@ public final class PanelPresenter {
         if (model.buttons().stream().anyMatch(button -> button.role() instanceof ButtonRole.Ack
                 || button.role() instanceof ButtonRole.Yes)) {
             var pages = layout.messages(model,viewer);
-            if (pages.size() == 1) paper.showPanel(player,pages.getFirst(),ticket);
+            if (pages.size() == 1) paper.showPanel(player,pages.getFirst().page(),ticket);
             else paper.showPages(player,pages,ticket);
             return null;
         }

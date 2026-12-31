@@ -35,14 +35,14 @@ final class WindowParts {
         this(panel,model,viewer,form,false);
     }
 
-    WindowParts(PanelLayout panel, DialogModel model, BuildScope viewer, boolean form, boolean message) {
+    WindowParts(PanelLayout panel, DialogModel model, BuildScope viewer, boolean paletteOnly, boolean message) {
         this.message = message;
         this.panel = panel;
         // Compact windows keep native row metrics. Messages use the full component measure.
         smoothPlate = viewer != null && viewer.measure() instanceof TextMeasure.Curves;
         page = new LayoutPart.State(Text.literal(model.title()));
-        // A form here has already failed its own preflight. Never retry its callbacks.
-        Theme theme = form || model.theme() == null ? panel.theme().formTheme() : model.theme();
+        // Never retry failed form callbacks or expose internal navigation to application callbacks.
+        Theme theme = paletteOnly || model.theme() == null ? panel.theme().formTheme() : model.theme();
         scope = buildScope(theme,viewer);
         plate = message ? messagePlate(theme) : PageParts.plate(PAGE.style(theme,LayoutPart.PLATE,page,
                 Style.builder().fill(color("panel")).border(color("border"))));

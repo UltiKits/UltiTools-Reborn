@@ -1,9 +1,15 @@
 package com.ultikits.ultitools.ui.dialog.panel;
 
+import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Tone;
 import com.ultikits.ultitools.ui.UiIcon;
 import com.ultikits.ultitools.ui.dialog.*;
+import com.ultikits.ultitools.ui.dialog.layout.LayoutFonts;
 import com.ultikits.ultitools.ui.layout.*;
+import io.papermc.paper.dialog.Dialog;
+import io.papermc.paper.registry.data.dialog.*;
+import io.papermc.paper.registry.data.dialog.body.PlainMessageDialogBody;
+import io.papermc.paper.registry.data.dialog.type.MultiActionType;
 import java.util.*;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
@@ -36,6 +42,63 @@ class MessagePanelTest {
             var sent = ArgumentCaptor.forClass(PanelLayout.Page.class);
             verify(adapters.constructed().getFirst()).showPanel(same(player),sent.capture(),same(ticket));
             return sent.getValue();
+        }
+    }
+
+    @Test void previousAndNextMatchAnOrdinaryAnswerWithEitherPackSetup() {
+        for (boolean smooth : List.of(false,true)) {
+            for (boolean confirm : List.of(false,true)) {
+                var labels = navigation(confirm,smooth,null,Map.of());
+                assertThat(labels.get(labels.size()-2)).isEqualTo(labels.getFirst());
+                assertThat(json(labels.getLast())).contains("#262c38","#5c708c","1/2");
+            }
+        }
+    }
+
+    @Test void serverPaletteAppliesWithoutSendingInternalButtonsToPartCallbacks() {
+        var calls = new ArrayList<Integer>();
+        var theme = Theme.serverOr(Theme.LIGHT.toBuilder().render(ButtonPart.LABEL,ctx -> {
+            calls.add(ctx.state().index());
+            return ctx.content();
+        }).build());
+        var labels = navigation(true,true,theme,Map.of("button","#402060"));
+        assertThat(calls).containsExactly(0,1);
+        assertThat(labels.get(2)).isEqualTo(labels.getFirst());
+        assertThat(json(labels.getLast())).contains("#402060");
+    }
+
+    @Test void onlyTheUnrenderableTurnFallsBackToPlainText() {
+        var next = Component.text("1/2 >");
+        try (var text = mockStatic(Text.class,CALLS_REAL_METHODS)) {
+            text.when(() -> Text.literal(next)).thenThrow(new IllegalArgumentException("unsupported label"));
+            var labels = navigation(false,false,null,Map.of());
+            assertThat(labels.getLast()).isEqualTo(next);
+            assertThat(json(labels.getFirst())).contains("#262c38");
+            assertThat(labels.get(1)).isEqualTo(labels.getFirst());
+        }
+    }
+
+    private List<Component> navigation(boolean confirm, boolean smooth, Theme theme, Map<String,String> colors) {
+        var answer = new DialogModel.Button(Component.text("< 1/2"),null,confirm ? no.role() : ok.role());
+        var actions = confirm ? List.of(answer,yes) : List.of(answer);
+        var model = new DialogModel(Component.text("Town"),List.of(Component.text("row\n".repeat(8)+"end")),
+                List.of(),actions,null,confirm ? DialogModel.Kind.CONFIRMATION : DialogModel.Kind.NOTICE,
+                false,null,null,null,actions.size(),theme);
+        var provider = mock(DialogInstancesProvider.class);
+        when(provider.dialogBaseBuilder(any())).thenReturn(mock(DialogBase.Builder.class,RETURNS_SELF));
+        when(provider.plainMessageDialogBody(any(),anyInt())).thenReturn(mock(PlainMessageDialogBody.class));
+        when(provider.actionButtonBuilder(any())).thenReturn(mock(ActionButton.Builder.class,RETURNS_SELF));
+        when(provider.multiAction(anyList())).thenReturn(mock(MultiActionType.Builder.class,RETURNS_SELF));
+        try (var factory = mockStatic(DialogInstancesProvider.class); var dialogs = mockStatic(Dialog.class)) {
+            factory.when(DialogInstancesProvider::instance).thenReturn(provider);
+            dialogs.when(() -> Dialog.create(any())).thenReturn(mock(Dialog.class));
+            var presenter = new PanelPresenter(PanelTheme.read(colors,ignored -> {}));
+            var viewer = BuildScope.of(Theme.DARK,288,Locale.ROOT,smooth ? LayoutFonts.CURVES : LayoutFonts.INSTANCE,
+                    text -> ((Text.Literal)text).component());
+            assertThat(presenter.tryShow(mock(Player.class),model,mock(DialogTicket.class),viewer)).isNull();
+            var labels = ArgumentCaptor.forClass(Component.class);
+            verify(provider,times(actions.size()+2)).actionButtonBuilder(labels.capture());
+            return labels.getAllValues();
         }
     }
 
@@ -99,12 +162,13 @@ class MessagePanelTest {
         assertThat(checkPages(numbered)).hasSize(3);
     }
 
-    private List<PanelLayout.Page> checkPages(Component body) {
+    private List<PanelLayout.MessagePage> checkPages(Component body) {
         var model = new DialogModel(Component.text("Town"),List.of(body),List.of(),List.of(no,yes),
                 exit,DialogModel.Kind.MULTI_ACTION,true);
         var pages = new PanelLayout(PanelTheme.read(Map.of(),ignored -> {})).messages(model,null);
         assertThat(pages.size()).isGreaterThan(1);
-        for (var page : pages) {
+        for (var message : pages) {
+            var page = message.page();
             assertThat(page.actions()).extracting(PanelLayout.Action::role).containsExactly(no.role(),yes.role());
             assertThat(page.exit().role()).isEqualTo(exit.role());
             var parts = page.body().children();
@@ -150,8 +214,8 @@ class MessagePanelTest {
         var panel = new PanelLayout(PanelTheme.read(Map.of(),ignored -> {}));
         var pages = panel.messages(model,null);
         assertThat(pages.size()).isGreaterThan(2);
-        assertThat(json(pages.getFirst().body())).doesNotContain("end");
-        assertThat(json(pages.getLast().body())).contains("end");
+        assertThat(json(pages.getFirst().page().body())).doesNotContain("end");
+        assertThat(json(pages.getLast().page().body())).contains("end");
     }
 
     @Test void longTextWrapsAcrossPagesWithoutMovingAnswersOrDroppingRows() {
@@ -162,15 +226,16 @@ class MessagePanelTest {
                     DialogModel.Kind.MULTI_ACTION,true);
             var pages = panel.messages(model,null);
             assertThat(pages.size()).isGreaterThan(1);
-            assertThat(json(pages.getFirst().body())).contains("first").doesNotContain("last");
-            assertThat(json(pages.getLast().body())).contains("last").doesNotContain("first");
+            assertThat(json(pages.getFirst().page().body())).contains("first").doesNotContain("last");
+            assertThat(json(pages.getLast().page().body())).contains("last").doesNotContain("first");
             int characters = 0;
-            for (var page : pages) {
+            for (var message : pages) {
+                var page = message.page();
                 characters += (int) json(page.body()).chars().filter(c -> c=='中' || c=='文').count();
-                assertThat(page.actions()).isEqualTo(pages.getFirst().actions());
+                assertThat(page.actions()).isEqualTo(pages.getFirst().page().actions());
                 assertThat(page.exit().role()).isEqualTo(exit.role());
                 assertThat(page.columns()).isEqualTo(actions.size()==1 ? 3 : 2);
-                assertThat(page.body().children()).hasSameSizeAs(pages.getFirst().body().children());
+                assertThat(page.body().children()).hasSameSizeAs(pages.getFirst().page().body().children());
             }
             assertThat(characters).isEqualTo(420);
         }

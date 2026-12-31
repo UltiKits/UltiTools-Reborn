@@ -67,7 +67,7 @@ class SharedThemeTest {
                 assertThat(selection.background()).isEqualTo(0x987654);
                 var colors = PanelSettings.read(config,"7.15.2",ignored -> {}).theme();
                 var model = mapper.map(notice,viewer,false);
-                var drawn = new PanelLayout(colors).messages(model,null).getFirst();
+                var drawn = new PanelLayout(colors).messages(model,null).getFirst().page();
                 for (var body : List.of(frame.page().body(),drawn.body()))
                     assertThat(GsonComponentSerializer.gson().serialize(body).toLowerCase(Locale.ROOT))
                             .contains("#%06x".formatted(expected),"#123abc");

@@ -343,7 +343,7 @@ class PanelTest {
                 text("\ue002"), text("§a"), text("a\u0301"), text("X").append(Component.translatable("nested")))) {
             var model = notice(title, new ButtonRole.Ack());
             assertNull(layout.layout(model).page());
-            var page = layout.messages(model,null).getFirst();
+            var page = layout.messages(model,null).getFirst().page();
             assertEquals(title.shadowColor(ShadowColor.none()),page.title());
             assertNotNull(page.body());
         }

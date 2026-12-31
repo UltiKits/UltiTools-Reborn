@@ -71,7 +71,7 @@ final class MessagePanel {
         return rows;
     }
 
-    List<PanelLayout.Page> pages() {
+    List<PanelLayout.MessagePage> pages() {
         var rows = rows();
         boolean paged = rows.size()>LINES;
         int columns = paged && model.buttons().size()==1 ? 3 : model.buttons().size();
@@ -79,16 +79,20 @@ final class MessagePanel {
         for (var button : model.buttons()) buttons.add(action(button,buttons.size(),columns));
         var exit = model.exit()==null ? null : action(model.exit(),-1,1);
         var answers = List.copyOf(buttons);
-        var render = PanelDelivery.scopedPages(start -> page(rows.subList(start,Math.min(start+LINES,rows.size())),
-                paged,answers,exit,columns));
+        var render = PanelDelivery.scopedPages(start -> {
+            var body = page(rows.subList(start,Math.min(start+LINES,rows.size())),paged,answers,exit,columns);
+            if (!paged) return new PanelLayout.MessagePage(body,Component.empty(),Component.empty());
+            String count = (start/LINES+1) + "/" + Math.ceilDiv(rows.size(),LINES);
+            return new PanelLayout.MessagePage(body,turn("< " + count,columns),turn(count + " >",columns));
+        });
         // Freeze the callbacks and line breaks above. Only encode the visible slice, even for a book.
         return new AbstractList<>() {
-            private PanelLayout.Page current;
+            private PanelLayout.MessagePage current;
             private int visible = -1;
 
             @Override public int size() { return Math.max(1,Math.ceilDiv(rows.size(),LINES)); }
 
-            @Override public PanelLayout.Page get(int index) {
+            @Override public PanelLayout.MessagePage get(int index) {
                 int start = Objects.checkIndex(index,size()) * LINES;
                 if (index != visible) {
                     current = render.apply(start);
@@ -97,6 +101,19 @@ final class MessagePanel {
                 return current;
             }
         };
+    }
+
+    private Component turn(String text, int columns) {
+        var label = Component.text(text);
+        try {
+            var navigation = new WindowParts(panel,model,parts.scope(),true,true);
+            var button = new DialogModel.Button(label,null,new ButtonRole.Ack());
+            var face = navigation.button(button,0,columns,label,null);
+            if (navigation.clipped().isEmpty()) return face.shadowColor(ShadowColor.none());
+        } catch (RuntimeException | LinkageError invalid) {
+            PanelDelivery.nativePart("page button");
+        }
+        return label;
     }
 
     private void add(List<Row> rows, Component line, String key) {

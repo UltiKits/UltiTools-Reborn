@@ -45,7 +45,11 @@ public record PanelLayout(PanelTheme theme, IntUnaryOperator widths) {
                 model.escapeCloses(), model.icon(), model.summary(), model.status(), model.columns(), resolved);
     }
 
-    List<Page> messages(DialogModel model, @Nullable BuildScope viewer) {
+    /** @since 7.16.0 */
+    @ApiStatus.Internal @ApiStatus.Experimental
+    public record MessagePage(Page page, Component previous, Component next) {}
+
+    List<MessagePage> messages(DialogModel model, @Nullable BuildScope viewer) {
         var resolved = resolve(model);
         var palette = resolved.theme() == null ? theme : PanelTheme.from(resolved.theme());
         return new MessagePanel(new PanelLayout(palette,widths),resolved,viewer).pages();
