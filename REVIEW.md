@@ -60,6 +60,7 @@ Evidence rules:
   model matches the change; P2 severity is judged against it.
 - **Feature inventories.** A feature change updates `FEATURES.md` and `UAT-CHECKLIST.md`, or the PR
   says why not (PR template checklist).
+- **Log capture in tests.** Use `TestLogCapture` to keep a strong reference to a named `Logger` until the test removes its handler.
 
 ## Settled precedents
 
