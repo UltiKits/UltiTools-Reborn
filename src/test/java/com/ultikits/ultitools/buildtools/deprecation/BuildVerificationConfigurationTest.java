@@ -311,11 +311,21 @@ class BuildVerificationConfigurationTest {
         assertThat(calls(workflowRuns("maven-ci.yml", "testkit")))
                 .containsExactly("-B install -DskipTests", "-B -f testkit/pom.xml verify");
         assertThat(calls(workflowRuns("maven-ci.yml", "test")))
-                .containsExactly("-B clean verify",
-                        "-B test -Dgroups=isolated -DexcludedGroups=",
+                .containsExactly("-B compile jacoco:report",
                         "-B jacoco:check@check");
-        assertThat(calls(workflowRuns("maven-ci.yml", "release-tooling")))
-                .containsExactly("-B -ntp -Pcentral-publishing process-resources dependency:resolve-plugins");
+        for (String shard : List.of("unit-1", "unit-2", "unit-3")) {
+            String script = workflowRuns("maven-ci.yml", shard);
+            assertThat(calls(script)).containsExactly(
+                    "-B clean test-compile dependency:build-classpath -Dmdep.outputFile=target/test.cp \\",
+                    "-B verify -Dtest=\"$classes\"", "-B test -Dtest=\"$classes\"",
+                    "-B test -Dgroups=isolated -DexcludedGroups=");
+            assertThat(script).contains("classes=$(python3 -I .github/scripts/ci_shards.py unit)",
+                    "if [[ \"$PART\" == 1 ]]; then\n  mvn -B verify -Dtest=\"$classes\"");
+        }
+        for (String shard : List.of("tooling-1", "tooling-2")) {
+            assertThat(calls(workflowRuns("maven-ci.yml", shard)))
+                    .containsExactly("-B -ntp -Pcentral-publishing process-resources dependency:resolve-plugins");
+        }
     }
 
     @Test
@@ -416,7 +426,12 @@ class BuildVerificationConfigurationTest {
         }
         Map<String, Map<String, Object>> jobs = (Map<String, Map<String, Object>>) workflow.get("jobs");
         assertThat(jobs).containsOnlyKeys("queue", "warm", "test", "release-tooling", "real-mysql",
-                "testkit", "demo-module", "demo-server");
+                "testkit", "demo-module", "demo-server", "unit-1", "unit-2", "unit-3",
+                "tooling-1", "tooling-2", "paper-1", "paper-2");
+        Map<String, List<String>> summaries = Map.of(
+                "test", List.of("queue", "unit-1", "unit-2", "unit-3"),
+                "demo-server", List.of("queue", "paper-1", "paper-2"),
+                "release-tooling", List.of("queue", "tooling-1", "tooling-2"));
         for (var entry : jobs.entrySet()) {
             Map<String, Object> job = entry.getValue();
             assertThat(job.get("runs-on")).isEqualTo("ubuntu-latest");
@@ -427,6 +442,11 @@ class BuildVerificationConfigurationTest {
                 continue;
             }
             assertThat(job.get("permissions")).isEqualTo(Map.of("contents", "read"));
+            if (summaries.containsKey(entry.getKey())) {
+                assertThat(job.get("needs")).isEqualTo(summaries.get(entry.getKey()));
+                assertThat(job.get("if")).isEqualTo(VERIFY_CONDITION.replace("!cancelled()", "always() && !cancelled()"));
+                continue;
+            }
             assertThat(job.get("needs")).isEqualTo("queue");
             if (!"warm".equals(entry.getKey())) {
                 assertThat(job.get("if")).isEqualTo(VERIFY_CONDITION);
@@ -448,12 +468,15 @@ class BuildVerificationConfigurationTest {
             assertThat(demoCalls).filteredOn(call -> call.contains("-f examples/" + example + "/pom.xml verify"))
                     .singleElement();
         }
-        List<String> serverCalls = calls(workflowRuns("maven-ci.yml", "demo-server"));
-        assertThat(serverCalls).hasSize(5).containsOnlyOnce(versionQuery,
-                "-e -B -ntp -Dmaven.repo.local=\"$RUNNER_TEMP/m2\" test -Dtest=PackListenerPaperProbe"
-                        + " -Dmaven.test.additionalClasspath=\"$paper\"");
-        assertThat(serverCalls).filteredOn(call -> !versionQuery.equals(call))
-                .allSatisfy(call -> assertThat(call).contains("-Dmaven.repo.local=\"$RUNNER_TEMP/m2\""));
+        assertThat(jobs.get("demo-server").get("name")).isEqualTo(CHECK_PREFIX + "Demo module on real Paper");
+        for (String shard : List.of("paper-1", "paper-2")) {
+            List<String> serverCalls = calls(workflowRuns("maven-ci.yml", shard));
+            assertThat(serverCalls).hasSize(5).containsOnlyOnce(versionQuery,
+                    "-e -B -ntp -Dmaven.repo.local=\"$RUNNER_TEMP/m2\" test -Dtest=PackListenerPaperProbe"
+                            + " -Dmaven.test.additionalClasspath=\"$paper\"");
+            assertThat(serverCalls).filteredOn(call -> !versionQuery.equals(call))
+                    .allSatisfy(call -> assertThat(call).contains("-Dmaven.repo.local=\"$RUNNER_TEMP/m2\""));
+        }
         assertThat(jobs.get("testkit").get("name")).isEqualTo(CHECK_PREFIX + "Test kit build");
         assertThat(workflowRuns("maven-ci.yml", "testkit").split("\n"))
                 .contains(".github/scripts/check-testkit-version.sh --self-test");
@@ -461,8 +484,9 @@ class BuildVerificationConfigurationTest {
         assertThat(concurrency).containsEntry("group",
                 "${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}")
                 .containsEntry("cancel-in-progress", "${{ github.event_name == 'pull_request' }}");
+        assertThat(workflowRuns("maven-ci.yml", "unit-2").split("\\n")).contains(".github/scripts/check-cjk-scope.sh");
         String runs = workflowRuns("maven-ci.yml", "test");
-        assertThat(runs.split("\\n")).contains("mvn -B clean verify", ".github/scripts/check-cjk-scope.sh",
+        assertThat(runs.split("\\n")).contains("python3 -I .github/scripts/ci_shards.py verify unit",
                 "bash .github/scripts/check-cjk-scope.sh --self-test",
                 "bash .github/scripts/test-buildtool-lifecycle.sh --self-test");
         assertThat(runs).doesNotContain("--matrix", "check-comment-only-diff.sh --self-test",

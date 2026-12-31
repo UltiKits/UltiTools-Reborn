@@ -284,7 +284,7 @@ class ReleaseValidationTests(unittest.TestCase):
                             inputs = config.get("cache-dependency-path", "").splitlines()
                             self.assertIn(".github/scripts/setup-pinned-maven.sh", inputs)
                             self.assertIn("pom.xml", inputs)
-                        elif (step.get("uses", "").startswith("actions/cache@")
+                        elif (step.get("uses", "").startswith(("actions/cache@", "actions/cache/restore@"))
                               and config.get("path") == "~/.m2/repository"):
                             checked += 1
                             if (path.name, name) == ("maven-ci.yml", "warm"):
@@ -300,7 +300,7 @@ class ReleaseValidationTests(unittest.TestCase):
                                 self.assertIn("hashFiles('pom.xml', '.github/scripts/setup-pinned-maven.sh')",
                                               config["key"])
         self.assertFalse(pending, f"Missing explicit Maven cache steps: {pending}")
-        self.assertEqual(checked, 10)
+        self.assertEqual(checked, 17)
 
     def test_random_order_retries_provider_resolution_without_running_tests(self):
         ns = {"m": "http://maven.apache.org/POM/4.0.0"}
@@ -342,13 +342,15 @@ class ReleaseValidationTests(unittest.TestCase):
                              "the real Paper job invokes Failsafe directly, skipping initialize")
 
     def test_staging_jobs_pin_maven_before_every_maven_run(self):
-        required = {("maven-ci.yml", "release-tooling"), ("publish-packages.yml", "publish-central")}
+        required = {("maven-ci.yml", shard) for shard in ("tooling-1", "tooling-2")}
+        required.add(("publish-packages.yml", "publish-central"))
         exempt = {
             ("published-artifact-smoke.yml", "smoke"),  # Consumer verification, no staging.
             ("maven-ci.yml", "warm"),  # Dependency cache version detection.
             ("maven-ci.yml", "test"),  # Verification, no staging or release probes.
             ("maven-ci.yml", "real-mysql"),  # Disposable database verification, no Central staging.
-            ("maven-ci.yml", "demo-server"),  # Local demo on Paper, no Central staging.
+            ("maven-ci.yml", "paper-1"), ("maven-ci.yml", "paper-2"),
+            ("maven-ci.yml", "unit-1"), ("maven-ci.yml", "unit-2"), ("maven-ci.yml", "unit-3"),
             ("maven-ci.yml", "demo-module"),  # Isolated local install and example verification, no staging.
             ("maven-ci.yml", "testkit"),  # Local install and independent verification, no Central staging.
             ("publish-packages.yml", "publish-github"),  # deploy-file, not Central staging.
@@ -373,7 +375,7 @@ class ReleaseValidationTests(unittest.TestCase):
                 pins = [i for i, step in enumerate(steps)
                         if step.get("name") == "Set up pinned Maven for Central staging"]
                 self.assertEqual(len(pins), 1, key)
-                if key == ("maven-ci.yml", "release-tooling"):
+                if path.name == "maven-ci.yml":
                     self.assertEqual(steps[pins[0]]["if"], "steps.changes.outputs.tooling == 'true'")
                 else:
                     # A re-run that finds the exact bytes already on Central publishes nothing, so it must
@@ -389,8 +391,8 @@ class ReleaseValidationTests(unittest.TestCase):
         # Counting direct `mvn` in a step's run text misses scripts and suites that call Maven indirectly, so
         # the steps allowed before the pin are listed by name: anything new placed before it fails here.
         allowed = {
-            ("maven-ci.yml", "release-tooling"): [
-                "📥 Checkout code", "Classify changed paths", "☕ Set up JDK 25"],
+            **{("maven-ci.yml", shard): ["📥 Checkout code", "Classify changed paths", "☕ Set up JDK 25"]
+               for shard in ("tooling-1", "tooling-2")},
             ("publish-packages.yml", "publish-central"): [
                 "📥 Checkout code", "☕ Set up JDK 25 with Sonatype credentials", "🔑 Check GPG key expiry",
                 "📥 Download and verify the retained release files", "🔍 Check Maven Central for this coordinate"],
@@ -599,12 +601,12 @@ class ReleaseValidationTests(unittest.TestCase):
 
     def test_parallel_ci_runs_all_release_suites_with_the_pinned_maven(self):
         workflow = load_workflow(WORKFLOWS / "maven-ci.yml")
-        job = workflow["jobs"]["release-tooling"]
+        job = workflow["jobs"]["tooling-1"]
         self.assertEqual(job["needs"], "queue")
         self.assertEqual(job["if"], "${{ !cancelled() && (github.event_name != 'push' || github.ref != 'refs/heads/main' || "
                                     "needs.queue.result != 'success' || needs.queue.outputs.skip != 'true') }}")
         steps = job["steps"]
-        command = "python3 -B -I -m unittest discover -s .github/scripts/tests -p 'test_*.py' -v"
+        command = "python3 -B -I .github/scripts/ci_shards.py tooling"
         suites = [i for i, step in enumerate(steps) if step.get("run") == command]
         self.assertEqual(len(suites), 1)
         self.assertIn("git status --porcelain", steps[suites[0] + 1]["run"])
@@ -622,11 +624,11 @@ class ReleaseValidationTests(unittest.TestCase):
         self.assertEqual(resolve["run"], "mvn -B -ntp -Pcentral-publishing process-resources dependency:resolve-plugins")
         central = load_workflow(PUBLISH_WORKFLOW)["jobs"]["publish-central"]
         self.assertEqual(step_named(central, pin["name"])["run"], pin["run"])
-        test_job = workflow["jobs"]["test"]
+        test_job = workflow["jobs"]["unit-1"]
         test_steps = test_job["steps"]
         self.assertFalse(any(s.get("name") == pin["name"] for s in test_steps))
         build = step_named(test_job, "🧪 Build & Test with Coverage")
-        self.assertEqual(build["run"], "mvn -B clean verify")
+        self.assertIn('mvn -B verify -Dtest="$classes"', build["run"])
         reports = step_named(test_job, "Check that every root project integration test ran")
         clean = step_named(test_job, "Verify checkout remains clean")
         self.assertEqual(test_steps.index(clean), test_steps.index(reports) + 1)
@@ -967,6 +969,7 @@ class WorkflowParser(object):
     def __init__(self, text):
         self.lines = text.splitlines()
         self.mapping_lines = []
+        self.step_lists = {}
         self.i = 0
 
     @staticmethod
@@ -1006,7 +1009,14 @@ class WorkflowParser(object):
             self.mapping_lines.append((key, content))
             rest = rest.strip()
             self.i += 1
-            if rest == "|":
+            if key == "steps" and re.fullmatch(r"&[a-z_]+", rest):
+                if rest[1:] in self.step_lists:
+                    raise ValueError("Repeated step anchor")
+                value = self.parse_list(current)
+                self.step_lists[rest[1:]] = value
+            elif key == "steps" and re.fullmatch(r"\*[a-z_]+", rest):
+                value = self.step_lists[rest[1:]]
+            elif rest == "|":
                 value = self.block_scalar(current)
             elif rest == "" or rest.startswith("#"):
                 self.skip()
@@ -1134,6 +1144,8 @@ def evaluate(expression, context):
         return all(evaluate(part, context) for part in parts)
     if expression.startswith("(") and expression.endswith(")"):
         return evaluate(expression[1:-1], context)
+    if expression == "always()":
+        return True
     if expression == "!cancelled()":
         return not context.get("cancelled", False)
     path_comparison = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_.-]*)\s*(==|!=)\s*([A-Za-z_][A-Za-z0-9_.-]*)", expression)

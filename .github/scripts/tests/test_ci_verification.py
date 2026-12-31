@@ -94,8 +94,10 @@ class WorkflowTests(unittest.TestCase):
                     context = {"github": github, "needs": {"queue": queue}}
                     skip = push and result == "success" and output == "true"
                     self.assertEqual(condition_holds(jobs["warm"]["if"], context), skip)
-                    for key in NAMES:
-                        self.assertEqual(jobs[key]["needs"], "queue")
+                    for key in jobs.keys() - {"warm", "queue"}:
+                        if key not in ("test", "release-tooling", "demo-server"):
+                            self.assertEqual(jobs[key]["needs"], "queue")
+                        self.assertFalse(condition_holds(jobs[key]["if"], dict(context, cancelled=True)))
                         self.assertIn("!cancelled()", jobs[key]["if"])
                         self.assertEqual(condition_holds(jobs[key]["if"], context), not skip)
                         if key != "real-mysql":
@@ -109,7 +111,7 @@ class WorkflowTests(unittest.TestCase):
         def caches(keys):
             return {(s["with"]["key"].replace("${{ github.job }}", key), s["with"]["path"])
                     for key in keys for s in jobs[key]["steps"] if s.get("uses", "").startswith("actions/cache@")}
-        expected = caches(NAMES)
+        expected = caches(jobs.keys() - {"warm", "queue"})
         self.assertEqual(len(expected), 7)
         self.assertEqual(caches(["warm"]), expected)
         for step in jobs["warm"]["steps"]:
