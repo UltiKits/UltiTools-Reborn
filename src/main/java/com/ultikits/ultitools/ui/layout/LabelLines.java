@@ -12,7 +12,7 @@ record LabelLines(Node.Label<?> label, BuildScope scope, String path, int limit,
     // Pixel limits alone never stop a string of zero-width characters.
     private static final int MAX_CLUSTERS = 1024;
 
-    record Line(List<DrawCommand.Run> runs, int width, @Nullable Component original) {}
+    record Line(List<DrawCommand.Run> runs, int width, @Nullable Component original, int start, int end) {}
 
     private List<DrawCommand.Run> runs(int start, int end, boolean ellipsis) {
         int color = label.color() == null ? scope.theme().text() : label.color();
@@ -27,22 +27,25 @@ record LabelLines(Node.Label<?> label, BuildScope scope, String path, int limit,
 
     List<Line> split() {
         List<Line> lines = new ArrayList<>();
-        var matcher = StyledText.BREAK.matcher(text.text());
-        int start = 0;
-        while (matcher.find()) {
-            paragraph(lines, start, matcher.start());
-            if (atLimit(lines)) return lines;
-            start = matcher.end();
-        }
-        paragraph(lines, start, text.text().length());
+        split(lines, 0, Integer.MAX_VALUE);
         return lines;
     }
 
-    private boolean atLimit(List<Line> lines) {
-        return maxLines != null && lines.size() >= maxLines;
+    /** Stop before measuring the next page. A final line break leaves a real empty paragraph. */
+    int split(List<Line> lines, int initial, int rows) {
+        var matcher = StyledText.BREAK.matcher(text.text()).region(initial, text.text().length());
+        int start = initial;
+        while (matcher.find()) {
+            int next = paragraph(lines, start, matcher.start(), rows);
+            if (next >= 0) return next;
+            if (maxLines != null && lines.size() >= maxLines) return -1;
+            start = matcher.end();
+            if (lines.size() == rows) return start;
+        }
+        return paragraph(lines, start, text.text().length(), rows);
     }
 
-    private void paragraph(List<Line> lines, int offset, int last) {
+    private int paragraph(List<Line> lines, int offset, int last, int rows) {
         String value = text.text().substring(offset, last);
         var breaks = BreakIterator.getLineInstance(scope.locale());
         var chars = BreakIterator.getCharacterInstance(scope.locale());
@@ -55,16 +58,16 @@ record LabelLines(Node.Label<?> label, BuildScope scope, String path, int limit,
             boolean lastLine = maxLines != null && lines.size() == maxLines - 1;
             if (lastLine && (end < value.length() || last < text.text().length())) {
                 lines.add(truncated(chars, offset, start, text.text().length()));
-                return;
+                return -1;
             }
             if (end == value.length()) {
                 var whole = runs(offset + start, last, false);
-                lines.add(new Line(whole, width(whole), null));
-                return;
+                lines.add(new Line(whole, width(whole), null, offset + start, last));
+                return -1;
             }
             if (label.overflow() == Node.Overflow.ELLIPSIS) {
                 lines.add(truncated(chars, offset, start, last));
-                return;
+                return -1;
             }
             if (end == start) {
                 fit(path, "width", width(runs(offset + start, offset + chars.following(start), false)), limit);
@@ -72,19 +75,21 @@ record LabelLines(Node.Label<?> label, BuildScope scope, String path, int limit,
             int split = boundary(value, start, end, breaks, chars);
             int length = value.substring(start, split).stripTrailing().length();
             var line = runs(offset + start, offset + start + length, false);
-            lines.add(new Line(line, width(line), null));
+            lines.add(new Line(line, width(line), null, offset + start, offset + start + length));
             start = split;
             while (start < value.length() && Character.isWhitespace(value.codePointAt(start))) {
                 start = chars.following(start);
             }
+            if (lines.size() == rows && start < value.length()) return offset + start;
         } while (start < value.length());
+        return -1;
     }
 
     private Line truncated(BreakIterator chars, int offset, int start, int hintEnd) {
         int cut = prefix(chars, offset, start, true);
         var clipped = runs(offset + start, offset + cut, true);
         int advance = fit(path, "ellipsis width", width(clipped), limit);
-        return new Line(clipped, advance, text.component(offset + start, hintEnd));
+        return new Line(clipped, advance, text.component(offset + start, hintEnd), offset + start, offset + cut);
     }
 
     private static int boundary(String text, int start, int end, BreakIterator breaks, BreakIterator chars) {
