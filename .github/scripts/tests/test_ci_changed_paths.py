@@ -342,7 +342,8 @@ class MainOnlyWorkflowTests(unittest.TestCase):
                                           "pull_request": {"branches": ["main", "release/**"]}})
         job = workflow["jobs"]["test"]
         self.assertEqual(job["name"], "${{ needs.queue.result == 'success' && needs.queue.outputs.skip == 'true' && 'Reused / ' || '' }}🧪 Test & Coverage")
-        self.assertEqual(job["if"], "${{ !cancelled() && (github.event_name != 'push' || github.ref != 'refs/heads/main' || needs.queue.result != 'success' || needs.queue.outputs.skip != 'true') }}")
+        self.assertEqual(job["if"], "${{ !cancelled() && (github.event_name != 'push' || github.ref != 'refs/heads/main' || "
+                                    "needs.queue.result != 'success' || needs.queue.outputs.skip != 'true') }}")
         self.assertEqual(job["needs"], "queue")
         for name in ("☕ Set up JDK 25", "🧪 Build & Test with Coverage", "🧪 Run isolated-tagged tests",
                      "📤 Upload Coverage Report"):

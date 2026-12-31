@@ -55,6 +55,19 @@ class QueueTests(unittest.TestCase):
                          subprocess.TimeoutExpired("gh", 5), subprocess.CalledProcessError(1, "gh")):
             self.assertFalse(self.reuse(REPO, SHA, Mock(side_effect=[response]), retries=0))
 
+    def test_boolean_is_never_a_count_or_identifier(self):
+        for key in ("id", "run_number", "run_attempt"):
+            with self.subTest(run=key):
+                self.assertFalse(self.decide(dict(self.run_data, **{key: True})))
+        first = dict(self.run_data, id=1)
+        jobs = [dict(job, run_id=1) for job in self.jobs]
+        self.assertTrue(self.decide(first, jobs=jobs))
+        for key in ("run_id", "run_attempt"):
+            with self.subTest(job=key):
+                self.assertFalse(self.decide(first, jobs=[dict(jobs[0], **{key: True}), *jobs[1:]]))
+        api = Mock(side_effect=[dict(total_count=True, workflow_runs=[first]), dict(total_count=6, jobs=jobs)])
+        self.assertFalse(self.reuse(REPO, SHA, api, retries=0))
+
     @patch("time.sleep")
     def test_in_progress_is_bounded_and_rechecks_latest_run(self, sleep):
         pending = dict(total_count=1, workflow_runs=[dict(self.run_data, status="in_progress", conclusion=None)])
@@ -164,12 +177,12 @@ class CacheTests(unittest.TestCase):
     def test_hits_do_no_work_and_misses_fill_each_consumer(self):
         prepare = runpy.run_path(str(SCRIPTS / "ci_cache.py"))["prepare"]
         hits = {key: {"outputs": {"cache-hit": "true"}} for key in ("test", "mysql", "kit", "demo", "paper", "codacy")}
-        with patch.dict(prepare.__globals__, maven=Mock(), paper=Mock(), codacy=Mock()):
+        consumers = {"maven": Mock(), "paper": Mock(), "codacy": Mock()}
+        with patch.dict(prepare.__globals__, consumers):
             for key in [None, *hits]:
                 with self.subTest(key=key):
                     prepare({**hits, key: {"outputs": {}}})
-                    for name in ("maven", "paper", "codacy"):
-                        mock = prepare.__globals__[name]
+                    for name, mock in consumers.items():
                         self.assertEqual(mock.called, key in ("test", "mysql", "kit", "demo")
                                          if name == "maven" else key == name)
                         mock.reset_mock()
@@ -194,8 +207,18 @@ class CacheTests(unittest.TestCase):
 
     def test_bad_download_is_never_cached(self):
         download = runpy.run_path(str(SCRIPTS / "ci_cache.py"))["download"]
-        with tempfile.TemporaryDirectory() as temp, patch("subprocess.check_output", return_value=b"bad"):
+        with tempfile.TemporaryDirectory() as temp, patch("subprocess.run") as run:
+            run.return_value.stdout = b"bad"
             target = Path(temp) / "cache"
             with self.assertRaises(ValueError):
                 download("https://example.org/download", target, "0" * 64)
             self.assertFalse(target.exists())
+            args = run.call_args.args[0]
+            self.assertEqual(args[:2], ["curl", "--disable"])
+            self.assertEqual(args[args.index("--proto") + 1], "=https")
+            self.assertEqual(args[-2:], ["--", "https://example.org/download"])
+            self.assertFalse(run.call_args.kwargs.get("shell", False))
+            run.reset_mock()
+            with self.assertRaises(ValueError):
+                download("http://example.org/download", target, "0" * 64)
+            run.assert_not_called()

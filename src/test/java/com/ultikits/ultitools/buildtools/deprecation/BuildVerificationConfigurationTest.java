@@ -35,6 +35,10 @@ class BuildVerificationConfigurationTest {
             "(?m)(?:^\\h*(?:if\\h+)?|\\$\\()mvn\\h+([^\\r\\n]+)");
     private static final String COMPILER = "/project/build/plugins/plugin[artifactId='maven-compiler-plugin']";
     private static final String EXEC = "/project/build/plugins/plugin[artifactId='exec-maven-plugin']";
+    private static final String VERIFY_CONDITION = "${{ !cancelled() && (github.event_name != 'push' || "
+            + "github.ref != 'refs/heads/main' || needs.queue.result != 'success' || needs.queue.outputs.skip != 'true') }}";
+    private static final String CHECK_PREFIX = "${{ needs.queue.result == 'success' && "
+            + "needs.queue.outputs.skip == 'true' && 'Reused / ' || '' }}";
 
     // Minimal plugin-free Maven fixture only; never recursively build this product.
     private static final String LIFECYCLE_PROBE = String.join("\n",
@@ -396,11 +400,6 @@ class BuildVerificationConfigurationTest {
             }
         }
     }
-
-    private static final String VERIFY_CONDITION = "${{ !cancelled() && (github.event_name != 'push' || "
-            + "github.ref != 'refs/heads/main' || needs.queue.result != 'success' || needs.queue.outputs.skip != 'true') }}";
-    private static final String CHECK_PREFIX = "${{ needs.queue.result == 'success' && "
-            + "needs.queue.outputs.skip == 'true' && 'Reused / ' || '' }}";
 
     @Test
     @SuppressWarnings("unchecked")

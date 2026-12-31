@@ -6,14 +6,20 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
-import xml.etree.ElementTree as ET
+import xml.etree.ElementTree as element_tree
 
-CURL = ["curl", "--fail", "--silent", "--show-error", "--location", "--proto", "=https",
-        "--retry", "3", "--max-time", "120", "--user-agent", "ultitools-testkit (+https://dev.ultikits.com/)"]
+
+def fetch(url):
+    if not url.startswith("https://"):
+        raise ValueError("Cache downloads require HTTPS")
+    return subprocess.run(["curl", "--disable", "--globoff", "--fail", "--silent", "--show-error", "--location",
+                           "--proto", "=https", "--proto-redir", "=https", "--retry", "3", "--max-time", "120",
+                           "--user-agent", "ultitools-testkit (+https://dev.ultikits.com/)", "--", url],
+                          check=True, stdout=subprocess.PIPE).stdout
 
 
 def download(url, target, sha):
-    data = subprocess.check_output([*CURL, "--", url])
+    data = fetch(url)
     if not data or hashlib.sha256(data).hexdigest() != sha:
         raise ValueError(f"Invalid checksum for {target.name}")
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -24,7 +30,7 @@ def paper(pom):
     version = pom.findtext("{*}properties/{*}paper.version")
     game, build = re.fullmatch(r"([0-9.]+)\.build\.(\d+)(?:-[\w-]+)?", version).groups()
     url = f"https://fill.papermc.io/v3/projects/paper/versions/{game}/builds/{build}"
-    metadata = json.loads(subprocess.check_output([*CURL, url]))
+    metadata = json.loads(fetch(url))
     if metadata["id"] != int(build):
         raise ValueError("Wrong Paper build")
     artifact = metadata["downloads"]["server:default"]
@@ -71,7 +77,8 @@ def maven(pom, missing):
 def prepare(steps):
     missing = {key for key in ("test", "mysql", "kit", "demo", "codacy", "paper")
                if steps[key].get("outputs", {}).get("cache-hit") != "true"}
-    pom = ET.parse("pom.xml").getroot()
+    # Only read the checked-out repository's own POM on main, never a downloaded XML document.
+    pom = element_tree.parse("pom.xml").getroot()  # nosemgrep: python_xml_rule-element
     if "paper" in missing:
         paper(pom)
     if "codacy" in missing:

@@ -601,7 +601,8 @@ class ReleaseValidationTests(unittest.TestCase):
         workflow = load_workflow(WORKFLOWS / "maven-ci.yml")
         job = workflow["jobs"]["release-tooling"]
         self.assertEqual(job["needs"], "queue")
-        self.assertEqual(job["if"], "${{ !cancelled() && (github.event_name != 'push' || github.ref != 'refs/heads/main' || needs.queue.result != 'success' || needs.queue.outputs.skip != 'true') }}")
+        self.assertEqual(job["if"], "${{ !cancelled() && (github.event_name != 'push' || github.ref != 'refs/heads/main' || "
+                                    "needs.queue.result != 'success' || needs.queue.outputs.skip != 'true') }}")
         steps = job["steps"]
         command = "python3 -B -I -m unittest discover -s .github/scripts/tests -p 'test_*.py' -v"
         suites = [i for i, step in enumerate(steps) if step.get("run") == command]
