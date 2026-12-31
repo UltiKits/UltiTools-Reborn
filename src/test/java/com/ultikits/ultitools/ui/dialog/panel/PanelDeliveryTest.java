@@ -19,6 +19,7 @@ import com.ultikits.ultitools.ui.dialog.ClockedDialogs;
 import com.ultikits.ultitools.ui.dialog.DialogModel;
 import com.ultikits.ultitools.ui.dialog.DialogPresenter;
 import com.ultikits.ultitools.ui.dialog.DialogTicket;
+import com.ultikits.ultitools.ui.dialog.DialogTextLimit;
 import io.papermc.paper.event.player.PlayerClientLoadedWorldEvent;
 import io.papermc.paper.plugin.configuration.PluginMeta;
 import java.nio.file.Files;
@@ -717,6 +718,19 @@ class PanelDeliveryTest {
             assertThat(warnings.getFirst()).contains("Shop0");
             assertThat(warnings.getLast()).contains("Shop63");
         }
+    }
+
+    @Test
+    void threeTextRefusalsDoNotDisablePanelsOrRetryPlain() {
+        config.set("dialog-panel.mode", "merged");
+        delivery.reload(config);
+        var p = player();
+        when(panel.tryShow(p, notice, ticket)).thenThrow(DialogTextLimit.class);
+        for (int i = 0; i < 3; i++) {
+            assertThrows(DialogTextLimit.class, () -> delivery.show(p, notice, ticket));
+        }
+        assertThat(delivery.ready(p)).isTrue();
+        verify(plain, never()).show(p, notice, ticket);
     }
 
     @Test
