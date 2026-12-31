@@ -47,7 +47,11 @@ public record DialogModel(Component title, List<Component> body, List<Input> inp
 
     /** Paper-independent action layout. */
     @ApiStatus.Internal
-    public enum Kind { NOTICE, CONFIRMATION, MULTI_ACTION }
+    public enum Kind {
+        NOTICE, CONFIRMATION, MULTI_ACTION,
+        /** A native notice whose sole action uses the exit slot of a choice. */
+        EXIT_ONLY
+    }
 
     /**
      * One rendered action.

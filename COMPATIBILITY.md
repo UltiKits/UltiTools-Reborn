@@ -962,6 +962,15 @@ keys. Replace `pages.Page.NEXT` (English) or `pages.页.NEXT` (Chinese) with
 Explicit `key(...)` values are unchanged. Use a unique key per pager on the
 same page. Stepper and quantity keys still depend on the displayed name.
 
+As of 7.16.0, `Choice.Builder<T>.emptyMessage(Text)` lets `build()` return
+a `Choice<T>` with no options. Without this setting an empty list still throws
+`IllegalArgumentException`. Duplicate option values still fail validation.
+With options, the message stays hidden. With none, the message follows the body
+and the only button uses the choice's cancel label or the localized OK label.
+The button and Escape both return `Closed(PLAYER)` without calling a page action.
+Custom button parts receive the exit index (-1). Code that accepts choices from
+other callers should check `options().isEmpty()` before reading the first value.
+
 As of 7.16.0, both kinds of developer may use `Choice.Builder.detailLines()`
 to move native button details below the body, `Node.icon8` and `Node.icon16`
 to select fixed slots and `Card.Builder.compact()` to reduce spacing. The defaults

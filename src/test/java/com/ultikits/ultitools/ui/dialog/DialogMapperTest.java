@@ -6,6 +6,8 @@ import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.text.internal.TextEngine;
 import com.ultikits.ultitools.ui.Choice;
+import com.ultikits.ultitools.ui.layout.ButtonPart;
+import com.ultikits.ultitools.ui.layout.Theme;
 import com.ultikits.ultitools.ui.dialog.panel.PanelLayout;
 import com.ultikits.ultitools.ui.dialog.panel.PanelTheme;
 import java.util.Map;
@@ -112,6 +114,55 @@ class DialogMapperTest {
     }
 
     @Test
+    void emptyChoiceRequiresAMessageAndKeepsValidationWhenPopulated() {
+        var title = Text.plain("Pick");
+        var message = Text.plain("None");
+        var builder = Choice.<Integer>builder(title);
+        assertThatThrownBy(builder::build).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("emptyMessage");
+        var empty = builder.emptyMessage(message).build();
+        assertThat(empty.options()).isEmpty();
+        assertThat(empty.emptyMessage()).isEqualTo(message);
+        assertThat(empty).isEqualTo(builder.build()).hasSameHashCodeAs(builder.build());
+        assertThat(empty.toString()).contains("emptyMessage=", "None");
+        assertThat(empty).isNotEqualTo(builder.emptyMessage(title).build());
+        var populated = builder.option(1, title).build();
+        assertThat(mapper.map(populated, viewer, false)).isEqualTo(mapper.map(
+                Choice.<Integer>builder(title).option(1, title).build(), viewer, false));
+        assertThatThrownBy(() -> builder.option(1, message).build())
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("Duplicate");
+    }
+
+    @Test
+    void emptyChoiceMapsToOneExitOnBothSurfaces() {
+        var indices = new ArrayList<Integer>();
+        var theme = Theme.LIGHT.toBuilder().style(ButtonPart.LABEL, (style, state) -> {
+            indices.add(state.index());
+            return style;
+        }).build();
+        var choice = Choice.<Integer>builder(Text.plain("Pick")).columns(3).theme(theme)
+                .status(Text.plain("Status")).summary(Text.plain("Today")).addBody(Text.plain("Items"))
+                .cancel(Text.plain("Back")).emptyMessage(Text.plain("None")).build();
+        var layout = new PanelLayout(PanelTheme.read(Map.of(), warning -> { throw new AssertionError(warning); }));
+        for (var model : List.of(mapper.map(choice, viewer, false), mapper.page(choice, viewer, false, null))) {
+            assertThat(model.kind()).isEqualTo(DialogModel.Kind.EXIT_ONLY);
+            assertThat(model.title()).isEqualTo(Component.text("Pick"));
+            assertThat(PaperDialogPresenter.body(model)).containsExactly(Component.text("Status"),
+                    Component.text("Today"), Component.text("Items"), Component.text("None"));
+            assertThat(model.columns()).isOne();
+            assertThat(model.exit()).isNull();
+            assertThat(model.escapeCloses()).isTrue();
+            assertThat(model.buttons()).containsExactly(
+                    new DialogModel.Button(Component.text("Back"), null, new ButtonRole.Cancel()));
+            var panel = layout.layout(model).page();
+            assertThat(panel.notice()).isTrue();
+            assertThat(panel.escapeCloses()).isTrue();
+            assertThat(panel.exit()).isNull();
+            assertThat(panel.actions()).extracting(PanelLayout.Action::role).containsExactly(new ButtonRole.Cancel());
+        }
+        assertThat(indices).isNotEmpty().containsOnly(-1);
+    }
+
+    @Test
     void choice_mapsValuesByIndexAndPreservesTooltips() {
         Choice<Value> choice = Choice.<Value>builder(Text.plain("Pick"))
                 .addBody(Text.plain("choose one"))
@@ -174,6 +225,10 @@ class DialogMapperTest {
                     .option(1, Text.plain("One")).build(), viewer, false);
             assertThat(choice.exit()).isNotNull();
             assertThat(choice.exit().label()).isEqualTo(expected.getLast());
+            var empty = Choice.<Integer>builder(Text.plain("Pick")).emptyMessage(Text.plain("None")).build();
+            for (var model : List.of(bundledMapper.map(empty, viewer, false), bundledMapper.page(empty, viewer, false, null))) {
+                assertThat(model.buttons()).containsExactly(new DialogModel.Button(expected.getFirst(), null, new ButtonRole.Cancel()));
+            }
         }
     }
 

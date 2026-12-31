@@ -57,23 +57,45 @@ class DialogConveniencesTest {
         }
     }
 
-    @Test void emptyChoiceKeepsItsContextAndNonemptyChoicesKeepTheirValues(ServerMock server, TestDialogs dialogs) {
+    @Test void emptyChoicesCloseWithoutAnswersForBothOwners(ServerMock server, TestDialogs dialogs) {
         var time = new TestTime(server);
+        var message = Text.plain("Nothing available");
+        var builder = Choice.<Integer>builder(TITLE).status(Text.plain("OK")).summary(Text.plain("Today"))
+                .addBody(Text.plain("Items")).cancel(Text.plain("Back")).emptyMessage(message);
+        var empty = builder.build();
+        assertThat(empty.emptyMessage()).isEqualTo(message);
+        var answers = new java.util.ArrayList<Integer>();
+        var page = UiPage.of(1).<Integer>view(i -> empty).on((i, v) -> {
+            answers.add(v);
+            return UiPage.next(i + v);
+        });
         for (var owner : owners(server)) {
             var viewer = server.addPlayer();
-            var empty = Text.plain("Nothing available");
-            var builder = Choice.<Integer>builder(TITLE).status(Text.plain("OK")).summary(Text.plain("Today"))
-                    .addBody(Text.plain("Items")).cancel(Text.plain("Back"));
-            assertThatIllegalArgumentException().isThrownBy(builder::build);
-            owner.show(viewer, builder.buildOrNotice(empty));
-            time.advanceTicks(4);
-            var shown = dialogs.current(viewer).orElseThrow();
-            assertThat(shown.body()).containsExactly("OK", "Today", "Items", "Nothing available");
-            assertThat(shown.buttons()).containsExactly("Back");
-            builder.option(1, Text.plain("One"));
-            assertThat(builder.buildOrNotice(empty)).isEqualTo(builder.build());
-            builder.option(1, Text.plain("Again"));
-            assertThatIllegalArgumentException().isThrownBy(() -> builder.buildOrNotice(empty));
+            for (boolean escape : List.of(false, true)) {
+                for (boolean embedded : List.of(false, true)) {
+                    UiSession<?> session = embedded ? page.show(owner, viewer) : owner.show(viewer, empty);
+                    time.advanceTicks(5);
+                    var shown = dialogs.current(viewer).orElseThrow();
+                    assertThat(shown.title()).isEqualTo("Pick");
+                    assertThat(shown.body()).containsExactly("OK", "Today", "Items", "Nothing available");
+                    assertThat(shown.buttons()).containsExactly("Back");
+                    assertThatIllegalArgumentException().isThrownBy(() -> dialogs.click(viewer, 1));
+                    assertThatIllegalArgumentException().isThrownBy(() -> dialogs.click(viewer, Ack.ACK));
+                    if (escape) dialogs.close(viewer);
+                    else dialogs.clickName(viewer, "Back");
+                    time.advanceTicks(5);
+                    assertThat(session.result().toCompletableFuture().getNow(null)).isEqualTo(new UiResult.Closed<>(CloseReason.PLAYER));
+                    assertThat(dialogs.current(viewer)).isEmpty();
+                    assertThat(answers).isEmpty();
+                }
+            }
+            var populated = owner.show(viewer, Choice.<Integer>builder(TITLE).emptyMessage(message)
+                    .option(1, Text.plain("One")).build());
+            time.advanceTicks(5);
+            assertThat(dialogs.current(viewer).orElseThrow().body()).isEmpty();
+            dialogs.click(viewer, 1);
+            time.advanceTicks(5);
+            assertThat(populated.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Completed<>(1));
         }
     }
 

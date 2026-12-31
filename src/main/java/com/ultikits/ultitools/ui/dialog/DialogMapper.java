@@ -73,6 +73,7 @@ public final class DialogMapper {
             return formFrame(form, viewer, retry, cancel);
         }
         DialogModel content = map(intent, viewer, false);
+        if (content.kind() == DialogModel.Kind.EXIT_ONLY) return content;
         DialogModel.Button leave = button(labels.leave(), new ButtonRole.Cancel(), viewer);
         if (waiting) {
             return new DialogModel(content.title(), List.of(), List.of(), List.of(leave), null,
@@ -94,7 +95,7 @@ public final class DialogMapper {
         return new DialogModel(messages.render(intent.title(), viewer),
                 body.stream().map(line -> messages.render(line, viewer)).toList(), inputs, buttons, exit, kind, escapeCloses,
                 intent.icon(), render(intent.summary(), viewer), render(intent.status(), viewer),
-                intent instanceof Choice<?> choice ? choice.columns() : 1, intent.explicitTheme());
+                intent instanceof Choice<?> choice && kind == DialogModel.Kind.MULTI_ACTION ? choice.columns() : 1, intent.explicitTheme());
     }
 
     private @Nullable Component render(@Nullable Text text, Player viewer) {
@@ -139,6 +140,14 @@ public final class DialogMapper {
 
     private DialogModel choice(Choice<?> choice, Player viewer, boolean escapeCloses) {
         List<DialogModel.Button> buttons = new ArrayList<>();
+        if (choice.options().isEmpty()) {
+            // A native multi-action dialog requires a primary action. A notice also routes Escape to its button.
+            var body = new ArrayList<>(choice.body());
+            body.add(Objects.requireNonNull(choice.emptyMessage()));
+            Text label = choice.cancel() == null ? UiPage.Labels.DEFAULT.ok() : choice.cancel();
+            return model(choice, viewer, body, List.of(), List.of(button(label, new ButtonRole.Cancel(), viewer)),
+                    DialogModel.Kind.EXIT_ONLY, true);
+        }
         for (int index = 0; index < choice.options().size(); index++) {
             ChoiceOption<?> option = choice.options().get(index);
             buttons.add(new DialogModel.Button(messages.render(option.label(), viewer), render(option.tooltip(), viewer),

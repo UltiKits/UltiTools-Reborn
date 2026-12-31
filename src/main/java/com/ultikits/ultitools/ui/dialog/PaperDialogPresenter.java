@@ -94,7 +94,7 @@ public final class PaperDialogPresenter implements DialogPresenter {
         }
         List<ActionButton> buttons = model.buttons().stream().map(button -> button(button, ticket, model.columns())).toList();
         DialogType type = switch (model.kind()) {
-            case NOTICE -> DialogType.notice(buttons.getFirst());
+            case NOTICE, EXIT_ONLY -> DialogType.notice(buttons.getFirst());
             case CONFIRMATION -> DialogType.confirmation(buttons.get(0), buttons.get(1));
             case MULTI_ACTION -> multiAction(model, buttons, ticket);
             default -> throw new IllegalArgumentException("Unsupported dialog kind");
