@@ -9,7 +9,15 @@ import net.kyori.adventure.text.format.TextColor;
 import org.jetbrains.annotations.ApiStatus;
 
 @ApiStatus.Internal
-public record PanelTheme(Map<String, TextColor> colors, Theme components) {
+public record PanelTheme(Map<String, TextColor> colors, Theme components, boolean configured) {
+    public PanelTheme(Map<String, TextColor> colors, Theme components) {
+        this(colors, components, true);
+    }
+
+    Theme resolve(Theme declared) {
+        return declared.resolve(configured ? components : null);
+    }
+
     private record Channel(String key, String alias, ToIntFunction<Theme> get, ObjIntConsumer<Theme.Builder> set) {}
     private static final List<Channel> CHANNELS = List.of(
             new Channel("panel", null, Theme::background, Theme.Builder::background),
@@ -40,6 +48,8 @@ public record PanelTheme(Map<String, TextColor> colors, Theme components) {
             Map.entry("danger", 0xeb4858),
             Map.entry("info", 0x3cb4d7));
 
+    /** @since 7.16.0 */
+    @ApiStatus.Experimental
     public PanelTheme { colors = Map.copyOf(colors); }
 
     public Theme formTheme() {
@@ -91,7 +101,7 @@ public record PanelTheme(Map<String, TextColor> colors, Theme components) {
         }
         var theme = components(overrides);
         if (!overrides.isEmpty()) checkComponentContrast(from(theme).colors(), warning);
-        return new PanelTheme(result, theme);
+        return new PanelTheme(result, theme, !overrides.isEmpty());
     }
 
     private static void checkComponentContrast(Map<String, TextColor> palette, Consumer<String> warning) {

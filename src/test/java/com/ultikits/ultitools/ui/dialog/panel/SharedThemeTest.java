@@ -49,6 +49,32 @@ class SharedThemeTest {
         return new PanelDelivery(dir, "7.15.0", ignored -> {}, mock(DialogPresenter.class), PanelPresenter::new, () -> {});
     }
 
+    @Test void serverOrResolvesAtEveryDisplayAndKeepsPartStyles() throws Exception {
+        try (var delivery = panels()) {
+            var backend = backend(delivery);
+            var fallback = Theme.LIGHT.toBuilder().background(0x987654)
+                    .style(LayoutPart.TITLE,(s,state) -> s.textColor(0x123ABC)).build();
+            var selection = Theme.serverOr(fallback);
+            var layout = Layout.builder(TITLE).theme(selection).root(Node.text(TITLE)).build();
+            var mapper = new DialogMapper(messages);
+            var notice = Notice.builder(TITLE).theme(selection).build();
+            for (String panel : List.of("bad","#123456","none")) {
+                config.set("dialog-panel.colors.panel","none".equals(panel) ? null : panel);
+                delivery.reload(config);
+                var frame = backend.prepare(session,layout,UiPage.Labels.DEFAULT);
+                var expected = panel.startsWith("#") ? 0x123456 : 0x987654;
+                assertThat(frame.scope().theme().background()).isEqualTo(expected);
+                assertThat(selection.background()).isEqualTo(0x987654);
+                var colors = PanelSettings.read(config,"7.15.2",ignored -> {}).theme();
+                var model = mapper.map(notice,viewer,false);
+                var drawn = new PanelLayout(colors).messages(model,null).getFirst().page();
+                for (var body : List.of(frame.page().body(),drawn.body()))
+                    assertThat(GsonComponentSerializer.gson().serialize(body).toLowerCase(Locale.ROOT))
+                            .contains("#%06x".formatted(expected),"#123abc");
+            }
+        }
+    }
+
     @Test void defaults() throws Exception {
         try (var delivery = panels()) {
             var backend = backend(delivery);
@@ -196,7 +222,7 @@ class SharedThemeTest {
                 assertThat(presenter.tryShow(viewer,model,ticket)).isNull();
             var sent = ArgumentCaptor.forClass(DialogModel.class);
             var title = ArgumentCaptor.forClass(Component.class);
-            verify(paper,times(3)).showNative(eq(viewer),sent.capture(),eq(ticket),title.capture());
+            verify(paper,times(2)).showNative(eq(viewer),sent.capture(),eq(ticket),title.capture());
             assertThat(title.getAllValues()).allSatisfy(t -> assertThat(t.shadowColor()).isEqualTo(ShadowColor.none()));
             for (var sentForm : sent.getAllValues().subList(0,2)) {
                 assertThat(PaperDialogPresenter.body(sentForm)).hasSize(4).allSatisfy(text ->
@@ -213,8 +239,10 @@ class SharedThemeTest {
                     .containsExactly(color,color,color,original.color());
             assertThat(rendered.inputs()).extracting(field -> field.label().color())
                     .containsExactly(color,color,null,null);
-            assertThat(sent.getValue().body()).containsExactly(line.color(color).shadowColor(ShadowColor.none()));
-            assertThat(sent.getValue().buttons()).allSatisfy(button ->
+            var page = ArgumentCaptor.forClass(PanelLayout.Page.class);
+            verify(paper).showPanel(eq(viewer),page.capture(),eq(ticket));
+            assertThat(page.getValue().body().children()).contains(line.color(color).shadowColor(ShadowColor.none()));
+            assertThat(page.getValue().actions()).allSatisfy(button ->
                     assertThat(button.label().shadowColor()).isEqualTo(ShadowColor.none()));
         }
     }
