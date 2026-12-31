@@ -68,6 +68,7 @@ import static org.mockito.Mockito.when;
 class RemoteCommandHandlerTest {
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
 
+    private final TestLogCapture logCapture = new TestLogCapture();
     private ServerMock server;
     private YamlConfiguration config;
     private RecordingChannel channel;
@@ -101,6 +102,7 @@ class RemoteCommandHandlerTest {
 
     @AfterEach
     void tearDown() {
+        logCapture.close();
         MockBukkitHelper.safeUnmock();
     }
 
@@ -372,7 +374,7 @@ class RemoteCommandHandlerTest {
     @Test
     void disablingBetweenAckAndExecutionSendsAFailedResultAndLogsOnceAtFine() {
         AtomicInteger dispatches = countDispatches("list");
-        List<LogRecord> fine = captureRecords(RemoteCommandHandler.class.getName());
+        List<LogRecord> fine = captureRecords(RemoteCommandHandler.class);
         RemoteCommandHandler handler = handler(new CommandExecutionManager(), () -> true);
 
         handler.handle(request("list"), channel);
@@ -389,7 +391,7 @@ class RemoteCommandHandlerTest {
     @Test
     void disablingOnTheMainThreadAfterTheAckDropsTheExecution() {
         AtomicInteger dispatches = countDispatches("list");
-        List<LogRecord> fine = captureRecords(RemoteCommandHandler.class.getName());
+        List<LogRecord> fine = captureRecords(RemoteCommandHandler.class);
         AtomicBoolean disabling = new AtomicBoolean(false);
         RemoteCommandHandler handler = handler(new CommandExecutionManager(), disabling::get);
 
@@ -444,7 +446,7 @@ class RemoteCommandHandlerTest {
     void aPersistenceFailureWarnsWithTheIdOnlyAndStillAcksAndExecutes() {
         ledger.persistFails = true;
         AtomicInteger dispatches = countDispatches("persistprobe");
-        List<LogRecord> warnings = captureRecords(AckFirstGate.class.getName());
+        List<LogRecord> warnings = captureRecords(AckFirstGate.class);
         CloudRequest request = request("persistprobe");
         RemoteCommandHandler handler = handler(new CommandExecutionManager(), () -> false);
 
@@ -553,10 +555,8 @@ class RemoteCommandHandlerTest {
         return CloudLimits.fromWelcome(limits);
     }
 
-    private static List<LogRecord> captureRecords(String loggerName) {
+    private List<LogRecord> captureRecords(Class<?> source) {
         List<LogRecord> records = new ArrayList<>();
-        Logger logger = Logger.getLogger(loggerName);
-        logger.setLevel(Level.ALL);
         Handler handler = new Handler() {
             @Override
             public void publish(LogRecord record) {
@@ -572,7 +572,7 @@ class RemoteCommandHandlerTest {
             }
         };
         handler.setLevel(Level.ALL);
-        logger.addHandler(handler);
+        logCapture.attachAtAllLevels(source, handler);
         return records;
     }
 

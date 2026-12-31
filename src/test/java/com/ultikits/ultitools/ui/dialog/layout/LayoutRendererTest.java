@@ -8,7 +8,10 @@ import com.ultikits.ultitools.ui.layout.*;
 import java.util.*;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
+import org.bukkit.Material;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import static org.assertj.core.api.Assertions.*;
 
@@ -105,13 +108,10 @@ class LayoutRendererTest {
         assertThat(fonts.width("我的好友",FontSize.BODY,true)).isEqualTo(fonts.width("我的好友",FontSize.BODY,false)+1);
     }
 
-    @Test void fullGlyphsKeepTheSameHitsAsCenteredSmallIcons() {
-        checkIcon(org.bukkit.Material.CLOCK,"clock_00","item/clock_00");
-        checkIcon(org.bukkit.Material.CHEST,"chest","item/chest_minecart");
-        checkIcon(org.bukkit.Material.PLAYER_HEAD,"player_head","item/leather_helmet");
-    }
-
-    private void checkIcon(org.bukkit.Material material, String name, String smallSprite) {
+    @ParameterizedTest
+    @CsvSource({"CLOCK,clock_00,item/clock_00", "CHEST,chest,item/chest_minecart",
+            "PLAYER_HEAD,player_head,item/leather_helmet"})
+    void fullGlyphsKeepTheSameHitsAsCenteredSmallIcons(Material material, String name, String smallSprite) {
         var item = org.mockito.Mockito.mock(com.ultikits.ultitools.ui.UiIcon.Item.class);
         org.mockito.Mockito.when(item.material()).thenReturn(material);
         var hit = LayoutHitsTest.hit(10,4,16,16,0,name);

@@ -16,7 +16,6 @@ import java.util.List;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
-import java.util.logging.Logger;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -30,6 +29,7 @@ import com.ultikits.ultitools.annotations.ConditionalOnConfig;
 import com.ultikits.ultitools.interfaces.impl.logger.PluginLogger;
 import com.ultikits.ultitools.manager.ConfigManager;
 import com.ultikits.ultitools.utils.TestHelper;
+import com.ultikits.ultitools.utils.TestLogCapture;
 
 /**
  * Issue #392 / D-01: {@code @ConditionalOnConfig} is evaluated once at component-scan time, so
@@ -56,7 +56,7 @@ class ConditionalRegistrationEvaluatorDriftTest {
 
     private ConfigManager mockConfigManager;
     private final List<LogRecord> captured = new ArrayList<>();
-    private Handler captureHandler;
+    private final TestLogCapture logCapture = new TestLogCapture();
     private final List<UltiToolsPlugin> registeredPlugins = new ArrayList<>();
     private final List<SimpleContainer> containers = new ArrayList<>();
 
@@ -115,7 +115,7 @@ class ConditionalRegistrationEvaluatorDriftTest {
         mockConfigManager = mock(ConfigManager.class);
         TestHelper.mockUltiToolsInstance(ultiTools -> when(ultiTools.getConfigManager()).thenReturn(mockConfigManager));
 
-        captureHandler = new Handler() {
+        Handler captureHandler = new Handler() {
             @Override
             public void publish(LogRecord record) {
                 captured.add(record);
@@ -132,12 +132,12 @@ class ConditionalRegistrationEvaluatorDriftTest {
                 // a test can still read them after tearDown() detaches it.
             }
         };
-        Logger.getLogger(ConditionalRegistrationEvaluator.class.getName()).addHandler(captureHandler);
+        logCapture.attach(ConditionalRegistrationEvaluator.class, captureHandler);
     }
 
     @AfterEach
     void tearDown() {
-        Logger.getLogger(ConditionalRegistrationEvaluator.class.getName()).removeHandler(captureHandler);
+        logCapture.close();
         // The record is a static map -- release everything this test registered so it cannot
         // leak into a later test in this class (Task 2, "lifecycle release" coverage note).
         for (UltiToolsPlugin plugin : registeredPlugins) {
