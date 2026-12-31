@@ -46,7 +46,7 @@ Continue on the loaded client. Run the following sequence first in en_us, then i
 3. `harborx grid9-en Alex` and `harborx grid7-en Alex` use three columns. Choose the last item on each, Diamond / 钻石 then Amethyst / 紫晶. Verify `Diamond`, `Amethyst` and that the short last row is visible and clickable.
 4. `harborm scroll-en Alex` lists 20 stops. Scroll to 20 and choose Sailhaven / 归帆港 for `stop20`.
 5. `harborm notice-en Alex` shows the wrapped ferry guide. Read to the end and acknowledge with Got it / 收好船票 for `ACK`.
-6. `harborx confirm-en Alex` shows a red status and two side-by-side actions. Press Esc and verify it stays open. Click Remove warp / 确认拆除 for `true`, then reopen and click Keep warp / 保留 for `false`. Restore en_us.
+6. `harborx confirm-en Alex` shows a red status, Keep warp before Remove warp and a separate exit. Press Esc and verify one `Closed[reason=PLAYER]` result. Reopen and click Remove warp / 确认拆除 for `true`, then reopen and click Keep warp / 保留 for `false`. Restore en_us.
 
 ## ultitools.ui.dialog-panel.neg-width
 

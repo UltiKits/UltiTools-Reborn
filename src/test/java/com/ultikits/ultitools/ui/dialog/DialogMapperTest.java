@@ -325,8 +325,8 @@ class DialogMapperTest {
                 Form.builder(title).addBody(line).input(ChoiceInput.of("id", line, List.of(legacy))).build())) {
             for (boolean escape : List.of(true, false)) {
                 var model = mapper.map(intent, viewer, escape);
-                assertThat(model.columns()).isOne();
-                assertThat(model.escapeCloses()).isEqualTo(escape);
+                assertThat(model.columns()).isEqualTo(intent instanceof Confirm ? 2 : 1);
+                assertThat(model.escapeCloses()).isEqualTo(intent instanceof Confirm || escape);
                 assertThat(PaperDialogPresenter.body(model)).isSameAs(model.body()).containsExactly(Component.text("line"));
                 for (var button : model.buttons()) {
                     assertThat(PaperDialogPresenter.label(button.label(), button.detail())).isSameAs(button.label());
@@ -348,7 +348,7 @@ class DialogMapperTest {
         var second = builder.yesTone(Tone.DANGER).build();
         assertThat(first).isNotEqualTo(second);
         assertThat(second).hasToString(builder.build().toString());
-        assertThat(mapper.map(second, viewer, true).buttons().getFirst().tone()).isEqualTo(Tone.DANGER);
+        assertThat(mapper.map(second, viewer, true).buttons().getLast().tone()).isEqualTo(Tone.DANGER);
         var notice = Notice.builder(title).icon(icon).summary(title).status(title).build();
         assertThat(notice).isNotEqualTo(Notice.builder(title).build());
         for (var intent : List.of(notice, second)) {
@@ -387,6 +387,52 @@ class DialogMapperTest {
         assertThat(panel.notice()).isTrue();
         assertThat(panel.escapeCloses()).isTrue();
         assertThat(panel.actions()).extracting(PanelLayout.Action::role).containsExactly(new ButtonRole.Cancel());
+    }
+
+    @Test
+    void orderIsResolvedAtBuildTimeAndBelongsToTheValue() {
+        var builder = Confirm.builder(Text.plain("Delete"));
+        assertThat(builder.build().cancelFirst()).isFalse();
+        var automatic = builder.yesTone(Tone.DANGER).build();
+        assertThat(automatic.cancelFirst()).isTrue();
+        assertThat(builder.yesTone(Tone.PRIMARY).build().cancelFirst()).isFalse();
+        var explicit = builder.cancelFirst().yesTone(Tone.DANGER).build();
+        var optOut = builder.cancelFirst(false).build();
+        assertThat(automatic).isEqualTo(explicit).hasSameHashCodeAs(explicit).isNotEqualTo(optOut);
+        assertThat(automatic.toString()).contains("cancelFirst=true");
+        assertThat(optOut.toString()).contains("cancelFirst=false");
+        var standalone = mapper.map(optOut, viewer, false);
+        var page = mapper.page(optOut, viewer, false, null);
+        assertThat(standalone.exit()).isNull();
+        assertThat(page.exit().role()).isEqualTo(new ButtonRole.Cancel());
+        for (var model : List.of(standalone, page)) {
+            assertThat(model.buttons()).extracting(DialogModel.Button::role)
+                    .containsExactly(new ButtonRole.Yes(), new ButtonRole.No());
+        }
+    }
+
+    @Test
+    void dangerPlacesNoFirstAndKeepsExitIndependentOnBothSurfaces() {
+        messages.put(MessageKey.of("ultitools", "ui.leave"), Locale.US, "Leave");
+        var layout = new PanelLayout(PanelTheme.read(Map.of(), warning -> { throw new AssertionError(warning); }));
+        var confirm = Confirm.builder(Text.plain("Delete?")).yesTone(Tone.DANGER)
+                .yes(Text.plain("Delete")).no(Text.plain("Keep")).build();
+        for (var model : List.of(mapper.map(confirm, viewer, false), mapper.page(confirm, viewer, false, null))) {
+            assertThat(model.buttons()).extracting(DialogModel.Button::role)
+                    .containsExactly(new ButtonRole.No(), new ButtonRole.Yes());
+            assertThat(model.buttons()).extracting(DialogModel.Button::label)
+                    .containsExactly(Component.text("Keep"), Component.text("Delete"));
+            assertThat(model.kind()).isEqualTo(DialogModel.Kind.MULTI_ACTION);
+            assertThat(model.columns()).isEqualTo(2);
+            assertThat(model.escapeCloses()).isTrue();
+            assertThat(model.exit().role()).isEqualTo(new ButtonRole.Cancel());
+            var packed = layout.layout(model).page();
+            assertThat(packed.actions()).extracting(PanelLayout.Action::role)
+                    .containsExactly(new ButtonRole.No(), new ButtonRole.Yes());
+            assertThat(packed.columns()).isEqualTo(2);
+            assertThat(packed.escapeCloses()).isTrue();
+            assertThat(packed.exit().role()).isEqualTo(new ButtonRole.Cancel());
+        }
     }
 
     @Test

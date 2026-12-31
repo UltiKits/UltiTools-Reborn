@@ -74,10 +74,15 @@ final class MessagePanel {
     List<PanelLayout.MessagePage> pages() {
         var rows = rows();
         boolean paged = rows.size()>LINES;
-        int columns = paged && model.buttons().size()==1 ? 3 : model.buttons().size();
+        // Navigation needs a multi-action dialog. Keep No as the only Escape target and
+        // render it as answer 1, so a custom Leave renderer cannot change its label.
+        boolean noAsExit = paged && model.kind()==DialogModel.Kind.CONFIRMATION
+                && model.buttons().getLast().role() instanceof ButtonRole.No;
+        var main = noAsExit ? List.of(model.buttons().getFirst()) : model.buttons();
+        int columns = paged && main.size()==1 ? 3 : main.size();
         var buttons = new ArrayList<PanelLayout.Action>();
-        for (var button : model.buttons()) buttons.add(action(button,buttons.size(),columns));
-        var exit = model.exit()==null ? null : action(model.exit(),-1,1);
+        for (var button : main) buttons.add(action(button,buttons.size(),columns));
+        var exit = footerAction(noAsExit);
         var answers = List.copyOf(buttons);
         var render = PanelDelivery.scopedPages(start -> {
             var body = page(rows.subList(start,Math.min(start+LINES,rows.size())),paged,answers,exit,columns);
@@ -101,6 +106,11 @@ final class MessagePanel {
                 return current;
             }
         };
+    }
+
+    private @Nullable PanelLayout.Action footerAction(boolean noAsExit) {
+        var footer = noAsExit ? model.buttons().getLast() : model.exit();
+        return footer==null ? null : action(footer,noAsExit ? 1 : -1,1);
     }
 
     private Component turn(String text, int columns) {

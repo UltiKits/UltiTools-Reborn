@@ -21,7 +21,7 @@ import net.kyori.adventure.text.Component;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -38,19 +38,26 @@ class MessagePagingTest {
         return new PanelLayout.MessagePage(page,previous,next);
     }
 
+    private static PanelLayout.MessagePage confirmationPage(Component noLabel) {
+        var yes = new PanelLayout.Action(OK,null,new ButtonRole.Yes(),94);
+        var no = new PanelLayout.Action(noLabel,null,new ButtonRole.No(),286);
+        var page = new PanelLayout.Page(OK,OK,300,List.of(yes),no,3,true,false);
+        return new PanelLayout.MessagePage(page,OK,OK);
+    }
+
     @Test void firstPageAndBothNavigationLabelsAreCheckedBeforeCreatingPaperButtons() {
         var presenter = new PaperDialogPresenter();
         var player = mock(Player.class);
         var ticket = mock(DialogTicket.class);
-        for (var first : List.of(message(BIG,OK,OK),message(OK,BIG,OK),message(OK,OK,BIG))) {
+        for (var first : List.of(message(BIG,OK,OK),message(OK,BIG,OK),message(OK,OK,BIG),confirmationPage(BIG))) {
             assertThatThrownBy(() -> presenter.showPages(player,List.of(first,message(OK,OK,OK)),ticket))
                     .isInstanceOf(DialogTextLimit.class).hasMessageContaining("65538");
         }
         verifyNoInteractions(player,ticket);
     }
 
-    @ParameterizedTest @ValueSource(booleans = {false,true})
-    void oversizedSecondPageNeverReachesPaperOrLeavesAStuckTicket(boolean flow) {
+    @ParameterizedTest @CsvSource({"false, false", "true, false", "false, true"})
+    void oversizedSecondPageNeverReachesPaperOrLeavesAStuckTicket(boolean flow, boolean noAsExit) {
         var player = mock(Player.class);
         var logger = mock(Logger.class);
         @SuppressWarnings("unchecked") UiBackend.BackendCallbacks<Boolean> callbacks = mock(UiBackend.BackendCallbacks.class);
@@ -69,17 +76,108 @@ class MessagePagingTest {
         try (var factory = mockStatic(DialogInstancesProvider.class); var dialogs = mockStatic(Dialog.class)) {
             factory.when(DialogInstancesProvider::instance).thenReturn(provider);
             dialogs.when(() -> Dialog.create(any())).thenReturn(dialog);
-            new PaperDialogPresenter().showPages(player,List.of(message(OK,OK,OK),message(BIG,OK,OK)),ticket);
+            var pages = noAsExit ? List.of(confirmationPage(OK),confirmationPage(BIG))
+                    : List.of(message(OK,OK,OK),message(BIG,OK,OK));
+            new PaperDialogPresenter().showPages(player,pages,ticket);
             ticket.shown();
-            ticket.turn(tokens(provider,3).getLast());
+            int count = noAsExit ? 4 : 3;
+            ticket.turn(tokens(provider,count).getLast());
             verify(player).showDialog(dialog);
-            verify(provider,times(3)).actionButtonBuilder(any());
+            verify(provider,times(count)).actionButtonBuilder(any());
             if (flow) verify(callbacks).interrupted(CloseCause.OTHER);
             else verify(callbacks).closed(CloseReason.UNSUPPORTED);
             verifyNoMoreInteractions(callbacks);
             verify(logger).warning(argThat((String line) -> line.contains("probe") && line.contains("65538") && !line.contains("汉")));
             assertThat(ticket.invalidate()).isTrue();
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "false, false, false", "false, false, true",
+            "false, true, false", "false, true, true",
+            "true, false, false", "true, false, true",
+            "true, true, false", "true, true, true"
+    })
+    void confirmationBindsEscapeToTheSameButtonAfterTurning(boolean page, boolean noFirst, boolean paged) {
+        var player = mock(Player.class);
+        when(player.getUniqueId()).thenReturn(UUID.randomUUID());
+        @SuppressWarnings("unchecked") UiBackend.BackendCallbacks<Boolean> callbacks = mock(UiBackend.BackendCallbacks.class);
+        var ticket = confirmationTicket(page,player,callbacks);
+        boolean hasLeave = page || noFirst;
+        var model = confirmationModel(noFirst,hasLeave,paged);
+        var provider = mock(DialogInstancesProvider.class);
+        var base = mock(DialogBase.Builder.class,RETURNS_SELF);
+        var type = mock(MultiActionType.Builder.class,RETURNS_SELF);
+        var buttons = new ArrayList<ActionButton>();
+        when(provider.dialogBaseBuilder(any())).thenReturn(base);
+        when(provider.plainMessageDialogBody(any(),anyInt())).thenReturn(mock(io.papermc.paper.registry.data.dialog.body.PlainMessageDialogBody.class));
+        when(provider.multiAction(anyList())).thenReturn(type);
+        when(provider.actionButtonBuilder(any())).thenAnswer(call -> {
+            var builder = mock(ActionButton.Builder.class,RETURNS_SELF);
+            var button = mock(ActionButton.class);
+            when(builder.build()).thenReturn(button);
+            buttons.add(button);
+            return builder;
+        });
+        var dialog = mock(Dialog.class);
+        try (var factory = mockStatic(DialogInstancesProvider.class); var dialogs = mockStatic(Dialog.class)) {
+            factory.when(DialogInstancesProvider::instance).thenReturn(provider);
+            dialogs.when(() -> Dialog.create(any())).thenReturn(dialog);
+            assertThat(new PanelPresenter(PanelTheme.read(Map.of(),ignored -> {})).tryShow(player,model,ticket)).isNull();
+            ticket.shown();
+            int count = hasLeave ? 3 : 2;
+            var keys = tokens(provider,count + (paged ? 2 : 0));
+            assertThat(ticket.button(keys.getFirst())).isEqualTo(model.buttons().getFirst().role());
+            assertThat(ticket.button(keys.get(1))).isEqualTo(model.buttons().getLast().role());
+            if (paged) ticket.turn(keys.getLast());
+            int frames = paged ? 2 : 1;
+            verify(player,times(frames)).showDialog(dialog);
+            verify(base,times(frames)).canCloseWithEscape(true);
+            verifyConfirmationButtons(provider,type,buttons,hasLeave,paged,count,frames);
+            verifyNoInteractions(callbacks);
+            var escape = ticket.button(keys.get(count-1));
+            assertThat(escape).isEqualTo(hasLeave ? new ButtonRole.Cancel() : new ButtonRole.No());
+            ticket.accept(escape,null,player);
+            ticket.accept(escape,null,player);
+            if (hasLeave) verify(callbacks).closed(CloseReason.PLAYER);
+            else verify(callbacks).completed(false);
+            verifyNoMoreInteractions(callbacks);
+        }
+    }
+
+    private static DialogModel confirmationModel(boolean noFirst, boolean hasLeave, boolean paged) {
+        var yes = new DialogModel.Button(Component.text("Delete"),null,new ButtonRole.Yes());
+        var no = new DialogModel.Button(Component.text("Keep"),null,new ButtonRole.No());
+        var leave = new DialogModel.Button(Component.text("Leave"),null,new ButtonRole.Cancel());
+        return new DialogModel(OK,List.of(paged ? Component.text("row\n".repeat(9)+"end") : OK),
+                List.of(),noFirst ? List.of(no,yes) : List.of(yes,no),hasLeave ? leave : null,
+                hasLeave ? DialogModel.Kind.MULTI_ACTION : DialogModel.Kind.CONFIRMATION,true);
+    }
+
+    private static void verifyConfirmationButtons(DialogInstancesProvider provider, MultiActionType.Builder type,
+            List<ActionButton> buttons, boolean hasLeave, boolean paged, int count, int frames) {
+        if (!hasLeave && !paged) {
+            verify(provider).confirmation(buttons.getFirst(),buttons.get(1));
+            verify(provider,never()).multiAction(anyList());
+        } else {
+            var exit = buttons.get(count-1);
+            verify(type,times(frames)).exitAction(exit);
+            verify(provider,times(frames)).multiAction(argThat(main ->
+                    main.size() == count-1 + (paged ? 2 : 0) && !main.contains(exit)));
+        }
+    }
+
+    private static DialogTicket confirmationTicket(boolean page, Player player, UiBackend.BackendCallbacks<Boolean> callbacks) {
+        var logger = mock(Logger.class);
+        if (page) return new DialogTicket(player.getUniqueId(),"probe",logger,
+                new AtomicReference<>(() -> callbacks.closed(CloseReason.PLAYER)),
+                (role,view) -> { throw new AssertionError("unexpected answer"); },callbacks::interrupted,null);
+        @SuppressWarnings("unchecked") UiSession<Boolean> session = mock(UiSession.class);
+        when(session.viewer()).thenReturn(player);
+        when(session.intent()).thenReturn(Confirm.builder(Text.plain("Delete")).build());
+        return new DialogTicket(session,callbacks,new DialogAnswers(logger),logger,"probe",null,
+                () -> { throw new AssertionError("unexpected mapper error"); });
     }
 
     @Test void turnsAreSingleUseAndKeepTheSameAnswerAndExit() {

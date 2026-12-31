@@ -42,6 +42,7 @@ import org.bukkit.plugin.PluginManager;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 
@@ -232,14 +233,7 @@ class PackPromptTest {
         answer(PanelPack.ID, Status.SUCCESSFULLY_LOADED);
         var question = Confirm.builder(Text.plain("Town")).addBody(Text.plain("row\n".repeat(17) + "end"))
                 .build().mapAnswer(yes -> yes ? "enter" : "stay");
-        var renderer = new PanelPresenter(PanelTheme.read(Map.of(), warnings::add));
-        when(panel.tryShow(eq(viewer), any(), any(), any())).thenAnswer(call ->
-                renderer.tryShow(viewer, call.getArgument(1), call.getArgument(2), call.getArgument(3)));
-        var provider = mock(DialogInstancesProvider.class);
-        when(provider.dialogBaseBuilder(any())).thenReturn(mock(DialogBase.Builder.class, RETURNS_SELF));
-        when(provider.plainMessageDialogBody(any(), anyInt())).thenReturn(mock(PlainMessageDialogBody.class));
-        when(provider.actionButtonBuilder(any())).thenReturn(mock(ActionButton.Builder.class, RETURNS_SELF));
-        when(provider.multiAction(anyList())).thenReturn(mock(MultiActionType.Builder.class, RETURNS_SELF));
+        var provider = messageProvider();
         var dialog = mock(Dialog.class);
         try (var factory = mockStatic(DialogInstancesProvider.class); var paper = mockStatic(Dialog.class)) {
             factory.when(DialogInstancesProvider::instance).thenReturn(provider);
@@ -256,6 +250,81 @@ class PackPromptTest {
             clock.advanceTicks(1);
             assertThat(session.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Completed<>("enter"));
         }
+    }
+
+    private DialogInstancesProvider messageProvider() {
+        var renderer = new PanelPresenter(PanelTheme.read(Map.of(), warnings::add));
+        when(panel.tryShow(eq(viewer), any(), any(), any())).thenAnswer(call ->
+                renderer.tryShow(viewer, call.getArgument(1), call.getArgument(2), call.getArgument(3)));
+        var provider = mock(DialogInstancesProvider.class);
+        when(provider.dialogBaseBuilder(any())).thenReturn(mock(DialogBase.Builder.class, RETURNS_SELF));
+        when(provider.plainMessageDialogBody(any(), anyInt())).thenReturn(mock(PlainMessageDialogBody.class));
+        when(provider.actionButtonBuilder(any())).thenReturn(mock(ActionButton.Builder.class, RETURNS_SELF));
+        when(provider.multiAction(anyList())).thenReturn(mock(MultiActionType.Builder.class, RETURNS_SELF));
+        return provider;
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false, PRIMARY, false", "false, DANGER, true", "true, PRIMARY, false", "true, DANGER, true"})
+    void mappedEscapeAfterTurn(boolean page, Tone tone, boolean noFirst) {
+        offer(PanelPack.ID);
+        answer(PanelPack.ID, Status.SUCCESSFULLY_LOADED);
+        var conversions = new ArrayList<Boolean>();
+        var mapped = Confirm.builder(Text.plain("Town")).yesTone(tone).addBody(Text.plain("row\n".repeat(9) + "end"))
+                .build().mapAnswer(yes -> {
+                    conversions.add(yes);
+                    return yes ? "enter" : "stay";
+                });
+        var provider = messageProvider();
+        var type = mock(MultiActionType.Builder.class, RETURNS_SELF);
+        when(provider.multiAction(anyList())).thenReturn(type);
+        var buttons = new ArrayList<ActionButton>();
+        when(provider.actionButtonBuilder(any())).thenAnswer(_ -> {
+            var builder = mock(ActionButton.Builder.class, RETURNS_SELF);
+            var button = mock(ActionButton.class);
+            when(builder.build()).thenReturn(button);
+            buttons.add(button);
+            return builder;
+        });
+        var dialog = mock(Dialog.class);
+        try (var factory = mockStatic(DialogInstancesProvider.class); var paper = mockStatic(Dialog.class)) {
+            factory.when(DialogInstancesProvider::instance).thenReturn(provider);
+            paper.when(() -> Dialog.create(any())).thenReturn(dialog);
+            UiSession<?> session = page ? UiPage.of(0).view(_ -> mapped).on((_, _) -> {
+                throw new AssertionError("Escape must not submit an answer");
+            }).show(ui, viewer) : ui.show(viewer, mapped);
+            clock.advanceTicks(3);
+            boolean leave = page || noFirst;
+            verifyMappedOrder(noFirst);
+            int exit = leave ? 2 : 1;
+            var payload = ArgumentCaptor.forClass(BinaryTagHolder.class);
+            verify(provider, times(exit + 3)).customClick(eq(LayoutHits.KEY), payload.capture());
+            click(payload.getAllValues().getLast());
+            verify(viewer, times(2)).showDialog(dialog);
+            verify(type, times(2)).exitAction(buttons.get(exit));
+            verify(provider, times(2)).multiAction(argThat(row -> row.size() == exit + 2 && !row.contains(buttons.get(exit))));
+            assertThat(session.isOpen()).isTrue();
+            assertThat(conversions).isEmpty();
+            click(payload.getAllValues().get(exit));
+            clock.advanceTicks(3);
+            if (leave) {
+                closed(session, CloseReason.PLAYER);
+                assertThat(conversions).isEmpty();
+            } else {
+                assertThat(session.result().toCompletableFuture().getNow(null)).isEqualTo(new UiResult.Completed<>("stay"));
+                assertThat(conversions).containsExactly(false);
+            }
+        }
+    }
+
+    private void verifyMappedOrder(boolean noFirst) {
+        var model = ArgumentCaptor.forClass(DialogModel.class);
+        verify(panel).tryShow(eq(viewer), model.capture(), any(), isNotNull());
+        assertThat(model.getValue().buttons()).extracting(DialogModel.Button::role).containsExactly(
+                noFirst ? new ButtonRole.No() : new ButtonRole.Yes(),
+                noFirst ? new ButtonRole.Yes() : new ButtonRole.No());
+        assertThat(model.getValue().escapeCloses()).isTrue();
+        assertThat(model.getValue().columns()).isEqualTo(2);
     }
 
     private void click(BinaryTagHolder payload) {

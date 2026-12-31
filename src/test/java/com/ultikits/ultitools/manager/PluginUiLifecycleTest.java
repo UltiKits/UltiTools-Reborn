@@ -37,6 +37,7 @@ import com.ultikits.ultitools.ui.layout.Theme;
 import com.ultikits.ultitools.ui.BindingMode;
 import com.ultikits.ultitools.ui.CloseReason;
 import com.ultikits.ultitools.ui.Confirm;
+import com.ultikits.ultitools.ui.Tone;
 import com.ultikits.ultitools.ui.ContainerSpec;
 import com.ultikits.ultitools.ui.Disposition;
 import com.ultikits.ultitools.ui.EndOutcome;
@@ -339,6 +340,46 @@ class PluginUiLifecycleTest {
         } finally {
             UltiToolsAPI.disconnect(plugin);
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void confirmationOrderPreservesAnswersForBothHosts(boolean moduleHost) throws Exception {
+        var expected = List.of(new UiResult.Completed<>(false), new UiResult.Completed<>(true));
+        if (moduleHost) {
+            var module = load(null, false);
+            try { assertThat(exerciseConfirmations(injected(module))).isEqualTo(expected); }
+            finally { plugins.unregister(module); }
+        } else {
+            var plugin = connectExternal(RequiredUiPlugin.class);
+            try { assertThat(exerciseConfirmations(plugin.ui)).isEqualTo(expected); }
+            finally { UltiToolsAPI.disconnect(plugin); }
+        }
+    }
+
+    private List<UiResult<Boolean>> exerciseConfirmations(UiService service) {
+        var results = new ArrayList<UiResult<Boolean>>();
+        var viewer = server.addPlayer();
+        var ticket = new AtomicReference<DialogTicket>();
+        var frame = new AtomicReference<DialogModel>();
+        doAnswer(call -> {
+            frame.set(call.getArgument(1));
+            ticket.set(call.getArgument(2));
+            return null;
+        }).when(capture).present(any(), any(), any(), any());
+        var title = Text.plain("Delete?");
+        var safe = Confirm.builder(title).cancelFirst().build();
+        var optOut = Confirm.builder(title).cancelFirst(false).yesTone(Tone.DANGER).build();
+        assertThat(safe.cancelFirst()).isTrue();
+        assertThat(optOut.cancelFirst()).isFalse();
+        for (var confirm : List.of(safe, optOut)) {
+            var session = service.show(viewer, confirm);
+            clock.advanceTicks(2);
+            ticket.get().accept(frame.get().buttons().getFirst().role(), null, viewer);
+            clock.advanceTicks(2);
+            results.add(session.result().toCompletableFuture().getNow(null));
+        }
+        return results;
     }
 
     @ParameterizedTest
