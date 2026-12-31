@@ -51,16 +51,27 @@ public final class DialogMapper {
         return switch (unwrap(intent)) {
             case Notice notice -> model(notice, viewer, notice.body(), List.of(),
                     List.of(button(notice.button(), new ButtonRole.Ack(), viewer)), DialogModel.Kind.NOTICE, escapeCloses);
-            case Confirm confirm -> model(confirm, viewer, confirm.body(), List.of(), List.of(
-                    new DialogModel.Button(messages.render(confirm.yes(), viewer), null, new ButtonRole.Yes(),
-                            confirm.yesTone(), null, null),
-                    button(confirm.no(), new ButtonRole.No(), viewer)), DialogModel.Kind.CONFIRMATION, escapeCloses);
+            case Confirm confirm -> confirmation(confirm, viewer, null);
             case Form form -> form(form, viewer, escapeCloses, null);
             case Choice<?> choice -> choice(choice, viewer, escapeCloses);
             case Grid ignored -> throw new IllegalArgumentException("Dialogs do not support grids");
             case Layout<?> _ -> throw new UnsupportedOperationException("Layout rendering is not implemented yet");
             default -> throw new IllegalArgumentException("Unsupported dialog intent");
         };
+    }
+
+    private DialogModel confirmation(Confirm confirm, Player viewer, @Nullable UiPage.Labels pageLabels) {
+        var yes = new DialogModel.Button(messages.render(confirm.yes(), viewer), null, new ButtonRole.Yes(),
+                confirm.yesTone(), null, null);
+        var no = button(confirm.no(), new ButtonRole.No(), viewer);
+        // Vanilla binds Escape to the second slot. Only a standalone Yes-first dialog can use it.
+        if (pageLabels == null && !confirm.cancelFirst()) {
+            return model(confirm, viewer, confirm.body(), List.of(), List.of(yes, no), DialogModel.Kind.CONFIRMATION, true);
+        }
+        var labels = pageLabels == null ? UiPage.Labels.DEFAULT : pageLabels;
+        var leave = button(labels.leave(), new ButtonRole.Cancel(), viewer);
+        return model(confirm, viewer, confirm.body(), List.of(), confirm.cancelFirst() ? List.of(no, yes) : List.of(yes, no),
+                DialogModel.Kind.MULTI_ACTION, true, leave);
     }
 
     /** @since 7.15.0 */
@@ -75,6 +86,9 @@ public final class DialogMapper {
     }
 
     DialogModel page(UiIntent<?> intent, Player viewer, boolean waiting, @Nullable Retry retry, UiPage.Labels labels) {
+        if (intent instanceof Confirm confirm && !waiting) {
+            return confirmation(confirm, viewer, labels);
+        }
         DialogModel.Button cancel = button(labels.cancel(), new ButtonRole.Cancel(), viewer);
         if (intent instanceof Form form) {
             return formFrame(form, viewer, retry, cancel);
@@ -88,7 +102,7 @@ public final class DialogMapper {
         }
         return new DialogModel(content.title(), content.body(), content.inputs(), content.buttons(),
                 intent instanceof Choice<?> choice ? (choice.cancel() == null ? cancel : content.exit()) : leave, DialogModel.Kind.MULTI_ACTION, true,
-                content.icon(), content.summary(), content.status(), content.kind() == DialogModel.Kind.CONFIRMATION ? 2 : content.columns(), content.theme());
+                content.icon(), content.summary(), content.status(), content.columns(), content.theme());
     }
 
     private DialogModel model(UiIntent<?> intent, Player viewer, List<Text> body, List<DialogModel.Input> inputs,
@@ -102,7 +116,11 @@ public final class DialogMapper {
         return new DialogModel(messages.render(intent.title(), viewer),
                 body.stream().map(line -> messages.render(line, viewer)).toList(), inputs, buttons, exit, kind, escapeCloses,
                 intent.icon(), render(intent.summary(), viewer), render(intent.status(), viewer),
-                intent instanceof Choice<?> choice && kind == DialogModel.Kind.MULTI_ACTION ? choice.columns() : 1, intent.explicitTheme());
+                switch (intent) {
+                    case Choice<?> choice when kind == DialogModel.Kind.MULTI_ACTION -> choice.columns();
+                    case Confirm _ -> 2;
+                    default -> 1;
+                }, intent.explicitTheme());
     }
 
     private @Nullable Component render(@Nullable Text text, Player viewer) {

@@ -128,10 +128,20 @@ public final class PaperDialogPresenter implements DialogPresenter {
             else ticket.releaseOnClose(motion.show(viewer, veil ? fade : Duration.ZERO, () -> viewer.showDialog(dialog)));
             return;
         }
-        var type = DialogType.multiAction(page.actions().stream().map(a -> panelButton(a, ticket)).toList())
-                .columns(page.columns());
+        var type = panelType(page, ticket);
+        viewer.showDialog(Dialog.create(builder -> builder.empty().base(base).type(type)));
+    }
+
+    private static DialogType panelType(PanelLayout.Page page, DialogTicket ticket) {
+        var actions = page.actions();
+        var buttons = actions.stream().map(action -> panelButton(action, ticket)).toList();
+        if (page.exit() == null && actions.size() == 2 && actions.getFirst().role() instanceof ButtonRole.Yes
+                && actions.getLast().role() instanceof ButtonRole.No) {
+            return DialogType.confirmation(buttons.getFirst(), buttons.getLast());
+        }
+        var type = DialogType.multiAction(buttons).columns(page.columns());
         if (page.exit() != null) type.exitAction(panelButton(page.exit(), ticket));
-        viewer.showDialog(Dialog.create(builder -> builder.empty().base(base).type(type.build())));
+        return type.build();
     }
 
     /** Answer buttons retain their order and identities across passive message pages.

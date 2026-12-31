@@ -163,6 +163,7 @@ class LayoutClickTest {
     @Test void windowsUseOneFixedKeyAndSpendTheAnswerOnce() {
         assertThat(windowAnswers(Choice.<Integer>builder(title).option(42, title).build())).containsExactly(42);
         assertThat(windowAnswers(Confirm.builder(title).build())).containsExactly(true);
+        assertThat(windowAnswers(Confirm.builder(title).yesTone(Tone.DANGER).build())).containsExactly(false);
         assertThat(windowAnswers(Notice.builder(title).build())).containsExactly(Ack.ACK);
     }
 
