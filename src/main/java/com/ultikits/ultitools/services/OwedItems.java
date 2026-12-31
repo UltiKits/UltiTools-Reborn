@@ -28,7 +28,8 @@ import org.jetbrains.annotations.NotNull;
  * is held with {@link PlayerHolds} receives nothing until they have their own again.
  *
  * <p><b>Crashes.</b> A record is marked as being delivered before the first item is handed over, and
- * as delivered after the player's data was saved. If the server stops in between, nobody can tell
+ * as delivered after the player's data was saved. A normal stop that cancels a queued delivery
+ * before it starts returns the items to waiting. If the server crashes in between, nobody can tell
  * whether the player has the items. Such a record is never delivered again automatically:
  * an administrator lists it with {@code /ul owed list} and decides to owe the items again or to write
  * them off. A record

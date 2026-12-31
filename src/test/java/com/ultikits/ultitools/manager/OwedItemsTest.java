@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -37,6 +38,8 @@ import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataOperator;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataStore;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.StatementInterceptor;
 import com.ultikits.ultitools.scheduling.ManualScheduler;
+import com.ultikits.ultitools.scheduling.Scheduler;
+import com.ultikits.ultitools.scheduling.TaskContext;
 import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
 import com.ultikits.ultitools.services.OwedItems;
 import com.ultikits.ultitools.services.OwedItems.Outcome;
@@ -60,7 +63,9 @@ import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
@@ -881,6 +886,62 @@ class OwedItemsTest {
             assertThat(row().getState()).isEqualTo(OwedItemRow.DELIVERING);
             assertThat(logged(Level.SEVERE)).singleElement().asString().contains("failed halfway", "6x minecraft:diamond");
             assertThat(await(shop.deliver(alice))).isEqualTo(Outcome.UNCLEAR);
+        }
+
+        private enum HandOver { CANCELLED, PARTIAL, COMPLETE, FAILED }
+
+        @ParameterizedTest
+        @CsvSource({"CANCELLED, WAITING, WAITING, 0", "PARTIAL, WAITING, WAITING, 64",
+                "COMPLETE, DELIVERED, DELIVERED, 69", "FAILED, UNCLEAR, DELIVERING, 64"})
+        void aStopBeforeResultRegistrationStoresOnlyWhatWasNotGiven(
+                HandOver handOver, Outcome expected, String state, int received) throws Exception {
+            OwedItemManager manager = start();
+            SavedPlayer alice = spy(new SavedPlayer(server));
+            server.addPlayer(alice);
+            if (handOver == HandOver.PARTIAL) { fillAllButTheFirstSlot(alice); }
+            if (handOver == HandOver.FAILED) {
+                var inventory = spy(alice.getInventory());
+                when(alice.getInventory()).thenReturn(inventory);
+                doCallRealMethod().doThrow(new IllegalStateException("second stack"))
+                        .when(inventory).addItem(any(ItemStack[].class));
+            }
+            var field = OwedItemManager.class.getDeclaredField("storage");
+            field.setAccessible(true); // NOPMD - observe shutdown without changing the manager's executor
+            ExecutorService storage = (ExecutorService) field.get(manager);
+            CountDownLatch scheduled = new CountDownLatch(1);
+            Scheduler original = FrameworkScheduling.scheduler();
+            Scheduler delayed = mock(Scheduler.class);
+            TaskContext context = mock(TaskContext.class);
+            when(delayed.entity(alice)).thenReturn(context);
+            when(context.supply(any())).thenAnswer(call -> {
+                var result = original.entity(alice).supply(call.getArgument(0));
+                scheduled.countDown();
+                // Hold the storage thread inside supply until close has stopped accepting work.
+                long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+                while (!storage.isShutdown() && System.nanoTime() < deadline) { pause(); }
+                assertThat(storage.isShutdown()).isTrue();
+                return result;
+            });
+            FrameworkScheduling.install(delayed);
+            try {
+                var given = manager.serviceFor(true, "Shop").give(ALICE, diamonds(64, 5), "prize").toCompletableFuture();
+                assertThat(scheduled.await(5, TimeUnit.SECONDS)).isTrue();
+                assertThat(row().getState()).isEqualTo(OwedItemRow.DELIVERING);
+                if (handOver != HandOver.CANCELLED) { clock.advanceTicks(1); }
+                clock.unload("UltiTools");
+                manager.close();
+                assertThat(given).isCompletedWithValue(expected);
+                if (handOver == HandOver.FAILED) {
+                    assertThat(logged(Level.SEVERE)).singleElement().asString().contains("failed halfway");
+                } else { assertThat(logged(Level.SEVERE)).isEmpty(); }
+            } finally {
+                FrameworkScheduling.install(original);
+            }
+            DataStoreManager.unregister(stores.removeLast());
+            start();
+            assertThat(row().getState()).isEqualTo(state);
+            assertThat(row().readItems()).isEqualTo(handOver == HandOver.PARTIAL ? diamonds(5) : diamonds(64, 5));
+            assertThat(diamonds(alice)).isEqualTo(received);
         }
 
         @Test
