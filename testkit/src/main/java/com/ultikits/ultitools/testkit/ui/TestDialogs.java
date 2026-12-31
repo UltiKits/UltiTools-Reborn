@@ -54,8 +54,8 @@ public final class TestDialogs {
     @ApiStatus.Internal @ApiStatus.Experimental
     public DialogPresenter presenter() {
         return new DialogPresenter.Capture() {
-            @Override public boolean panelPack(Player viewer) {
-                return packs.getOrDefault(viewer.getUniqueId(), defaultPack);
+            @Override public boolean withoutPanelPack(Player viewer) {
+                return !packs.getOrDefault(viewer.getUniqueId(), defaultPack);
             }
             @Override public void present(Player viewer, DialogModel model, DialogTicket ticket, UiIntent<?> content) {
                 frames.put(viewer.getUniqueId(), new Frame(ticket, content, model, null, plain(model.title()), false));
@@ -95,7 +95,7 @@ public final class TestDialogs {
     @ApiStatus.Experimental
     public void click(Player player, Object value) {
         Frame frame = frame(player).orElseThrow();
-        ButtonRole role = switch (Confirm.unwrap(frame.content)) {
+        ButtonRole role = switch (DialogMapper.unwrap(frame.content)) {
             case Choice<?> choice -> new ButtonRole.Pick(index(choice.options(), value));
             case Confirm _ when value instanceof Boolean yes -> yes ? new ButtonRole.Yes() : new ButtonRole.No();
             case Notice _ when value == Ack.ACK -> new ButtonRole.Ack();

@@ -117,7 +117,7 @@ class PageApiTest {
             var player = server.addPlayer();
             var ref = new AtomicReference<UiPage.Context>();
             var session = UiPage.of(0).view(i -> Confirm.builder(Text.plain("Submit")).build())
-                    .onAsync((i, answer, context) -> {
+                    .onAsyncWithContext((i, answer, context) -> {
                         ref.set(context);
                         return new CompletableFuture<Optional<Integer>>();
                     }).show(owner, player);

@@ -44,6 +44,17 @@ class DialogAnswersTest {
     private final SliderInput level = SliderInput.builder("level", Text.plain("Level"), 0, 10).step(0.5).build();
     private final Form form = Form.builder(Text.plain("Form")).input(name).input(flag).input(mode).input(level).build();
 
+    @Test void mapperDiagnosticsKeepFramesWithoutExceptionTextOrCause() {
+        var failure = new IllegalStateException("private input", new Exception("private cause"));
+        var mapped = Confirm.builder(Text.plain("Sure?")).build().mapAnswer(yes -> { throw failure; });
+        answers.read(mapped, new ButtonRole.Yes(), null, "Shop");
+        var diagnostic = ArgumentCaptor.forClass(Throwable.class);
+        verify(logger).log(eq(Level.WARNING), eq("Confirm.mapAnswer failed for owner Shop"), diagnostic.capture());
+        assertThat(diagnostic.getValue().getMessage()).isEqualTo(IllegalStateException.class.getName());
+        assertThat(diagnostic.getValue().getCause()).isNull();
+        assertThat(diagnostic.getValue().getStackTrace()).containsExactly(failure.getStackTrace());
+    }
+
     private void validResponse() {
         when(response.getText("i0")).thenReturn("hi");
         when(response.getBoolean("i1")).thenReturn(true);

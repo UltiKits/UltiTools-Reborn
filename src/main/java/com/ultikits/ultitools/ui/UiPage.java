@@ -172,10 +172,10 @@ public final class UiPage<S, A> {
     @ApiStatus.Experimental
     public static <S> Optional<S> end() { return Optional.empty(); }
 
-    /** One pending action. Safe to retain on a worker thread.
+    /** One pending action. Safe to retain on a worker thread. Supplied by the framework. Do not implement.
      * @since 7.16.0 */
     @ApiStatus.Experimental
-    @FunctionalInterface
+    @ApiStatus.NonExtendable
     public interface Context {
         /** True only while this action is current, including its waiting screen. This is a
          * snapshot, never a lock. Recheck on the server thread before charging or giving items:
@@ -184,7 +184,8 @@ public final class UiPage<S, A> {
          *     if (context.isCurrent()) chargeAndDeliverOnce(order);
          * }, scheduler.entity(viewer));
          * }</pre>
-         * Keep business ID deduplication across sessions.
+         * A delayed server tick can leave the action current past its wall-clock
+         * deadline. A late result can still time out. Deduplicate by business ID across sessions.
          * @since 7.16.0 */
         @ApiStatus.Experimental boolean isCurrent();
     }
@@ -244,7 +245,7 @@ public final class UiPage<S, A> {
         @ApiStatus.Experimental
         public ResultSession<R> show(UiService ui, Player viewer) {
             var value = new AtomicReference<R>();
-            var page = actions.onAsync((state, answer, context) ->
+            var page = actions.onAsyncWithContext((state, answer, context) ->
                     action.apply(state, answer, context).thenApply(step -> {
                         if (step.next.isEmpty()) value.set(step.value);
                         return step.next;
@@ -316,13 +317,13 @@ public final class UiPage<S, A> {
         @ApiStatus.Experimental
         public UiPage<S, A> onAsync(BiFunction<S, A, CompletionStage<Optional<S>>> action) {
             Objects.requireNonNull(action, "action");
-            return onAsync((state, answer, context) -> action.apply(state, answer));
+            return onAsyncWithContext((state, answer, context) -> action.apply(state, answer));
         }
 
         /** Starts an asynchronous action with a current-page check.
          * @since 7.16.0 */
         @ApiStatus.Experimental
-        public UiPage<S, A> onAsync(AsyncAction<S, A, Optional<S>> action) {
+        public UiPage<S, A> onAsyncWithContext(AsyncAction<S, A, Optional<S>> action) {
             return new UiPage<>(this, action);
         }
 

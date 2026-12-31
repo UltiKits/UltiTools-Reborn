@@ -37,11 +37,18 @@ public final class DialogMapper {
         this.messages = Objects.requireNonNull(messages, "messages");
     }
 
+    /** Resolves the display intent before backend selection, rendering and input validation.
+     * @since 7.16.0 */
+    @ApiStatus.Experimental @ApiStatus.Internal
+    public static UiIntent<?> unwrap(UiIntent<?> intent) {
+        return intent instanceof Confirm.Mapped<?> mapped ? mapped.question() : intent;
+    }
+
     /** Maps one supported intent without constructing any Paper registry object. */
     public DialogModel map(UiIntent<?> intent, Player viewer, boolean escapeCloses) {
         Objects.requireNonNull(intent, "intent");
         Objects.requireNonNull(viewer, "viewer");
-        return switch (Confirm.unwrap(intent)) {
+        return switch (unwrap(intent)) {
             case Notice notice -> model(notice, viewer, notice.body(), List.of(),
                     List.of(button(notice.button(), new ButtonRole.Ack(), viewer)), DialogModel.Kind.NOTICE, escapeCloses);
             case Confirm confirm -> model(confirm, viewer, confirm.body(), List.of(), List.of(

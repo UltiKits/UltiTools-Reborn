@@ -175,7 +175,7 @@ public final class DialogBackend implements UiBackend {
 
     @Override
     public boolean supports(UiIntent<?> intent, Player viewer) {
-        return switch (Confirm.unwrap(intent)) {
+        return switch (DialogMapper.unwrap(intent)) {
             case Notice _ -> true;
             case Confirm _ -> true;
             case Choice<?> _ -> true;
@@ -220,7 +220,7 @@ public final class DialogBackend implements UiBackend {
         String owner = ownerNames.apply(session);
         var panel = formPanel(owner, session.intent(), viewer, model, null);
         DialogTicket ticket = new DialogTicket(session, callbacks, answers, logger, owner,
-                panel == null ? null : panel.model());
+                panel == null ? null : panel.model(), () -> notifyViewer(viewer, UiPage.Labels.DEFAULT.error()));
         PlayerInventoryPreparation.beforeShow(viewer);
         install(session, ticket, callbacks, null, () -> present(viewer, model, ticket, session.intent(), panel));
     }
@@ -259,14 +259,8 @@ public final class DialogBackend implements UiBackend {
         var panel = formPanel(owner, content, viewer, model, retry);
         DialogTicket ticket = new DialogTicket(viewer.getUniqueId(), owner, logger, exit, (role, response) -> {
             if (waiting) { return; }
-            var result = answers.read(content, role, response, owner, panel == null ? model : panel.model());
-            if (result.isCompleted()) {
-                // As in DialogTicket.report, the decoder validates against this exact typed intent.
-                @SuppressWarnings("unchecked") A value = (A) result.value();
-                answer.accept(value);
-            } else if (result instanceof UiResult.Closed<?> closed) {
-                callbacks.closed(closed.reason());
-            }
+            DialogTicket.report(() -> answers.read(content, role, response, owner, panel == null ? model : panel.model()),
+                    callbacks, answer, () -> notifyViewer(viewer, labels.error()));
         }, callbacks::interrupted, !waiting && session.wasShown() ? clock : null);
         install(session, ticket, callbacks, null, () -> present(viewer, model, ticket, content, panel));
     }
@@ -336,7 +330,7 @@ public final class DialogBackend implements UiBackend {
                                      DialogMapper.Retry retry, boolean smooth) {
         Player viewer = session.viewer();
         if (presenter instanceof PanelDelivery delivery) delivery.markUsed();
-        boolean packed = presenter instanceof DialogPresenter.Capture capture && capture.panelPack(viewer)
+        boolean packed = presenter instanceof DialogPresenter.Capture capture && !capture.withoutPanelPack(viewer)
                 || presenter instanceof PanelDelivery delivery && delivery.ready(viewer);
         var layout = original;
         String owner = ownerNames.apply(session);

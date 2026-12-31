@@ -105,7 +105,7 @@ class UiPageTest implements DialogPresenter {
             views++;
             contexts.add(RecordingScheduler.inEntityTask(player));
             return Confirm.builder(Text.plain("Step " + n)).build();
-        }).onAsync((n, yes, context) -> {
+        }).onAsyncWithContext((n, yes, context) -> {
             current = context;
             actions++;
             contexts.add(RecordingScheduler.inEntityTask(player));
@@ -153,6 +153,36 @@ class UiPageTest implements DialogPresenter {
         assertThat(actions).isZero();
         assertThat(session.result().toCompletableFuture())
                 .isCompletedWithValue(new UiResult.Closed<>(CloseReason.INTERRUPTED));
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {true, false})
+    void fatalMapperClosesBeforeRethrow(boolean inPage) {
+        var fatal = new StackOverflowError();
+        var mapped = Confirm.builder(Text.plain("Sure?")).build().<Ack>mapAnswer(yes -> { throw fatal; });
+        var session = inPage ? UiPage.of(1).view(n -> mapped).on((n, answer) -> {
+            actions++;
+            return UiPage.end();
+        }).show(ui, player) : ui.show(player, mapped);
+        tick();
+        assertThat(assertThrows(StackOverflowError.class, () -> click(new ButtonRole.No()))).isSameAs(fatal);
+        assertThat(session.isOpen()).isFalse();
+        tick();
+        assertThat(actions).isZero();
+        assertThat(session.result().toCompletableFuture())
+                .isCompletedWithValue(new UiResult.Closed<>(CloseReason.INTERRUPTED));
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {true, false})
+    void failedMapperSendsOnlyTheConfiguredError(boolean inPage) {
+        var mapped = Confirm.builder(Text.plain("Sure?")).build().<Ack>mapAnswer(yes -> null);
+        var error = Text.plain("Could not save");
+        var session = inPage ? UiPage.of(1).view(n -> mapped).on((n, answer) -> UiPage.end())
+                .labels(UiPage.Labels.DEFAULT.withError(error)).show(ui, player) : ui.show(player, mapped);
+        tick();
+        click(new ButtonRole.Yes());
+        tick();
+        assertThat(session.isOpen()).isFalse();
+        verify(messages).send(player, inPage ? error : UiPage.Labels.DEFAULT.error());
     }
 
     @Test void lateTypedAnswerCannotOverrideClose() {

@@ -46,7 +46,7 @@ public final class DialogAnswers {
                      @Nullable DialogModel model, boolean draft) {
         UiResult<?> result;
         try {
-            result = checked(Confirm.unwrap(intent), role, response, model, draft);
+            result = checked(DialogMapper.unwrap(intent), role, response, model, draft);
         } catch (IllegalArgumentException invalid) {
             return rejected(owner, invalid);
         }
@@ -55,7 +55,10 @@ public final class DialogAnswers {
                 return new UiResult.Completed<>(mapped.answer(yes));
             } catch (Throwable failure) {
                 if (failure instanceof VirtualMachineError fatal) throw fatal;
-                logger.warning("Confirm.mapAnswer failed for owner " + owner + ": " + failure.getClass().getName());
+                // A mapper may capture private form data. Keep locations without messages or causes.
+                var diagnostic = new IllegalStateException(failure.getClass().getName());
+                diagnostic.setStackTrace(failure.getStackTrace());
+                logger.log(Level.WARNING, "Confirm.mapAnswer failed for owner " + owner, diagnostic);
                 return new UiResult.Closed<>(CloseReason.INTERRUPTED);
             }
         }

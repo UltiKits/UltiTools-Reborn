@@ -38,7 +38,8 @@ public final class Confirm implements UiIntent<Boolean> {
     }
 
     /** Maps Yes and No to a common page action type. Supply a pure, non-blocking function.
-     * The dialog backend logs and interrupts the session if it throws or returns null.
+     * A failure or null result interrupts the session. Ordinary failures log the exception type
+     * and stack frames and show the page error. Virtual machine errors propagate after closing.
      * Leaving a page never invokes the function.
      * @since 7.16.0 */
     @ApiStatus.Experimental
@@ -74,13 +75,6 @@ public final class Confirm implements UiIntent<Boolean> {
         @Override @ApiStatus.Experimental public @Nullable Text summary() { return question.summary(); }
         /** @since 7.16.0 */
         @Override @ApiStatus.Experimental public @Nullable Text status() { return question.status(); }
-    }
-
-    /** Resolves the display intent before backend selection, rendering and input validation.
-     * @since 7.16.0 */
-    @ApiStatus.Experimental @ApiStatus.Internal
-    public static UiIntent<?> unwrap(UiIntent<?> intent) {
-        return intent instanceof Mapped<?> mapped ? mapped.question() : intent;
     }
 
     /** Starts a question description. */
