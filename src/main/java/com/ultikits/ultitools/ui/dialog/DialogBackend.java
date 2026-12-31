@@ -162,6 +162,7 @@ public final class DialogBackend implements UiBackend {
     }
 
     private void present(Player viewer, DialogModel model, DialogTicket ticket, UiIntent<?> content, FormPanel panel) {
+        DialogTextLimit.check(model, model.title());
         if (panel != null) presentForm(viewer, panel.model(), ticket, panel.band());
         else if (presenter instanceof DialogPresenter.Capture capture) { capture.present(viewer, model, ticket, content); }
         else if (presenter instanceof PanelDelivery delivery && !(content instanceof Form) && model.theme()!=null) {
@@ -570,9 +571,15 @@ public final class DialogBackend implements UiBackend {
                                   DialogTicket ticket, boolean form) {
         if (frame.drawing == null && frame.layout.root() instanceof FormPage<?> plain)
             present(viewer,frame.model,ticket,plain.form(),null);
-        else if (presenter instanceof DialogPresenter.Capture capture)
+        else if (presenter instanceof DialogPresenter.Capture capture) {
+            DialogTextLimit.check(frame.model, frame.model.title());
+            // Non-form captures stop at the drawing, before hints become Paper hover events.
+            for (var command : frame.drawing.commands()) {
+                if (command instanceof DrawCommand.Hit hit && hit.hint() != null)
+                    DialogTextLimit.component(frame.scope.resolve().apply(hit.hint()));
+            }
             capture.presentLayout(viewer, frame.model, ticket, frame.layout, frame.drawing, frame.scope);
-        else if (form && frame.layout.root() instanceof FormPage<?> root)
+        } else if (form && frame.layout.root() instanceof FormPage<?> root)
             presentForm(viewer, frame.model, ticket, root.band(frame.layout.theme()));
         else if (presenter instanceof PanelDelivery delivery) {
             var prior = activeFrames.get(viewer.getUniqueId());
