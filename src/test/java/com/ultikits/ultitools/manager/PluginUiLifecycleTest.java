@@ -258,18 +258,20 @@ class PluginUiLifecycleTest {
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void sensitiveFieldsAndDiscardWorkForBothConsumers(boolean moduleHost) throws Exception {
+        UiSession<String> session;
         if (moduleHost) {
             var module = load(null, false);
-            try { exerciseDiscard(injected(module)); }
+            try { session = exerciseDiscard(injected(module)); }
             finally { plugins.unregister(module); }
         } else {
             var plugin = connectExternal(RequiredUiPlugin.class);
-            try { exerciseDiscard(plugin.ui); }
+            try { session = exerciseDiscard(plugin.ui); }
             finally { UltiToolsAPI.disconnect(plugin); }
         }
+        assertThat(session.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Completed<>("back"));
     }
 
-    private void exerciseDiscard(UiService service) {
+    private UiSession<String> exerciseDiscard(UiService service) {
         var viewer = server.addPlayer();
         var ticket = new AtomicReference<DialogTicket>();
         var model = new AtomicReference<DialogModel>();
@@ -288,7 +290,7 @@ class PluginUiLifecycleTest {
         clock.advanceTicks(2);
         ticket.get().accept(model.get().buttons().getLast().role(), null, viewer);
         clock.advanceTicks(2);
-        assertThat(session.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Completed<>("back"));
+        return session;
     }
 
     private List<DialogModel> exerciseLayout(UiService service) {

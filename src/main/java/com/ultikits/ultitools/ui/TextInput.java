@@ -81,6 +81,7 @@ public final class TextInput implements FormInput<String> {
         /**
          * Keeps the field empty in drafts and after validation errors. Only submission
          * (including its validation rules) reads the text. Do not log or retain submitted values.
+         * Page submission failures are logged with exception types and stack traces only, without messages.
          * The vanilla 26.3 client displays the characters as typed and may send them with other clicks.
          * Omit {@link #initial(String)}, even for an empty string.
          * @since 7.16.0

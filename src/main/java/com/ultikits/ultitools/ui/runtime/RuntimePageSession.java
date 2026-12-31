@@ -285,12 +285,27 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
 
     private void actionFailed(Throwable failure) {
         if (Refusals.find(failure) == null) { fail(failure); }
-        else if (finish(CloseReason.INTERRUPTED)) { dialogs.replyToRefusal(viewer, failure); }
+        else if (finish(CloseReason.INTERRUPTED)) {
+            if (sensitiveSubmission) dialogs.replyToRefusal(viewer, failure, RuntimePageSession::diagnostic);
+            else dialogs.replyToRefusal(viewer, failure);
+        }
     }
 
     private static Throwable diagnostic(Throwable failure) {
+        return diagnostic(failure, java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>()));
+    }
+
+    private static Throwable diagnostic(Throwable failure, java.util.Set<Throwable> seen) {
+        // Bound both depth and fan-out. An exception may also be reachable through a cycle.
+        seen.add(failure);
         var diagnostic = new IllegalStateException(failure.getClass().getName());
         diagnostic.setStackTrace(failure.getStackTrace());
+        var cause = failure.getCause();
+        if (cause != null && seen.size() < 32 && !seen.contains(cause)) diagnostic.initCause(diagnostic(cause, seen));
+        for (var other : failure.getSuppressed()) {
+            if (seen.size() >= 32) break;
+            if (!seen.contains(other)) diagnostic.addSuppressed(diagnostic(other, seen));
+        }
         return diagnostic;
     }
 

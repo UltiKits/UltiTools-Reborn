@@ -16,8 +16,10 @@ import com.ultikits.ultitools.ui.UiIntent;
 import com.ultikits.ultitools.ui.UiResult;
 import io.papermc.paper.dialog.DialogResponseView;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.jetbrains.annotations.ApiStatus;
@@ -47,15 +49,28 @@ public final class DialogAnswers {
         try {
             return checked(intent, role, response, model, draft);
         } catch (RuntimeException invalid) {
-            return rejected(intent, owner, invalid);
+            return rejected(owner, reason(intent, invalid));
         }
     }
 
-    private UiResult<?> rejected(UiIntent<?> intent, String owner, RuntimeException failure) {
-        boolean sensitive = intent instanceof Form form && form.hasSensitiveInputs();
-        if (!sensitive && !(failure instanceof IllegalArgumentException)) throw failure;
-        logger.log(Level.WARNING, "Rejected dialog answer for owner " + owner,
-                sensitive ? new IllegalArgumentException("Invalid form response") : failure);
+    private static RuntimeException reason(UiIntent<?> intent, RuntimeException failure) {
+        if (!(intent instanceof Form form && form.hasSensitiveInputs())) {
+            if (failure instanceof IllegalArgumentException) return failure;
+            throw failure;
+        }
+        // Reconstruct only known field diagnostics. Never retain a caller's throwable or its cause.
+        if (failure.getClass() == IllegalArgumentException.class) {
+            var prefixes = List.of("Missing value for ", "Invalid value for input: ", "Missing option id for ",
+                    "Unknown option id for ", "Missing or incorrectly typed value for input: ");
+            return form.inputs().stream().flatMap(input -> prefixes.stream().map(prefix -> prefix + input.key()))
+                    .filter(message -> message.equals(failure.getMessage())).findFirst()
+                    .map(IllegalArgumentException::new).orElseGet(() -> new IllegalArgumentException("Invalid form response"));
+        }
+        return new IllegalArgumentException("Invalid form response");
+    }
+
+    private UiResult<?> rejected(String owner, RuntimeException failure) {
+        logger.log(Level.WARNING, "Rejected dialog answer for owner " + owner, failure);
         return new UiResult.Closed<>(CloseReason.PLAYER);
     }
 
@@ -89,12 +104,14 @@ public final class DialogAnswers {
         throw new IllegalArgumentException("Button does not belong to this intent");
     }
 
-    UiResult<?> draft(Form form, @Nullable DialogResponseView response, String owner, DialogModel page) {
+    Supplier<UiResult<?>> draft(Form form, @Nullable DialogResponseView response, String owner, DialogModel page) {
         try {
             if (response == null) throw new IllegalArgumentException("Missing form response");
-            return new UiResult.Completed<>(form(form, response, page, true, true));
+            var values = form(form, response, page, true, true);
+            return () -> new UiResult.Completed<>(values);
         } catch (RuntimeException invalid) {
-            return rejected(form, owner, invalid);
+            var problem = reason(form, invalid);
+            return () -> rejected(owner, problem);
         }
     }
 

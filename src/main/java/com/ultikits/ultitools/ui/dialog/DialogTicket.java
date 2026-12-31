@@ -17,6 +17,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 import java.util.logging.Logger;
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.nbt.api.BinaryTagHolder;
@@ -45,7 +46,7 @@ public final class DialogTicket {
     private DraftHandlers drafts;
     private final Set<ButtonRole.Control> navigation = new HashSet<>();
 
-    record DraftHandlers(Function<DialogResponseView, UiResult<?>> decode,
+    record DraftHandlers(Function<DialogResponseView, Supplier<UiResult<?>>> decode,
                          BiConsumer<ButtonRole.Control, UiResult<?>> deliver) {}
 
     private record ControlPosition(int row, String key) {}
@@ -64,7 +65,7 @@ public final class DialogTicket {
     private static final class Mailbox {
         DialogTicket active;
         final Deque<String> clicks = new ArrayDeque<>();
-        UiResult<?> latest;
+        Supplier<UiResult<?>> latest;
         long newest;
     }
 
@@ -104,7 +105,7 @@ public final class DialogTicket {
         while (!claimed.get() && !mailbox.clicks.isEmpty()) {
             var id = mailbox.clicks.removeFirst();
             for (var entry : identities.entrySet()) if (entry.getValue().equals(id)) {
-                if (claimed.compareAndSet(false, true)) drafts.deliver().accept(entry.getKey(), mailbox.latest);
+                if (claimed.compareAndSet(false, true)) drafts.deliver().accept(entry.getKey(), mailbox.latest.get());
                 return;
             }
         }

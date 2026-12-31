@@ -30,6 +30,9 @@ class SensitiveInputTest implements DialogPresenter.Capture {
             .check(note, "ok"::equals, title).build();
     private final List<String> actions = new ArrayList<>();
     private final List<DialogModel> frames = new ArrayList<>();
+    private final Logger log = mock(Logger.class);
+    private final Messages messages = mock(Messages.class);
+    private DialogBackend backend;
     private DialogTicket ticket;
     private RuntimeFixture fixture;
     private Player viewer;
@@ -50,13 +53,13 @@ class SensitiveInputTest implements DialogPresenter.Capture {
 
     private UiService service(boolean packed) {
         var service = fixture.service("Editor");
-        var messages = mock(Messages.class);
         when(messages.render(any(Text.class), any(Audience.class))).thenReturn(Component.text("Entry"));
         DialogPresenter plain = new DialogPresenter() {
             @Override public void show(Player p, DialogModel model, DialogTicket t) { SensitiveInputTest.this.show(p, model, t); }
             @Override public void dismiss(Player p) { ticket = null; }
         };
-        fixture.register(ClockedDialogs.create(messages, packed ? this : plain, mock(Logger.class), service.owner(), () -> now));
+        backend = spy(ClockedDialogs.create(messages, packed ? this : plain, log, service.owner(), () -> now));
+        fixture.register(backend);
         return service;
     }
 
@@ -144,6 +147,10 @@ class SensitiveInputTest implements DialogPresenter.Capture {
         fixture.advanceTicks(2);
         press(0, response(SAMPLE));
         checkFrame(2, SAMPLE);
+        var retry = org.mockito.ArgumentCaptor.forClass(DialogMapper.Retry.class);
+        verify(backend, times(2)).page(any(), any(), any(), any(), any(), retry.capture(), any(), any());
+        assertThat(retry.getValue().values().get(field)).isEmpty();
+        assertThat(retry.getValue().values().get(note)).isEqualTo(SAMPLE);
         assertThat(session.isOpen()).isTrue();
         press(0, response("ok"));
         var result = session.result().toCompletableFuture().join();
@@ -171,6 +178,72 @@ class SensitiveInputTest implements DialogPresenter.Capture {
         verify(logger).log(eq(java.util.logging.Level.WARNING), contains("Editor"),
                 org.mockito.ArgumentMatchers.<Throwable>argThat(e -> !e.toString().contains(SAMPLE) && e.getCause() == null));
         assertThat(form.toString()).doesNotContain(SAMPLE);
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {true, false})
+    void refusalPreservesReplyAndDiagnosticTypes(boolean available) {
+        var logger = Logger.getLogger(com.ultikits.ultitools.text.internal.Refusals.class.getName());
+        var capture = mock(java.util.logging.Handler.class);
+        var refusal = com.ultikits.ultitools.exceptions.Refusal.of(title);
+        var wrapped = new java.util.concurrent.CompletionException(refusal);
+        UiPage.of(0).view(_ -> form).on((i, values) -> {
+            wrapped.addSuppressed(new IllegalArgumentException(values.get(field)));
+            throw wrapped;
+        }).show(service(false), viewer);
+        fixture.advanceTicks(2);
+        if (!available) doThrow(new IllegalStateException(SAMPLE)).when(messages).send(viewer, title);
+        logger.addHandler(capture);
+        try { press(0, response("ok")); }
+        finally { logger.removeHandler(capture); }
+        verify(messages).send(viewer, title);
+        var record = org.mockito.ArgumentCaptor.forClass(java.util.logging.LogRecord.class);
+        verify(capture, times(available ? 1 : 2)).publish(record.capture());
+        for (var entry : record.getAllValues()) {
+            assertThat(entry.getMessage()).doesNotContain(SAMPLE);
+            assertThat(org.assertj.core.util.Throwables.getStackTrace(entry.getThrown())).doesNotContain(SAMPLE);
+        }
+        var logged = record.getAllValues().getFirst().getThrown();
+        assertThat(logged).hasStackTraceContaining(IllegalArgumentException.class.getName())
+                .hasStackTraceContaining(refusal.getClass().getName());
+    }
+
+    @Test void asyncDiagnosticRetainsCauseAndBoundsCycles() {
+        var cause = new IllegalArgumentException(SAMPLE);
+        var wrapper = new java.util.concurrent.CompletionException(cause);
+        cause.addSuppressed(wrapper);
+        UiPage.of(0).view(_ -> form).onAsync((i, values) ->
+                java.util.concurrent.CompletableFuture.failedFuture(wrapper)).show(service(false), viewer);
+        fixture.advanceTicks(2);
+        press(0, response("ok"));
+        var logged = fixture.warnings().getFirst().getThrown();
+        assertThat(logged.getCause()).hasMessage(IllegalArgumentException.class.getName());
+        assertThat(logged.getCause().getStackTrace()).isEqualTo(cause.getStackTrace());
+        assertThat(org.assertj.core.util.Throwables.getStackTrace(logged)).doesNotContain(SAMPLE);
+    }
+
+    @Test void queuedDraftRejectionWarnsOnceOnDelivery() {
+        var ordinary = Form.builder(title).input(note).build();
+        var layout = FormPage.of(ordinary, v -> "s").below("next", Controls.button(title, "next")).build();
+        var session = UiPage.of(0).view(_ -> layout).on((i, a) -> UiPage.next(i + 1)).show(service(false), viewer);
+        fixture.advanceTicks(2);
+        var next = frames.getFirst().buttons().getLast().role();
+        ticket.accept(next, response("ok"), viewer);
+        var bad = mock(DialogResponseView.class);
+        for (int i = 0; i < 64; i++) ticket.accept(next, bad, viewer);
+        verifyNoInteractions(log);
+        fixture.advanceTicks(6);
+        verify(log).log(eq(java.util.logging.Level.WARNING), contains("Editor"), any(Throwable.class));
+        assertThat(session.isOpen()).isFalse();
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {true, false})
+    void diagnosticsIdentifyTheInvalidField(boolean missing) {
+        var invalid = response("ok");
+        when(invalid.getText("i0")).thenReturn(missing ? null : SAMPLE.repeat(10));
+        assertThat(new DialogAnswers(log).read(form, new ButtonRole.Submit(), invalid, "Editor"))
+                .isInstanceOf(UiResult.Closed.class);
+        verify(log).log(eq(java.util.logging.Level.WARNING), contains("Editor"),
+                org.mockito.ArgumentMatchers.<Throwable>argThat(e -> e.getMessage().contains("code") && !e.toString().contains(SAMPLE)));
     }
 
     @Test void submissionFailure() {

@@ -618,6 +618,13 @@ public final class DialogBackend implements UiBackend {
         Refusals.reply(() -> messages, viewer, failure);
     }
 
+    /** Uses a separate diagnostic for logging while preserving the refusal text.
+     * @since 7.16.0 */
+    @ApiStatus.Experimental
+    public void replyToRefusal(Player viewer, Throwable failure, java.util.function.UnaryOperator<Throwable> diagnostic) {
+        Refusals.reply(() -> messages, viewer, failure, diagnostic);
+    }
+
     /** Keep one not-yet-rendered frame per viewer, including a page awaiting its first display. */
     @ApiStatus.Internal
     public boolean defer(UiSession<?> session, Consumer<Runnable> dispatch, Runnable render, Consumer<CloseCause> interrupt) {
