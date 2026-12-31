@@ -86,7 +86,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     private final Path marker;
     private final String version;
     private final Consumer<String> warn;
-    private Consumer<String> info = _ -> {};
+    private Runnable announceFirstUse = () -> {};
     private final DialogPresenter plain;
     private final Function<PanelTheme, PanelPresenter> renderer;
     private final byte[] hash;
@@ -121,7 +121,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
         try {
             var delivery = new PanelDelivery(plugin.getDataFolder().toPath(), plugin.getPluginMeta().getVersion(),
                     plugin.getLogger()::warning, new PaperDialogPresenter(), PanelPresenter::new, PanelWarmup::run);
-            delivery.info = plugin.getLogger()::info;
+            delivery.announceFirstUse = () -> plugin.getLogger().info(FrameworkMessages.plain(FrameworkKeys.UI_PANEL_FIRST_USE));
             delivery.controls.plugin = plugin;
             plugin.getServer().getPluginManager().registerEvents(delivery, plugin);
             delivery.reload(plugin.getConfig());
@@ -216,8 +216,9 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
     // The first config read runs before the framework message service is available.
     private void checkLoadedSettings() {
         images.checkKeys(warn);
-        if (panel != null && settings.mode().equals("merged"))
-            info.accept(FrameworkMessages.plain(FrameworkKeys.UI_PANEL_MERGED, Arg.string("pack", PanelPack.FILE_NAME)));
+        if (panel != null && settings.mode().equals("merged") && controls.plugin != null)
+            controls.plugin.getLogger().info(FrameworkMessages.plain(FrameworkKeys.UI_PANEL_MERGED,
+                    Arg.string("pack", PanelPack.FILE_NAME)));
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
@@ -370,7 +371,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
                 once("Cannot save dialog-used. After restart, offers resume after the next non-form dialog or component page (including FormPage).", failure);
                 return;
             }
-            if (canOffer()) info.accept(FrameworkMessages.plain(FrameworkKeys.UI_PANEL_FIRST_USE));
+            if (canOffer()) announceFirstUse.run();
         }
     }
 

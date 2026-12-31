@@ -210,11 +210,16 @@ public final class DialogTicket {
         } catch (RuntimeException | LinkageError failure) {
             // Unlike a game interruption, the previous page still needs dismissal on close.
             var current = handler.getAndSet(null);
-            var reason = new StringBuilder(failure instanceof DialogTextLimit ? failure.getMessage() : failure.getClass().getName());
-            for (var frame : failure.getStackTrace()) reason.append("\n\tat ").append(frame);
-            logger.warning("Dialog page failed for owner " + ownerName + ": " + reason);
+            logger.warning("Dialog page failed for owner " + ownerName + ": " + pageDiagnostic(failure));
             if (current != null) current.turnFailed().run();
         }
+    }
+
+    private static String pageDiagnostic(Throwable failure) {
+        // Only the framework byte limit has a fixed diagnostic free of dialog content.
+        var reason = new StringBuilder(failure instanceof DialogTextLimit ? failure.getMessage() : failure.getClass().getName());
+        for (var frame : failure.getStackTrace()) reason.append("\n\tat ").append(frame);
+        return reason.toString();
     }
 
     @Nullable ButtonRole button(String token) { return buttons.get(token); }
