@@ -31,6 +31,7 @@ import org.mockito.Mockito;
 import com.ultikits.ultitools.interfaces.impl.logger.PluginLogger;
 import com.ultikits.ultitools.manager.ConfigManager;
 import com.ultikits.ultitools.utils.TestHelper;
+import com.ultikits.ultitools.utils.TestLogCapture;
 
 /**
  * Pins the combination of two changes to one statement, made by two pull requests: the
@@ -45,7 +46,7 @@ import com.ultikits.ultitools.utils.TestHelper;
 class ReloadEntryPointsServerThreadGuardTest {
 
     private final List<LogRecord> pluginClassLogs = new ArrayList<>();
-    private Handler captureHandler;
+    private final TestLogCapture logCapture = new TestLogCapture();
     private ConfigManager configManager;
 
     /** Records that its hook ran and reports one part it could not reload. */
@@ -63,7 +64,7 @@ class ReloadEntryPointsServerThreadGuardTest {
     void setUp() {
         configManager = mock(ConfigManager.class);
         TestHelper.mockUltiToolsInstance(ultiTools -> when(ultiTools.getConfigManager()).thenReturn(configManager));
-        captureHandler = new Handler() {
+        Handler captureHandler = new Handler() {
             @Override
             public void publish(LogRecord record) {
                 pluginClassLogs.add(record);
@@ -79,12 +80,12 @@ class ReloadEntryPointsServerThreadGuardTest {
                 // records outlive the handler on purpose
             }
         };
-        Logger.getLogger(UltiToolsPlugin.class.getName()).addHandler(captureHandler);
+        logCapture.attach(UltiToolsPlugin.class, captureHandler);
     }
 
     @AfterEach
     void tearDown() {
-        Logger.getLogger(UltiToolsPlugin.class.getName()).removeHandler(captureHandler);
+        logCapture.close();
     }
 
     @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // same idiom as UltiToolsPluginPartialReloadTest

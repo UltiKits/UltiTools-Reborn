@@ -8,6 +8,7 @@ import com.ultikits.ultitools.abstracts.gui.declarative.core.Widget;
 import com.ultikits.ultitools.abstracts.gui.declarative.engine.GuiRenderer;
 import com.ultikits.ultitools.abstracts.gui.declarative.engine.GuiScheduler;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
+import com.ultikits.ultitools.utils.TestLogCapture;
 import com.ultikits.ultitools.abstracts.gui.declarative.engine.GuiTestHarness;
 import com.ultikits.ultitools.abstracts.gui.declarative.engine.GuiTestHarness.SnapshotProbe;
 import com.ultikits.ultitools.text.Text;
@@ -32,7 +33,6 @@ import java.util.function.Supplier;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
-import java.util.logging.Logger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -61,6 +61,7 @@ public class GridViewComponentCellRepaintTest {
     private static final Pattern OVERRIDE_WARNING =
             Pattern.compile("overrides an explicit slot \\((\\d+)\\) on the child at index (\\d+)");
 
+    private final TestLogCapture logCapture = new TestLogCapture();
     private Plugin mockPlugin;
     private Player player;
     private BuildContext rootContext;
@@ -201,7 +202,7 @@ public class GridViewComponentCellRepaintTest {
             assertEquals(Collections.emptyList(), handler.overrideWarnings(),
                     "component cells that declare no slot must log no override warning on frame 1 or frame 2");
         } finally {
-            Logger.getLogger(GridViewElement.class.getName()).removeHandler(handler);
+            logCapture.close();
         }
     }
 
@@ -230,7 +231,7 @@ public class GridViewComponentCellRepaintTest {
                     "frame 2: the warning must name the leaf's declared slot (7), and the "
                             + "GridView-computed slot (1) must still win");
         } finally {
-            Logger.getLogger(GridViewElement.class.getName()).removeHandler(handler);
+            logCapture.close();
         }
     }
 
@@ -284,9 +285,9 @@ public class GridViewComponentCellRepaintTest {
         return "A=" + a.get() + ",B=" + b.get() + ",C=" + c.get();
     }
 
-    private static CapturingHandler attachCapturingHandler() {
+    private CapturingHandler attachCapturingHandler() {
         CapturingHandler handler = new CapturingHandler();
-        Logger.getLogger(GridViewElement.class.getName()).addHandler(handler);
+        logCapture.attach(GridViewElement.class, handler);
         return handler;
     }
 
