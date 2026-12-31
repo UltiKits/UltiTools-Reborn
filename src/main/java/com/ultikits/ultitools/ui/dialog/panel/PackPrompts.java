@@ -30,7 +30,8 @@ final class PackPrompts {
         // Vanilla remembers acceptance. Images and controls after a panel load need no second answer.
         if (prompts.putIfAbsent(player, prompt) != null) return;
         try {
-            if (player.getScheduler().runDelayed(plugin, _ -> release(prompt), null, 200L) == null)
+            // Paper retires the task instead of running it if the player is on the death screen.
+            if (player.getScheduler().runDelayed(plugin, _ -> release(prompt), () -> release(prompt), 200L) == null)
                 prompt.answered = true;
         } catch (RuntimeException | LinkageError unavailable) {
             prompt.answered = true; // Never wait without a deadline.
@@ -39,7 +40,7 @@ final class PackPrompts {
 
     boolean defer(UiSession<?> session, Consumer<Runnable> dispatch, Runnable render, Consumer<CloseCause> interrupt) {
         var prompt = prompts.get(session.viewer());
-        if (prompt == null || prompt.answered) return false;
+        if (prompt == null || prompt.answered || session.viewer().isDead()) return false;
         prompt.frame = new Frame(session, dispatch, render, interrupt);
         return true;
     }
@@ -67,7 +68,10 @@ final class PackPrompts {
 
     void interrupt(Player player, CloseCause cause) {
         var prompt = prompts.get(player);
-        if (prompt != null && prompt.frame != null) {
+        if (prompt == null) return;
+        // Vanilla replaces the pack question when opening a container, without sending a reply.
+        if (cause == CloseCause.OTHER_SCREEN) prompt.answered = true;
+        if (prompt.frame != null) {
             var frame = prompt.frame;
             prompt.frame = null;
             frame.interrupt.accept(cause);

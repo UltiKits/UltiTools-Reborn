@@ -152,8 +152,7 @@ class RuntimeSession<R> implements UiSession<R> {
         try {
             // Reserve replacement now. The viewer lane resumes this same selection after a pack reply.
             if (backend == null && !activateBackend()) { return; }
-            if (backend instanceof DialogBackend dialogs && dialogs.defer(this, this::dispatch,
-                    () -> openTask(options), this::interrupt)) return;
+            if (backend instanceof DialogBackend dialogs && deferDialog(dialogs, () -> openTask(options))) return;
             backend.open(this, callbacks());
             if (this instanceof RuntimeGridSession grid) { grid.renderPicture(); }
         } catch (Throwable failure) {
@@ -167,6 +166,13 @@ class RuntimeSession<R> implements UiSession<R> {
             requestClose(CloseReason.UNSUPPORTED);
             UiRuntime.rethrowFatal(failure);
         }
+    }
+
+    final boolean deferDialog(DialogBackend dialogs, Runnable render) {
+        return dialogs.defer(this, this::dispatch, () -> {
+            // A grid can close after the reply but before this turn. Its endQuestions owns the result.
+            if (asker == null || asker.isOpen()) render.run();
+        }, this::interrupt);
     }
 
     private boolean activateBackend() {

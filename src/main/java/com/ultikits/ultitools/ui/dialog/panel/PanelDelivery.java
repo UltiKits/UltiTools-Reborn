@@ -268,10 +268,12 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
         if (!images.pending(player)) controls.offer(player, this::once);
         else if (controls.plugin != null) {
             // Missing status events must not block the optional pack indefinitely.
-            player.getScheduler().runDelayed(controls.plugin, _ -> {
+            Runnable offer = () -> {
                 if (connections.get(player) == State.LOADED && player.isOnline())
                     controls.offer(player, this::once);
-            }, null, 1200L);
+            };
+            player.getScheduler().runDelayed(controls.plugin, _ -> offer.run(),
+                    () -> player.getServer().getGlobalRegionScheduler().execute(controls.plugin, offer), 1200L);
         }
     }
 

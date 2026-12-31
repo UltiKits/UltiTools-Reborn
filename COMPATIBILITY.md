@@ -1285,8 +1285,10 @@ an already open dialog alone.
 
 The dialog's answer timeout starts on display. A replacement ends the previous session
 even while queued. A world change, death, respawn, inventory opening or panel configuration
-reload interrupts a waiting dialog. Closing, disconnect and owner unload still end the
-session normally. Operators, module authors and external plugin developers need no changes.
+reload interrupts a waiting dialog. Opening an inventory replaces the vanilla prompt and
+ends the wait for subsequent dialogs. The 200-tick limit still applies on the death screen.
+A new dialog requested while dead is refused immediately. Closing, disconnect and owner
+unload still end the session normally. Operators, module authors and external plugin developers need no changes.
 
 Players can decline. Until the pack loads, including after a download failure, dialogs stay
 plain. Three distinct final download failures without a successful load pause offers until a restart

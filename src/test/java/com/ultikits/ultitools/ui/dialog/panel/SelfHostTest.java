@@ -61,9 +61,13 @@ class SelfHostTest {
         when(p.isOnline()).thenReturn(true);
         var scheduler = mock(EntityScheduler.class);
         when(p.getScheduler()).thenReturn(scheduler);
-        when(scheduler.runDelayed(any(),any(),isNull(),anyLong())).thenAnswer(i -> {
-            deadlines.add(() -> i.<Consumer<Object>>getArgument(1).accept(null));
-            return null;
+        when(scheduler.runDelayed(any(),any(),any(),anyLong())).thenAnswer(i -> {
+            Runnable retired = i.getArgument(2);
+            deadlines.add(() -> {
+                if (!p.isDead()) i.<Consumer<Object>>getArgument(1).accept(null);
+                else if (retired != null) retired.run();
+            });
+            return mock(io.papermc.paper.threadedregions.scheduler.ScheduledTask.class);
         });
         return p;
     }
@@ -85,6 +89,17 @@ class SelfHostTest {
         verify(p).addResourcePack(eq(id),eq(url),eq(HexFormat.of().parseHex(
             (id.equals(main) ? PANEL : EXTRA).substring(1,41))),isNull(String.class),eq(false));
     }
+    @Test void missingGetsStillCountWhenPlayersAreOnTheDeathScreen() throws Exception {
+        start(false);
+        for (int i = 0; i < 3; i++) {
+            var p = enter();
+            status(p, main, ACCEPTED);
+            when(p.isDead()).thenReturn(true);
+            deadlines.removeLast().run();
+        }
+        sent(enter(), main, PanelSettings.RELEASE + PanelPack.FILE_NAME);
+    }
+
     @Test void resolvedSrvTargetAndMappedPortAreReusedForControls() throws Exception {
         start(false);
         var p = enter();
@@ -294,10 +309,11 @@ class SelfHostTest {
         start(false);
         var p = enter();
         status(p,main,ACCEPTED);
+        var oldWatchdog = deadlines.removeLast();
         delivery.quit(new PlayerQuitEvent(p,Component.empty()));
         var next = enter(player("srv.example.org",p.getUniqueId()));
         status(p,main,FAILED_DOWNLOAD);
-        deadlines.removeLast().run();
+        oldWatchdog.run();
         verify(p).addResourcePack(any(),anyString(),any(),isNull(String.class),eq(false));
         sent(next,main,SITE+PANEL);
         assertThat(delivery.ready(next)).isFalse();

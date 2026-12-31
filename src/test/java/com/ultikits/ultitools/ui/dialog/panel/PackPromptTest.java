@@ -45,6 +45,7 @@ class PackPromptTest {
     private final PanelPresenter panel = mock(PanelPresenter.class);
     private final YamlConfiguration config = new YamlConfiguration();
     private final Player viewer = mock(Player.class);
+    private boolean removed;
     private final List<Runnable> deadlines = new ArrayList<>();
     private final Notice notice = Notice.builder(Text.plain("Welcome")).build();
     private PanelDelivery delivery;
@@ -61,9 +62,14 @@ class PackPromptTest {
         when(viewer.locale()).thenReturn(Locale.US);
         var scheduler = mock(EntityScheduler.class);
         when(viewer.getScheduler()).thenReturn(scheduler);
-        when(scheduler.runDelayed(any(), any(), isNull(), eq(200L))).thenAnswer(call -> {
+        when(scheduler.runDelayed(any(), any(), any(), eq(200L))).thenAnswer(call -> {
             Consumer<ScheduledTask> task = call.getArgument(1);
-            deadlines.add(() -> task.accept(null));
+            Runnable retired = call.getArgument(2);
+            deadlines.add(() -> {
+                // Paper 26.3 runs only the retirement callback when the entity has been removed.
+                if (!removed) task.accept(null);
+                else if (retired != null) retired.run();
+            });
             return mock(ScheduledTask.class);
         });
         delivery = new PanelDelivery(dir, "7.15.2", logger::warning, plain, _ -> panel, () -> {});
@@ -139,6 +145,73 @@ class PackPromptTest {
         answer(PanelPack.ID, Status.ACCEPTED);
         verify(plain, times(2)).show(eq(viewer), any(), any());
         verify(plain).dismiss(viewer);
+    }
+
+    @Test void deathAcrossDeadlineDoesNotBlockLaterDialogsOrPages() {
+        offer(PanelPack.ID);
+        var old = ui.show(viewer, notice);
+        clock.advanceTicks(100);
+        when(viewer.isDead()).thenReturn(true);
+        dialogs.interrupt(viewer, CloseCause.DEATH);
+        clock.advanceTicks(20);
+        removed = true;
+        clock.advanceTicks(80);
+        deadlines.getFirst().run();
+        clock.advanceTicks(40);
+        closed(old, CloseReason.INTERRUPTED);
+        assertThat(old.wasShown()).isFalse();
+        var event = mock(org.bukkit.event.player.PlayerRespawnEvent.class);
+        when(event.getPlayer()).thenReturn(viewer);
+        delivery.respawn(event);
+        removed = false;
+        when(viewer.isDead()).thenReturn(false);
+        var next = ui.show(viewer, notice);
+        clock.advanceTicks(1);
+        assertThat(next.wasShown()).isTrue();
+        var page = UiPage.of(1).view(_ -> notice).on((_, _) -> UiPage.end()).show(ui, viewer);
+        clock.advanceTicks(1);
+        closed(next, CloseReason.REPLACED);
+        assertThat(page.wasShown()).isTrue();
+    }
+
+    @Test void deadViewerIsRefusedWithoutWaitingForAnAnswer() {
+        offer(PanelPack.ID);
+        when(viewer.isDead()).thenReturn(true);
+        var session = ui.show(viewer, notice);
+        clock.advanceTicks(1);
+        closed(session, CloseReason.INTERRUPTED);
+        assertThat(session.closeCause()).contains(CloseCause.OPEN_REFUSED);
+        verifyNoInteractions(plain, panel);
+    }
+
+    @Test void openingInventoryDiscardsPromptEvenWithoutAQueuedDialog() {
+        offer(PanelPack.ID);
+        dialogs.interrupt(viewer, CloseCause.OTHER_SCREEN);
+        var next = ui.show(viewer, notice);
+        clock.advanceTicks(1);
+        assertThat(next.wasShown()).isTrue();
+    }
+
+    @ParameterizedTest @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void closedGridCannotFlashItsDeferredQuestion(boolean layout) {
+        var chest = mock(UiBackend.class);
+        when(chest.id()).thenReturn(net.kyori.adventure.key.Key.key("test", "chest"));
+        when(chest.supports(any(Grid.class), eq(viewer))).thenReturn(true);
+        runtime.register(chest);
+        var grid = ui.show(viewer, Grid.builder(Text.plain("Grid"), 1).build());
+        clock.advanceTicks(1);
+        offer(PanelPack.ID);
+        var title = Text.plain("Question");
+        var question = grid.ask(layout ? Layout.<Ack>builder(title)
+                .root(com.ultikits.ultitools.ui.layout.Node.text(title)).fallback(notice).build() : notice);
+        clock.advanceTicks(1);
+        assertThat(question.isOpen()).isTrue();
+        delivery.status(new PlayerResourcePackStatusEvent(viewer, PanelPack.ID, Status.ACCEPTED));
+        grid.close();
+        clock.advanceTicks(2);
+        closed(question, CloseReason.CLOSED_BY_CODE);
+        assertThat(question.wasShown()).isFalse();
+        verifyNoInteractions(plain, panel);
     }
 
     @Test void controlsCanBeTheFirstPromptInMergedMode() {
@@ -219,7 +292,7 @@ class PackPromptTest {
         assertThat(pages).extracting(DialogModel::title).containsExactly(Component.text("Page 1"), Component.text("Page 2"));
     }
 
-    private enum End { CLOSE, REPLACE, QUIT, DEATH, RESPAWN, WORLD, UNLOAD, RELOAD, AFTER_REPLY }
+    private enum End { CLOSE, REPLACE, QUIT, DEATH, RESPAWN, WORLD, INVENTORY, UNLOAD, RELOAD, AFTER_REPLY }
 
     @ParameterizedTest @EnumSource(End.class)
     void cancelledPageNeverReappears(End end) {
@@ -245,6 +318,7 @@ class PackPromptTest {
                 delivery.respawn(event);
                 yield CloseReason.INTERRUPTED;
             }
+            case INVENTORY -> { dialogs.interrupt(viewer, CloseCause.OTHER_SCREEN); yield CloseReason.INTERRUPTED; }
             case WORLD -> { dialogs.interrupt(viewer, CloseCause.WORLD_CHANGE); yield CloseReason.INTERRUPTED; }
             case UNLOAD -> { runtime.unload(ui); yield CloseReason.OWNER_UNLOADED; }
             case RELOAD, AFTER_REPLY -> {
@@ -329,7 +403,7 @@ class PackPromptTest {
     }
 
     @Test void noDeadlineMeansNoWait() {
-        when(viewer.getScheduler().runDelayed(any(), any(), isNull(), eq(200L))).thenReturn(null);
+        when(viewer.getScheduler().runDelayed(any(), any(), any(), eq(200L))).thenReturn(null);
         offer(PanelPack.ID);
         var session = ui.show(viewer, notice);
         clock.advanceTicks(1);

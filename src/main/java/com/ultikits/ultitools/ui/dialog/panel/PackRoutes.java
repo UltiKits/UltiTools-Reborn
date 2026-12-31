@@ -119,9 +119,11 @@ final class PackRoutes {
 
         void watch(Player p) {
             int round = ++generation;
-            if (!other.containsKey(p)) p.getScheduler().runDelayed(plugin,_ -> {
+            if (other.containsKey(p)) return;
+            Runnable check = () -> {
                 if (round == generation && pending.get(key) == token) failed(p);
-            },null,200L);
+            };
+            p.getScheduler().runDelayed(plugin, _ -> check.run(), check, 200L);
         }
 
         void failed(Player p) {

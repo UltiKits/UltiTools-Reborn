@@ -103,7 +103,7 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
 
     private boolean defer(Runnable render, boolean replaceFrame) {
         long expected = replaceFrame ? generation + 1 : generation;
-        if (!dialogs.defer(this, this::dispatch, () -> runIfCurrent(expected, render), this::interrupt)) return false;
+        if (!deferDialog(dialogs, () -> runIfCurrent(expected, render))) return false;
         if (replaceFrame) advance(); // Stop the previous idle timer or action deadline and waiting notice.
         if (backend == null) {
             runtime.replacePrevious(this);
