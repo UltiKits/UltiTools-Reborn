@@ -11,6 +11,7 @@ import com.ultikits.ultitools.ui.UiBackend;
 import com.ultikits.ultitools.ui.UiIntent;
 import com.ultikits.ultitools.ui.UiResult;
 import com.ultikits.ultitools.ui.UiSession;
+import com.ultikits.ultitools.ui.dialog.DialogBackend;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.Optional;
@@ -149,7 +150,12 @@ class RuntimeSession<R> implements UiSession<R> {
     void openTask(ShowOptions options) {
         if (!isOpen()) { return; }
         try {
-            if (!openOnBackend()) { return; }
+            // Reserve replacement now. The viewer lane resumes this same selection after a pack reply.
+            if (backend == null && !activateBackend()) { return; }
+            if (backend instanceof DialogBackend dialogs && dialogs.defer(this, this::dispatch,
+                    () -> openTask(options), this::interrupt)) return;
+            backend.open(this, callbacks());
+            if (this instanceof RuntimeGridSession grid) { grid.renderPicture(); }
         } catch (Throwable failure) {
             runtime.warn(service.owner(), "UI open failed", failure);
             requestClose(CloseReason.UNSUPPORTED);
@@ -163,8 +169,7 @@ class RuntimeSession<R> implements UiSession<R> {
         }
     }
 
-    /** Returns whether a backend opened the screen; otherwise the session has ended or is ending. */
-    private boolean openOnBackend() {
+    private boolean activateBackend() {
         if (!runtime.isConnected(viewer)) {
             takeBindings();
             requestClose(CloseReason.DISCONNECTED);
@@ -179,10 +184,7 @@ class RuntimeSession<R> implements UiSession<R> {
         if (selected == null) { requestClose(CloseReason.UNSUPPORTED); return false; }
         takeBindings();
         runtime.replacePrevious(this);
-        if (!runtime.activate(this, selected)) { return false; }
-        selected.open(this, callbacks());
-        if (this instanceof RuntimeGridSession grid) { grid.renderPicture(); }
-        return true;
+        return runtime.activate(this, selected);
     }
 
     void endQuestions() { /* Only a grid can ask. */ }

@@ -1275,6 +1275,19 @@ dialog-panel:
   mode: "off"
 ```
 
+As of 7.15.2, a new dialog or page waits for the first reply to the framework's panel
+offer, or its controls offer in merged mode. Previously a login form could cover the prompt.
+After 200 server ticks from the offer, the wait ends even without a reply. Acceptance
+is enough. The framework renders the latest request on the viewer's next turn, without
+waiting for downloads. The vanilla client normally remembers acceptance for subsequent
+image and controls packs. Other senders' offers do not start this wait. An offer leaves
+an already open dialog alone.
+
+The dialog's answer timeout starts on display. A replacement ends the previous session
+even while queued. A world change, death, respawn, inventory opening or panel configuration
+reload interrupts a waiting dialog. Closing, disconnect and owner unload still end the
+session normally. Operators, module authors and external plugin developers need no changes.
+
 Players can decline. Until the pack loads, including after a download failure, dialogs stay
 plain. Three distinct final download failures without a successful load pause offers until a restart
 or a change of mode or mirror URL. Either action also lets players whose download failed
@@ -1285,8 +1298,8 @@ public HTTP(S) URL, use `merged` after copying its complete `assets/ultitools` i
 or set `"off"` for plain dialogs. UltiTools skips offers when the server requires a pack.
 Paper stores only the latest resource pack status for each connection. A plugin that kicks players
 on refusal or failure without checking the pack ID can act on the dialog pack's result.
-Use `merged` or `"off"` if such a plugin enforces downloads. With `merged`, UltiTools draws
-immediately. If the assets are missing or outdated, decorations disappear but panel spacing
+Use `merged` or `"off"` if such a plugin enforces downloads. With `merged`, UltiTools can draw
+without downloading the panel pack. If the assets are missing or outdated, decorations disappear but panel spacing
 can remain. After `/ul reload`, colors and mode apply on the next display. A source change
 waits for a new connection to offer the pack. Reloading never removes installed packs.
 Quote hex colors in `dialog-panel.colors`, for example `panel: "#203040"`. Startup and each
@@ -1395,7 +1408,7 @@ second and closes with a reminder to check later after about ten seconds. Closin
 operation running. Deduplicate charges by business ID across retries and reopened sessions.
 
 Before the first page appears, world changes, respawns and inventory opens leave the queued
-request intact, as for single dialogs. Once shown, the framework discards late results
+request intact, as for single dialogs, except during the pack wait described above. Once shown, the framework discards late results
 after exit, death, world change, respawn, disconnect, inventory open,
 framework replacement, timeout or owner unload. As with single dialogs, the framework does not track another
 plugin calling `Player.showDialog` directly. A late result may cover that dialog and a timeout

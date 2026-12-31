@@ -93,7 +93,7 @@ Join with Prompt, decline, select Go, then change dimension. For a safe test pos
 ## ultitools.ui.panel-delivery.neg-interrupted-form
 
 1. With the player offline run `harborpack early Alex` and `tick rate 1`. The fixture opens the form once on join. Join and immediately select all in the text field and type Oak before the prompt. For a longer typing window, use the timed pause below on the isolated Paper JVM instead of the client, triggering on the first new `OPEN .*form-en Alex shown=` log line. Only this ordering case may pause Paper. Capture Oak, decline, capture Oak again and save without retyping. Restore `tick rate 20` immediately. Verify OPEN before WORLD and `submitted Oak` after DECLINED. If the prompt won the race, reset to Prompt and rearm. Only count a capture with the typed value visible before the prompt.
-2. Join from a second fresh profile with Prompt. While the question is visible run `harborm form-en Alex`. Replace the name with Pine and save. Capture the returning question and decline it. Expect `submitted Pine` before DECLINED. Each client stays connected and has one submission and one panel decline.
+2. Join from a second fresh profile with Prompt. While the question is visible run `harborm form-en Alex`. Record the prompt staying visible for one second after OPEN. Decline within 200 ticks of the offer. Capture the form appearing, replace the name with Pine and save. Expect DECLINED before `submitted Pine`. Each client stays connected and has one submission and one panel decline.
 
 ## ultitools.ui.panel-delivery.neg-slow
 

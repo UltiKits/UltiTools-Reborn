@@ -81,14 +81,15 @@ final class ControlDelivery {
         return false;
     }
 
-    void offer(Player player, Consumer<String> warn) {
-        if (plugin == null || url == null || "off".equals(mode)) return;
-        if (failed.size() >= 3 || failed.contains(player.getUniqueId())) return;
+    boolean offer(Player player, Consumer<String> warn) {
+        if (plugin == null || url == null || "off".equals(mode)) return false;
+        if (failed.size() >= 3 || failed.contains(player.getUniqueId())) return false;
         var serverPack = player.getServer().getServerResourcePack();
         if (serverPack != null) other.put(player, serverPack.getId());
         if (!eligible(player) || player.getServer().isResourcePackRequired()
-                || ID.equals(other.get(player)) || offered.containsKey(player)) return;
+                || ID.equals(other.get(player)) || offered.containsKey(player)) return false;
         sendPack(player, warn);
+        return offered.containsKey(player);
     }
 
     private void sendPack(Player player, Consumer<String> warn) {
