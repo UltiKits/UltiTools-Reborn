@@ -61,7 +61,9 @@ public final class TestDialogs {
     @ApiStatus.Experimental
     public Optional<Shown> current(Player player) { return frame(player).map(Shown::new); }
 
-    /** Cancels the dialog as the viewer.
+    /** Simulates the viewer dismissing the dialog without an answer.
+     * For a standalone Yes-first confirmation, simulate Escape with
+     * {@code click(player, false)} instead. Escape selects No on that dialog as of 7.16.0.
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public void close(Player player) {

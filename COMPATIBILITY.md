@@ -923,13 +923,39 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 As of 7.16.0, `Confirm` puts No before Yes for `yesTone(Tone.DANGER)`, including in
 `UiPage`. Other tones keep Yes first. Module authors and external plugin developers
 can call `cancelFirst(false)` to restore Yes first or `cancelFirst()` to put No first
-for any tone. No still returns false and Yes still returns true.
+for any tone. No still returns false and Yes still returns true. In custom button
+renderers, use `ControlState.tone()` to highlight danger. Index 0 now denotes No
+when No comes first.
 
 In a standalone Paper confirmation, Escape previously did nothing. With Yes first,
 Escape now returns `Completed(false)` once, just like clicking No. There is no Leave
-button. With No first, the dialog adds Leave. Both Leave and Escape return
+button. This also closes a player's `@CmdConfirm` prompt and sends the command's
+not-run message. With No first, the dialog adds Leave. Both Leave and Escape return
 `Closed(PLAYER)` without an answer. In `UiPage`, Leave and Escape keep that same
 close behavior in either order. Server operators need no configuration changes.
+
+Check both the submitted result and the close reason when handling a form or confirmation.
+In 7.15.2, a disconnect, replacement or owner unload during shutdown could already
+produce `Closed`. Players can now trigger it directly on a standalone dangerous
+confirmation with the default order. Calling `value()` on `Closed` throws
+`IllegalStateException`, so an unguarded `if (result.value())` skips even the
+cancellation branch. Check `isCompleted()` before reading the answer.
+
+```java
+ui.show(player, confirm).result().thenAccept(result -> {
+    if (!result.isCompleted()) {
+        if (result instanceof UiResult.Closed<?> closed) handleClose(closed.reason());
+        return;
+    }
+    if (result.value()) performAction();
+    else handleNo();
+});
+```
+
+For standalone No-first dialogs without the panel pack, both answers move from the
+footer into the scrolling body. Only Leave stays in the footer. With the pack and
+Yes first, both answers move to the footer on short panels. On paged panels, No
+alone occupies the footer.
 
 ### Panel appearance (7.16)
 
