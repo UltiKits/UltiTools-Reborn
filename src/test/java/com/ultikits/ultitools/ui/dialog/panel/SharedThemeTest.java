@@ -177,7 +177,7 @@ class SharedThemeTest {
     @Test void nativeLabelsUsePlateInkOnlyOutsideButtons() {
         var color = TextColor.color(Theme.LIGHT.text());
         var original = Component.text("blue", NamedTextColor.BLUE);
-        var line = Component.text("Pick ★");
+        var line = Component.text("Pick a\u0301");
         var form = Form.builder(TITLE).input(FIELD).input(ToggleInput.of("on", TITLE, true))
                 .input(SliderInput.builder("count", TITLE, 1, 5).build())
                 .input(ChoiceInput.of("choice",TITLE,List.of(ChoiceOption.of(1,TITLE),ChoiceOption.of(2,TITLE)),1))

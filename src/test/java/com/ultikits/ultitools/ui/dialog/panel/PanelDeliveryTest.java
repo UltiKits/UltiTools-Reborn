@@ -670,6 +670,52 @@ class PanelDeliveryTest {
     }
 
     @Test
+    void substituteWarningsArePerMaterialAcrossSizesOwnersAndReloads() {
+        config.set("dialog-panel.mode","merged");
+        var viewer = player();
+        when(viewer.locale()).thenReturn(Locale.US);
+        var session = mock(UiSession.class);
+        when(session.viewer()).thenReturn(viewer);
+        var messages = mock(Messages.class);
+        when(messages.render(any(Text.class),eq(viewer))).thenReturn(Component.text("Read"));
+        var chest = mock(com.ultikits.ultitools.ui.UiIcon.Item.class);
+        when(chest.material()).thenReturn(org.bukkit.Material.CHEST);
+        for (String owner : List.of("First","Second")) {
+            delivery.reload(config);
+            var backend = ClockedDialogs.create(messages,delivery,mock(Logger.class),owner,System::nanoTime);
+            var layout = Layout.builder(Text.plain("Items")).root(Node.row(2,Node.icon(chest,16),Node.icon(chest,8))).build();
+            assertThat(backend.prepare(session,layout,UiPage.Labels.DEFAULT).page()).isNotNull();
+            PanelDelivery.renderFor(delivery,owner,() -> PanelLayout.sprite("clock"));
+            PanelDelivery.renderFor(delivery,owner,() -> PanelLayout.sprite("grass_block"));
+            PanelDelivery.renderFor(delivery,owner,() -> PanelLayout.sprite("white_banner"));
+        }
+        assertThat(warnings).containsExactly("Using substitute sprite chest_minecart for chest in First.",
+                "Using substitute sprite white_wool for white_banner in First.");
+    }
+
+    @Test
+    void fallbackNamesOwnerAndLimitOnceWithoutDialogText() throws Exception {
+        config.set("dialog-panel.mode", "merged");
+        try (var panels = new PanelDelivery(dir,"7.15.2",warnings::add,plain,PanelPresenter::new,() -> {})) {
+            panels.reload(config);
+            var viewer = player();
+            var session = mock(UiSession.class);
+            when(session.viewer()).thenReturn(viewer);
+            when(session.isOpen()).thenReturn(true);
+            var messages = mock(Messages.class);
+            when(messages.render(any(Text.class),eq(viewer))).thenReturn(Component.text("private".repeat(45)));
+            for (int i=0;i<68;i++) {
+                var backend = ClockedDialogs.create(messages,panels,mock(Logger.class),"Shop"+i,System::nanoTime);
+                for (int j=0;j<2;j++) backend.page(session,page("pick"),new AtomicReference<>(),ignored -> {},
+                        mock(UiBackend.BackendCallbacks.class),null);
+            }
+            assertThat(warnings).hasSize(64).allSatisfy(m -> assertThat(m).contains("Shop","title").doesNotContain("private"));
+            assertThat(warnings.getFirst()).contains("Shop0");
+            assertThat(warnings.getLast()).contains("Shop63");
+        }
+    }
+
+    @Test
     void unsupportedContentDoesNotTripTheRenderingLimitAndSuccessResetsIt() {
         config.set("dialog-panel.mode", "merged");
         delivery.reload(config);

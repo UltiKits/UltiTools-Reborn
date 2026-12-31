@@ -203,6 +203,8 @@ class DialogMapperTest {
         var form = Form.builder(label).input(text).input(flag).input(mode).input(level).build();
         var values = FormResponse.of(form, Map.of(text, "Ada", flag, true, mode, 2, level, 7.5));
         var inputs = mapper.page(form, viewer, false, new DialogMapper.Retry(values, label)).inputs();
+        assertThat(inputs.toString()).isEqualTo("[Text[i0], Toggle[i1], Single[i2], Range[i3]]");
+        assertThat(((DialogModel.Single) inputs.get(2)).options().toString()).isEqualTo("[Option[0], Option[1]]");
         assertThat(((DialogModel.Text) inputs.get(0)).initial()).isEqualTo("Ada");
         assertThat(((DialogModel.Toggle) inputs.get(1)).initial()).isTrue();
         assertThat(((DialogModel.Single) inputs.get(2)).options()).extracting(DialogModel.Option::initial)

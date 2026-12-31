@@ -113,7 +113,7 @@ public final class LayoutFonts implements TextMeasure {
     }
 
     private static boolean skip(int cp) {
-        if (Character.isISOControl(cp) || cp == 0xa7) return true;
+        if (Character.isISOControl(cp) || cp == 0xa7 || cp == 0xfe0e || cp == 0xfe0f) return true;
         int type = Character.getType(cp);
         int dir = Character.getDirectionality(cp);
         if (dir == Character.DIRECTIONALITY_RIGHT_TO_LEFT || dir == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC

@@ -54,6 +54,7 @@ public interface FormResponse {
             }
             copy.put(input, checkedValue(input, copy.get(input),draft));
         }
+        var fields = form.inputs().stream().map(FormInput::key).toList();
         return new FormResponse() {
             @Override
             @SuppressWarnings("unchecked") // Every handle and value pair was checked before publication.
@@ -65,7 +66,9 @@ public interface FormResponse {
                 return (T) copy.get(input);
             }
 
-            @Override public String toString() { return "FormResponse[values=" + copy + ']'; }
+            @Override public String toString() {
+                return "FormResponse[fields=" + fields + ']';
+            }
         };
     }
 

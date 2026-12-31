@@ -56,5 +56,5 @@ public final class ChoiceInput<T> implements FormInput<T> {
     }
 
     @Override public int hashCode() { return Objects.hash(key, label, options, initial); }
-    @Override public String toString() { return "ChoiceInput[key=" + key + ", label=" + label + ", options=" + options + ", initial=" + initial + ']'; }
+    @Override public String toString() { return "ChoiceInput[key=" + key + ']'; }
 }

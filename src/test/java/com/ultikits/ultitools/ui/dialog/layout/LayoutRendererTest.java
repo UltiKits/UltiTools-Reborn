@@ -105,6 +105,23 @@ class LayoutRendererTest {
         assertThat(fonts.width("我的好友",FontSize.BODY,true)).isEqualTo(fonts.width("我的好友",FontSize.BODY,false)+1);
     }
 
+    @Test void missingLargeSpriteCentersTheSmallOneWithoutShrinkingTheHit() {
+        var item = org.mockito.Mockito.mock(com.ultikits.ultitools.ui.UiIcon.Item.class);
+        org.mockito.Mockito.when(item.material()).thenReturn(org.bukkit.Material.CLOCK);
+        var hit = LayoutHitsTest.hit(10,4,16,16,0,"clock");
+        var layout = Layout.<Integer>builder(TITLE).root(Node.text(TITLE)).build();
+        var drawing = new Drawing<>(List.of(new DrawCommand.Icon(item,10,4,16),hit),List.of(1),27);
+        var hits = LayoutHits.of(drawing,3,null);
+        assertThat(hits.shift()).isZero();
+        assertThat(hits.regions().get(hit)).containsExactly(new Rect(10,4,16,16));
+        var page = renderer.compile(layout,drawing,hits,scope,Component.text("Leave"),s -> fail(s));
+        var small = new Drawing<>(List.of(new DrawCommand.Icon(item,14,8,8),hit),List.of(1),27);
+        var centered = new LayoutRenderer(fonts,LayoutSprites.INSTANCE).compile(layout,small,hits,scope,
+                Component.text("Leave"),s -> fail(s));
+        assertThat(page.body()).isEqualTo(centered.body());
+        assertThat(GsonComponentSerializer.gson().serialize(page.body())).contains("item/clock_00");
+    }
+
     @Test void alignsHeadsToTheMeasuredClientGridAndReportsUnavoidableDisplacements() {
         var head = com.ultikits.ultitools.ui.UiIcon.head(UUID.randomUUID());
         var drawing = new Drawing<Integer>(List.of(new DrawCommand.Icon(head,3,32,8),
