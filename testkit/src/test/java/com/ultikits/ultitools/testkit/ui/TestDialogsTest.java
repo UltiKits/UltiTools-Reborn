@@ -9,6 +9,7 @@ import com.ultikits.ultitools.ui.*;
 import com.ultikits.ultitools.ui.dialog.ButtonRole;
 import com.ultikits.ultitools.ui.dialog.DialogModel;
 import com.ultikits.ultitools.ui.layout.FormPage;
+import com.ultikits.ultitools.ui.layout.Node;
 import fixture.external.ExternalFixturePlugin;
 import fixture.inprocess.FixtureModule;
 import java.util.List;
@@ -22,6 +23,40 @@ import static org.assertj.core.api.Assertions.*;
 @UltiToolsTest(value = FixtureModule.class, externalPlugins = ExternalFixturePlugin.class)
 class TestDialogsTest {
     @Autowired private UiService ui;
+
+    @Test void oversizedLayoutHintFailsBeforeCapture(ServerMock server, TestDialogs dialogs) {
+        var viewer = server.addPlayer();
+        var title = Text.plain("View");
+        var root = Node.target(title, "open", Node.text(title)).hint(Text.plain("a".repeat(65536)));
+        var session = ui.show(viewer, Layout.<String>builder(title).root(root).build());
+        new TestTime(server).advanceTicks(5);
+        assertThat(dialogs.current(viewer)).isEmpty();
+        assertThat(session.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Closed<>(CloseReason.UNSUPPORTED));
+    }
+
+    @Test void oversizedRedrawInterruptsBothOwnersAndLeavesViewerUsable(ServerMock server, TestDialogs dialogs) {
+        var plugin = (ExternalFixturePlugin) server.getPluginManager().getPlugin("KitExternalFixture");
+        var external = UltiToolsAPI.getBeanRegistry(plugin).getBean(UiService.class);
+        var time = new TestTime(server);
+        var title = Text.plain("Page");
+        for (var service : List.of(ui, external)) {
+            var viewer = server.addPlayer();
+            var session = UiPage.of(0).view(i -> Choice.<Integer>builder(title)
+                    .addBody(Text.plain(i == 0 ? "First" : "a".repeat(65536)))
+                    .option(1, Text.plain("Next")).build()).on((i, n) -> UiPage.next(n)).show(service, viewer);
+            time.advanceTicks(5);
+            assertThat(dialogs.current(viewer).orElseThrow().body()).containsExactly("First");
+            dialogs.click(viewer, 1);
+            time.advanceTicks(5);
+            assertThat(dialogs.current(viewer)).isEmpty();
+            assertThat(session.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Closed<>(CloseReason.INTERRUPTED));
+            var next = service.show(viewer, Notice.builder(title).build());
+            time.advanceTicks(5);
+            dialogs.click(viewer, Ack.ACK);
+            time.advanceTicks(5);
+            assertThat(next.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Completed<>(Ack.ACK));
+        }
+    }
 
     @Test void prefilledMultilineConfirmationForBothOwners(ServerMock server, TestDialogs dialogs) {
         var plugin = (ExternalFixturePlugin) server.getPluginManager().getPlugin("KitExternalFixture");
