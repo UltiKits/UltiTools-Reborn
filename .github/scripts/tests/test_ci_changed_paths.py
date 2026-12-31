@@ -273,7 +273,9 @@ class MainOnlyWorkflowTests(unittest.TestCase):
     def test_maven_cache_keys_are_scoped_to_each_job(self):
         jobs = load_workflow(WORKFLOWS / "maven-ci.yml")["jobs"]
         prefix = "maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-"
-        for name in ("test", "real-mysql", "release-tooling"):
+        for name in ("test", "real-mysql", "unit-1", "unit-2", "unit-3", "tooling-1", "tooling-2"):
+            domain = {"unit": "test", "tooling": "release-tooling"}.get(name.split("-")[0], "${{ github.job }}")
+            cache_prefix = prefix.replace("${{ github.job }}", domain)
             with self.subTest(job=name):
                 job = jobs[name]
                 setups = [step for step in job["steps"]
@@ -285,28 +287,29 @@ class MainOnlyWorkflowTests(unittest.TestCase):
                 self.assertTrue(cache["uses"].startswith("actions/cache@"))
                 self.assertEqual(cache["with"]["path"], "~/.m2/repository")
                 self.assertEqual(cache["with"]["key"],
-                                 prefix + "${{ hashFiles('pom.xml', '.github/scripts/setup-pinned-maven.sh') }}")
-                self.assertEqual(cache["with"].get("restore-keys"), prefix)
+                                 cache_prefix + "${{ hashFiles('pom.xml', '.github/scripts/setup-pinned-maven.sh') }}")
+                self.assertEqual(cache["with"].get("restore-keys"), cache_prefix)
                 self.assertEqual(cache.get("if"), setup.get("if"))
 
     def test_root_integration_report_check_runs_after_verify_before_coverage_gate(self):
-        job = load_workflow(WORKFLOWS / "maven-ci.yml")["jobs"]["test"]
+        jobs = load_workflow(WORKFLOWS / "maven-ci.yml")["jobs"]
+        self.assertIn("unit-1", jobs["test"]["needs"])
+        job = jobs["unit-1"]
         steps = job["steps"]
         build = step_named(job, "🧪 Build & Test with Coverage")
         check = step_named(job, "Check that every root project integration test ran")
-        coverage = step_named(job, "Check combined line coverage")
-        self.assertEqual(build["run"], "mvn -B clean verify")
+        self.assertIn('if [[ "$PART" == 1 ]]; then\n  mvn -B verify -Dtest="$classes"', build["run"])
         self.assertEqual(check["run"], "python3 -I .github/scripts/check_testkit_integration_tests.py "
                          "--source src/test/java --reports target/failsafe-reports")
-        self.assertEqual(check["if"], build["if"])
-        self.assertEqual(steps.index(check), steps.index(build) + 1)
-        self.assertLess(steps.index(check), steps.index(coverage))
+        self.assertEqual(check["if"], "steps.changes.outputs.build == 'true' && env.PART != '2' && env.PART != '3'")
+        self.assertEqual(steps.index(check), steps.index(build) + 2)
+        self.assertLess(steps.index(check), steps.index(step_named(job, "Upload unit evidence")))
 
     def test_coverage_floor_uses_combined_framework_execution_data(self):
         workflow = load_workflow(WORKFLOWS / "maven-ci.yml")
         test_job = workflow["jobs"]["test"]
         steps = test_job["steps"]
-        build = step_named(test_job, "🧪 Build & Test with Coverage")
+        build = step_named(test_job, "Download unit evidence")
         isolated = step_named(test_job, "🧪 Run isolated-tagged tests")
         coverage = step_named(test_job, "Check combined line coverage")
         self.assertEqual(coverage["if"], "steps.changes.outputs.build == 'true'")
@@ -323,7 +326,7 @@ class MainOnlyWorkflowTests(unittest.TestCase):
         ])
 
     def test_build_and_publication_workflows_use_jdk25(self):
-        expected = {"maven-ci.yml": 7, "publish-packages.yml": 2,
+        expected = {"maven-ci.yml": 15, "publish-packages.yml": 2,
                     "random-order-tests.yml": 1, "snapshot-publish.yml": 1}
         for name, count in expected.items():
             with self.subTest(workflow=name):
@@ -342,15 +345,19 @@ class MainOnlyWorkflowTests(unittest.TestCase):
                                           "pull_request": {"branches": ["main", "release/**"]}})
         job = workflow["jobs"]["test"]
         self.assertEqual(job["name"], "${{ needs.queue.result == 'success' && needs.queue.outputs.skip == 'true' && 'Reused / ' || '' }}🧪 Test & Coverage")
-        self.assertEqual(job["if"], "${{ !cancelled() && (github.event_name != 'push' || github.ref != 'refs/heads/main' || "
+        self.assertEqual(job["if"], "${{ always() && !cancelled() && (github.event_name != 'push' || github.ref != 'refs/heads/main' || "
                                     "needs.queue.result != 'success' || needs.queue.outputs.skip != 'true') }}")
-        self.assertEqual(job["needs"], "queue")
-        for name in ("☕ Set up JDK 25", "🧪 Build & Test with Coverage", "🧪 Run isolated-tagged tests",
+        self.assertEqual(job["needs"], ["queue", "unit-1", "unit-2", "unit-3"])
+        for name in ("☕ Set up JDK 25", "Download unit evidence", "Reconcile unit reports", "🧪 Run isolated-tagged tests",
                      "📤 Upload Coverage Report"):
             self.assertEqual(step_named(job, name)["if"], "steps.changes.outputs.build == 'true'")
         isolated = step_named(job, "🧪 Run isolated-tagged tests")["run"]
         self.assertIn("-Dgroups=isolated -DexcludedGroups=", isolated)
-        self.assertIn("mv target/surefire-reports target/regular-surefire-reports", isolated)
+        worker = workflow["jobs"]["unit-1"]
+        self.assertEqual(step_named(worker, "Preserve regular reports")["run"],
+                         "mv target/surefire-reports target/regular-surefire-reports")
+        self.assertIn("for shard in unit-1 unit-2 unit-3; do", isolated)
+        self.assertIn('cat "target/shards/$shard/jacoco.exec" >> target/jacoco.exec', isolated)
         self.assertIn("target/regular-surefire-reports/", step_named(job, "📤 Upload Test Results")["with"]["path"])
         self.assertEqual(step_named(job, "Plain-documentation fast path")["if"], "steps.changes.outputs.build != 'true'")
         self.assertNotIn("build-snapshot", workflow["jobs"])

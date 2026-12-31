@@ -1,5 +1,6 @@
 """Run the CI shell with a stand-in Maven; never start Paper or grant consent."""
 import os
+import runpy
 from pathlib import Path
 import subprocess
 import tempfile
@@ -15,7 +16,7 @@ CHECK = 'python3 -I .github/scripts/check_demo_server.py '
 class DemoServerWorkflowTests(unittest.TestCase):
     def setUp(self):
         self.jobs = load_workflow(WORKFLOWS / 'maven-ci.yml')['jobs']
-        self.job = self.jobs['demo-server']
+        self.job = self.jobs['paper-1']
         self.steps = self.job['steps']
         self.verify = next(s for s in self.steps if 'examples/demo-module/pom.xml verify' in s.get('run', ''))
 
@@ -37,17 +38,25 @@ class DemoServerWorkflowTests(unittest.TestCase):
             self.assertGreater(check, verify)
             for step in (steps[verify], steps[check]):
                 self.assertNotIn('continue-on-error', step)
-                self.assertEqual(step.get('if'), "steps.changes.outputs.build == 'true'")
+                condition = "steps.changes.outputs.build == 'true'"
+                if mode == 'ran' and step == steps[check]:
+                    condition += " && env.PART != '2'"
+                self.assertEqual(step.get('if'), condition)
 
-    def test_also_install_module_requires_an_executed_server_report(self):
-        check, = [step for step in self.steps
-                  if 'check_testkit_integration_tests.py' in step.get('run', '')]
+    def test_each_execution_requires_its_own_server_report(self):
+        check, = [step for step in self.steps if step.get('run') == 'python3 -I .github/scripts/ci_shards.py paper']
         self.assertGreater(self.steps.index(check), self.steps.index(self.verify))
-        self.assertIn('--require-executed also-install-module "$package.ModuleAServerIT"', check['run'])
-        self.assertIn('--require-executed test-player "$package.TestPlayerServerIT"', check['run'])
-        self.assertIn('--require-executed restart-plugin "$package.RestartServerIT"', check['run'])
-        self.assertIn('--require-executed restart-module "$package.RestartModuleServerIT"', check['run'])
-        self.assertIn('--require-executed player-holds "$package.PlayerHoldsServerIT"', check['run'])
+        script = runpy.run_path(str(WORKFLOWS.parent / 'scripts/ci_shards.py'))
+        expected = {
+            'bukkit': 'ExternalPluginServerIT', 'paper': 'ExternalPluginServerIT',
+            'also-install-module': 'ModuleAServerIT', 'also-install-plugin': 'AdditionalPluginServerIT',
+            'test-player': 'TestPlayerServerIT', 'restart-plugin': 'RestartServerIT',
+            'restart-module': 'RestartModuleServerIT', 'player-holds': 'PlayerHoldsServerIT',
+        }
+        pairs = script['executions']()
+        self.assertCountEqual(script['paper_keys'](1) + script['paper_keys'](2), list(pairs))
+        for directory, suite in expected.items():
+            self.assertIn((directory, 'com.ultikits.ultitools.testkit.server.' + suite), pairs.values())
         self.assertNotIn('continue-on-error', check)
         self.assertEqual(check.get('if'), "steps.changes.outputs.build == 'true'")
 
@@ -84,7 +93,7 @@ class DemoServerWorkflowTests(unittest.TestCase):
                     self.assertIn('test', args)
 
     def test_documentation_changes_skip_demo_build_steps_without_suppressing_jobs(self):
-        for name in ('demo-module', 'demo-server'):
+        for name in ('demo-module', 'paper-1', 'paper-2'):
             with self.subTest(job=name):
                 job = self.jobs[name]
                 self.assertEqual(job['if'], "${{ !cancelled() && (github.event_name != 'push' || github.ref != 'refs/heads/main' || "
@@ -114,10 +123,10 @@ class DemoServerWorkflowTests(unittest.TestCase):
 
     def test_job_has_only_read_access_and_narrow_caches(self):
         self.assertEqual(self.job['permissions'], {'contents': 'read'})
-        self.assertEqual(self.job['name'], "${{ needs.queue.result == 'success' && "
+        self.assertEqual(self.jobs['demo-server']['name'], "${{ needs.queue.result == 'success' && "
                                            "needs.queue.outputs.skip == 'true' && 'Reused / ' || '' }}Demo module on real Paper")
         self.assertEqual(str(self.job['timeout-minutes']), '35')
-        self.assertNotIn('outputs', self.job)
+        self.assertEqual(self.job['outputs'], {'record': '${{ steps.evidence.outputs.record }}'})
         actions = [s for s in self.steps if 'uses' in s]
         self.assertEqual([s['uses'].split('@')[0] for s in actions],
                          ['actions/checkout', 'actions/setup-java', 'actions/cache/restore', 'actions/cache'])
@@ -145,7 +154,7 @@ class DemoServerWorkflowTests(unittest.TestCase):
             if 'GITHUB_OUTPUT' in run:
                 self.assertEqual(step['id'], 'maven')
                 self.assertLess(self.steps.index(step), self.steps.index(self.verify))
-        self.assertNotRegex(self.verify['run'], r'[|<>]')
+        self.assertNotRegex(self.verify['run'].replace('read -ra args <<< "$goals"', ''), r'[|<>]')
 
     def test_no_artifacts_or_server_tree_in_any_cache(self):
         for step in self.steps:
@@ -177,10 +186,10 @@ class DemoServerWorkflowTests(unittest.TestCase):
                             'Check the real-server test skipped for lack of EULA consent',
                             'Verify the external plugin as a standalone Maven project', after, remove,
                             'Show recorded Maven download errors'],
-            'demo-server': ['Restore third-party Maven artifacts', 'Cache verified Paper distribution', reject,
+            'paper-1': ['Restore third-party Maven artifacts', 'Cache verified Paper distribution', reject,
                             install, before, 'Run the demo and external plugin server tests',
                             'Check the real-server test passed and print startup/shutdown milliseconds',
-                            'Check test kit server tests ran', 'Check dialog pack listener order', after],
+                            'Check dialog pack listener order', 'Check test kit server tests ran', after],
         }.items():
             with self.subTest(job=job):
                 self.assertNotIn('continue-on-error', self.jobs[job])
@@ -214,6 +223,9 @@ class DemoServerWorkflowTests(unittest.TestCase):
     def test_real_shell_preserves_status_streams_and_command_boundaries(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
+            (root / '.github').mkdir()
+            (root / '.github/scripts').symlink_to(WORKFLOWS.parent / 'scripts')
+            (root / 'testkit').symlink_to(WORKFLOWS.parents[1] / 'testkit')
             pom = root / 'pom.xml'
             pom.write_text('<project><version>1.2-demo</version></project>')
             mvn = root / 'mvn'
@@ -227,7 +239,7 @@ class DemoServerWorkflowTests(unittest.TestCase):
             mvn.chmod(0o700)
             args = root / 'args'
             # Consent belongs to the CI step (tested separately), never to this shell.
-            env = {'PATH': str(root) + ':' + os.defpath, 'RUNNER_TEMP': tmp}
+            env = {'PATH': str(root) + ':' + os.defpath, 'RUNNER_TEMP': tmp, 'PART': '1'}
             tokens = set()
             for demo_status, testkit_status in ((0, 0), (7, 0), (0, 8)):
                 for chatter in ('yes', 'no'):
@@ -246,9 +258,7 @@ class DemoServerWorkflowTests(unittest.TestCase):
                             if not demo_status:
                                 expected += prefix + ['testkit/pom.xml']
                                 expected += [f'failsafe:{goal}@{execution}'
-                                             for execution in ('bukkit-external-plugin', 'paper-external-plugin',
-                                                               'also-install-plugin', 'also-install-module', 'test-player',
-                                                               'restart-plugin', 'restart-module', 'player-holds')
+                                             for execution in ('bukkit-external-plugin', 'also-install-module', 'test-player', 'player-holds')
                                              for goal in ('integration-test', 'verify')]
                             self.assertEqual(args.read_text().splitlines(), expected)
                             args.unlink()
@@ -264,6 +274,13 @@ class DemoServerWorkflowTests(unittest.TestCase):
                             self.assertEqual(body, payload * repeats + b'\n::' + token + b'::\n')
                             if not merged:
                                 self.assertEqual(result.stderr, diagnostic * repeats)
+            result = subprocess.run(['bash', '-e', '-c', self.verify['run']], cwd=root,
+                                    env=dict(env, PART='2', TESTKIT_STATUS='8'), capture_output=True)
+            self.assertEqual(result.returncode, 8)
+            self.assertEqual(args.read_text().splitlines(), prefix + ['testkit/pom.xml'] + [
+                f'failsafe:{goal}@{execution}'
+                for execution in ('paper-external-plugin', 'also-install-plugin', 'restart-plugin', 'restart-module')
+                for goal in ('integration-test', 'verify')])
             args.unlink(missing_ok=True)
             pom.unlink()
             result = subprocess.run(['bash', '-e', '-c', self.verify['run']], cwd=root, env=env, capture_output=True)
