@@ -255,6 +255,42 @@ class PluginUiLifecycleTest {
         assertThat(models).extracting(DialogModel::theme).containsExactly(Theme.LIGHT,Theme.DARK,null);
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void sensitiveFieldsAndDiscardWorkForBothConsumers(boolean moduleHost) throws Exception {
+        if (moduleHost) {
+            var module = load(null, false);
+            try { exerciseDiscard(injected(module)); }
+            finally { plugins.unregister(module); }
+        } else {
+            var plugin = connectExternal(RequiredUiPlugin.class);
+            try { exerciseDiscard(plugin.ui); }
+            finally { UltiToolsAPI.disconnect(plugin); }
+        }
+    }
+
+    private void exerciseDiscard(UiService service) {
+        var viewer = server.addPlayer();
+        var ticket = new AtomicReference<DialogTicket>();
+        var model = new AtomicReference<DialogModel>();
+        doAnswer(call -> {
+            ticket.set(call.getArgument(2));
+            model.set(call.getArgument(1));
+            return null;
+        }).when(capture).presentLayout(any(), any(), any(), any(), any(), any());
+        var title = Text.plain("Entry");
+        var field = TextInput.builder("code", title).sensitive().build();
+        assertThat(field.sensitive()).isTrue();
+        var form = Form.builder(title).input(field).build();
+        var layout = FormPage.of(form, values -> values.get(field))
+                .belowDiscarding("back", Controls.button(title, "back")).build();
+        var session = service.show(viewer, layout);
+        clock.advanceTicks(2);
+        ticket.get().accept(model.get().buttons().getLast().role(), null, viewer);
+        clock.advanceTicks(2);
+        assertThat(session.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Completed<>("back"));
+    }
+
     private List<DialogModel> exerciseLayout(UiService service) {
         var viewer = server.addPlayer();
         var ticket = new AtomicReference<DialogTicket>();

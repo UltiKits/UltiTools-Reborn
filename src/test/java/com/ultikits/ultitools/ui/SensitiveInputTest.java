@@ -1,0 +1,187 @@
+package com.ultikits.ultitools.ui;
+
+import com.ultikits.ultitools.text.Messages;
+import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.dialog.*;
+import com.ultikits.ultitools.ui.layout.Controls;
+import com.ultikits.ultitools.ui.layout.FormPage;
+import io.papermc.paper.dialog.DialogResponseView;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.logging.Logger;
+import net.kyori.adventure.audience.Audience;
+import net.kyori.adventure.text.Component;
+import org.bukkit.entity.Player;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockbukkit.mockbukkit.MockBukkit;
+
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+class SensitiveInputTest implements DialogPresenter.Capture {
+    private static final String SAMPLE = "Sample73";
+    private final Text title = Text.plain("Entry");
+    private final TextInput field = TextInput.builder("code", title).sensitive().build();
+    private final TextInput note = TextInput.builder("note", title).build();
+    private final Form form = Form.builder(title).input(field).input(note).required(field, title)
+            .check(note, "ok"::equals, title).build();
+    private final List<String> actions = new ArrayList<>();
+    private final List<DialogModel> frames = new ArrayList<>();
+    private DialogTicket ticket;
+    private RuntimeFixture fixture;
+    private Player viewer;
+    private long now;
+
+    @BeforeEach void setup() {
+        viewer = MockBukkit.mock().addPlayer("Reader");
+        fixture = new RuntimeFixture();
+    }
+
+    @AfterEach void cleanup() {
+        try { fixture.close(); } finally { MockBukkit.unmock(); }
+    }
+
+    @Override public void present(Player p, DialogModel model, DialogTicket t, UiIntent<?> i) { show(p, model, t); }
+    @Override public void show(Player p, DialogModel model, DialogTicket t) { frames.add(model); ticket = t; }
+    @Override public void dismiss(Player p) { ticket = null; }
+
+    private UiService service(boolean packed) {
+        var service = fixture.service("Editor");
+        var messages = mock(Messages.class);
+        when(messages.render(any(Text.class), any(Audience.class))).thenReturn(Component.text("Entry"));
+        DialogPresenter plain = new DialogPresenter() {
+            @Override public void show(Player p, DialogModel model, DialogTicket t) { SensitiveInputTest.this.show(p, model, t); }
+            @Override public void dismiss(Player p) { ticket = null; }
+        };
+        fixture.register(ClockedDialogs.create(messages, packed ? this : plain, mock(Logger.class), service.owner(), () -> now));
+        return service;
+    }
+
+    private DialogResponseView response(String text) {
+        var response = mock(DialogResponseView.class);
+        when(response.getText("i0")).thenReturn(SAMPLE);
+        when(response.getText("i1")).thenReturn(text);
+        return response;
+    }
+
+    private void press(int index, DialogResponseView values) {
+        now += 400_000_000L;
+        ticket.accept(frames.getLast().buttons().get(index).role(), values, viewer);
+        fixture.advanceTicks(4);
+    }
+
+    private void checkFrame(int count, String retained) {
+        assertThat(frames).hasSize(count);
+        var inputs = frames.getLast().inputs();
+        assertThat(((DialogModel.Text) inputs.getFirst()).initial()).isEmpty();
+        assertThat(((DialogModel.Text) inputs.getLast()).initial()).isEqualTo(retained);
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {true, false})
+    void onlySubmitReadsSensitiveText(boolean packed) {
+        var layout = FormPage.of(form, values -> values.get(field))
+                .below("next", Controls.button(title, "next"), v -> v.get(field) + "/" + v.get(note)).build();
+        UiPage.of(0).view(_ -> layout).on((i, action) -> {
+            actions.add(action);
+            return UiPage.next(i + 1);
+        }).show(service(packed), viewer);
+        fixture.advanceTicks(2);
+        var draft = response(SAMPLE);
+        var next = frames.getFirst().buttons().getLast().role();
+        ticket.accept(next, draft, viewer);
+        ticket.accept(next, draft, viewer);
+        fixture.advanceTicks(6);
+        verify(draft, never()).getText("i0");
+        checkFrame(3, SAMPLE);
+        press(0, response("retry"));
+        checkFrame(4, "retry");
+        press(0, response("ok"));
+        checkFrame(5, "");
+        assertThat(actions).containsExactly("/" + SAMPLE, "/" + SAMPLE, SAMPLE);
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {true, false})
+    void discardNavigatesWithoutReadingFields(boolean packed) {
+        var layout = FormPage.of(form, v -> "submit")
+                .belowDiscarding("back", Controls.button(title, "back")).build();
+        UiPage.of(0).view(_ -> layout).on((i, action) -> {
+            actions.add(action);
+            return UiPage.next(i + 1);
+        }).show(service(packed), viewer);
+        fixture.advanceTicks(2);
+        press(0, response("retry"));
+        var draft = response("ok");
+        press(1, draft);
+        verify(draft, never()).getText("i0");
+        verify(draft, never()).getText("i1");
+        checkFrame(3, "");
+        assertThat(actions).containsExactly("back");
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {true, false})
+    void leavingAndReturningStartsWithEmptyFields(boolean packed) {
+        var layout = FormPage.of(form, v -> "submit").below("next", Controls.button(title, "next")).build();
+        var away = Choice.<String>builder(title).option("return", title).build();
+        UiPage.of(false).<String>view(other -> other ? away : layout).on((other, action) -> {
+            actions.add(action);
+            return UiPage.next(!other);
+        }).show(service(packed), viewer);
+        fixture.advanceTicks(2);
+        var draft = response(SAMPLE);
+        press(1, draft);
+        verify(draft, never()).getText("i0");
+        assertThat(frames.getLast().buttons().getFirst().role()).isInstanceOf(ButtonRole.Pick.class);
+        press(0, null);
+        checkFrame(3, "");
+        assertThat(actions).containsExactly("next", "return");
+    }
+
+    @Test void standaloneRetry() {
+        var session = service(false).show(viewer, form);
+        fixture.advanceTicks(2);
+        press(0, response(SAMPLE));
+        checkFrame(2, SAMPLE);
+        assertThat(session.isOpen()).isTrue();
+        press(0, response("ok"));
+        var result = session.result().toCompletableFuture().join();
+        assertThat(result.value().get(field)).isEqualTo(SAMPLE);
+        assertThat(result.toString()).doesNotContain(SAMPLE);
+    }
+
+    @Test void conflictingSettings() {
+        assertThat(field.sensitive()).isTrue();
+        assertThat(field).isNotEqualTo(TextInput.builder("code", title).build());
+        assertThatIllegalArgumentException().isThrownBy(() -> TextInput.builder("x", title)
+                .initial(SAMPLE).sensitive().build()).withMessageContaining("initial").withMessageContaining("sensitive")
+                .withMessageNotContaining(SAMPLE);
+        assertThatIllegalArgumentException().isThrownBy(() -> TextInput.builder("x", title).sensitive().initial("").build());
+    }
+
+    @Test void rejectedAnswersAndSummaries() {
+        assertThatIllegalArgumentException().isThrownBy(() ->
+                FormResponse.of(form, Map.of(field, SAMPLE.repeat(10), note, "ok"))).withMessageNotContaining(SAMPLE);
+        var logger = mock(Logger.class);
+        var invalid = response("ok");
+        when(invalid.getText("i0")).thenThrow(new IllegalArgumentException(SAMPLE));
+        var result = new DialogAnswers(logger).read(form, new ButtonRole.Submit(), invalid, "Editor");
+        assertThat(result).isEqualTo(new UiResult.Closed<>(CloseReason.PLAYER));
+        verify(logger).log(eq(java.util.logging.Level.WARNING), contains("Editor"),
+                org.mockito.ArgumentMatchers.<Throwable>argThat(e -> !e.toString().contains(SAMPLE) && e.getCause() == null));
+        assertThat(form.toString()).doesNotContain(SAMPLE);
+    }
+
+    @Test void submissionFailure() {
+        var layout = FormPage.<String>of(form, v -> { throw new IllegalStateException(v.get(field)); }).build();
+        var session = service(false).show(viewer, layout);
+        fixture.advanceTicks(2);
+        press(0, response("ok"));
+        assertThat(session.isOpen()).isFalse();
+        assertThat(fixture.warnings()).singleElement().satisfies(log -> {
+            assertThat(log.getThrown()).hasNoCause().hasMessageNotContaining(SAMPLE);
+            assertThat(log.getMessage()).contains("Editor").doesNotContain(SAMPLE);
+        });
+    }
+}

@@ -16,7 +16,7 @@ import org.jetbrains.annotations.Nullable;
 /**
  * A form with one or more inputs, submitted at once. Completes with the submitted values.
  * With rules, submission keeps the window open until validation succeeds. The form adds a
- * Cancel exit button that also handles Escape. The first error replaces the status on retry, retaining all inputs and restarting
+ * Cancel exit button that also handles Escape. The first error replaces the status on retry, retaining non-sensitive inputs and restarting
  * the idle timeout. Rules run in registration order on the viewer thread. Keep them fast and pure.
  * A drawn form allows 540 pixels through the last field, including up to 162 pixels of heading,
  * and 512 KiB of component JSON. Ten choices with ten short options each use about 288 KiB
@@ -34,6 +34,11 @@ public final class Form implements UiIntent<FormResponse> {
     private final Text submit;
     private record Rule(@Nullable FormInput<?> input, Predicate<? super FormResponse> valid, Text error) {}
     private final List<Rule> rules;
+    private final boolean sensitive;
+
+    /** @since 7.16.0 */
+    @ApiStatus.Internal @ApiStatus.Experimental
+    public boolean hasSensitiveInputs() { return sensitive; }
 
     /** @since 7.15.0 */
     @ApiStatus.Internal @ApiStatus.Experimental
@@ -61,6 +66,7 @@ public final class Form implements UiIntent<FormResponse> {
         title = builder.title;
         body = List.copyOf(builder.body);
         inputs = List.copyOf(builder.inputs);
+        sensitive = inputs.stream().anyMatch(input -> input instanceof TextInput text && text.sensitive());
         submit = builder.submit;
         rules = List.copyOf(builder.rules);
     }

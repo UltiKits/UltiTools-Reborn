@@ -46,13 +46,16 @@ public final class DialogAnswers {
                      @Nullable DialogModel model, boolean draft) {
         try {
             return checked(intent, role, response, model, draft);
-        } catch (IllegalArgumentException invalid) {
-            return rejected(owner, invalid);
+        } catch (RuntimeException invalid) {
+            return rejected(intent, owner, invalid);
         }
     }
 
-    private UiResult<?> rejected(String owner, RuntimeException failure) {
-        logger.log(Level.WARNING, "Rejected dialog answer for owner " + owner, failure);
+    private UiResult<?> rejected(UiIntent<?> intent, String owner, RuntimeException failure) {
+        boolean sensitive = intent instanceof Form form && form.hasSensitiveInputs();
+        if (!sensitive && !(failure instanceof IllegalArgumentException)) throw failure;
+        logger.log(Level.WARNING, "Rejected dialog answer for owner " + owner,
+                sensitive ? new IllegalArgumentException("Invalid form response") : failure);
         return new UiResult.Closed<>(CloseReason.PLAYER);
     }
 
@@ -75,7 +78,7 @@ public final class DialogAnswers {
             if (response == null) {
                 throw new IllegalArgumentException("Missing form response");
             }
-            return new UiResult.Completed<>(form(form, response, page, draft));
+            return new UiResult.Completed<>(form(form, response, page, draft, false));
         }
         if (intent instanceof Choice<?> choice && role instanceof ButtonRole.Pick pick) {
             if (pick.index() < 0 || pick.index() >= choice.options().size()) {
@@ -86,13 +89,23 @@ public final class DialogAnswers {
         throw new IllegalArgumentException("Button does not belong to this intent");
     }
 
-    private static FormResponse form(Form form, DialogResponseView response, @Nullable DialogModel page, boolean draft) {
+    UiResult<?> draft(Form form, @Nullable DialogResponseView response, String owner, DialogModel page) {
+        try {
+            if (response == null) throw new IllegalArgumentException("Missing form response");
+            return new UiResult.Completed<>(form(form, response, page, true, true));
+        } catch (RuntimeException invalid) {
+            return rejected(form, owner, invalid);
+        }
+    }
+
+    private static FormResponse form(Form form, DialogResponseView response, @Nullable DialogModel page,
+                                     boolean allowExtraLines, boolean control) {
         Map<FormInput<?>, Object> values = new IdentityHashMap<>();
         for (int index = 0; index < form.inputs().size(); index++) {
             FormInput<?> input = form.inputs().get(index);
             String wireKey = DialogModel.inputKey(index);
             Object value = switch (input) {
-                case TextInput _ -> response.getText(wireKey);
+                case TextInput text -> control && text.sensitive() ? "" : response.getText(wireKey);
                 case ToggleInput _ -> page != null && page.inputs().get(index) instanceof DialogModel.Single ? switch (response.getText(wireKey)) {
                     case "true" -> Boolean.TRUE;
                     case "false" -> Boolean.FALSE;
@@ -107,7 +120,7 @@ public final class DialogAnswers {
             }
             values.put(input, value);
         }
-        return FormResponse.decode(form, values, draft);
+        return FormResponse.decode(form, values, allowExtraLines);
     }
 
     private static Object option(ChoiceInput<?> input, @Nullable String id) {
