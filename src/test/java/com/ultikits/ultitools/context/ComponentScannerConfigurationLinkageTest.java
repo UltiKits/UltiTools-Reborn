@@ -9,7 +9,6 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
-import java.util.logging.Logger;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.AfterEach;
@@ -21,6 +20,7 @@ import com.ultikits.testfixtures.linkageerror.configuration.ConfigurationLinkage
 import com.ultikits.testfixtures.linkageerror.configuration.FailingInitializerConfiguration;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
+import com.ultikits.ultitools.utils.TestLogCapture;
 
 /**
  * A {@code @Configuration} class is created after discovery (decision P-07), outside the
@@ -34,6 +34,7 @@ class ComponentScannerConfigurationLinkageTest {
 
     private static final String PACKAGE = "com.ultikits.testfixtures.linkageerror.configuration";
 
+    private final TestLogCapture logCapture = new TestLogCapture();
     private final List<LogRecord> logged = new CopyOnWriteArrayList<>();
     private final Handler capture = new Handler() {
         @Override
@@ -54,14 +55,13 @@ class ComponentScannerConfigurationLinkageTest {
 
     @BeforeEach
     void captureLogs() {
-        Logger.getLogger(ComponentScanner.class.getName()).addHandler(capture);
-        Logger.getLogger(ModuleScanDiagnostics.class.getName()).addHandler(capture);
+        logCapture.attach(ComponentScanner.class, capture);
+        logCapture.attach(ModuleScanDiagnostics.class, capture);
     }
 
     @AfterEach
     void releaseLogs() {
-        Logger.getLogger(ComponentScanner.class.getName()).removeHandler(capture);
-        Logger.getLogger(ModuleScanDiagnostics.class.getName()).removeHandler(capture);
+        logCapture.close();
     }
 
     @Test

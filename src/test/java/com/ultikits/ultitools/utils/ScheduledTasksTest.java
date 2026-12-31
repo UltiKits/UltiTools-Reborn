@@ -51,7 +51,6 @@ import java.util.function.Consumer;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
-import java.util.logging.Logger;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
@@ -89,6 +88,7 @@ class ScheduledTasksTest {
     private final Queue<Runnable> serverThread = new ConcurrentLinkedQueue<>();
     private final List<String> done = Collections.synchronizedList(new ArrayList<>());
     private final List<RemoteActionLog.Entry> audit = Collections.synchronizedList(new ArrayList<>());
+    private final TestLogCapture logCapture = new TestLogCapture();
     private final List<LogRecord> logged = Collections.synchronizedList(new ArrayList<>());
     private final YamlConfiguration config = new YamlConfiguration();
     private final SensitiveCommandRegistry sensitive = new SensitiveCommandRegistry();
@@ -163,7 +163,7 @@ class ScheduledTasksTest {
         commands = new CommandExecutionManager();
         file = directory.resolve("state/schedule.json");
         script = Files.writeString(directory.resolve("start.sh"), "");
-        Logger.getLogger(ScheduledTasks.class.getName()).addHandler(logs);
+        logCapture.attach(ScheduledTasks.class, logs);
         register("first", (sender, args) -> done.add("first " + String.join(" ", args)));
         register("second", (sender, args) -> done.add("second"));
         tasks = open();
@@ -172,7 +172,7 @@ class ScheduledTasksTest {
     @AfterEach
     void tearDown() throws Exception {
         tasks.close();
-        Logger.getLogger(ScheduledTasks.class.getName()).removeHandler(logs);
+        logCapture.close();
         messageScope.close();
         messages.close();
         MockBukkitHelper.safeUnmock();

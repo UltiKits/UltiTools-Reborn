@@ -16,10 +16,12 @@ import org.jetbrains.annotations.ApiStatus;
  *     var area = scope.withSize(scope.width(), 32);
  *     var page = PagedBody.<Integer>of(area, source, offset);
  *     if (page.nextStart().isEmpty()) return page;
- *     return Node.column(0, page, Controls.button(Text.plain("Next"),
+ *     return Node.column(2, page, Controls.button(Text.plain("Next"),
  *             page.nextStart().getAsInt()).key("next-" + offset));
  * };
  * }</pre>
+ * Leave at least one pixel before the button below the text (two here)
+ * so its top edge does not cover descenders in letters such as g and y.
  * The panel uses label wrapping, color and bold. The plain dialog also retains
  * italics, underline and strikethrough. Unmeasurable text uses the dialog's
  * ordinary plain fallback, which estimates width per grapheme. The supplied
