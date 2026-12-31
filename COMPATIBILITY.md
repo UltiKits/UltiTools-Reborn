@@ -1104,6 +1104,8 @@ change.
 
 Use a matching test kit and framework version for in-process tests.
 
+As of 7.16.0, `RealServer.assertNoErrors` recognizes `ImmutableList.forEach` from Paper's `guava-33.6.0-jre.jar` in shutdown POI traces. Plugin and unknown frames still trigger a failure.
+
 As of 7.16.0, module and connected plugin tests can call
 `TestLayout.assertTextContrast()` to report text below 3:1 contrast with the
 underlying fills. This optional check samples the centerline of each drawn run.

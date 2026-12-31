@@ -27,6 +27,9 @@ final class ServerLogErrors {
             + "\\([^)]*\\) ~?\\[paper-[\\d.]+\\.jar:[^]]+]");
     private static final Pattern WORKER_FRAME = Pattern.compile(
             "at ca\\.spottedleaf\\.concurrentutil\\.[^\\s(]+\\([^)]*\\) ~?\\[concurrentutil-[\\d.]+\\.jar:[^]]+]");
+    private static final Pattern PAPER_GUAVA_FRAME = Pattern.compile(
+            "at com\\.google\\.common\\.collect\\.ImmutableList\\.forEach\\(ImmutableList\\.java:\\d+\\)"
+            + " ~?\\[guava-33\\.6\\.0-jre\\.jar:\\?]");
     private static final Pattern JDK_FRAME = Pattern.compile(
             "at (?:java\\.base/)?(?:java|jdk\\.internal)\\.[^\\s(]+\\([^)]*\\)(?: ~?\\[\\?:\\?])?");
     private static final int MAX_REPORTED_EVENTS = 10;
@@ -192,7 +195,7 @@ final class ServerLogErrors {
                 String frame = line.strip();
                 paperFrames = (lines.size() > 2 || frame.startsWith("at " + TICK_THREAD + ".ensureTickThread("))
                         && (PAPER_FRAME.matcher(frame).matches() || WORKER_FRAME.matcher(frame).matches()
-                        || JDK_FRAME.matcher(frame).matches());
+                        || PAPER_GUAVA_FRAME.matcher(frame).matches() || JDK_FRAME.matcher(frame).matches());
             }
             if (lines.size() < MAX_LINES_PER_EVENT) {
                 lines.add(line);
