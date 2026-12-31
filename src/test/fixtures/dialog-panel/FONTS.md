@@ -94,8 +94,9 @@ released digests when bumping the content version.
   keeping it above any underlying foreground. Short strokes share six providers
   for the 24 masks in `paint.png`. For a fill displaced by whole rows,
   the mask index remains `25 * floorMod(dy, 9) + 5 * log2(height) + log2(width)`.
-  For row distances −1 and 1 through 17, `under.png` stores the 180 masks up to
-  8 pixels high in 16 by 16 cells. The 16-pixel-high strips extend through row 60.
+  For row distances −1 and 1 through 17, run [under.py](under.py) to generate 180 masks
+  up to 8 pixels high. Widths through 8 use 8 by 16 cells in `under.png`.
+  Width 16 uses 16 by 16 cells in `under16.png` to preserve the same advances. The 16-pixel-high strips extend through row 60.
   Widths 1, 2 and 4 share `narrow.png` (4 by 24 cells), widths 8 and 16 share
   `wide.png` (16 by 24 cells). The scrolling plate reuses those strips below the header.
 - Run `skin.py` after generating the bitmap sheets. It stores layer identifiers
@@ -104,8 +105,8 @@ released digests when bumping the content version.
   Custom plate corners use the rim font, with an 8-pixel fallback scanline
   and a ninth transparent tag pixel. Opposite fractional moves encode the
   corner side, clipping, radius, depth and vertical direction without drift.
-- The base v2 ZIP with these masks has SHA-1
-  `bc3b3047b6bd4e665b6e66d605d3b9a1501ffd0a` and occupies 2,082,235 bytes.
-  Its 7,994 providers include 7,872 bitmap providers. Counting PNG dimensions
-  once per provider gives 73,932,628 decoded RGBA bytes for bundled bitmaps
-  and 80,027,476 bytes including vanilla textures from the 26.3 client.
+- The base v3 ZIP with these masks has SHA-1
+  `0aa66acfde4b61802dd87f5d313f7ba21070158e` and occupies 2,084,681 bytes.
+  Its 8,012 providers include 7,890 bitmap providers. Counting PNG dimensions
+  once per provider gives 72,605,524 decoded RGBA bytes for bundled bitmaps
+  and 78,700,372 bytes including vanilla textures from the 26.3 client.

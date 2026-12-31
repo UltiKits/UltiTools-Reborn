@@ -83,7 +83,7 @@ SIGNED = (PAYLOADS["pom"], PAYLOADS["primary"], PAYLOADS["sources"], PAYLOADS["j
 # The POM for GitHub Packages (coordinate com.ultikits:ultitools-api): retained and released, never signed or
 # sent to Central. PAYLOADS stays the four files Central publishes.
 GHP_POM = BASE + "-github-packages.pom"
-PACKS = ("ultitools-dialog-panel-2.zip", "ultitools-dialog-controls-1.zip")
+PACKS = ("ultitools-dialog-panel-3.zip", "ultitools-dialog-controls-1.zip")
 RETAINED = list(PAYLOADS.values()) + [GHP_POM, *PACKS]
 KIT = "ultitools-testkit"
 KIT_BASE = KIT + "-" + VERSION

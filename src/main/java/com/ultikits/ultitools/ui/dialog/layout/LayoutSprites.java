@@ -71,7 +71,7 @@ public final class LayoutSprites {
         }
         images.put("paint.png",asset("paint.png"));
         sheets.put("paint",new Sheet("paint.png",7,7,6,8,strokes));
-        for (String name : List.of("under.png","narrow.png","wide.png")) images.put(name,asset(name));
+        for (String name : List.of("under.png","under16.png","narrow.png","wide.png")) images.put(name,asset(name));
         for (int i=0; i<6; i++) rectangle("full/"+i, 160, 180, 8, 9, 180, 20-180*i, 1);
         for (int i=1; i<=18; i++) {
             String id = "plate/"+i;
@@ -328,6 +328,7 @@ public final class LayoutSprites {
 
     private void writeUnder(Map<String,byte[]> files, Map<String,String> lang) {
         var shortStrokes = new ArrayList<String>();
+        var fullWidth = new ArrayList<String>();
         var narrow = new ArrayList<String>();
         var wide = new ArrayList<String>();
         for (int offset=0; offset<9; offset++) {
@@ -338,14 +339,23 @@ public final class LayoutSprites {
                 if (k%25==24) lang.put(PREFIX+"strip."+offset,(glyph+"\uf800").repeat(3)+glyph);
                 line.append(glyph);
             }
-            shortStrokes.add(line.substring(0,20));
+            var small = new StringBuilder();
+            var large = new StringBuilder();
+            for (int i=0; i<20; i++) {
+                (i%5 == 4 ? large : small).append(line.charAt(i));
+            }
+            shortStrokes.add(small.toString());
+            fullWidth.add(large.toString());
             narrow.add(line.substring(20,23));
             wide.add(line.substring(23));
         }
         for (int band=-1; band<=com.ultikits.ultitools.ui.layout.FormPage.CANVAS_HEIGHT/9; band++) {
             if (band==0) continue;
             var providers = new ArrayList<Object>();
-            if (band<18) providers.add(strokes("under",16,band,shortStrokes));
+            if (band<18) {
+                providers.add(strokes("under",16,band,shortStrokes));
+                providers.add(strokes("under16",16,band,fullWidth));
+            }
             providers.add(strokes("narrow",24,band,narrow));
             providers.add(strokes("wide",24,band,wide));
             providers.add(new TreeMap<>(Map.of("type","space","advances",Map.of("\uf800",-1))));

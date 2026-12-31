@@ -17,7 +17,7 @@ import org.jetbrains.annotations.ApiStatus;
 @ApiStatus.Internal
 public record PanelPack(byte[] bytes, String sha1) {
     public static final UUID ID = UUID.fromString("34a5b37c-78cd-4705-bb56-9050bda39764");
-    public static final int VERSION = 2;
+    public static final int VERSION = 3;
     public static final String FILE_NAME = "ultitools-dialog-panel-" + VERSION + ".zip";
     static final String PREFIX = "ultitools.p" + VERSION + ".";
     static final String FONT = "panel" + VERSION;
