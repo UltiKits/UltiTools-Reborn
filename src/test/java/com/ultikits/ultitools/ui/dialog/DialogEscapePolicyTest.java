@@ -14,7 +14,13 @@ import com.ultikits.ultitools.ui.FormResponse;
 import com.ultikits.ultitools.ui.Notice;
 import com.ultikits.ultitools.ui.TextInput;
 import com.ultikits.ultitools.ui.UiBackend.BackendCallbacks;
+import com.ultikits.ultitools.ui.Tone;
+import com.ultikits.ultitools.ui.UiPage;
+import com.ultikits.ultitools.ui.UiResult;
 import com.ultikits.ultitools.ui.UiSession;
+import java.util.ArrayList;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import java.util.UUID;
 import java.util.logging.Logger;
 import net.kyori.adventure.audience.Audience;
@@ -71,23 +77,50 @@ class DialogEscapePolicyTest {
                 .isEqualTo(100);
     }
 
-    @Test
-    void standaloneConfirmationExitClosesOnceEvenIfYesArrivesNext() {
+    @ParameterizedTest
+    @CsvSource({
+            "false, PRIMARY, , false", "false, DANGER, false, false",
+            "false, DANGER, , true", "false, PRIMARY, true, true",
+            "true, PRIMARY, , false", "true, DANGER, false, false",
+            "true, DANGER, , true", "true, PRIMARY, true, true"
+    })
+    void escapeNeverConfirmsEvenIfYesArrivesNext(boolean page, Tone tone, Boolean override, boolean noFirst) {
         runtime.register(backend);
-        var confirm = Confirm.builder(Text.plain("Delete")).yesTone(com.ultikits.ultitools.ui.Tone.DANGER).build();
-        var session = runtime.service("EscapePolicy").show(viewer, confirm);
+        var builder = Confirm.builder(Text.plain("Delete")).yesTone(tone);
+        if (override != null) builder.cancelFirst(override);
+        var confirm = builder.build();
+        var service = runtime.service("EscapePolicy");
+        var answers = new ArrayList<Boolean>();
+        UiSession<?> session = page ? UiPage.of(0).<Boolean>view(i -> confirm).on((i, answer) -> {
+            answers.add(answer);
+            return UiPage.end();
+        }).show(service, viewer) : service.show(viewer, confirm);
         clock.advanceTicks(3);
         var captured = ArgumentCaptor.forClass(DialogModel.class);
         var ticket = ArgumentCaptor.forClass(DialogTicket.class);
         verify(presenter).show(eq(viewer), captured.capture(), ticket.capture());
         var model = captured.getValue();
         assertThat(model.escapeCloses()).isTrue();
-        assertThat(model.exit().role()).isEqualTo(new ButtonRole.Cancel());
-        ticket.getValue().accept(model.exit().role(), null, viewer);
-        ticket.getValue().accept(model.buttons().getLast().role(), null, viewer);
+        assertThat(model.buttons()).extracting(DialogModel.Button::role).containsExactly(
+                noFirst ? new ButtonRole.No() : new ButtonRole.Yes(),
+                noFirst ? new ButtonRole.Yes() : new ButtonRole.No());
+        boolean leave = page || noFirst;
+        if (leave) {
+            assertThat(model.kind()).isEqualTo(DialogModel.Kind.MULTI_ACTION);
+            assertThat(model.exit().role()).isEqualTo(new ButtonRole.Cancel());
+        } else {
+            assertThat(model.kind()).isEqualTo(DialogModel.Kind.CONFIRMATION);
+            assertThat(model.exit()).isNull();
+        }
+        // Vanilla binds Escape to the exit action or the second confirmation button.
+        var escape = leave ? model.exit() : model.buttons().getLast();
+        ticket.getValue().accept(escape.role(), null, viewer);
+        ticket.getValue().accept(escape.role(), null, viewer);
+        ticket.getValue().accept(new ButtonRole.Yes(), null, viewer);
         clock.advanceTicks(3);
-        assertThat(session.result().toCompletableFuture())
-                .isCompletedWithValue(new com.ultikits.ultitools.ui.UiResult.Closed<>(CloseReason.PLAYER));
+        assertThat(answers).isEmpty();
+        assertThat(session.result().toCompletableFuture().getNow(null)).isEqualTo(leave
+                ? new UiResult.Closed<>(CloseReason.PLAYER) : new UiResult.Completed<>(false));
     }
 
     @Test

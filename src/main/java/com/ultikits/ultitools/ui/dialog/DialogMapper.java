@@ -44,7 +44,7 @@ public final class DialogMapper {
         return switch (intent) {
             case Notice notice -> model(notice, viewer, notice.body(), List.of(),
                     List.of(button(notice.button(), new ButtonRole.Ack(), viewer)), DialogModel.Kind.NOTICE, escapeCloses);
-            case Confirm confirm -> confirmation(confirm, viewer, UiPage.Labels.DEFAULT);
+            case Confirm confirm -> confirmation(confirm, viewer, null);
             case Form form -> form(form, viewer, escapeCloses, null);
             case Choice<?> choice -> choice(choice, viewer, escapeCloses);
             case Grid ignored -> throw new IllegalArgumentException("Dialogs do not support grids");
@@ -53,11 +53,15 @@ public final class DialogMapper {
         };
     }
 
-    private DialogModel confirmation(Confirm confirm, Player viewer, UiPage.Labels labels) {
+    private DialogModel confirmation(Confirm confirm, Player viewer, @Nullable UiPage.Labels pageLabels) {
         var yes = new DialogModel.Button(messages.render(confirm.yes(), viewer), null, new ButtonRole.Yes(),
                 confirm.yesTone(), null, null);
         var no = button(confirm.no(), new ButtonRole.No(), viewer);
-        // Vanilla confirmation binds Escape to the second slot. Keep dismissal separate from both answers.
+        // Vanilla binds Escape to the second slot. Only a standalone Yes-first dialog can use it.
+        if (pageLabels == null && !confirm.cancelFirst()) {
+            return model(confirm, viewer, confirm.body(), List.of(), List.of(yes, no), DialogModel.Kind.CONFIRMATION, true);
+        }
+        var labels = pageLabels == null ? UiPage.Labels.DEFAULT : pageLabels;
         var leave = button(labels.leave(), new ButtonRole.Cancel(), viewer);
         return model(confirm, viewer, confirm.body(), List.of(), confirm.cancelFirst() ? List.of(no, yes) : List.of(yes, no),
                 DialogModel.Kind.MULTI_ACTION, true, leave);

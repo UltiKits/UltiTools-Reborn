@@ -307,18 +307,20 @@ class PluginUiLifecycleTest {
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void confirmationOrderPreservesAnswersForBothHosts(boolean moduleHost) throws Exception {
+        var expected = List.of(new UiResult.Completed<>(false), new UiResult.Completed<>(true));
         if (moduleHost) {
             var module = load(null, false);
-            try { exerciseConfirmations(injected(module)); }
+            try { assertThat(exerciseConfirmations(injected(module))).isEqualTo(expected); }
             finally { plugins.unregister(module); }
         } else {
             var plugin = connectExternal(RequiredUiPlugin.class);
-            try { exerciseConfirmations(plugin.ui); }
+            try { assertThat(exerciseConfirmations(plugin.ui)).isEqualTo(expected); }
             finally { UltiToolsAPI.disconnect(plugin); }
         }
     }
 
-    private void exerciseConfirmations(UiService service) {
+    private List<UiResult<Boolean>> exerciseConfirmations(UiService service) {
+        var results = new ArrayList<UiResult<Boolean>>();
         var viewer = server.addPlayer();
         var ticket = new AtomicReference<DialogTicket>();
         var frame = new AtomicReference<DialogModel>();
@@ -337,9 +339,9 @@ class PluginUiLifecycleTest {
             clock.advanceTicks(2);
             ticket.get().accept(frame.get().buttons().getFirst().role(), null, viewer);
             clock.advanceTicks(2);
-            assertThat(session.result().toCompletableFuture())
-                    .isCompletedWithValue(new UiResult.Completed<>(!confirm.cancelFirst()));
+            results.add(session.result().toCompletableFuture().getNow(null));
         }
+        return results;
     }
 
     @ParameterizedTest

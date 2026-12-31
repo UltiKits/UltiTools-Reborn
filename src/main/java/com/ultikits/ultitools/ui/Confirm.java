@@ -11,8 +11,10 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * A yes/no question. Completes with {@code true} for yes. A backend that cannot tell "no" from dismissal
- * reports {@code false}. Only {@code Completed(true)} confirms the action. In Paper dialogs, Escape
- * and Leave close the session with {@link CloseReason#PLAYER} independently of the answer order.
+ * reports {@code false}. Only {@code Completed(true)} confirms the action. As of 7.16.0, a standalone Paper
+ * dialog with Yes first has two buttons and Escape answers No. With No first it adds Leave.
+ * Inside {@link UiPage}, both orders include Leave. Whenever Leave is present, it and Escape
+ * close the session with {@link CloseReason#PLAYER} without answering.
  */
 public final class Confirm implements UiIntent<Boolean> {
     private final @Nullable Theme theme;
@@ -135,7 +137,7 @@ public final class Confirm implements UiIntent<Boolean> {
         public Builder cancelFirst() { return cancelFirst(true); }
 
         /** Sets the order regardless of the yes tone. Pass {@code false} to keep Yes first
-         * even for a dangerous action. Escape always leaves without choosing an answer.
+         * even for a dangerous action. In standalone Paper dialogs, Escape then answers No.
          * @since 7.16.0 */
         @ApiStatus.Experimental
         public Builder cancelFirst(boolean value) { cancelFirst = value; return this; }

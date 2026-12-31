@@ -14,7 +14,6 @@ import java.util.List;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
-import java.util.logging.Logger;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -32,6 +31,7 @@ import java.util.Locale;
 import org.junit.jupiter.api.extension.ExtendWith;
 import com.ultikits.ultitools.manager.ListenerManager;
 import com.ultikits.ultitools.utils.TestHelper;
+import com.ultikits.ultitools.utils.TestLogCapture;
 
 /**
  * #509: {@link UltiToolsPlugin#reloadSelf()} logs a module as reloaded only after its reload hook
@@ -45,7 +45,7 @@ import com.ultikits.ultitools.utils.TestHelper;
 class UltiToolsPluginReloadFailureTest {
 
     private final List<LogRecord> capturedLogs = new ArrayList<>();
-    private Handler captureHandler;
+    private final TestLogCapture logCapture = new TestLogCapture();
 
     /** Bare fixture: the hook is stubbed per test. */
     abstract static class FixturePlugin extends UltiToolsPlugin {
@@ -59,7 +59,7 @@ class UltiToolsPluginReloadFailureTest {
             when(ultiTools.getListenerManager()).thenReturn(mock(ListenerManager.class));
             when(ultiTools.getConfigManager()).thenReturn(configManager);
         });
-        captureHandler = new Handler() {
+        Handler captureHandler = new Handler() {
             @Override
             public void publish(LogRecord record) {
                 capturedLogs.add(record);
@@ -75,12 +75,12 @@ class UltiToolsPluginReloadFailureTest {
                 // records outlive the handler on purpose
             }
         };
-        Logger.getLogger(UltiToolsPlugin.class.getName()).addHandler(captureHandler);
+        logCapture.attach(UltiToolsPlugin.class, captureHandler);
     }
 
     @AfterEach
     void tearDown() {
-        Logger.getLogger(UltiToolsPlugin.class.getName()).removeHandler(captureHandler);
+        logCapture.close();
     }
 
     private FixturePlugin reloadSafePlugin(String name) {

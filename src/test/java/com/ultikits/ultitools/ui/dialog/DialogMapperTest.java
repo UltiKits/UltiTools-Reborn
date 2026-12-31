@@ -75,7 +75,7 @@ class DialogMapperTest {
                 .addBody(Text.plain("question")).build(), viewer, true);
         assertThat(defaults.title()).isEqualTo(Component.text("Confirm"));
         assertThat(defaults.body()).containsExactly(Component.text("question"));
-        assertThat(defaults.kind()).isEqualTo(DialogModel.Kind.MULTI_ACTION);
+        assertThat(defaults.kind()).isEqualTo(DialogModel.Kind.CONFIRMATION);
         assertThat(defaults.buttons()).containsExactly(
                 new DialogModel.Button(Component.text("ultitools:ui.yes"), null, new ButtonRole.Yes()),
                 new DialogModel.Button(Component.text("ultitools:ui.no"), null, new ButtonRole.No()));
@@ -401,10 +401,13 @@ class DialogMapperTest {
         assertThat(automatic).isEqualTo(explicit).hasSameHashCodeAs(explicit).isNotEqualTo(optOut);
         assertThat(automatic.toString()).contains("cancelFirst=true");
         assertThat(optOut.toString()).contains("cancelFirst=false");
-        for (var model : List.of(mapper.map(optOut, viewer, false), mapper.page(optOut, viewer, false, null))) {
+        var standalone = mapper.map(optOut, viewer, false);
+        var page = mapper.page(optOut, viewer, false, null);
+        assertThat(standalone.exit()).isNull();
+        assertThat(page.exit().role()).isEqualTo(new ButtonRole.Cancel());
+        for (var model : List.of(standalone, page)) {
             assertThat(model.buttons()).extracting(DialogModel.Button::role)
                     .containsExactly(new ButtonRole.Yes(), new ButtonRole.No());
-            assertThat(model.exit().role()).isEqualTo(new ButtonRole.Cancel());
         }
     }
 
