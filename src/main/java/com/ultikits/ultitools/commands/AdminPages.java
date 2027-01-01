@@ -135,11 +135,14 @@ final class AdminPages {
      * A page that checks operator status again on every click, because it can have been open for a long time. It
      * shows a {@link Question} again if the answer comes too early. That second is counted in ticks: a click that
      * waited while the server was held up is still early.
+     *
+     * @param first the first screen, which can be a question too
      */
-    static <S, A> UiPage<S, A> guarded(Player player, UiPage.Actions<S, A> views,
+    static <S, A> UiPage<S, A> guarded(Player player, S first, Function<S, UiIntent<? extends A>> draw,
                                        UiPage.AsyncAction<S, A, Optional<S>> action) {
         var readable = new AtomicReference<S>(); // The question that was open long enough.
-        return views.onAsyncWithContext((state, answer, context) -> {
+        letRead(player, first, readable);
+        return UiPage.of(first).<A>view(draw).onAsyncWithContext((state, answer, context) -> {
             if (!player.isOp()) {
                 throw Refusal.of(Text.of(CommandKeys.OP_REQUIRED));
             }
@@ -147,10 +150,15 @@ final class AdminPages {
                 return CompletableFuture.completedFuture(UiPage.next(state));
             }
             var result = action.apply(state, answer, context);
-            result.thenAccept(next -> next.filter(Question.class::isInstance).ifPresent(question -> CommandRuntime.scheduler()
-                    .entity(player).runLater(READ_QUESTION, () -> readable.set(question))));
+            result.thenAccept(next -> next.ifPresent(shown -> letRead(player, shown, readable)));
             return result;
         }).labels(UiPage.Labels.DEFAULT.withCancel(UiPage.Labels.DEFAULT.leave()));
+    }
+
+    private static <S> void letRead(Player player, S shown, AtomicReference<S> readable) {
+        if (shown instanceof Question) {
+            CommandRuntime.scheduler().entity(player).runLater(READ_QUESTION, () -> readable.set(shown));
+        }
     }
 
     /** Shows the waiting screen, then the page for what {@code first} answers unless the player has left. */

@@ -94,7 +94,7 @@ final class ModuleMarketPage {
     }
 
     private UiPage<View, Action> page(Player player, View first) {
-        return AdminPages.<View, Action>guarded(player, UiPage.of(first).view(ModuleMarketViews::draw),
+        return AdminPages.<View, Action>guarded(player, first, ModuleMarketViews::draw,
                 (view, action, context) -> act(player, action, context));
     }
 

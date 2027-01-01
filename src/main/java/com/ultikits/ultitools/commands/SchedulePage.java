@@ -55,7 +55,7 @@ final class SchedulePage {
     }
 
     private static UiPage<View, Action> page(Player player, View first) {
-        return AdminPages.<View, Action>guarded(player, UiPage.of(first).view(ScheduleViews::draw),
+        return AdminPages.<View, Action>guarded(player, first, ScheduleViews::draw,
                 (view, action, context) -> act(player, action, context));
     }
 

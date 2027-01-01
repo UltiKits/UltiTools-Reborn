@@ -68,8 +68,8 @@ class AdminPagesTest {
     }
 
     private UiPage<String, ?> page(String first) {
-        return AdminPages.<String, String>guarded(player, UiPage.of(first).view(state ->
-                Choice.<String>builder(Text.plain("Page " + state)).option("go", Text.plain("Go")).build()),
+        return AdminPages.<String, String>guarded(player, first, state ->
+                Choice.<String>builder(Text.plain("Page " + state)).option("go", Text.plain("Go")).build(),
                 (state, answer, context) -> {
                     clicks++;
                     return AdminPages.next(player, context, WAITING, work, this::page, background);

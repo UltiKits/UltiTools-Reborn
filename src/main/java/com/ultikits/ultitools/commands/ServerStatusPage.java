@@ -89,7 +89,7 @@ final class ServerStatusPage {
         List<Entry> running() { return entries.stream().filter(Entry::runs).toList(); }
     }
     record Details(Entry entry, int page, List<Integer> starts) implements View { }
-    record ConfirmAll(Listing from) implements View { }
+    record ConfirmAll(Listing from) implements View, AdminPages.Question { }
     record Result(Text title, List<Text> lines, @Nullable Action again, int page, List<Integer> starts) implements View { }
     /** {@code notice} is the answer to the last click, or null. */
     record Cloud(CloudStatus status, @Nullable Text notice, int page, List<Integer> starts) implements View { }
@@ -100,10 +100,11 @@ final class ServerStatusPage {
     record Show(View view) implements Action { }
     record Load(int page) implements Action { }
     record Reload(Entry entry, int page) implements Action { }
-    record ReloadAll(Listing from) implements Action { }
+    record ReloadAll(Listing from) implements Action, AdminPages.Decision { }
     record OpenCloud(int page) implements Action { }
     record Reconnect(Cloud from) implements Action { }
     record OpenMarket() implements Action { }
+    record OpenPending() implements Action { }
 
     static Show details(Entry entry, int page) { return new Show(new Details(entry, page, TOP)); }
 
@@ -115,7 +116,7 @@ final class ServerStatusPage {
     }
 
     private UiPage<View, Action> page(Player player, View first) {
-        return AdminPages.<View, Action>guarded(player, UiPage.of(first).view(ServerStatusViews::draw),
+        return AdminPages.<View, Action>guarded(player, first, ServerStatusViews::draw,
                 (view, action, context) -> act(player, action, context));
     }
 
@@ -133,6 +134,10 @@ final class ServerStatusPage {
             case ReloadAll reload -> onServerThread(player, context, () -> reloadAll(reload.from()));
             case OpenMarket _ -> {
                 market.accept(player);
+                yield CompletableFuture.completedFuture(UiPage.end());
+            }
+            case OpenPending _ -> {
+                PageLinks.open(player, new ModuleChangesPage.OpenPending(1));
                 yield CompletableFuture.completedFuture(UiPage.end());
             }
         };

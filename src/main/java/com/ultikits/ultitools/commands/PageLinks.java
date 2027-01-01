@@ -64,7 +64,7 @@ public final class PageLinks {
                 .uses(ClickCallback.UNLIMITED_USES).lifetime(lifetime).build());
     }
 
-    private static void open(Audience viewer, ModuleChangesPage.Action page) {
+    static void open(Audience viewer, ModuleChangesPage.Action page) {
         if (!(viewer instanceof Player player) || AdminPages.stopped()) {
             return;
         }

@@ -64,6 +64,8 @@ class ModuleChangesPageTest {
     private static final String DEMO = MODULES + "/" + StubCatalogue.MODULE;
     private static final String UPDATE_DEMO = "Update Demo to 1.1.0";
     private static final String UNDO_DEMO = "Undo: Demo";
+    /** After so many ticks a question takes an answer. */
+    private static final int READ_QUESTION = 20;
     @TempDir private Path server;
     private final UpdateManager check = mock(UpdateManager.class);
     private final Map<String, UpdateInfo> updates = new LinkedHashMap<>();
@@ -139,6 +141,7 @@ class ModuleChangesPageTest {
     private void askUninstall(String name) throws InterruptedException {
         ClickCallbacks.click(PageLinks.uninstall(player, name), player);
         loaded();
+        probe.ticks(READ_QUESTION);
     }
 
     private static List<String> console() {
@@ -241,7 +244,7 @@ class ModuleChangesPageTest {
         updates.put("Gone", info("Gone", "gone", "1.0.0", "2.0.0"));
         openPage(PageLinks.Target.UPDATES);
         probe.click("Update all (2)");
-        probe.ticks(5);
+        probe.ticks(READ_QUESTION);
         assertThat(probe.screen()).contains("Update these 2 modules?", "Demo 1.0.0 → 1.1.0", "Gone 1.0.0 → 2.0.0");
         assertThat(pending.list()).isEmpty();
 
@@ -256,7 +259,7 @@ class ModuleChangesPageTest {
         updates.put("Gone", info("Gone", "gone", "1.0.0", "2.0.0"));
         openPage(PageLinks.Target.UPDATES);
         probe.click("Update all (2)");
-        probe.ticks(5);
+        probe.ticks(READ_QUESTION);
         PluginInstallUtils.installReporting(StubCatalogue.MODULE, StubCatalogue.VERSION, null);
         var before = pending.list();
         probe.click("Update all (2)");
@@ -319,7 +322,7 @@ class ModuleChangesPageTest {
         updates.put("Gone", info("Gone", "gone", "1.0.0", "2.0.0"));
         openPage(PageLinks.Target.UPDATES);
         probe.click("Update all (2)");
-        probe.ticks(5);
+        probe.ticks(READ_QUESTION);
         var work = probe.holdWork();
         probe.click("Update all (2)");
         return work;
@@ -478,6 +481,56 @@ class ModuleChangesPageTest {
         assertThat(probe.screen()).contains("Uninstall Alpha?", "Alpha 1.0.0");
     }
 
+    /** From the chat the question is the first screen of its page, from the market it replaces another page. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aDoubleClickDoesNotConfirmAnUninstall(boolean market) throws Exception {
+        load("Demo", "demo");
+        if (market) {
+            new PluginInstallCommands().openMarket(player);
+            probe.untilShows("[Search]");
+            probe.click(probe.buttons().getFirst());
+            probe.untilShows("[Uninstall]");
+            probe.click("Uninstall");
+        } else {
+            ClickCallbacks.click(PageLinks.uninstall(player, "Demo"), player);
+        }
+        probe.untilShows("Uninstall Demo?");
+        probe.click("Uninstall");
+        probe.ticks(5);
+        probe.click("Uninstall");
+        probe.ticks(5);
+        assertThat(pending.list()).isEmpty();
+        assertThat(probe.screen()).contains("Uninstall Demo?");
+
+        probe.ticks(READ_QUESTION);
+        probe.click("Uninstall");
+        probe.untilShows("[Pending changes]");
+        assertThat(pending.list()).hasSize(1);
+    }
+
+    @Test void aDoubleClickDoesNotConfirmTheUpdateOfAllModules() throws Exception {
+        demoHasAnUpdate();
+        updates.put("Gone", info("Gone", "gone", "1.0.0", "2.0.0"));
+        openPage(PageLinks.Target.UPDATES);
+        int asked = catalogue.paths().size();
+        for (int i = 0; i < 3; i++) {
+            probe.click("Update all (2)");
+            probe.ticks(5);
+        }
+        assertThat(pending.list()).isEmpty();
+        assertThat(catalogue.paths()).hasSize(asked);
+        assertThat(probe.screen()).contains("Update these 2 modules?");
+
+        probe.click("Back");
+        assertThat(probe.screen()).as("Back works at once").contains("[" + UPDATE_DEMO + "]");
+        probe.click("Update all (2)");
+        probe.ticks(READ_QUESTION);
+        probe.click("Update all (2)");
+        probe.untilShows("revoke");
+        assertThat(pending.list()).hasSize(1);
+    }
+
     // ------------------------------------------------------------------ operator status
 
     @Test void aFormerOperatorChangesNothing() throws Exception {
@@ -541,6 +594,7 @@ class ModuleChangesPageTest {
         probe.untilShows("[Uninstall]");
         probe.click("Uninstall");
         probe.untilShows("Uninstall Demo?");
+        probe.ticks(READ_QUESTION);
         probe.click("Uninstall");
         probe.untilShows("[Module market]");
         probe.click("Module market");

@@ -73,7 +73,7 @@ final class OwedPage {
     }
 
     private static UiPage<View, Action> page(Player player, View first) {
-        return AdminPages.<View, Action>guarded(player, UiPage.of(first).view(OwedViews::draw),
+        return AdminPages.<View, Action>guarded(player, first, OwedViews::draw,
                 (view, action, context) -> act(player, action, context));
     }
 

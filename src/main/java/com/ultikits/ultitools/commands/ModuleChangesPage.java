@@ -58,9 +58,10 @@ record ModuleChangesPage(Player player, Executor worker, ModuleMarketPage market
     record Updates(UpdateInfo framework, List<Update> modules, List<String> unconfirmed, int page, PendingReply note) implements View {
         List<Update> open() { return modules.stream().filter(Update::open).toList(); }
     }
-    record UpdateAll(List<Update> updates, Updates from) implements View { }
+    record UpdateAll(List<Update> updates, Updates from) implements View, AdminPages.Question { }
     record Pending(List<StartOutcome> outcomes, PendingChanges.Snapshot changes, int page, PendingReply note) implements View { }
-    record Uninstall(String argument, String module, String version, PendingChange pending, ModuleContent content) implements View { }
+    record Uninstall(String argument, String module, String version, PendingChange pending, ModuleContent content)
+            implements View, AdminPages.Question { }
     record Result(List<Outcome> outcomes, int page) implements View { }
     /** {@code retry} is null if trying again cannot help. */
     record Message(Text title, Text detail, Action retry) implements View { }
@@ -75,9 +76,9 @@ record ModuleChangesPage(Player player, Executor worker, ModuleMarketPage market
     record OpenUpdates(int page) implements Action { }
     record OpenPending(int page) implements Action { }
     record OpenUninstall(String argument) implements Action { }
-    record Apply(List<Update> updates) implements Action { }
+    record Apply(List<Update> updates) implements Action, AdminPages.Decision { }
     record Revoke(PendingChange change, int page) implements Action { }
-    record Remove(Uninstall module) implements Action { }
+    record Remove(Uninstall module) implements Action, AdminPages.Decision { }
     record ToMarket() implements Action { }
 
     void open(Action first) {
@@ -90,7 +91,7 @@ record ModuleChangesPage(Player player, Executor worker, ModuleMarketPage market
     }
 
     private UiPage<View, Action> page(View first) {
-        return AdminPages.<View, Action>guarded(player, UiPage.of(first).view(ModuleChangesViews::draw),
+        return AdminPages.<View, Action>guarded(player, first, ModuleChangesViews::draw,
                 (view, action, context) -> act(action, context));
     }
 

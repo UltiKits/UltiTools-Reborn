@@ -117,6 +117,7 @@ class ServerStatusPageTest {
         openList();
         probe.click("Reload all");
         probe.untilShows("This reloads UltiTools itself");
+        probe.ticks(20);
     }
 
     private List<String> console() {
@@ -261,6 +262,38 @@ class ServerStatusPageTest {
 
         assertThat(probe.screen()).contains("Failed to reload 1 of 2 modules: Kits.", "Shop: partly");
         verify(framework).reloadPluginsAndReport();
+    }
+
+    @Test void aDoubleClickDoesNotConfirmTheReloadOfEverything() throws Exception {
+        when(framework.reloadPluginsAndReport()).thenReturn(List.of("All reloaded"));
+        openList();
+        probe.click("Reload all");
+        probe.ticks(5);
+        probe.click("Reload all");
+        probe.ticks(5);
+        verify(framework, never()).reloadPluginsAndReport();
+        assertThat(probe.screen()).contains("This reloads UltiTools itself");
+
+        probe.ticks(20);
+        probe.click("Reload all");
+        probe.untilShows("All reloaded");
+        verify(framework, times(1)).reloadPluginsAndReport();
+    }
+
+    @Test void aChangeThatWasNotAppliedLeadsToThePendingChanges() throws Exception {
+        var outcome = new StartOutcome(PendingChanges.Kind.UPDATE, "Kits", "1.0", "2.0", StartOutcome.Result.NOT_APPLIED);
+        var transactions = mock(ModuleFileTransactions.class);
+        when(transactions.startOutcomes()).thenReturn(List.of(outcome));
+        when(framework.getModuleFileTransactions()).thenReturn(transactions);
+        var pages = mock(ModuleMarketPage.class);
+        PageLinks.use(pages);
+        openList();
+        probe.click("Kits (Not applied)");
+        probe.untilShows("[Pending changes]");
+        probe.click("Pending changes");
+
+        verify(pages).open(player, new ModuleChangesPage.OpenPending(1));
+        assertThat(probe.open()).isFalse();
     }
 
     @Test void aFormerOperatorReloadsNothing() throws Exception {
