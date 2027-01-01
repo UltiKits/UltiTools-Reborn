@@ -52,6 +52,13 @@ public class ReportCommand extends BaseCommandExecutor {
 }
 ```
 
+在游戏里，`/report`、`/report list` 和 `/report clear Steve` 显示的是：
+
+<p align="center">
+<img src=".github/assets/readme/report-chat-zh.webp" width="420" align="top" alt="聊天栏：两条对 Steve 的举报已保存，接着列出两条举报的理由">
+<img src=".github/assets/readme/report-confirm-zh.webp" width="420" align="top" alt="确认窗口，问要不要执行 /report clear Steve，下面是「是」和「否」两个按钮">
+</p>
+
 <details><summary><strong>Report.java</strong>：一个类就是一张表</summary>
 
 ```java

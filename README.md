@@ -52,6 +52,13 @@ public class ReportCommand extends BaseCommandExecutor {
 }
 ```
 
+In game, this is what `/report`, `/report list` and `/report clear Steve` show:
+
+<p align="center">
+<img src=".github/assets/readme/report-chat-en.webp" width="420" align="top" alt="Chat: two reports about Steve are saved, then the list shows both reasons">
+<img src=".github/assets/readme/report-confirm-en.webp" width="420" align="top" alt="Window that asks whether to run /report clear Steve, with Yes and No buttons">
+</p>
+
 <details><summary><strong>Report.java</strong>: one class is one table</summary>
 
 ```java
