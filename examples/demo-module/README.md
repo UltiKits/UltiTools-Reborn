@@ -33,6 +33,10 @@ acceptance. They cover the following:
   and any injection of the concrete `GreetingService` in the module fails with `ULTI-2003`.
 - Overriding `greeting` with `@ConfigOverride` and checking the command reply (modules only).
 - `/ultidemo greet <recipient>` and its message from `messages/en.yml`.
+- The player report commands from the project README: `/report <player> <reason>` saves a report,
+  `/report list` shows the five newest, and `/report clear <player>` asks for confirmation first.
+  `ReportCommandTest` covers the replies in English and Chinese, the cooldown, the staff permission
+  and the confirmation dialog.
 - `messages/en.yml` and `messages/zh.yml` define the same keys with the same arguments,
   and every value parses. `MessageFilesTest` checks this without starting a server.
 - Writing and reading a greeting with `DataOperator` on the default SQLite backend.

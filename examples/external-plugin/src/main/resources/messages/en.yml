@@ -1,0 +1,5 @@
+report:
+  saved: '<green>Thanks! Your report about <player> was saved.</green>'
+  no-reason: '<red>Please add a reason.</red>'
+  line: '<gold><player></gold>: <reason>'
+  cleared: 'Reports removed: <count>'

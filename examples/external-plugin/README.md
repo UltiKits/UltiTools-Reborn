@@ -11,7 +11,9 @@ mvn -B clean verify -Dultitools.test.failOnSkip=true
 ```
 
 `ExternalExamplePluginTest` uses `@UltiToolsTest(externalPlugins = …)` to start UltiTools in-process
-and verify that the example plugin enables and connects. No Paper server or Mojang EULA opt-in is needed for this test.
+and verify that the example plugin enables and connects. `ReportCommandTest` runs the same
+`/report` command as the demo module. Only two lines of the command class differ, besides the package
+and imports: the injected plugin type and the call that gets the stored data. No Paper server or Mojang EULA opt-in is needed for this test.
 Maven resolves the framework and test kit by version, without building UltiTools from source.
 The default version matches this checkout. Pass `-Dultitools.version=<version>` to test a different
 published version that supports the same APIs and Paper baseline. If you copy this POM into your own
