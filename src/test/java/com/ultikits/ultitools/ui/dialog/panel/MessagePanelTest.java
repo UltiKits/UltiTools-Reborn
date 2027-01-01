@@ -5,6 +5,7 @@ import com.ultikits.ultitools.ui.Tone;
 import com.ultikits.ultitools.ui.UiIcon;
 import com.ultikits.ultitools.ui.dialog.*;
 import com.ultikits.ultitools.ui.dialog.layout.LayoutFonts;
+import com.ultikits.ultitools.ui.dialog.layout.LayoutRenderer;
 import com.ultikits.ultitools.ui.layout.*;
 import io.papermc.paper.dialog.Dialog;
 import io.papermc.paper.registry.data.dialog.*;
@@ -12,6 +13,11 @@ import io.papermc.paper.registry.data.dialog.body.PlainMessageDialogBody;
 import io.papermc.paper.registry.data.dialog.type.MultiActionType;
 import java.util.*;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.TextComponent;
+import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.event.HoverEvent;
+import net.kyori.adventure.text.format.Style;
+import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.entity.Player;
@@ -19,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
 class MessagePanelTest {
@@ -204,6 +211,64 @@ class MessagePanelTest {
         }
         var numbered = Component.text("line\n".repeat(20)+"end").decorate(TextDecoration.ITALIC);
         assertThat(checkPages(numbered)).hasSize(3);
+    }
+
+    @Test void aHoverOverManyColorsIsSentOncePerLineAndKeepsEveryGlyph() {
+        var gradient = Component.text().hoverEvent(HoverEvent.showText(Component.text("h".repeat(22_000))))
+                .clickEvent(ClickEvent.copyToClipboard("c".repeat(22_000))).insertion("i".repeat(22_000));
+        for (int i=0; i<370; i++) gradient.append(Component.text("a",TextColor.color(0x102030+i)));
+        var page = sent(confirmation(gradient.build().append(Component.text("plain",TextColor.color(0x445566))
+                .hoverEvent(HoverEvent.showText(Component.text("other"))))));
+        String body = GsonComponentSerializer.gson().serialize(page.body());
+        // Each of the eight lines holds 48 of these letters.
+        for (char c : "hci".toCharArray())
+            assertThat(body.split(String.valueOf(c).repeat(22_000),-1).length-1).as("copies of "+c).isEqualTo(8);
+        var styles = new ArrayList<Style>();
+        collectLetters(page.body(),Style.empty(),styles);
+        assertThat(styles).hasSize(370+5);
+        for (int i=0; i<370; i++) {
+            var style = styles.get(i);
+            assertThat(style.color()).isEqualTo(TextColor.color(0x102030+i));
+            assertThat(style.hoverEvent()).isEqualTo(gradient.build().hoverEvent());
+            assertThat(style.clickEvent()).isEqualTo(gradient.build().clickEvent());
+            assertThat(style.insertion()).isEqualTo(gradient.build().insertion());
+        }
+        assertThat(styles.getLast().hoverEvent()).isEqualTo(HoverEvent.showText(Component.text("other")));
+    }
+
+    @Test void eventsNeverSpreadToNeighbouringText() {
+        var hover = HoverEvent.showText(Component.text("tip"));
+        var page = sent(confirmation(Component.text("aa").append(Component.text("bb").hoverEvent(hover)
+                .append(Component.text("c",TextColor.color(0x123456)))).append(Component.text("dd"))));
+        var styles = new ArrayList<Style>();
+        collectLetters(page.body(),Style.empty(),styles);
+        assertThat(styles).extracting(Style::hoverEvent).containsExactly(null,null,hover,hover,hover,null,null);
+    }
+
+    @Test void nativeLinesThatStayTooLargeUseThePlainDialog() {
+        // Each letter ends the previous hover region, so no single line can share the large one.
+        var line = Component.text().hoverEvent(HoverEvent.showText(Component.text("h".repeat(60_000))));
+        for (int i=0; i<100; i++) line.append(Component.text("a"))
+                .append(Component.text("b").hoverEvent(HoverEvent.showText(Component.text("small"))));
+        var presenter = new PanelPresenter(PanelTheme.read(Map.of(),ignored -> {}));
+        var model = confirmation(line.build());
+        var player = mock(Player.class);
+        var ticket = mock(DialogTicket.class);
+        assertThatThrownBy(() -> presenter.tryShow(player,model,ticket))
+                .isInstanceOfSatisfying(LayoutRenderer.Failure.class,f -> assertThat(f.kind()).isEqualTo("size"));
+    }
+
+    private DialogModel confirmation(Component body) {
+        return new DialogModel(Component.text("Town"),List.of(body),List.of(),List.of(no,yes),null,
+                DialogModel.Kind.CONFIRMATION,false);
+    }
+
+    /** The effective style of every visible letter, skipping the plate's translated glyphs and the heading. */
+    private static void collectLetters(Component part, Style parent, List<Style> out) {
+        var style = part.style().merge(parent,Style.Merge.Strategy.IF_ABSENT_ON_TARGET);
+        if (part instanceof TextComponent text && style.font()==null)
+            text.content().chars().filter(Character::isLetter).forEach(ignored -> out.add(style));
+        for (var child : part.children()) collectLetters(child,style,out);
     }
 
     private List<PanelLayout.MessagePage> checkPages(Component body) {

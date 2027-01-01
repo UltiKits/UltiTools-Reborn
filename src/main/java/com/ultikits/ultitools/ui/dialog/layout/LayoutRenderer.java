@@ -27,6 +27,9 @@ import static com.ultikits.ultitools.ui.dialog.layout.LayoutRow.glyph;
 /** Compiles one dialog completely before publishing any actions. */
 @ApiStatus.Internal
 public final class LayoutRenderer {
+    // Half the 2 MiB frame limit, which applies after compression. The plate has its own budget.
+    private static final int NATIVE_LINES = 1024 * 1024;
+
     private final LayoutFonts fonts;
     private final LayoutSprites sprites;
     private final ImageFrame images;
@@ -239,10 +242,17 @@ public final class LayoutRenderer {
     @ApiStatus.Internal
     @ApiStatus.Experimental
     public Component message(Layout<?> layout, Drawing<?> drawing, BuildScope scope, Map<Integer,Component> nativeLines) {
+        checkNativeLines(nativeLines.values());
         var hits = LayoutHits.of(drawing,2,null);
         var result = paintBody(layout,drawing,hits,scope,ignored -> {},nativeLines);
         checkSize(Component.empty(),result,Component.empty(),rows.length,false,ignored -> {});
         return result;
+    }
+
+    private static void checkNativeLines(Collection<Component> lines) {
+        long size = 0;
+        for (var line : lines)
+            if ((size += bytes(line)) > NATIVE_LINES) throw new Failure("size","Message lines exceed 1 MiB");
     }
 
     private Component paintBody(Layout<?> layout, Drawing<?> drawing, LayoutHits hits, BuildScope scope,
