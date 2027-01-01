@@ -183,7 +183,7 @@ class ConfigSaveReportTest {
 
         List<String> lines = save(config);
         assertNamed(lines, "ULTI-5012", "'cooldown' (cannot be compared)", UNREAD);
-        assertThat(lines.getFirst()).doesNotContain("'limit'", "-7", "PT");
+        assertThat(lines.getFirst().replace(file().toString(), "")).as("without the random path").doesNotContain("'limit'", "-7", "PT");
         assertThat(save(config)).isEmpty();
         config.limit = 11;
         assertNamed(save(config), "'cooldown' (cannot be compared)", "'limit'");
