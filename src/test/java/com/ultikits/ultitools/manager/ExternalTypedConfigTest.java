@@ -39,7 +39,11 @@ import com.ultikits.testfixtures.externalconfig.ProbeEndpoints;
 import com.ultikits.testfixtures.externalconfig.ProbeLanguage;
 import com.ultikits.testfixtures.externalconfig.ProbeRecords;
 import com.ultikits.testfixtures.externalconfig.ProbeRegistrySettings;
+import com.google.gson.JsonObject;
+import com.ultikits.testfixtures.externalconfig.ProbeRenames;
 import com.ultikits.testfixtures.externalconfig.ProbeRules;
+import com.ultikits.ultitools.config.ConfigEntryPresenceException;
+import com.ultikits.ultitools.config.EntryPresence;
 import com.ultikits.testfixtures.externalconfig.ProbeSettings;
 import com.ultikits.testfixtures.externalconfig.ProbeTexts;
 import com.ultikits.testfixtures.externalconfig.ReloadHookProbe;
@@ -1057,6 +1061,101 @@ class ExternalTypedConfigTest {
 
         writeSettings(folder, 6);
         assertThat(UltiToolsAPI.reload(plugin).isPartial()).as("a corrected file leaves nothing to report").isFalse();
+    }
+
+    private static final String PREVIOUS = "costs:\n  apple: 5\n  pear: 7\n  plum: oops # keep\nmax: 3\ndebug: true\n";
+
+    private AbstractConfigEntity renamed(boolean external) throws Exception {
+        Files.createDirectories(folder);
+        Files.writeString(folder.resolve("renames.yml"), PREVIOUS);
+        if (external) {
+            loadProbe(List.of(ProbeRenames.class));
+            UltiToolsAPI.connect(plugin);
+            return (AbstractConfigEntity) probeBean(ProbeRenames.class);
+        }
+        var module = mock(UltiToolsPlugin.class);
+        when(module.getPluginName()).thenReturn("Renamed");
+        when(module.getResourceFolderPath()).thenReturn(folder.toString());
+        ConfigFileStubs.stubConfigFolder(module, folder.toFile());
+        var entity = new ProbeRenames();
+        entity.init(module);
+        return entity;
+    }
+
+    private static void panel(AbstractConfigEntity entity, String key, int value) throws Exception {
+        JsonObject patch = new JsonObject();
+        patch.addProperty(key, value);
+        var write = entity.preparePanelWrite(patch);
+        write.commit();
+        write.acknowledge();
+    }
+
+    private void assertPrices(AbstractConfigEntity entity, Map<String, Integer> expected) throws Exception {
+        assertThat(Files.readString(folder.resolve("renames.yml"))).contains("  plum: oops # keep\n");
+        entity.reload();
+        assertThat(entity.getClass().getField("prices").get(entity)).isEqualTo(expected);
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void putKeepsPreviousEntries(boolean external) throws Exception {
+        var entity = renamed(external);
+        entity.putOperatorEntry("prices", "fig", 9);
+        assertPrices(entity, Map.of("apple", 5, "pear", 7, "fig", 9));
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void panelKeepsPreviousEntries(boolean external) throws Exception {
+        var entity = renamed(external);
+        panel(entity, "prices.apple", 6);
+        assertPrices(entity, Map.of("apple", 6, "pear", 7));
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void removeUsesPreviousEntries(boolean external) throws Exception {
+        var entity = renamed(external);
+        entity.removeOperatorEntry("prices", "apple");
+        assertPrices(entity, Map.of("pear", 7));
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void presenceChecksPreviousEntries(boolean external) throws Exception {
+        var entity = renamed(external);
+        assertThatThrownBy(() -> entity.putOperatorEntry("prices", "apple", 9, EntryPresence.MUST_BE_ABSENT))
+                .isInstanceOf(ConfigEntryPresenceException.class);
+        entity.putOperatorEntry("prices", "apple", 8, EntryPresence.MUST_BE_PRESENT);
+        assertPrices(entity, Map.of("apple", 8, "pear", 7));
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    @SuppressWarnings("unchecked") // The fixture can belong to the external plugin's class loader.
+    void saveAfterReloadUsesPreviousEntries(boolean external) throws Exception {
+        var entity = renamed(external);
+        Files.writeString(folder.resolve("renames.yml"), PREVIOUS);
+        entity.reload();
+        var type = entity.getClass();
+        type.getField("limit").setInt(entity, 44);
+        ((Map<String, Integer>) type.getField("prices").get(entity)).put("apple", 8);
+        entity.save();
+        assertThat(Files.readString(folder.resolve("renames.yml"))).contains("max: 44", "  apple: 8");
+        assertPrices(entity, Map.of("apple", 8, "pear", 7));
+        assertThat(type.getField("limit").getInt(entity)).isEqualTo(44);
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void panelPreservesScalarWhenWritingSibling(boolean external) throws Exception {
+        var entity = renamed(external);
+        panel(entity, "debug.amount", 8);
+        entity.reload();
+        assertThat(entity.getClass().getField("enabled").getBoolean(entity)).isTrue();
+        assertThat(entity.getClass().getField("amount").getInt(entity)).isEqualTo(8);
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void commandExpandsPreviousScalar(boolean external) throws Exception {
+        var entity = renamed(external);
+        entity.changeAndSave("debug.enabled", false);
+        entity.reload();
+        assertThat(Files.readString(folder.resolve("renames.yml"))).contains("debug:\n  enabled: false");
     }
 
     @Test

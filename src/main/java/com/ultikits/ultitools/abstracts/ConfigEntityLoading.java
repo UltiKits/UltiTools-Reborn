@@ -610,7 +610,7 @@ final class ConfigEntityLoading {
         StringBuilder located = new StringBuilder(entity.configSettings().diagnosticPath(field));
         Object cursor = fieldRaw;
         Predicate<String> secretKey = entity.configValidation().secretKeys(field);
-        boolean parentSecret = entity.configValidation().secretSetting(field);
+        boolean parentSecret = entity.configValidation().secretName(field);
         if (holdsRecords) { outcome = "using the declared default (the file is not changed)"; }
         for (int i = entity.configSettings().keys(field).size(); i < path.size(); i++) {
             String part = path.get(i);

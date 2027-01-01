@@ -80,12 +80,12 @@ class RemoteConfigEntriesTest {
     }
 
     @Test
-    void previousPathProvidesOnlyTheValueForTheCurrentEntry() throws Exception {
+    void previousPathIsEditedInPlaceUnderTheCurrentPublicKey() throws Exception {
         entries = RemoteConfigEntries.describe(entity, ConfigDocument.parse("active: false\n"));
         assertThat(keys()).contains("settings.enabled").doesNotContain("active");
         var enabled = entry("settings.enabled");
         assertThat(enabled.toWire().get("value").getAsBoolean()).isFalse();
-        assertThat(enabled.path()).containsExactly("settings", "enabled");
+        assertThat(enabled.path()).containsExactly("active");
     }
 
     @Test

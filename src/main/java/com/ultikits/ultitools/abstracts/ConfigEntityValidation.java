@@ -84,8 +84,12 @@ final class ConfigEntityValidation {
 
     /** Whether a setting is secret-shaped: its field name or a segment of its declared path. */
     boolean secretSetting(Field field) {
-        boolean secret = isSecretShapedFieldName(field.getName()) || !ConfigRenames.previous(field).isEmpty()
+        return secretName(field) || !ConfigRenames.previous(field).isEmpty()
                 && entity.loadingDocument != null && !entity.configSettings().diagnosticPath(field).equals(entity.configSettings().fieldPath(field));
+    }
+
+    boolean secretName(Field field) {
+        boolean secret = isSecretShapedFieldName(field.getName());
         for (String name : ConfigRenames.previous(field)) {
             secret |= Arrays.stream(name.split("\\.")).anyMatch(this::isSecretShapedFieldName);
         }
@@ -336,7 +340,10 @@ final class ConfigEntityValidation {
         Object current = value;
         for (String part : path) {
             if (current instanceof Map<?, ?> map) { current = map.get(part); }
-            else if (current instanceof List<?> list) { current = list.get(Integer.parseInt(part)); }
+            else if (current instanceof List<?> list) {
+                try { current = list.get(Integer.parseInt(part)); }
+                catch (NumberFormatException | IndexOutOfBoundsException invalid) { return Map.of(); }
+            }
             else { return Map.of(); }
         }
         return current instanceof Map<?, ?> record ? record : Map.of();

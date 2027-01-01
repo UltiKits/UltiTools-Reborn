@@ -649,13 +649,8 @@ public abstract class AbstractConfigEntity {
             if (!ConfigDocument.readings(lastLoadedPresence, path).isEmpty()) { return true; }
             for (Field field : configSettings().configEntryFields()) {
                 if (!configSettings().fieldPath(field).equals(path)) { continue; }
-                for (String name : ConfigRenames.previous(field)) {
-                    for (var keys : ConfigDocument.readings(lastLoadedPresence, name)) {
-                        if (!path.startsWith(name + ".") || !(ConfigEntitySettings.mapLeaf(lastLoadedPresence, keys) instanceof Map)) {
-                            return true;
-                        }
-                    }
-                }
+                return !ConfigRenames.oldKeys(field, path, name -> ConfigDocument.readings(lastLoadedPresence, name),
+                        keys -> ConfigEntitySettings.mapLeaf(lastLoadedPresence, keys)).isEmpty();
             }
             return false;
         }

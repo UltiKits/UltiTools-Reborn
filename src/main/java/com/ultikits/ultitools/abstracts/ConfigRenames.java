@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
+import java.util.function.Function;
 import java.util.logging.Level;
 
 /** A single startup's edits. Every decision uses the input document, never a newly inserted key. */
@@ -30,11 +31,12 @@ final class ConfigRenames {
     }
 
     /** A former scalar that is now a section ceases to be a setting as soon as the section exists. */
-    static List<List<String>> oldKeys(ConfigDocument read, Field field, String current) {
+    static List<List<String>> oldKeys(Field field, String current, Function<String, List<List<String>>> readings,
+                                      Function<List<String>, Object> value) {
         List<List<String>> found = new ArrayList<>();
         for (String name : previous(field)) {
-            for (List<String> path : read.readings(name)) {
-                if (!current.startsWith(name + ".") || !(read.get(path) instanceof Map)) { found.add(path); }
+            for (List<String> path : readings.apply(name)) {
+                if (!current.startsWith(name + ".") || !(value.apply(path) instanceof Map)) { found.add(path); }
             }
         }
         return found;
@@ -42,13 +44,13 @@ final class ConfigRenames {
 
     static List<String> source(ConfigDocument read, Field field, String current) {
         var keys = read.readings(current);
-        if (keys.isEmpty()) { keys = oldKeys(read, field, current); }
+        if (keys.isEmpty()) { keys = oldKeys(field, current, read::readings, read::get); }
         return keys.isEmpty() ? null : keys.getFirst();
     }
 
     void consider(AbstractConfigEntity entity, ConfigDocument read, Field field, boolean valid, BiConsumer<Level, String> log) {
         String current = entity.configSettings().fieldPath(field);
-        var old = oldKeys(read, field, current);
+        var old = oldKeys(field, current, read::readings, read::get);
         if (old.isEmpty()) { return; }
         var held = read.readings(current);
         var first = old.getFirst();
@@ -80,7 +82,7 @@ final class ConfigRenames {
 
     private static boolean canRemove(ConfigDocument read, List<String> from, List<String> to) {
         return ConfigEntitySettings.orderedEquals(read.get(from), read.get(to))
-                && read.blockCommentAsWritten(from).equals(read.blockCommentAsWritten(to))
+                && (read.blockCommentAsWritten(from).isEmpty() || read.blockCommentAsWritten(from).equals(read.blockCommentAsWritten(to)))
                 && !read.hasValueComments(from);
     }
 

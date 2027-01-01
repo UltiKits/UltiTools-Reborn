@@ -184,6 +184,16 @@ class ConfigPreviousPathsTest {
                 .containsEntry("names", List.of()).containsEntry("values", Map.of());
     }
 
+    @Test void destinationCommentDoesNotPreventCleanupAndWarningsLocateTheBadEntry() throws Exception {
+        Files.writeString(directory.resolve("renames.yml"), "costs:\n  plum: oops\nmax: 3\ndebug: true\n");
+        try (var capture = ConfigWarningCapture.install()) {
+            new com.ultikits.testfixtures.externalconfig.ProbeRenames().init(plugin);
+            new com.ultikits.testfixtures.externalconfig.ProbeRenames().init(plugin);
+            assertThat(capture.messages().toString()).contains("costs.plum").doesNotContain("oops");
+            assertThat(Files.readString(directory.resolve("renames.yml"))).contains("# Maximum\nlimit: 3").doesNotContain("max:");
+        }
+    }
+
     public static class Debug extends AbstractConfigEntity {
         @ConfigEntry(path = "debug.particles.enabled", previousPaths = "debug.particles") boolean enabled;
         @ConfigEntry(path = "debug.particles.amount") int amount = 4;

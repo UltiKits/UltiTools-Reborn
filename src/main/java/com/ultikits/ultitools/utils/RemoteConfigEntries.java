@@ -258,8 +258,7 @@ final class RemoteConfigEntries {
             if (path == null) {
                 continue;
             }
-            String source = ConfigEntityPaths.sourceName(entity, document, key);
-            Object raw = source.equals(key) ? document.get(path) : document.get(document.readings(source).getFirst());
+            Object raw = document.get(path);
             if ((converted || items) && raw != null) {
                 raw = items ? linesOf(raw, item -> ConfigEntityPaths.storedItem(entity, field, item))
                         : lineOf(raw, held -> ConfigEntityPaths.storedText(entity, field, held));

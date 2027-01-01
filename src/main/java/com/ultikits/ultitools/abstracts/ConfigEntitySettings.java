@@ -108,6 +108,12 @@ final class ConfigEntitySettings {
         return source == null ? keys(field) : source;
     }
 
+    /** A partial edit must stay in the mapping we read, including its unconvertible entries. */
+    List<String> writeKeys(ConfigDocument doc, Field field) {
+        List<String> source = ConfigRenames.source(doc, field, fieldPath(field));
+        return source == null ? insertKeysIn(doc, field) : source;
+    }
+
     String diagnosticPath(Field field) {
         return entity.loadingDocument == null ? fieldPath(field) : String.join(".", readKeys(entity.loadingDocument, field));
     }

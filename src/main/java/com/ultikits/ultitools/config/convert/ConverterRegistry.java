@@ -383,7 +383,7 @@ public final class ConverterRegistry {
         Map<String, Field> claimed = new LinkedHashMap<>();
         paths.forEach((field, current) -> {
             for (String old : field.getAnnotation(ConfigEntry.class).previousPaths()) {
-                if (old.isBlank() || old.startsWith(".") || old.endsWith(".") || old.contains("..")) {
+                if (invalidPreviousPath(old)) {
                     throw new ConfigurationException(ErrorCode.CONFIG_VALIDATION_FAILED,
                             location + ": invalid previous path '" + old + "' for " + field.getName());
                 }
@@ -403,6 +403,10 @@ public final class ConverterRegistry {
                 claimed.put(old, field);
             }
         });
+    }
+
+    private static boolean invalidPreviousPath(String old) {
+        return old.isBlank() || old.startsWith(".") || old.endsWith(".") || old.contains("..");
     }
 
     private static ConfigurationException conflict(String location, Field field, String old, Field other, String key) {

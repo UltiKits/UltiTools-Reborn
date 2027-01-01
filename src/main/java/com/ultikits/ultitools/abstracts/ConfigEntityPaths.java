@@ -32,11 +32,44 @@ public final class ConfigEntityPaths {
     public static List<String> resolve(AbstractConfigEntity entity, ConfigDocument document, Field field) {
         ConfigEntitySettings settings = entity.configSettings();
         if (settings.heldTwice(document, field)) { return null; }
-        List<List<String>> readings = document.readings(settings.fieldPath(field));
-        if (readings.isEmpty()) {
-            return settings.insertKeysIn(document, field);
+        return settings.writeKeys(document, field);
+    }
+
+    /** An explicit edit below a former scalar owns the scalar line and carries its value into the new section. */
+    @ApiStatus.Internal
+    public record Expansion(List<String> parent, List<String> child, List<String> destination) {
+        public void set(ConfigDocument target, Object value) {
+            Object held = target.get(parent);
+            if (!child.equals(destination) && !(held instanceof java.util.Map)) {
+                target.set(child, held);
+            }
+            target.set(destination, value);
         }
-        return readings.size() == 1 ? readings.get(0) : null;
+    }
+
+    /** Resolve against the input once, so a batch of sibling edits expands a scalar only once. */
+    public static Expansion expansion(AbstractConfigEntity entity, ConfigDocument read, String key, List<String> at) {
+        if (!key.contains(".") || read.contains(at) && !key.startsWith(String.join(".", at) + ".")) { return null; }
+        var settings = entity.configSettings();
+        for (Field field : settings.configEntryFields()) {
+            String current = settings.fieldPath(field);
+            for (String old : ConfigRenames.previous(field)) {
+                String prefix = old + ".";
+                if (!key.startsWith(prefix) || !current.startsWith(prefix)) { continue; }
+                var parent = ConfigRenames.source(read, field, current);
+                if (parent != null && old.equals(String.join(".", parent)) && !(read.get(parent) instanceof List)) {
+                    return new Expansion(parent, below(parent, current.substring(prefix.length())),
+                            below(parent, key.substring(prefix.length())));
+                }
+            }
+        }
+        return null;
+    }
+
+    private static List<String> below(List<String> parent, String relative) {
+        var path = new ArrayList<>(parent);
+        path.addAll(List.of(relative.split("\\.")));
+        return path;
     }
 
     /** Converts the file's scalar using the same owner and declared type as entity binding. */
