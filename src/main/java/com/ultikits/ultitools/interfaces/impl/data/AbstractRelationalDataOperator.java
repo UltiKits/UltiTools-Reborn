@@ -431,6 +431,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                     "Failed to inspect table " + tableName + " for columns " + knownColumns, e);
         }
 
+        List<String> added = new ArrayList<>();
         for (ColumnMapping mapping : columns) {
             String name = mapping.columnName;
             if (existing.containsKey(columnKey(name))) {
@@ -446,11 +447,27 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             try {
                 queryRunner.update("ALTER TABLE `" + tableName + "` ADD COLUMN `" + name + "` " + definition);
                 existing.put(columnKey(name), definition);
+                added.add(name);
             } catch (SQLException e) {
                 existing = columnsAfterFailedAddition(name, target, e, required);
             }
         }
+        if (!added.isEmpty()) {
+            warnUnmappedColumns(existing, added);
+        }
         return existing;
+    }
+
+    private void warnUnmappedColumns(Map<String, String> existing, List<String> added) {
+        var extra = existing.keySet().stream().filter(key -> !readColumns.containsKey(key)).sorted().toList();
+        try {
+            if (!extra.isEmpty() && queryRunner.query("SELECT 1 FROM `" + tableName + "` LIMIT 1", ResultSet::next)) {
+                LOGGER.warning("Added columns " + added + " to populated table " + tableName
+                        + ". Unmapped columns " + extra + " were retained. Check whether old values need conversion.");
+            }
+        } catch (SQLException unavailable) {
+            LOGGER.log(Level.FINE, "Could not check for existing rows in " + tableName, unavailable);
+        }
     }
 
     /**

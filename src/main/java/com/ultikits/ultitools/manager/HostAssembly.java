@@ -106,6 +106,7 @@ final class HostAssembly {
             writeMessageReferences = host.publishMessages(context, parent, source, lifetime);
             checkpoint.accept(Step.MESSAGES);
             PluginManager.wireAop(context, scope);
+            DataStepRunner.run(host, scope, framework.getDataStore());
             PluginManager.openUniqueTables(scope);
             checkpoint.accept(Step.AOP);
             registrationScope.call(() -> {

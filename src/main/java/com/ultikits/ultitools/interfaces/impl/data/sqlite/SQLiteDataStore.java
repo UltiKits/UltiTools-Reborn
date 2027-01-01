@@ -227,12 +227,26 @@ public class SQLiteDataStore implements DataStore {
         return cached != null ? cached : whileOpen(() -> paths.computeIfAbsent(scope, this::resolvePath));
     }
 
-    private String resolvePath(DataScope scope) {
-        UltiTools ultiTools = UltiTools.getInstance();
-        boolean internal = ultiTools != null && ultiTools.getDataFolder() != null
-                && ultiTools.getDataFolder().equals(scope.getDataFolder());
-        File file = internal ? new File(new File(ultiTools.getDataFolder(), "sqliteDB"), scope.getPluginName() + ".db")
+    /**
+     * Resolve the backing file without opening a pool or creating any directories.
+     * @since 7.17.0
+     */
+    @ApiStatus.Internal
+    @ApiStatus.Experimental
+    public static File databaseFile(DataScope scope) {
+        return internal(scope) ? new File(new File(scope.getDataFolder(), "sqliteDB"), scope.getPluginName() + ".db")
                 : new File(scope.getDataFolder(), "data.db");
+    }
+
+    private static boolean internal(DataScope scope) {
+        UltiTools ultiTools = UltiTools.getInstance();
+        return ultiTools != null && ultiTools.getDataFolder() != null
+                && ultiTools.getDataFolder().equals(scope.getDataFolder());
+    }
+
+    private String resolvePath(DataScope scope) {
+        boolean internal = internal(scope);
+        File file = databaseFile(scope);
         String path = canonicalPath(file);
         files.put(path, new StoredData(scope.getPluginName(), scope.getVersion(), internal,
                 file.toPath().toAbsolutePath().normalize()));
