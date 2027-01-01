@@ -47,10 +47,7 @@ public final class EntityJsonReader<T> {
             Class<?> raw = entity.resolveType(field.getGenericType()).getRawType();
             if (raw.isEnum() && !type.isAnnotationPresent(JsonAdapter.class)
                     && !raw.isAnnotationPresent(JsonAdapter.class) && !field.isAnnotationPresent(JsonAdapter.class)) {
-                SerializedName name = field.getAnnotation(SerializedName.class);
-                Set<String> names = new HashSet<>(name == null ? List.of() : List.of(name.alternate()));
-                names.add(jsonName(field));
-                enumFields.put(field, names);
+                enumFields.put(field, jsonNames(field));
             }
         }
     }
@@ -62,6 +59,14 @@ public final class EntityJsonReader<T> {
     public static String jsonName(Field field) {
         SerializedName name = field.getAnnotation(SerializedName.class);
         return name == null ? field.getName() : name.value();
+    }
+
+    /** Every member name that is read into the field. */
+    public static Set<String> jsonNames(Field field) {
+        SerializedName name = field.getAnnotation(SerializedName.class);
+        Set<String> names = new HashSet<>(name == null ? List.of() : List.of(name.alternate()));
+        names.add(jsonName(field));
+        return names;
     }
 
     /** The last matching member wins, even when it is an alternate or an explicit null. */

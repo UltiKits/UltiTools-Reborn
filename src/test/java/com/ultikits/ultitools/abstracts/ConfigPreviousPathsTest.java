@@ -44,8 +44,9 @@ class ConfigPreviousPathsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"legacy.chat: true\n", "chatEnabled: true\n"})
-    void copyOnFirstStartCleanupOnlyOnNextStart(String previous) throws Exception {
+    @ValueSource(strings = {"legacy.chat: true\n", "chatEnabled: true\n", "legacy:\n  chat: true # mine\n",
+            "legacy.chat: true\nchatEnabled: true\n"})
+    void copiesOnceAndKeepsThePreviousNameWithoutFurtherNotices(String previous) throws Exception {
         String keep = "unrelated: '001' # mine\n";
         Files.writeString(file, keep + "# my note\n" + previous);
         try (var capture = ConfigWarningCapture.install()) {
@@ -56,34 +57,26 @@ class ConfigPreviousPathsTest {
             assertThat(settings.toJsonObject().get("chat.enabled").getAsBoolean()).isTrue();
             assertThat(capture.messagesContaining("no @ConfigEntry declaration")).hasSize(1);
             String first = Files.readString(file);
-            assertThat(first).startsWith(keep + "# my note\n" + previous).contains("  # my note\n  enabled: true");
+            assertThat(first).startsWith(keep + "# my note\n" + previous).contains("  enabled: true");
             settings.reload();
             assertThat(Files.readString(file)).isEqualTo(first);
-            assertThat(start().enabled).isTrue();
-            assertThat(Files.readString(file)).isEqualTo(keep + "chat:\n  # my note\n  enabled: true\n");
+            for (int restart = 0; restart < 2; restart++) {
+                assertThat(start().enabled).isTrue();
+                assertThat(Files.readString(file)).isEqualTo(first);
+            }
+            assertThat(capture.messagesContaining("unused")).isEmpty();
         }
     }
 
-    @Test void nestedSourceLeavesEmptyParent() throws Exception {
-        Files.writeString(file, "legacy:\n  chat: true\n");
-        assertThat(start().enabled).isTrue();
-        assertThat(start().enabled).isTrue();
-        assertThat(Files.readString(file)).contains("legacy: {}").contains("enabled: true");
-    }
-
-    @Test void newWinsAndOldDisagreementOrUncopiedNoteSurvives() throws Exception {
+    @Test void newWinsAndEachStartReportsADifferentOldValue() throws Exception {
         String yaml = "chat.enabled: false\nchatEnabled: true\n";
         Files.writeString(file, yaml);
         try (var capture = ConfigWarningCapture.install()) {
             assertThat(start().enabled).isFalse();
             assertThat(Files.readString(file)).isEqualTo(yaml);
             assertThat(capture.messagesContaining("chatEnabled")).singleElement().asString().contains("chat.enabled");
-        }
-        for (String note : List.of("# keep\nchatEnabled: true\n", "chatEnabled: true # mine\n")) {
-            String annotated = "chat.enabled: true\n" + note;
-            Files.writeString(file, annotated);
             start();
-            assertThat(Files.readString(file)).isEqualTo(annotated);
+            assertThat(capture.messagesContaining("chatEnabled")).hasSize(2);
         }
     }
 
@@ -184,13 +177,13 @@ class ConfigPreviousPathsTest {
                 .containsEntry("names", List.of()).containsEntry("values", Map.of());
     }
 
-    @Test void destinationCommentDoesNotPreventCleanupAndWarningsLocateTheBadEntry() throws Exception {
+    @Test void copyTakesTheNewCommentAndWarningsLocateTheBadEntry() throws Exception {
         Files.writeString(directory.resolve("renames.yml"), "costs:\n  plum: oops\nmax: 3\ndebug: true\n");
         try (var capture = ConfigWarningCapture.install()) {
             new com.ultikits.testfixtures.externalconfig.ProbeRenames().init(plugin);
             new com.ultikits.testfixtures.externalconfig.ProbeRenames().init(plugin);
             assertThat(capture.messages().toString()).contains("costs.plum").doesNotContain("oops");
-            assertThat(Files.readString(directory.resolve("renames.yml"))).contains("# Maximum\nlimit: 3").doesNotContain("max:");
+            assertThat(Files.readString(directory.resolve("renames.yml"))).contains("# Maximum\nlimit: 3", "max: 3\n");
         }
     }
 
@@ -245,6 +238,9 @@ class ConfigPreviousPathsTest {
             assertThat(links.loadWarnings()).isEmpty();
             assertThat(capture.messagesContaining("uri")).singleElement().asString().contains("url", "unused");
             assertThat(Files.readString(file)).isEqualTo(yaml);
+            Files.writeString(file, yaml.replace("url: one", "url: old").replace("url: two", "url: old"));
+            new Links().init(plugin);
+            assertThat(capture.messagesContaining("uri")).as("equal values need no second notice").hasSize(1);
         }
     }
 

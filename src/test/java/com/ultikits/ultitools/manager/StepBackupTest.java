@@ -26,8 +26,12 @@ class StepBackupTest {
     }
 
     private StepBackup save(String step, int done) throws Exception {
+        return save(List.of("first", step), done);
+    }
+
+    private StepBackup save(List<String> steps, int done) throws Exception {
         var source = source();
-        return StepBackup.save(folder, source, "sqlite", List.of("first", step), done,
+        return StepBackup.save(folder, source, "sqlite", steps, done,
                 to -> Files.copy(source.path(), to));
     }
 
@@ -52,6 +56,21 @@ class StepBackupTest {
         var first = save("second", 0);
         for (int i = 0; i < 5; i++) {
             assertThat(save("second", 1).directory()).isNotEqualTo(first.directory());
+        }
+        assertThat(StepBackup.read(first.directory(), "module:sample")).isEqualTo(first);
+        try (var dirs = Files.list(first.directory().getParent())) {
+            assertThat(dirs.filter(Files::isDirectory)).hasSize(3);
+        }
+    }
+
+    @Test
+    void keepsTheFirstCopyWhenAFixedReleaseAppendsSteps() throws Exception {
+        var first = save("second", 0);
+        for (int i = 0; i < 3; i++) {
+            save("second", 1);
+        }
+        for (int i = 0; i < 3; i++) {
+            save(List.of("first", "second", "third"), 1);
         }
         assertThat(StepBackup.read(first.directory(), "module:sample")).isEqualTo(first);
         try (var dirs = Files.list(first.directory().getParent())) {

@@ -19,6 +19,10 @@ import org.jetbrains.annotations.ApiStatus;
  * opening, loading fails and committed steps stay committed. Use a plain target class
  * for conversion and declare the unique constraint on a subclass mapped to the same table.
  * Stop all servers sharing a database before upgrading. A MySQL lock only covers one instance.
+ * <p>
+ * Once steps are published, keep the plugin name, and do not turn a module into an external
+ * plugin or back. MySQL hosts share one database, so a host under another name is refused
+ * if the same step is already recorded for the same table.
  *
  * @since 7.17.0
  */
@@ -44,7 +48,8 @@ public interface DataSteps {
      * Mark a nullable, non-key {@code @Column} on a {@link Previous} class when a skipped
      * version may have introduced it. Use a reference type. A missing SQL column is
      * added empty and reads as null. Existing columns are read normally. Omit fields
-     * the first conversion does not need from its historical source altogether.
+     * the first conversion does not need from its historical source altogether. On JSON,
+     * also mark a field that can be missing from every stored row.
      * @since 7.17.0
      */
     @ApiStatus.Experimental
@@ -65,6 +70,13 @@ public interface DataSteps {
          * A missing table on a new install counts as completed without creating it.
          * Use a new column name when changing types. Both mappings must be readable
          * before the callback runs. See {@link OptionalColumn} for skipped versions.
+         * JSON stores a field under its Java name or Gson's {@code @SerializedName}, not under
+         * its {@code @Column} name. Keep that name in every historical class and the current one.
+         * The step stops and changes no row if no JSON row has a required source field, or if a
+         * row holds a column under a name that only an earlier class of the chain reads. A column
+         * that no class of the chain declares cannot be checked, so declare it before you rename
+         * its Java field. Do not reuse a JSON name for another column. Fields of the target class
+         * that a JSON row lacks are stored with their initial value, even if the row is skipped.
          * Use boxed types for nullable columns and value equality for custom fields.
          * Use ASCII table identifiers starting with a letter or underscore and containing
          * only letters, digits and underscores. The name ultitools_data_steps is reserved.

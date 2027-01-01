@@ -814,26 +814,6 @@ public final class ConfigDocument {
         return mapping;
     }
 
-    /** A rename copies block comments above a key only. Retain a key with any other annotation. */
-    @ApiStatus.Internal
-    public boolean hasValueComments(List<String> path) {
-        MappingNode mapping = findMapping(path.subList(0, path.size() - 1));
-        int index = mapping == null ? -1 : indexOf(mapping, path.getLast());
-        if (index < 0) { return true; }
-        NodeTuple tuple = mapping.getValue().get(index);
-        return annotated(tuple.getKeyNode(), false) || annotated(tuple.getValueNode(), true);
-    }
-
-    private static boolean annotated(Node node, boolean block) {
-        if (block && node.getBlockComments() != null && !node.getBlockComments().isEmpty()
-                || node.getInLineComments() != null && !node.getInLineComments().isEmpty()
-                || node.getEndComments() != null && !node.getEndComments().isEmpty()) { return true; }
-        if (node instanceof MappingNode map) {
-            return map.getValue().stream().anyMatch(pair -> annotated(pair.getKeyNode(), true) || annotated(pair.getValueNode(), true));
-        }
-        return node instanceof SequenceNode list && list.getValue().stream().anyMatch(item -> annotated(item, true));
-    }
-
     private Node findKey(List<String> path) {
         MappingNode mapping = findMapping(path.subList(0, path.size() - 1));
         int index = mapping == null ? -1 : indexOf(mapping, path.get(path.size() - 1));

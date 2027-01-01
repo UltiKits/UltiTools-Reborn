@@ -14,13 +14,19 @@ import com.ultikits.ultitools.interfaces.DataSteps;
 import com.ultikits.ultitools.interfaces.impl.data.json.JsonStore;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.ZipFile;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 class JsonDataStepsTest extends LiveReplacementTestBase {
+    private static final String ANN = ",\"nick\":\"Ann\",\"score\":1.5";
+
     @org.junit.jupiter.api.BeforeEach
     void snapshots() {
         var setup = new DataSnapshots.Setup(folder, folder, "7.17", () -> false, () -> store,
@@ -43,7 +49,11 @@ class JsonDataStepsTest extends LiveReplacementTestBase {
         var module = new WalletModule(folder.toString());
         module.plan = plan;
         var host = new ModuleHost(plugins, module, WalletModule.class, WalletModule.class.getClassLoader());
-        var scope = new DataScope("Wallets", folder.toFile(), Set.of(Original.class, Cents.class, Values.class, Wallets.Primitive.class));
+        var scope = new DataScope("Wallets", folder.toFile(), Set.of(Original.class, Cents.class, Values.class, Wallets.Primitive.class,
+                Wallets.OtherField.class, Wallets.StoredField.class, Wallets.WithLevel.class, Wallets.Noted.class, Wallets.CurrentNoted.class,
+                Wallets.FirstMember.class, Wallets.RankedMember.class, Wallets.CurrentRanked.class, Wallets.RenamedMember.class,
+                Wallets.RenamedScore.class, Wallets.BareMember.class, Wallets.AliasedMember.class, Wallets.OptionalRenamed.class,
+                Wallets.LastMember.class, Wallets.KeptName.class, Wallets.RenamedNick.class));
         DataStepRunner.run(host, scope, store);
     }
 
@@ -104,6 +114,8 @@ class JsonDataStepsTest extends LiveReplacementTestBase {
         assertThat(Files.readString(root().resolve("wallet/a.json"))).contains("first", "1.23", "a/123");
         assertThat(Files.readString(root().resolve("wallet/b.json"))).contains("b/456");
         assertThat(Files.readString(external.resolve("wallet/b.json"))).contains("b/877");
+        assertThat(Files.readString(root().resolve(StepRecord.TABLE).resolve(StepRecord.key("module:Wallets", 1) + ".json")))
+                .contains("\"table_name\": \"wallet\"");
         try (var files = Files.walk(folder.resolve("step-backups"))) {
             var archives = files.filter(p -> p.endsWith("data.zip")).toList();
             assertThat(archives).hasSize(2);
@@ -114,6 +126,230 @@ class JsonDataStepsTest extends LiveReplacementTestBase {
                 }
             }
         }
+    }
+
+    @Test
+    void sourceFieldMissingFromEveryRowStopsBothHostsBeforeAnyChange() throws Exception {
+        var plugin = MockBukkit.loadSimple(WalletPlugin.class);
+        var external = plugin.getDataFolder().toPath().resolve("data");
+        seed(root(), 4.56);
+        seed(external, 8.77);
+        assertThatThrownBy(() -> run(Wallets::otherField)).hasMessageContainingAll("wallet.balance", "'oldBalance'",
+                "@SerializedName", "OptionalColumn", "intermediate");
+        plugin.plan = Wallets::otherField;
+        assertThatThrownBy(plugin::connectAndRead).hasMessageContainingAll("wallet.balance", "'oldBalance'");
+        restart();
+        for (Path root : List.of(root(), external)) {
+            assertThat(Files.readString(root.resolve("wallet/a.json")))
+                    .isEqualTo("{\"id\":\"a\",\"balance\":1.23,\"memo\":\"first\"}");
+            assertThat(root.resolve(StepRecord.TABLE)).doesNotExist();
+        }
+        run(s -> s.convert("to-cents", Wallets.StoredField.class, Wallets.Primitive.class, (old, next) -> {
+            next.cents = Math.round(old.oldBalance * 100);
+            return true;
+        }));
+        restart();
+        assertThat(Files.readString(root().resolve("wallet/a.json"))).contains("\"cents\": 123");
+    }
+
+    @Test
+    void optionalFieldsPartialRowsAndEmptyTablesStillConvert() throws Exception {
+        seed(root(), 4.56);
+        Files.writeString(root().resolve("wallet/b.json"), "{\"id\":\"b\"}");
+        run(Wallets::levelToRank);
+        restart();
+        assertThat(Files.readString(root().resolve("wallet/b.json"))).contains("b/starter");
+
+        Files.createDirectories(folder.resolve("jsonDB/Empty/wallet"));
+        var scope = new DataScope("Empty", folder.toFile(), Set.of(Wallets.OtherField.class, Wallets.Primitive.class));
+        var module = new WalletModule(folder.toString());
+        module.plan = Wallets::otherField;
+        DataStepRunner.run(new ModuleHost(plugins, module, WalletModule.class, WalletModule.class.getClassLoader()), scope, store);
+        restart();
+        assertThat(folder.resolve("jsonDB/Empty").resolve(StepRecord.TABLE)).isNotEmptyDirectory();
+    }
+
+    private static <T extends Wallets.Noted> void note(DataSteps.Steps steps, Class<T> target, boolean write) {
+        steps.convert("to-cents", Original.class, target, (old, next) -> {
+            next.cents = Math.round(old.balance * 100);
+            return write;
+        }).mayChangeNothing();
+    }
+
+    private static void receipt(DataSteps.Steps steps) {
+        steps.convert("to-receipt", Wallets.Noted.class, Values.class, (old, next) -> {
+            next.receipt = old.cents + "/" + old.note;
+            return true;
+        });
+    }
+
+    /** As on SQL, a field that an earlier step introduced counts as present even if no row has a value for it. */
+    @Test
+    void laterStepReadsFieldsThatAnEarlierStepLeftEmpty() throws Exception {
+        seed(root(), 4.56);
+        run(s -> note(s, Wallets.CurrentNoted.class, true));
+        restart();
+        run(s -> {
+            note(s, Wallets.Noted.class, true);
+            receipt(s);
+        });
+        restart();
+        assertThat(Files.readString(root().resolve("wallet/a.json"))).contains("123/null");
+    }
+
+    @Test
+    void laterStepInTheSameStartRunsAfterAStepThatSkippedEveryRow() throws Exception {
+        seed(root(), 4.56);
+        run(s -> {
+            note(s, Wallets.Noted.class, false);
+            receipt(s);
+        });
+        restart();
+        assertThat(Files.readString(root().resolve("wallet/a.json"))).contains("null/null");
+    }
+
+    private Path members(String... rows) throws Exception {
+        var table = Files.createDirectories(root().resolve("member"));
+        for (int i = 0; i < rows.length; i++) {
+            Files.writeString(table.resolve("m" + i + ".json"), "{\"id\":\"m" + i + "\"" + rows[i] + "}");
+        }
+        return table;
+    }
+
+    /** The stored names of a column differ between two classes of the chain, so the value cannot be read. */
+    @ParameterizedTest
+    @ValueSource(strings = {"next step", "skipped row", "primitive", "two steps later", "alias dropped", "optional source"})
+    void columnUnderAnotherJsonNameStopsTheUpgrade(String shape) throws Exception {
+        var table = members(ANN);
+        String before = Files.readString(table.resolve("m0.json"));
+        var readAfterRename = new AtomicInteger();
+        DataSteps plan = s -> {
+            switch (shape) {
+                case "next step", "skipped row" -> {
+                    s.convert("rename", Wallets.FirstMember.class, Wallets.RenamedMember.class, (old, next) -> {
+                        next.summary = "seen";
+                        return shape.equals("next step");
+                    }).mayChangeNothing();
+                    s.convert("last", Wallets.RenamedMember.class, Wallets.LastMember.class, (old, next) -> {
+                        readAfterRename.incrementAndGet();
+                        next.summary = old.nickname;
+                        return true;
+                    });
+                }
+                case "primitive" -> s.convert("rename", Wallets.FirstMember.class, Wallets.RenamedScore.class, (old, next) -> {
+                    next.summary = "seen";
+                    return true;
+                });
+                case "two steps later" -> {
+                    s.convert("bare", Wallets.FirstMember.class, Wallets.BareMember.class, (old, next) -> {
+                        next.mark = "x";
+                        return true;
+                    });
+                    s.convert("rename", Wallets.BareMember.class, Wallets.RenamedScore.class, (old, next) -> {
+                        next.summary = "seen";
+                        return true;
+                    });
+                }
+                case "alias dropped" -> {
+                    s.convert("alias", Wallets.FirstMember.class, Wallets.AliasedMember.class, (old, next) -> false).mayChangeNothing();
+                    s.convert("drop", Wallets.AliasedMember.class, Wallets.RenamedNick.class, (old, next) -> {
+                        next.summary = "seen";
+                        return true;
+                    });
+                }
+                default -> {
+                    s.convert("bare", Wallets.FirstMember.class, Wallets.OptionalRenamed.class, (old, next) -> false).mayChangeNothing();
+                    s.convert("last", Wallets.OptionalRenamed.class, Wallets.LastMember.class, (old, next) -> {
+                        readAfterRename.incrementAndGet();
+                        next.summary = old.nickname;
+                        return true;
+                    });
+                }
+            }
+        };
+        if (shape.equals("optional source")) {
+            // An earlier release recorded the first step with a class that still used the released name.
+            run(s -> s.convert("bare", Wallets.FirstMember.class, Wallets.KeptName.class, (old, next) -> false).mayChangeNothing());
+            restart();
+            before = Files.readString(table.resolve("m0.json"));
+        }
+        assertThatThrownBy(() -> run(plan)).hasMessageContainingAll("member.", "@SerializedName", shape.equals("primitive")
+                || shape.equals("two steps later") ? "[points]" : "reads [nickname");
+        assertThat(readAfterRename).hasValue(0);
+        restart();
+        if (!shape.equals("two steps later") && !shape.equals("alias dropped")) {
+            assertThat(Files.readString(table.resolve("m0.json"))).isEqualTo(before);
+        }
+        assertThat(Files.readString(table.resolve("m0.json"))).contains("Ann").doesNotContain("nickname", "points");
+    }
+
+    @Test
+    void renamedFieldConvertsUnderItsReleasedJsonName() throws Exception {
+        var table = members(ANN);
+        run(s -> s.convert("kept", Wallets.FirstMember.class, Wallets.KeptName.class, (old, next) -> {
+            next.summary = old.nick + "/" + next.nickname;
+            return true;
+        }));
+        restart();
+        assertThat(Files.readString(table.resolve("m0.json"))).contains("Ann/Ann").doesNotContain("nickname");
+    }
+
+    @Test
+    void renamedFieldConvertsWhenTheCallbackCopiesEveryValue() throws Exception {
+        var table = members(ANN, ",\"nick\":null,\"score\":2.5", ",\"score\":3.5");
+        run(s -> {
+            s.convert("copy", Wallets.FirstMember.class, Wallets.RenamedMember.class, (old, next) -> {
+                next.nickname = old.nick;
+                return old.nick != null;
+            });
+            s.convert("last", Wallets.RenamedMember.class, Wallets.LastMember.class, (old, next) -> {
+                next.summary = "was " + old.nickname;
+                return true;
+            });
+        });
+        restart();
+        assertThat(Files.readString(table.resolve("m0.json"))).contains("was Ann");
+        assertThat(Files.readString(table.resolve("m1.json"))).contains("was null");
+        assertThat(Files.readString(table.resolve("m2.json"))).contains("was null");
+    }
+
+    /** Whatever the first step wrote or skipped, the second one can read its class, at once, after a failure or later. */
+    @ParameterizedTest
+    @CsvSource({"all,same start", "some,same start", "none,same start", "all,after a failure", "some,after a failure",
+            "none,after a failure", "all,later release", "some,later release", "none,later release"})
+    void intermediateClassIsReadableWhateverTheEarlierStepWrote(String written, String timing) throws Exception {
+        var table = members(ANN, ",\"nick\":\"Bob\",\"score\":2.5");
+        java.util.function.BiPredicate<String, Wallets.RankedMember> first = (id, next) -> {
+            next.score++;
+            return written.equals("all") || written.equals("some") && id.equals("m0");
+        };
+        var broken = new java.util.concurrent.atomic.AtomicBoolean(timing.equals("after a failure"));
+        DataSteps plan = s -> {
+            s.convert("rank", Wallets.FirstMember.class, Wallets.RankedMember.class,
+                    (old, next) -> first.test(old.getId(), next)).mayChangeNothing();
+            s.convert("summary", Wallets.RankedMember.class, Wallets.LastMember.class, (old, next) -> {
+                if (broken.get()) {
+                    throw new IllegalStateException("disk full");
+                }
+                next.summary = old.nick + "/" + old.rank + "/" + old.note + "/" + old.score + "/" + old.extra;
+                return true;
+            });
+        };
+        if (timing.equals("later release")) {
+            run(s -> s.convert("rank", Wallets.FirstMember.class, Wallets.CurrentRanked.class,
+                    (old, next) -> first.test(old.getId(), next)).mayChangeNothing());
+            restart();
+        } else if (broken.get()) {
+            assertThatThrownBy(() -> run(plan)).hasRootCauseMessage("disk full");
+            restart();
+            broken.set(false);
+        }
+        run(plan);
+        restart();
+        assertThat(Files.readString(table.resolve("m0.json")))
+                .contains(written.equals("none") ? "Ann/starter/null/1.5/{}" : "Ann/starter/null/2.5/{}");
+        assertThat(Files.readString(table.resolve("m1.json")))
+                .contains(written.equals("all") ? "Bob/starter/null/3.5/{}" : "Bob/starter/null/2.5/{}");
     }
 
     @Test

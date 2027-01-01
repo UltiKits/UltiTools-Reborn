@@ -291,15 +291,6 @@ public class ConfigManager {
         return entity == null ? key : com.ultikits.ultitools.abstracts.ConfigEntityPaths.sourceName(entity, document, key);
     }
 
-    /** A copy prepared by this same host startup is not evidence of a previous successful startup. */
-    @ApiStatus.Internal
-    public static boolean hasPreparedWrite(ConfigOwner owner, String file) {
-        HostInitialization startup = startupFor(owner.key());
-        if (startup == null) { return false; }
-        Path path = startupPath(owner.configFile(file).toPath());
-        return startup.writes.stream().anyMatch(write -> write.path().equals(path));
-    }
-
     /** Reads exactly the verified bytes available to this owner at startup, not its in-memory field defaults. */
     @ApiStatus.Internal
     public static ConfigLoadResult readStartupConfig(ConfigOwner owner, Path file) {

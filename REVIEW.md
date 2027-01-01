@@ -99,6 +99,7 @@ trigger → decision → source. Lines are grouped by topic. Links to `COMPATIBI
 - A third-party JDBC driver that commits on close after a failed rollback → documented limitation, driver policy → [#642](https://github.com/UltiKits/UltiTools-Reborn/issues/642).
 - MySQL can finish creating a table, adding a column or building an index after a socket read timeout → documented, check the schema before retrying → [Data and storage (7.8)](compatibility/7.8.md#data-and-storage-78).
 - SQLite stores a `double` in a default column with 15 significant digits, so comparisons differ from JSON → documented, declare `type = "DOUBLE"` → [#675](https://github.com/UltiKits/UltiTools-Reborn/issues/675), [Changes made without a migration period][C14].
+- A `DataSteps` chain on JSON renames the Java field of a column that none of its classes declares under the released name → not detectable, documented → [Storage (7.17)](compatibility/7.17.md#storage-717).
 - JSON transaction commits lost on power loss or OS crash on Windows or macOS → documented durability limit → [#694](https://github.com/UltiKits/UltiTools-Reborn/issues/694).
 
 ### Configuration and messages

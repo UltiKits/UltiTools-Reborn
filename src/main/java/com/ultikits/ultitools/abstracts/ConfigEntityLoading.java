@@ -468,7 +468,7 @@ final class ConfigEntityLoading {
      * @param inserted the missing fields and their declared default values, as plain data
      * @param expected the fingerprint of the bytes the init read, or {@link OperatorFileWriter#ABSENT}
      * @param read     the document the init read from those bytes
-     * @param renames  copies and removals determined from the input
+     * @param renames  copies determined from the input
      * @return the gate's result; when it applied the edit, its document and fingerprint are what the file holds
      * @throws IOException if publishing the verified text fails
      */
@@ -491,7 +491,6 @@ final class ConfigEntityLoading {
         if (!absent) {
             OwnedPaths.Builder builder = OwnedPaths.builder();
             for (List<String> path : at.values()) { builder.value(path); }
-            renames.own(builder, read);
             entity.configComments().ownFrameworkComments(builder, read);
             owned = builder.build();
         }

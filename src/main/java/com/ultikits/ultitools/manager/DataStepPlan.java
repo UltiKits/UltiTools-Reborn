@@ -7,6 +7,7 @@ import com.ultikits.ultitools.annotations.Unique;
 import com.ultikits.ultitools.interfaces.DataSteps;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -54,7 +55,9 @@ final class DataStepPlan implements DataSteps.Steps {
                 || tails.getOrDefault(key, from) != from || !sources.add(from) || sources.contains(to)) {
             throw new IllegalArgumentException("Invalid conversion chain at " + id + " for " + table);
         }
-        var step = new DataConversion<>(id, table, from, to, Objects.requireNonNull(change));
+        var history = sources.stream().filter(type -> table.equals(type.getAnnotation(Table.class).value()))
+                .flatMap(type -> Arrays.stream(ReflectionUtil.getFields(type))).filter(f -> f.isAnnotationPresent(Column.class)).toList();
+        var step = new DataConversion<>(id, table, from, to, Objects.requireNonNull(change), history);
         steps.add(step);
         tails.put(key, to);
         return step;

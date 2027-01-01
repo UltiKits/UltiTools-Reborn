@@ -2,8 +2,6 @@ package com.ultikits.ultitools.abstracts;
 
 import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.config.document.ConfigDocument;
-import com.ultikits.ultitools.config.document.OwnedPaths;
-import com.ultikits.ultitools.manager.ConfigManager;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -16,7 +14,6 @@ import java.util.logging.Level;
 /** A single startup's edits. Every decision uses the input document, never a newly inserted key. */
 final class ConfigRenames {
     private final Map<Field, List<String>> copies = new LinkedHashMap<>();
-    private final List<List<String>> removals = new ArrayList<>();
     private final List<String> blocked = new ArrayList<>();
 
     static List<String> previous(Field field) {
@@ -68,49 +65,28 @@ final class ConfigRenames {
                 log.accept(Level.WARNING, notice + "Keep the scalar for rollback or replace it with '" + current + ": <previous value>'.");
             } else if (usable) {
                 copies.put(field, first);
-                log.accept(Level.INFO, notice + "Using the previous setting. Keep its old key until the next start.");
+                log.accept(Level.INFO, notice + "Using the previous setting. The old key stays in the file for rollback.");
             }
-        } else if (usable && !parent && canRemove(read, first, held.getFirst())) {
-            if (!ConfigManager.hasPreparedWrite(entity.configOwner, entity.configFilePath)) { removals.add(first); }
-        } else {
+        } else if (differs(read, first, held.getFirst())) {
             log.accept(Level.WARNING, notice + "The previous key is unused and has been kept.");
         }
+        var used = held.isEmpty() ? first : held.getFirst();
         for (var extra : old.subList(1, old.size())) {
-            log.accept(Level.WARNING, notice + "Also unused: '" + String.join(".", extra) + "'.");
+            if (differs(read, extra, used)) { log.accept(Level.WARNING, notice + "Also unused: '" + String.join(".", extra) + "'."); }
         }
     }
 
-    private static boolean canRemove(ConfigDocument read, List<String> from, List<String> to) {
-        return ConfigEntitySettings.orderedEquals(read.get(from), read.get(to))
-                && (read.blockCommentAsWritten(from).isEmpty() || read.blockCommentAsWritten(from).equals(read.blockCommentAsWritten(to)))
-                && !read.hasValueComments(from);
+    private static boolean differs(ConfigDocument read, List<String> path, List<String> used) {
+        return !ConfigEntitySettings.orderedEquals(read.get(path), read.get(used));
     }
 
     boolean prepare(AbstractConfigEntity entity, ConfigDocument read, Map<Field, Object> inserted) {
         copies.forEach((field, path) -> inserted.put(field, read.get(path)));
         inserted.keySet().removeIf(field -> blocked.stream().anyMatch(entity.configSettings().fieldPath(field)::startsWith));
-        return !inserted.isEmpty() || !removals.isEmpty();
-    }
-
-    void own(OwnedPaths.Builder builder, ConfigDocument read) {
-        for (var path : removals) {
-            List<String> parent = path.subList(0, path.size() - 1);
-            // A block mapping that loses its last child has to become an explicit empty mapping.
-            if (!parent.isEmpty() && read.get(parent) instanceof Map<?, ?> map
-                    && map.keySet().stream().allMatch(key -> removes(parent, key))) {
-                builder.value(parent);
-            } else { builder.value(path); }
-        }
-    }
-
-    private boolean removes(List<String> parent, Object key) {
-        var path = new ArrayList<>(parent);
-        path.add(String.valueOf(key));
-        return removals.contains(path);
+        return !inserted.isEmpty();
     }
 
     void apply(ConfigDocument candidate, ConfigDocument read, Map<Field, List<String>> at) {
-        removals.forEach(candidate::remove);
         copies.forEach((field, from) -> {
             if (at.containsKey(field) && !read.blockComment(from).isEmpty()) {
                 candidate.setFrameworkComment(at.get(field), read.blockComment(from));

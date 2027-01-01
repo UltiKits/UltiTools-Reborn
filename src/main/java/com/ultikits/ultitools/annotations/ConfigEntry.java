@@ -68,8 +68,8 @@ public @interface ConfigEntry {
     /**
      * Previous names of this setting in the same file, newest first. Only for a rename with unchanged meaning.
      * The current key wins, otherwise the first previous key present is read, even when the file cannot be updated.
-     * Startup copies a valid value when safe and keeps its old key for rollback. A later startup can remove an equal
-     * copy. Reload, record components (single keys without dots) and scalar parents are read without migration.
+     * Startup copies a valid value when safe and never removes the old key, which an older version needs after a
+     * rollback. Reload, record components (single keys without dots) and scalar parents are read without migration.
      *
      * @return former paths in lookup order
      * @since 7.17.0
