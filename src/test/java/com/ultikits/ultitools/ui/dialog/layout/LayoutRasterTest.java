@@ -1210,6 +1210,23 @@ class LayoutRasterTest {
         }
     }
 
+    @Test void textRunningUnderAPopupNeverShowsThroughItsLabels() {
+        var cover = List.<DrawCommand>of(new Box(new Rect(60,10,100,60),PAPER,EDGE,3,true),
+                new Line(List.of(new Run("下载最多",EDGE,false)),66,16,FontSize.BODY),
+                new Line(List.of(new Run("按名字",EDGE,false)),66,34,FontSize.BODY));
+        for (int y=12; y<50; y++) {
+            var commands = new ArrayList<DrawCommand>();
+            commands.add(new Line(List.of(new Run("公共传送点和私人",INK,false),
+                    new Run("传送点可以按分组浏览支持传送前等待和费用",INK,true)),10,y,FontSize.SMALL));
+            commands.addAll(cover);
+            var page = render(commands);
+            for (int j=14; j<66; j++) for (int i=65; i<156; i++)
+                if (rgb(page,i,j)==INK) fail("text at "+y+" shows at "+i+","+j);
+            assertEquals(INK,rgb(page,20,y+3),"visible start at "+y);
+            assertEquals(INK,rgb(page,200,y+3),"visible end at "+y);
+        }
+    }
+
     @Test void overlappingShadowsAtTheLowerMarginKeepTheirLastPixel() {
         var commands = List.<DrawCommand>of(new Box(new Rect(0,0,180,162),PAPER,null,3,true),
                 new Box(new Rect(0,0,180,162),EDGE,null,0,true),
