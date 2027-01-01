@@ -7,8 +7,8 @@ Only the **latest released version** receives security fixes. The
 is authoritative: the version shown there is supported; earlier versions are not.
 
 There are no maintained release branches, so a fix is delivered by upgrading
-rather than by backporting. If you are running an older 6.x — or any 5.x —
-please upgrade before reporting.
+rather than by backporting. If you are running an older version, please upgrade
+to the latest release before reporting.
 
 ## Reporting a Vulnerability
 

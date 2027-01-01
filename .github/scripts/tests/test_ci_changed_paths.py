@@ -75,12 +75,12 @@ class ChangedPathsTests(unittest.TestCase):
                          {"product": "true", "build": "true", "tooling": "true"})
 
     def test_docs_only_push_is_fast(self):
-        self.commit("README.md", "new docs")
+        self.commit("CONTRIBUTING.md", "new docs")
         self.assertEqual(self.classify("push"), {"product": "false", "build": "false", "tooling": "false"})
 
     def test_entire_push_range_not_just_last_commit(self):
         self.commit("src/main/java/Example.java")
-        self.commit("README.md", "last commit is docs")
+        self.commit("CONTRIBUTING.md", "last commit is docs")
         self.assertEqual(self.classify("push"), {"product": "true", "build": "true", "tooling": "false"})
 
     def test_testkit_source_change_is_product(self):
@@ -107,6 +107,20 @@ class ChangedPathsTests(unittest.TestCase):
                 result = self.classify("push", before=before)
                 self.assertEqual(result["tooling"], "true")
                 self.assertEqual(result["product"], "false")
+
+    def test_both_sides_of_the_readme_example_check_run_tooling(self):
+        demo = "examples/demo-module/src/main/"
+        cases = {"README.md": ("false", "true"), "README.zh-CN.md": ("false", "true"),
+                 "examples/demo-module/README.md": ("false", "true"),
+                 demo + "java/org/example/ultitools/demo/report/ReportCommand.java": ("true", "true"),
+                 demo + "resources/messages/zh.yml": ("true", "true"),
+                 "examples/external-plugin/README.md": ("false", "false"), "docs/README.md": ("false", "false")}
+        for path, (build, tooling) in cases.items():
+            with self.subTest(path=path):
+                before = self.git("rev-parse", "HEAD")
+                self.commit(path, "changed example")
+                self.assertEqual(self.classify("push", before=before),
+                                 {"product": "false", "build": build, "tooling": tooling})
 
     def test_test_only_change_builds_but_does_not_publish(self):
         self.commit("src/test/java/ExampleTest.java")
@@ -183,7 +197,7 @@ class ChangedPathsTests(unittest.TestCase):
 
     def test_pr_compares_merge_base_not_unrelated_base_changes(self):
         self.git("checkout", "-qb", "feature")
-        head = self.commit("README.md", "feature docs")
+        head = self.commit("CONTRIBUTING.md", "feature docs")
         self.git("checkout", "-qb", "trunk", self.base)
         base = self.commit("src/main/java/Unrelated.java")
         payload = {"pull_request": {"base": {"sha": base}, "head": {"sha": head}}}
