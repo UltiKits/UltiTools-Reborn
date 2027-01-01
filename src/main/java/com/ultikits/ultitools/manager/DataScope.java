@@ -35,12 +35,24 @@ import com.ultikits.ultitools.exceptions.ErrorCode;
  */
 public final class DataScope {
 
+    static final ScopedValue<Class<?>> STEP_VIEW = ScopedValue.newInstance();
+
     private final String pluginName;
     private final File dataFolder;
     private final Set<Class<?>> ownedEntities;
     private final @Nullable String version;
 
     private final DirectoryScan directoryScan;
+
+    /**
+     * Whether the current operator opens this mapping for a declared conversion.
+     * @since 7.17.0
+     */
+    @ApiStatus.Internal
+    @ApiStatus.Experimental
+    public static boolean isStepView(Class<?> type) {
+        return STEP_VIEW.isBound() && type.equals(STEP_VIEW.get());
+    }
 
     /** The class-directory scan actually performed and the registration advice for its caller. */
     record DirectoryScan(Path root, List<String> scanPackages, Function<Class<?>, String> advice) {

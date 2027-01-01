@@ -1,9 +1,11 @@
 package com.ultikits.ultitools.manager;
 
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
+import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Table;
 import com.ultikits.ultitools.annotations.Unique;
 import com.ultikits.ultitools.interfaces.DataSteps;
+import com.ultikits.ultitools.utils.ReflectionUtil;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -64,6 +66,15 @@ final class DataStepPlan implements DataSteps.Steps {
                 || !table.value().matches("[A-Za-z_][A-Za-z_0-9]*")
                 || StepRecord.TABLE.equalsIgnoreCase(table.value())) {
             throw new IllegalArgumentException("Expected an owned plain table for data steps: " + type.getName());
+        }
+        for (var field : ReflectionUtil.getFields(type)) {
+            var column = field.getAnnotation(Column.class);
+            if (field.isAnnotationPresent(DataSteps.OptionalColumn.class)
+                    && (!field.getDeclaringClass().isAnnotationPresent(DataSteps.Previous.class)
+                    || !type.isAnnotationPresent(DataSteps.Previous.class) || field.getType().isPrimitive()
+                    || column == null || "id".equalsIgnoreCase(column.value()))) {
+                throw new IllegalArgumentException("Invalid @OptionalColumn on " + field);
+            }
         }
         return table.value();
     }

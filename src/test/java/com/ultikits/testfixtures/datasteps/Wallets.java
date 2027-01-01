@@ -28,6 +28,43 @@ public final class Wallets {
     }
 
     @Table("wallet")
+    public static class Primitive extends BaseDataEntity<String> {
+        @Column(value = "balance_cents", type = "BIGINT")
+        public long cents;
+    }
+
+    @Table("wallet")
+    public static class Keyword extends BaseDataEntity<String> {
+        @Column("group")
+        public String group;
+    }
+
+    @Table("wallet")
+    @DataSteps.Previous
+    public static class WithLevel extends Original {
+        @DataSteps.OptionalColumn
+        @Column(value = "level", type = "INT NOT NULL DEFAULT 42")
+        public Integer level;
+    }
+
+    @Table("wallet")
+    @DataSteps.Previous
+    public static class Typo extends BaseDataEntity<String> {
+        @Column("balnce")
+        public Double misspelled;
+    }
+
+    @Table("wallet")
+    public static class AlsoTypo extends Typo { }
+
+    public static void levelToRank(DataSteps.Steps steps) {
+        steps.convert("rank", WithLevel.class, Values.class, (old, next) -> {
+            next.receipt = old.getId() + "/" + (old.level == null ? "starter" : old.level);
+            return true;
+        });
+    }
+
+    @Table("wallet")
     public static class Values extends BaseDataEntity<String> {
         @Column("receipt")
         public String receipt;
@@ -58,6 +95,10 @@ public final class Wallets {
 
         public WalletModule(String folder) {
             super("Wallets", "2.0.0", List.of(), List.of(), 0, WalletModule.class.getName(), folder);
+        }
+
+        public void useRank() {
+            plan = Wallets::levelToRank;
         }
 
         @Override
