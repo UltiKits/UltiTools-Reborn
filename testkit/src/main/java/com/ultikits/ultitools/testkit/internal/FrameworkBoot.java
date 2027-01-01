@@ -18,6 +18,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.jar.JarFile;
+import java.util.jar.JarOutputStream;
+import java.util.jar.Manifest;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
 
@@ -99,6 +101,7 @@ final class FrameworkBoot implements AutoCloseable {
                 throw new TestAbortedException(InProcessDiagnostic.BOOTSTRAP_CONTENT.message(
                         "These modules declare bootstrap content: " + String.join(", ", blockers) + "."));
             }
+            writeFrameworkJar(serverRoot.toPath().resolve(dataFolder.getName() + ".jar"));
             boot.framework = MockBukkit.loadWith(UltiTools.class, description, boot.bootstrap);
             if (!boot.framework.isEnabled() || boot.framework.getPluginManager() == null) {
                 throw InProcessDiagnostic.BOOT.failure("UltiTools did not finish enabling on MockBukkit.", null);
@@ -123,6 +126,13 @@ final class FrameworkBoot implements AutoCloseable {
         } catch (Error failure) {
             boot.closeAfter(failure);
             throw failure;
+        }
+    }
+
+    /** MockBukkit keeps an existing plugin JAR; otherwise it creates a 0-byte file, which UltiTools reports as broken. */
+    private static void writeFrameworkJar(Path jar) throws IOException {
+        try (var out = Files.newOutputStream(jar); var archive = new JarOutputStream(out, new Manifest())) {
+            archive.finish();
         }
     }
 

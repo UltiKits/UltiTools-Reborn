@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -20,7 +21,7 @@ import java.util.function.BiPredicate;
 final class DataStepPlan implements DataSteps.Steps {
     private final List<DataConversion<?, ?>> steps = new ArrayList<>();
     private final Set<String> ids = new HashSet<>();
-    private final Set<Class<?>> sources = new HashSet<>();
+    private final Set<Class<?>> sources = new LinkedHashSet<>();
     private final Map<String, Class<?>> tails = new HashMap<>();
     private final DataScope scope;
 

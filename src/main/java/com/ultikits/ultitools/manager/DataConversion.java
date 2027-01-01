@@ -11,8 +11,10 @@ import java.lang.reflect.Field;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.BiPredicate;
 
 final class DataConversion<O extends BaseDataEntity<String>, N extends BaseDataEntity<String>> implements DataSteps.Step {
@@ -79,8 +81,12 @@ final class DataConversion<O extends BaseDataEntity<String>, N extends BaseDataE
         String key = Objects.requireNonNull(row.getId());
         var json = target instanceof SimpleJsonDataOperator<?> operator ? operator : null;
         if (json != null) {
-            history.stream().filter(field -> field.getDeclaringClass().isAssignableFrom(from))
-                    .forEach(field -> refuseOtherName(json, key, field));
+            for (Field field : history) {
+                Field earlier = field.getDeclaringClass().isAssignableFrom(from) ? earlierName(json, key, field) : null;
+                if (earlier != null) {
+                    throw otherName(earlier, field);
+                }
+            }
         }
         N next = Objects.requireNonNull(target.getById(key));
         boolean write = change.test(row, next);
@@ -91,17 +97,19 @@ final class DataConversion<O extends BaseDataEntity<String>, N extends BaseDataE
             return false;
         }
         N original = Objects.requireNonNull(target.getById(key));
+        Set<Field> renamed = new HashSet<>();
+        if (json != null) {
+            // Before any write, which can change a member that another mapping reads.
+            fields.stream().filter(field -> !write || same(next, original, field))
+                    .filter(field -> renamed(json, key, field)).forEach(renamed::add);
+        }
         boolean changed = false;
         for (Field field : fields) {
             Object value = ReflectionUtil.getFieldValue(write ? next : original, field);
             String name = field.getAnnotation(Column.class).value();
             String column = db == null ? name : "`" + name.replace("`", "``") + "`";
-            boolean same = Objects.deepEquals(value, ReflectionUtil.getFieldValue(original, field));
-            if (same && json != null) {
-                refuseOtherName(json, key, field);
-            }
-            if (!same || write && field.getType().isPrimitive() && (json != null
-                    ? json.missingForStep(key, field) : storedNull(db, column, key))) {
+            if (write && (!same(next, original, field) || field.getType().isPrimitive() && (json != null
+                    ? json.missingForStep(key, field) : storedNull(db, column, key)))) {
                 if (target.updateCounted(column, value, key) != 1) {
                     throw new IllegalStateException("Expected one update for " + name);
                 }
@@ -109,22 +117,47 @@ final class DataConversion<O extends BaseDataEntity<String>, N extends BaseDataE
             } else if (json != null) {
                 // Like a new SQL column, in skipped rows too, so that a later step finds every field of its source.
                 json.completeForStep(key, field);
+                changed |= write && renamed.contains(field);
             }
         }
         return changed;
     }
 
-    /** SQL reads such a value through the column. JSON would read nothing, and completing the row would hide that. */
-    private void refuseOtherName(SimpleJsonDataOperator<?> json, String key, Field field) {
+    private static boolean same(Object one, Object other, Field field) {
+        return Objects.deepEquals(ReflectionUtil.getFieldValue(one, field), ReflectionUtil.getFieldValue(other, field));
+    }
+
+    /**
+     * Whether the row lacks the field and stores the same value, its initial one, under an earlier name. Refuses another
+     * value there: SQL reads it through the column. JSON would read nothing, and completing the row would hide that.
+     * A callback that assigned the initial value looks like one that assigned nothing, so only the values can decide.
+     */
+    private boolean renamed(SimpleJsonDataOperator<?> json, String key, Field field) {
+        Field earlier = earlierName(json, key, field);
+        if (earlier != null && !json.sameForStep(key, earlier, field)) {
+            throw otherName(earlier, field);
+        }
+        return earlier != null;
+    }
+
+    /** The newest earlier mapping of this column that the row has a value for, if it lacks the field itself. */
+    private Field earlierName(SimpleJsonDataOperator<?> json, String key, Field field) {
+        if (!json.absentForStep(key, field)) {
+            return null;
+        }
         String column = field.getAnnotation(Column.class).value();
-        for (Field known : history) {
-            if (column.equalsIgnoreCase(known.getAnnotation(Column.class).value())
-                    && json.absentForStep(key, field) && !json.missingForStep(key, known)) {
-                throw new IllegalStateException("JSON stores column " + table + "." + column + " under " + EntityJsonReader.jsonNames(known)
-                        + ", but " + field.getDeclaringClass().getName() + " reads " + EntityJsonReader.jsonNames(field)
-                        + ". Authors: keep the stored name with @SerializedName.");
+        for (Field known : history.reversed()) {
+            if (column.equalsIgnoreCase(known.getAnnotation(Column.class).value()) && !json.absentForStep(key, known)) {
+                return json.missingForStep(key, known) ? null : known;
             }
         }
+        return null;
+    }
+
+    private IllegalStateException otherName(Field earlier, Field field) {
+        return new IllegalStateException("JSON stores column " + table + "." + field.getAnnotation(Column.class).value()
+                + " under " + EntityJsonReader.jsonNames(earlier) + ", but " + field.getDeclaringClass().getName()
+                + " reads " + EntityJsonReader.jsonNames(field) + ". Authors: keep the stored name with @SerializedName.");
     }
 
     // Primitive defaults (0, false, ...) do not distinguish an actual value from SQL NULL.

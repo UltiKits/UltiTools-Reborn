@@ -327,6 +327,32 @@ class StepRollbackTest {
         assertThat(Files.readString(journal)).doesNotContain("stepBackup");
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"staged", "old"})
+    void jarChangedWhileTheBackupWasSavedCannotBind(String which) throws Exception {
+        Path work = journal.resolveSibling(journal.getFileName().toString().replace(".json", ""));
+        Path changed = newJar;
+        if (which.equals("old")) {
+            try (var files = Files.walk(work)) {
+                changed = files.filter(file -> file.endsWith("demo-1.0.jar")).findFirst().orElseThrow();
+            }
+        }
+        Path jar = changed;
+        Path db = Files.writeString(db(), "before");
+        assertThatThrownBy(() -> save(db, "sqlite", target -> {
+            Files.copy(db, target);
+            Files.writeString(jar, "changed");
+        })).hasMessageContaining("Cannot bind data backup for Demo: Staged update changed");
+        assertThat(state()).isEqualTo("APPLIED");
+        assertThat(Files.readString(journal)).doesNotContain("stepBackup");
+        try (var files = Files.walk(work)) {
+            assertThat(files).noneMatch(file -> file.getFileName().toString().startsWith("awaiting-"));
+        }
+        try (var files = Files.walk(core.resolve("step-backups"))) {
+            assertThat(files).noneMatch(file -> file.endsWith("upm.pin"));
+        }
+    }
+
     private void restart() {
         new ModuleFileTransactions(core.toFile()).applyBeforeLoad();
     }

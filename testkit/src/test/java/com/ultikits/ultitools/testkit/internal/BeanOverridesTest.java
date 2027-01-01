@@ -17,12 +17,14 @@ import org.junit.jupiter.api.Test;
 import org.mockbukkit.mockbukkit.ServerMock;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 import com.ultikits.ultitools.testkit.beans.BeanOverrides;
 import com.ultikits.ultitools.testkit.beans.ConfigureTestBeans;
 
 import fixture.inprocess.FixtureModule;
 import fixture.inprocess.GreetingService;
+import fixture.inprocess.LabelSettings;
 
 class BeanOverridesTest {
     @Test void nestedClassCannotDeclareReplacementsForTheSharedServer() {
@@ -53,6 +55,11 @@ class BeanOverridesTest {
 
     @Test void dispatchedCommandCallsTheStandIn() {
         assertScenarioSucceeds(ReplacedGreeting.class);
+    }
+
+    @Test void factoriesOfAConfigurationStandInRunWithoutInjectedFields() {
+        assertScenarioSucceeds(ReplacedConfiguration.class);
+        assertScenarioSucceeds(OriginalConfiguration.class);
     }
 
     @Test void missingTargetReportsNoMatchingDefinition() {
@@ -93,6 +100,29 @@ class BeanOverridesTest {
             var player = server.addPlayer("Alex");
             assertThat(player.performCommand("kitfixture greet")).isTrue();
             verify(STAND_IN).greet(player);
+        }
+    }
+
+    @UltiToolsTest(FixtureModule.class)
+    static class ReplacedConfiguration {
+        @Autowired private LabelSettings.Label label;
+
+        @ConfigureTestBeans static void configure(BeanOverrides beans) {
+            beans.replace(FixtureModule.class, LabelSettings.class, new LabelSettings("test"));
+        }
+
+        @Test void producesTheBeanWithANullField() {
+            assertThat(label).isEqualTo(new LabelSettings.Label("test", null));
+        }
+    }
+
+    @UltiToolsTest(FixtureModule.class)
+    static class OriginalConfiguration {
+        @Autowired private LabelSettings.Label label;
+
+        @Test void injectsTheField() {
+            assertThat(label.source()).isEqualTo("module");
+            assertThat(label.clock()).isNotNull();
         }
     }
 
