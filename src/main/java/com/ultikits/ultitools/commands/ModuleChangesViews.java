@@ -1,11 +1,12 @@
 package com.ultikits.ultitools.commands;
 
-import static com.ultikits.ultitools.commands.ModuleMarketViews.addPages;
+import static com.ultikits.ultitools.commands.AdminPages.addPages;
+import static com.ultikits.ultitools.commands.AdminPages.small;
 import static com.ultikits.ultitools.commands.ModuleMarketViews.clipped;
 import static com.ultikits.ultitools.commands.ModuleMarketViews.joined;
 import static com.ultikits.ultitools.commands.ModuleMarketViews.replies;
-import static com.ultikits.ultitools.commands.ModuleMarketViews.small;
 import static com.ultikits.ultitools.commands.PluginInstallCommands.arg;
+import static com.ultikits.ultitools.commands.PluginInstallCommands.describe;
 
 import com.ultikits.ultitools.commands.ModuleChangesPage.Action;
 import com.ultikits.ultitools.commands.ModuleChangesPage.Apply;
@@ -189,7 +190,7 @@ final class ModuleChangesViews {
             if (i < changes) {
                 entry(lists, view.changes().entries().get(i), page);
             } else {
-                lists.line(text(PluginInstallCommands.startOutcome(view.outcomes().get(i - changes))));
+                lists.line(describe(view.outcomes().get(i - changes)));
             }
         }
         if (view.changes().truncated() > 0) {

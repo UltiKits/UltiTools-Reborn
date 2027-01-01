@@ -89,21 +89,22 @@ final class OwedItemsAdmin {
 
     private static <T> void reply(CommandSender sender, CompletionStage<T> stage, Consumer<T> onSuccess) {
         stage.thenAccept(onSuccess).whenComplete((ignored, failure) -> {
-            if (failure == null) { return; }
-            if (failure.getCause() instanceof CommitOutcomeUnknownException) { // Already logged with the decision.
-                send(sender, UL_OWED_UNCONFIRMED);
-            } else {
-                Bukkit.getLogger().log(Level.WARNING, "[UltiTools-API] /ul owed failed", failure);
-                send(sender, UL_OWED_FAILED);
-            }
+            if (failure != null) { send(sender, problem(failure)); }
         });
+    }
+
+    /** Logs why the records could not be read or changed, and answers what to tell the operator. */
+    static MessageKey problem(Throwable failure) {
+        if (failure.getCause() instanceof CommitOutcomeUnknownException) { return UL_OWED_UNCONFIRMED; } // Already logged with the decision.
+        Bukkit.getLogger().log(Level.WARNING, "[UltiTools-API] /ul owed failed", failure);
+        return UL_OWED_FAILED;
     }
 
     private static void send(CommandSender sender, MessageKey key, Arg... arguments) {
         CommandRuntime.messages().send(sender, key, arguments);
     }
 
-    private static OwedItemManager manager() {
+    static OwedItemManager manager() {
         return UltiTools.getInstance().getPluginManager().getOwedItems();
     }
 }

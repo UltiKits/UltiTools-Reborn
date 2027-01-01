@@ -1,5 +1,8 @@
 package com.ultikits.ultitools.commands;
 
+import static com.ultikits.ultitools.commands.AdminPages.addPages;
+import static com.ultikits.ultitools.commands.AdminPages.panel;
+import static com.ultikits.ultitools.commands.AdminPages.small;
 import static com.ultikits.ultitools.commands.ModuleMarketPage.version;
 
 import com.ultikits.ultitools.commands.ModuleMarketPage.Action;
@@ -17,7 +20,6 @@ import com.ultikits.ultitools.commands.ModuleMarketPage.Versions;
 import com.ultikits.ultitools.commands.ModuleMarketPage.View;
 import com.ultikits.ultitools.manager.ModuleApiLevels;
 import com.ultikits.ultitools.text.Arg;
-import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Choice;
 import com.ultikits.ultitools.ui.ChoiceOption;
@@ -33,7 +35,6 @@ import com.ultikits.ultitools.ui.layout.EmptyState;
 import com.ultikits.ultitools.ui.layout.FontSize;
 import com.ultikits.ultitools.ui.layout.FormPage;
 import com.ultikits.ultitools.ui.layout.Node;
-import com.ultikits.ultitools.ui.layout.PagedBody;
 import com.ultikits.ultitools.ui.layout.PopupMenu;
 import com.ultikits.ultitools.ui.layout.SelectCard;
 import com.ultikits.ultitools.ui.layout.Style;
@@ -47,8 +48,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.function.IntFunction;
-import java.util.function.ToIntFunction;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.JoinConfiguration;
 import net.kyori.adventure.text.TextReplacementConfig;
@@ -59,8 +58,6 @@ import org.bukkit.Material;
 final class ModuleMarketViews {
     private static final Text TITLE = Text.of(MarketKeys.TITLE);
     private static final Text BACK = Text.of(MarketKeys.BACK);
-    private static final int ROW = 22;
-    private static final int GAP = 2;
     private static final int VERSIONS_PER_PAGE = 12;
     private static final char NO_BREAK_SPACE = '\u00a0';
     /** Keeps a command that the player has to type on one line. */
@@ -105,11 +102,11 @@ final class ModuleMarketViews {
             body = EmptyState.<Action>builder(Text.of(MarketKeys.EMPTY_TITLE))
                     .icon(Node.icon16(UiIcon.item(Material.SPYGLASS))).description(Text.of(MarketKeys.EMPTY_DETAIL)).build();
         } else {
-            body = Node.column(GAP, view.page().modules().stream().map(module -> row(view, module)).toList());
+            body = Node.column(AdminPages.GAP, view.page().modules().stream().map(module -> row(view, module)).toList());
         }
         // Pages of one search keep one height, so that the page buttons stay under the pointer.
         if (view.pages() > 1) {
-            body = Node.box(Style.builder().height(ModuleMarketPage.PAGE_SIZE * (ROW + GAP) - GAP).build(), body);
+            body = Node.box(Style.builder().height(ModuleMarketPage.PAGE_SIZE * (AdminPages.ROW + AdminPages.GAP) - AdminPages.GAP).build(), body);
         }
         var footer = new ArrayList<Node<Action>>();
         footer.add(Controls.button(ModuleChangesViews.updatesLabel(view.updates()), toUpdates(view)));
@@ -162,10 +159,7 @@ final class ModuleMarketViews {
         }
         Node<Action> lines = Node.column(1, Node.row(6, top),
                 Node.row(6, Node.fill(small(introduction(module), module.summary().isBlank() ? Theme::muted : Theme::text)), small(downloads(module), Theme::muted)));
-        UiComponent<Action> card = scope -> Node.box(Style.builder().width(scope.width()).height(ROW).padding(3)
-                .paddingLeft(4).paddingRight(5).radius(3).fill(scope.theme().surface()).build(),
-                Node.row(5, Node.icon16(icon(module)), Node.fill(lines)));
-        return Node.target(name, new Open(view.query(), module.identifier(), module.name()), card);
+        return AdminPages.card(name, new Open(view.query(), module.identifier(), module.name()), Node.row(5, Node.icon16(icon(module)), Node.fill(lines)));
     }
 
     /** The plain dialog starts with the module buttons. What a module does is in the hover text and on its page. */
@@ -238,7 +232,8 @@ final class ModuleMarketViews {
                     Arg.number("level", level), Arg.number("floor", ModuleApiLevels.MIN_INSTALLABLE_API_LEVEL),
                     Arg.number("max", level))).size(FontSize.SMALL));
         }
-        body.add(reader(view, view.version() == null ? 64 : other ? 78 : 88));
+        body.add(AdminPages.reader(scope -> view.introduction(), view.starts(), view.version() == null ? 64 : other ? 78 : 88,
+                starts -> new Show(view.starts(starts))));
         var buttons = new ArrayList<Node<Action>>();
         buttons.add(Node.fill(Controls.button(BACK, new Load(view.from()))));
         if (view.local().removable()) {
@@ -254,33 +249,6 @@ final class ModuleMarketViews {
                     new Install(view), Tone.PRIMARY)));
         }
         return AdminPages.frame(Text.plain(module.name()), Node.column(4, body), AdminPages.buttons(buttons), null);
-    }
-
-    /** The description, divided into pages only if it does not fit. */
-    private static Node<Action> reader(Details view, int height) {
-        Text source = view.introduction();
-        int start = view.starts().getLast();
-        UiComponent<Action> body = scope -> {
-            int width = scope.width() - 10;
-            var whole = PagedBody.<Action>of(scope.withSize(width, height), source, start);
-            if (view.starts().size() == 1 && whole.nextStart().isEmpty()) {
-                return panel(scope.width(), 0, scope.theme(), whole);
-            }
-            var part = PagedBody.<Action>of(scope.withSize(width, height - 18), source, start);
-            var next = part.nextStart();
-            return panel(scope.width(), height + 8, scope.theme(), Node.column(4,
-                    Node.box(Style.builder().height(height - 18).build(), part), Node.row(4,
-                            Node.fill(view.starts().size() == 1 ? Node.space(0, 0)
-                                    : Controls.button(Text.of(MarketKeys.EARLIER), new Show(view.earlier()))),
-                            Node.fill(next.isEmpty() ? Node.space(0, 0)
-                                    : Controls.button(Text.of(MarketKeys.MORE), new Show(view.more(next.getAsInt())))))));
-        };
-        return body;
-    }
-
-    private static <A> Node<A> panel(int width, int height, Theme theme, Node<A> content) {
-        return Node.box(Style.builder().width(width).height(height).padding(4).paddingLeft(5).paddingRight(5)
-                .radius(3).fill(theme.surface()).build(), content);
     }
 
     private static Layout<Action> versions(Versions view) {
@@ -305,15 +273,6 @@ final class ModuleMarketViews {
         addPages(plain, view.page(), pages, page -> new Show(new Versions(view.of(), page)));
         return AdminPages.frame(title, Node.grid(3, 4, cells), Node.row(4, footer),
                 plain.option(new Show(view.of()), BACK).build());
-    }
-
-    static <A> void addPages(Choice.Builder<A> plain, int page, int pages, IntFunction<A> action) {
-        if (page > 1) {
-            plain.option(action.apply(page - 1), Text.of(MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ui.previous_page")));
-        }
-        if (page < pages) {
-            plain.option(action.apply(page + 1), Text.of(MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ui.next_page")));
-        }
     }
 
     private static Layout<Action> result(Result view) {
@@ -369,12 +328,6 @@ final class ModuleMarketViews {
     /** A text of at most so many rows. If it is longer, the whole text is in the hover text. */
     static <A> Node<A> clipped(Text value, FontSize size, int rows) {
         return Node.box(Style.builder().maxLines(rows).build(), Node.<A>text(value).size(size));
-    }
-
-    static <A> Node<A> small(Text value, ToIntFunction<Theme> color) {
-        UiComponent<A> label = scope -> Node.<A>text(value).size(FontSize.SMALL)
-                .color(color.applyAsInt(scope.theme())).overflow(Node.Overflow.ELLIPSIS);
-        return label;
     }
 
     private static Node<Action> status(LocalModule local) {

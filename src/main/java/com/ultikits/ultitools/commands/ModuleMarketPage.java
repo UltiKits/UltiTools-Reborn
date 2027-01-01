@@ -1,5 +1,7 @@
 package com.ultikits.ultitools.commands;
 
+import static com.ultikits.ultitools.commands.AdminPages.oneLine;
+
 import com.ultikits.ultitools.commands.AdminPages.Background;
 import com.ultikits.ultitools.commands.AdminPages.Waiting;
 import com.ultikits.ultitools.text.Arg;
@@ -11,7 +13,6 @@ import com.ultikits.ultitools.utils.ModuleListings.Problem;
 import com.ultikits.ultitools.utils.ModuleListings.Sort;
 import com.ultikits.ultitools.utils.PluginInstallUtils;
 import com.ultikits.ultitools.utils.PluginInstallUtils.PendingResult;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -60,12 +61,7 @@ final class ModuleMarketPage {
     record Details(Query from, ModuleListings.Details module, Text introduction, LocalModule local, String version,
                    List<Integer> starts) implements View {
         Details version(String value) { return new Details(from, module, introduction, local, value, starts); }
-        Details more(int start) {
-            var next = new ArrayList<>(starts);
-            next.add(start);
-            return new Details(from, module, introduction, local, version, List.copyOf(next));
-        }
-        Details earlier() { return new Details(from, module, introduction, local, version, starts.subList(0, starts.size() - 1)); }
+        Details starts(List<Integer> value) { return new Details(from, module, introduction, local, version, value); }
     }
     record Versions(Details of, int page) implements View { }
     record Result(Details of, PendingResult result) implements View { }
@@ -153,10 +149,6 @@ final class ModuleMarketPage {
     private static ModuleListings.Module tidy(ModuleListings.Module module) {
         return new ModuleListings.Module(module.identifier(), oneLine(module.name()), oneLine(module.summary()),
                 module.latestVersion(), module.downloads(), module.category());
-    }
-
-    private static String oneLine(String text) {
-        return text.replaceAll("\\s+", " ").strip();
     }
 
     static View details(Open open) {

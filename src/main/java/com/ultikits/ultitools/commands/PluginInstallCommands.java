@@ -442,10 +442,11 @@ public class PluginInstallCommands extends BaseCommandExecutor {
     }
 
     static void sendStartOutcome(CommandSender sender, StartOutcome outcome) {
-        send(sender, startOutcome(outcome));
+        Text line = describe(outcome);
+        replyOnServerThread(() -> CommandRuntime.messages().send(onlineRecipient(sender), line));
     }
 
-    static PluginInstallUtils.PendingReply startOutcome(StartOutcome outcome) {
+    static Text describe(StartOutcome outcome) {
         MessageKey key = switch (outcome.result()) {
             case APPLIED -> switch (outcome.kind()) {
                 case INSTALL -> UpmKeys.PENDING_LAST_START_APPLIED_INSTALL;
@@ -457,7 +458,7 @@ public class PluginInstallCommands extends BaseCommandExecutor {
             case NOT_APPLIED -> UpmKeys.PENDING_LAST_START_NOT_APPLIED;
             case NEEDS_OPERATOR -> UpmKeys.PENDING_LAST_START_NEEDS_OPERATOR;
         };
-        return line(key, string("module", outcome.module()), arg("from", outcome.fromVersion()), arg("to", outcome.toVersion()));
+        return Text.of(key, string("module", outcome.module()), arg("from", outcome.fromVersion()), arg("to", outcome.toVersion()));
     }
 
     private static PluginInstallUtils.PendingReply revoked(PendingChange before) {

@@ -400,9 +400,12 @@ class FrameworkCatalogueParityTest {
         assertThat(en.keySet().stream().filter(key -> en.get(key).equals(zh.get(key))).toList())
                 .containsExactlyInAnyOrder(
                         "command.reply.argument_error", // The supplied error already contains the wording.
+                        "schedule_page.plain_row", // Two lines that are worded elsewhere.
+                        "owed_page.plain_row", // The same.
                         "command.help.entry",           // The command format is printed verbatim.
                         "command.help.entry_described", // The module or plugin translates the description.
                         "settings.label",               // Both names come from the owner of the toggle.
+                        "status.cloud.title",           // Only the product name appears.
                         "ulticloud.login.separator",    // The divider consists of equals signs.
                         "ulticloud.login.uri",          // The verification URI is printed verbatim.
                         "ulticloud.login.code",         // The device code must be copied verbatim.
