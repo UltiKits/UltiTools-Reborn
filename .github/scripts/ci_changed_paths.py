@@ -70,9 +70,12 @@ def classify(event_name, event, head):
                   or p.startswith((b"src/main/", b"testkit/src/main/")) for p in paths)
     return {"product": product,
             "build": product or any(not plain_documentation(p) for p in paths),
-            "tooling": any(p in (b"COMPATIBILITY.md", b"compatibility/section-order.json") or compatibility_page(p)
+            # test_readme_examples.py compares both READMEs with the demo module.
+            "tooling": any(p in (b"COMPATIBILITY.md", b"compatibility/section-order.json", b"README.md", b"README.zh-CN.md")
+                           or compatibility_page(p)
                            or p.rsplit(b"/", 1)[-1] == b"pom.xml"
-                           or p.startswith((b".github/scripts/", b".github/workflows/")) for p in paths)}
+                           or p.startswith((b".github/scripts/", b".github/workflows/", b"examples/demo-module/"))
+                           for p in paths)}
 
 
 def main():

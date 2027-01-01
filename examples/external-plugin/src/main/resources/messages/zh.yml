@@ -1,0 +1,5 @@
+report:
+  saved: '<green>谢谢！你对 <player> 的举报已保存。</green>'
+  no-reason: '<red>请写上理由。</red>'
+  line: '<gold><player></gold>：<reason>'
+  cleared: '已删除 <count> 条举报'

@@ -387,7 +387,9 @@ final class RemoteConfigHandler {
             Change change = changes.get(i);
             String problem = problems.get(i);
             if (problem == null) {
-                accepted.add(new Accepted(RemoteConfigEntries.find(entries, change.key), change.value));
+                var entry = RemoteConfigEntries.find(entries, change.key);
+                accepted.add(new Accepted(entry, change.value,
+                        ConfigEntityPaths.expansion(registered.entity, loaded.document(), change.key, entry.path())));
                 results.add(new KeyResult(change.key, true, null));
             } else {
                 results.add(new KeyResult(change.key, false, bounded(problem)));
@@ -407,8 +409,9 @@ final class RemoteConfigHandler {
                 result = OperatorFileWriter.write(registered.file.toPath(), paths, loaded.fingerprint(),
                         document -> {
                             for (Accepted write : accepted) {
-                                document.set(write.entry.path(),
-                                        RemoteConfigEntries.plain(write.value, write.entry.kind()));
+                                Object value = RemoteConfigEntries.plain(write.value, write.entry.kind());
+                                if (write.expansion != null) { write.expansion.set(document, value); }
+                                else { document.set(write.entry.path(), value); }
                             }
                             if (!ConfigEntityPaths.duplicateSettings(registered.entity, document).isEmpty()) {
                                 throw new IllegalArgumentException("A setting would be written in two forms");
@@ -575,7 +578,7 @@ final class RemoteConfigHandler {
     private static OwnedPaths owned(List<Accepted> accepted) {
         OwnedPaths.Builder owned = OwnedPaths.builder();
         for (Accepted write : accepted) {
-            owned.value(write.entry.path());
+            owned.value(write.expansion == null ? write.entry.path() : write.expansion.parent());
         }
         return owned.build();
     }
@@ -870,15 +873,7 @@ final class RemoteConfigHandler {
     }
 
     /** One change accepted for the write, with the entry that types it. */
-    private static final class Accepted {
-        private final RemoteConfigEntries.Entry entry;
-        private final JsonElement value;
-
-        private Accepted(RemoteConfigEntries.Entry entry, JsonElement value) {
-            this.entry = entry;
-            this.value = value;
-        }
-    }
+    private record Accepted(RemoteConfigEntries.Entry entry, JsonElement value, ConfigEntityPaths.Expansion expansion) { }
 
     /** One row of {@code config.update.result}'s per-key array. */
     private static final class KeyResult {

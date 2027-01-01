@@ -168,7 +168,7 @@ public final class ConditionalRegistrationEvaluator {
         if (!startup && !configFile.exists()) { return condition.negate(); }
         var path = configFile.toPath();
         var loaded = startup ? ConfigManager.readStartupConfig(owner, path) : ConfigDocument.load(path);
-        boolean value = readBoolean(configFile, condition, loaded);
+        boolean value = readBoolean(owner, configFile, condition, loaded);
         return condition.negate() ? !value : value;
     }
 
@@ -184,15 +184,16 @@ public final class ConditionalRegistrationEvaluator {
      * @throws ConfigurationException when the file holds the path in more than one form (refused like the entity's
      *                                load; the message names the file and the path, never a value)
      */
-    private static boolean readBoolean(File configFile, ConditionalOnConfig condition, ConfigLoadResult loaded) {
+    private static boolean readBoolean(ConfigOwner owner, File configFile, ConditionalOnConfig condition, ConfigLoadResult loaded) {
         if (loaded.state() != ConfigLoadResult.State.LOADED) {
             return false;
         }
         ConfigDocument document = loaded.document();
-        List<List<String>> readings = document.readings(condition.path());
+        String key = ConfigManager.conditionalPath(owner, condition.value(), condition.path(), document);
+        List<List<String>> readings = document.readings(key);
         if (readings.size() > 1) {
             throw new ConfigurationException(ErrorCode.CONFIG_VALIDATION_FAILED, "Configuration file '"
-                    + configFile.getPath() + "': setting '" + condition.path() + "' read by @ConditionalOnConfig is"
+                    + configFile.getPath() + "': setting '" + key + "' read by @ConditionalOnConfig is"
                     + " written in at least two forms (" + ConfigEntityPaths.describeForms(readings) + ")."
                     + " Keep one form and restart. The file was not modified.");
         }

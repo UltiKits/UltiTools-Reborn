@@ -16,6 +16,7 @@ import com.ultikits.ultitools.utils.PluginYmlReader;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.Reader;
 import java.net.URISyntaxException;
 import java.net.URL;
@@ -38,6 +39,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.bukkit.Bukkit;
+import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.Plugin;
@@ -93,6 +95,8 @@ import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.text.internal.ConfiguredLocaleResolver;
 import com.ultikits.ultitools.text.internal.TextEngine;
+import com.ultikits.ultitools.text.internal.VanillaNames;
+import com.ultikits.ultitools.ui.dialog.layout.LayoutFonts;
 import com.ultikits.ultitools.utils.CloudOutboxListener;
 import com.ultikits.ultitools.utils.Metrics;
 import com.ultikits.ultitools.utils.CloudAuthManager;
@@ -173,6 +177,7 @@ public class UltiTools extends JavaPlugin {
     /** The bStats instance started by this enable; shut down on disable so its scheduler thread ends. */
     private @Nullable Metrics metrics;
     private @Nullable DataSnapshots dataSnapshots;
+    private @Nullable VanillaNames itemNames;
     /**
      * The module update and removal transactions of this start (#505): applied before the module
      * class loader is built, decided after the modules load.
@@ -592,6 +597,10 @@ public class UltiTools extends JavaPlugin {
             return;
         }
         dataSnapshots = DataSnapshots.start(this);
+        if (!isTestBoot()) {
+            itemNames = VanillaNames.start(getDataFolder().toPath().resolve("item-names"), Bukkit.getMinecraftVersion(),
+                    () -> VanillaNames.enabled(getConfig()), LayoutFonts::drawable, getLogger());
+        }
         // The panel responder registry must exist before any module loads, because a module
         // may claim a responder while it loads. Created after the dependency check, so an early
         // return above creates nothing.
@@ -850,17 +859,94 @@ public class UltiTools extends JavaPlugin {
     }
 
     /**
-     * Adds the panel keys the framework's own {@code config.yml} is missing, invoked from {@link #onEnable()}
-     * after {@link #saveDefaultConfig()} (called in {@link #onLoad()}) and before
+     * Adds the panel, item-names and dialog-panel keys the framework's own {@code config.yml} is missing, invoked from
+     * {@link #onEnable()} after {@link #saveDefaultConfig()} (called in {@link #onLoad()}) and before
      * {@link #initWebSocketManagers()}. Reloads {@link #getConfig()} only when the file was written, so every
      * manager constructed afterward sees the merged file; when the write is refused nothing is reloaded and the
      * jar's {@code config.yml}, which {@link #getConfig()} uses as its defaults, answers for the missing keys.
      */
     private void migrateCapabilitiesConfig() {
         boolean changed = migrateCapabilitiesConfig(configFile(), getLogger());
+        changed |= migrateShippedSection(configFile(), getLogger(), "item-names");
+        changed |= migrateShippedSection(configFile(), getLogger(), "dialog-panel");
         if (changed) {
             reloadConfig();
         }
+    }
+
+    /**
+     * Adds every key of one top-level section of the shipped {@code config.yml} that the operator's file is missing,
+     * with its shipped value and comments. The keys come from the shipped file, so a key added there needs no list here.
+     * The write follows the rules of {@link #migrateCapabilitiesConfig(File, Logger)}, which runs first and has already
+     * reported a file that cannot be read. It is a separate write, so that a section that cannot be completed does not
+     * keep the other keys out.
+     *
+     * @return {@code true} if the file was written
+     */
+    private static boolean migrateShippedSection(File configFile, Logger logger, String section) {
+        ConfigLoadResult loaded = ConfigDocument.load(configFile.toPath());
+        if (loaded.state() != ConfigLoadResult.State.LOADED) {
+            return false;
+        }
+        YamlConfiguration server = bukkitReading(configFile, loaded.fingerprint());
+        if (server == null || server.getKeys(false).isEmpty()) {
+            return false;
+        }
+        ConfigDocument document = loaded.document();
+        YamlConfiguration shipped = shippedConfig();
+        Map<List<String>, Object> missing = new LinkedHashMap<>();
+        Map<List<String>, List<String>> comments = new LinkedHashMap<>();
+        shippedValues(shipped, section).forEach((dottedPath, value) -> {
+            if (!insideWrittenValue(document, dottedPath)) {
+                addIfAbsent(document, server, missing, comments, dottedPath, value, shippedComment(shipped, dottedPath));
+            }
+        });
+        for (List<String> path : missing.keySet()) {
+            for (int length = 1; length < path.size(); length++) {
+                List<String> parent = path.subList(0, length);
+                if (!document.contains(parent)) {
+                    comments.putIfAbsent(parent, shippedComment(shipped, String.join(".", parent)));
+                }
+            }
+        }
+        return insertMissing(configFile, logger, section, loaded, server, missing, comments);
+    }
+
+    /** The shipped settings of a section by dotted path, in file order. An empty section, such as colors, is a value. */
+    private static Map<String, Object> shippedValues(YamlConfiguration shipped, String section) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        for (String key : shipped.getConfigurationSection(section).getKeys(true)) {
+            String dottedPath = section + "." + key;
+            ConfigurationSection nested = shipped.getConfigurationSection(dottedPath);
+            if (nested == null) {
+                values.put(dottedPath, shipped.get(dottedPath));
+            } else if (nested.getKeys(false).isEmpty()) {
+                values.put(dottedPath, Map.of());
+            }
+        }
+        return values;
+    }
+
+    /** Whether the operator wrote a value, or nothing, where {@code dottedPath} needs a section. It stays as written. */
+    private static boolean insideWrittenValue(ConfigDocument document, String dottedPath) {
+        List<String> path = Arrays.asList(dottedPath.split("\\."));
+        for (int length = 1; length < path.size(); length++) {
+            List<String> parent = path.subList(0, length);
+            if (document.contains(parent) && !(document.get(parent) instanceof Map)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static YamlConfiguration shippedConfig() {
+        return YamlConfiguration.loadConfiguration(new InputStreamReader(
+                UltiTools.class.getResourceAsStream("/config.yml"), StandardCharsets.UTF_8));
+    }
+
+    /** The comment lines above a shipped key, without the blank ones. */
+    private static List<String> shippedComment(YamlConfiguration shipped, String dottedPath) {
+        return shipped.getComments(dottedPath).stream().filter(java.util.Objects::nonNull).toList();
     }
 
     /**
@@ -924,6 +1010,20 @@ public class UltiTools extends JavaPlugin {
                 1_048_576, ACTION_LOG_SIZE_COMMENT);
         addIfAbsent(document, server, missing, comments, "ultipanel.logging.action-log.max-files",
                 5, ACTION_LOG_FILES_COMMENT);
+        return insertMissing(configFile, logger, "capability", loaded, server, missing, comments);
+    }
+
+    /**
+     * Writes the missing keys through the config write gate, or nothing when the server would then read an existing key
+     * differently.
+     *
+     * @param keys     what the keys are, for the log
+     * @param comments the comment of each missing key, and of each section the keys create
+     * @return {@code true} if the file was written
+     */
+    private static boolean insertMissing(File configFile, Logger logger, String keys, ConfigLoadResult loaded,
+                                         YamlConfiguration server, Map<List<String>, Object> missing,
+                                         Map<List<String>, List<String>> comments) {
         if (missing.isEmpty()) {
             return false;
         }
@@ -935,8 +1035,8 @@ public class UltiTools extends JavaPlugin {
         java.util.function.Consumer<ConfigDocument> insert = candidate -> {
             for (Map.Entry<List<String>, Object> entry : missing.entrySet()) {
                 candidate.set(entry.getKey(), entry.getValue());
-                candidate.setFrameworkComment(entry.getKey(), comments.get(entry.getKey()));
             }
+            comments.forEach(candidate::setFrameworkComment);
         };
         try {
             String changed = keyBukkitWouldReadDifferently(configFile, loaded.fingerprint(), server, insert);
@@ -949,7 +1049,7 @@ public class UltiTools extends JavaPlugin {
                         : " Inserting the missing panel keys would change how the server reads '" + changed + "' (for"
                         + " example, the same setting written both as one dotted key and as a nested section, or a value"
                         + " where the inserted keys need a section).";
-                logger.warning("Configuration file " + configFile.getAbsolutePath() + " was not written: capability"
+                logger.warning("Configuration file " + configFile.getAbsolutePath() + " was not written: " + keys
                         + " migration validation failed for '" + changed + "'." + why + " The built-in defaults answer"
                         + " for the missing keys; the file is unchanged.");
                 return false;
@@ -958,7 +1058,7 @@ public class UltiTools extends JavaPlugin {
                     loaded.fingerprint(), insert);
             return result.outcome() == OperatorFileWriter.Outcome.WRITTEN;
         } catch (IOException | RuntimeException e) {
-            logger.log(Level.SEVERE, "Failed to persist capability migration: " + e.getMessage(), e);
+            logger.log(Level.SEVERE, "Failed to persist " + keys + " migration: " + e.getMessage(), e);
             return false;
         }
     }
@@ -1204,6 +1304,10 @@ public class UltiTools extends JavaPlugin {
             steps.run("stop the data snapshots", dataSnapshots::close);
             dataSnapshots = null;
         }
+        if (itemNames != null) {
+            steps.run("stop loading item names", itemNames::close);
+            itemNames = null;
+        }
         shutdownFrameworkServices(steps);
 
         steps.run("stop credential schedulers", PluginInitiationUtils::stopCredentialSchedulers);
@@ -1333,6 +1437,9 @@ public class UltiTools extends JavaPlugin {
         }
         // Refresh the message locale from the new configuration
         initializeTextFallback();
+        if (itemNames != null) {
+            itemNames.reload();
+        }
         DependenceManagers managers = getDependenceManagers();
         if (problem == null && managers != null) { managers.reloadPanels(getConfig()); }
         reloadFrameworkCatalogue(managers != null && managers.getContext() != null

@@ -31,6 +31,17 @@ public final class LayoutFonts implements TextMeasure {
     @ApiStatus.Internal public record Run(String text, Key font, int advance4, int residualY) {}
 
     private LayoutFonts() {}
+
+    /** Whether the panel fonts can measure and draw the text, at any size. */
+    public static boolean drawable(String text) {
+        try {
+            text.codePoints().forEach(LayoutFonts::skip);
+            return true;
+        } catch (Unmeasurable unsupported) {
+            return false;
+        }
+    }
+
     @ApiStatus.Internal
     public static final class Unmeasurable extends IllegalArgumentException {
         private static final long serialVersionUID = 1L;

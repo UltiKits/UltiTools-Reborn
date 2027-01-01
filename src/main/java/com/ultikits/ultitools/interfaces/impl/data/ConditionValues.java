@@ -2,20 +2,29 @@ package com.ultikits.ultitools.interfaces.impl.data;
 
 import java.lang.reflect.Field;
 import java.util.ArrayDeque;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.Deque;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
+import org.bukkit.OfflinePlayer;
+import org.bukkit.entity.Entity;
 import org.jetbrains.annotations.ApiStatus;
 
+import com.google.common.reflect.TypeToken;
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import com.google.gson.annotations.JsonAdapter;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.exceptions.DataAccessException;
@@ -70,6 +79,63 @@ public final class ConditionValues {
             return gson.toJsonTree(value).getAsString();
         }
         return numericText(value);
+    }
+
+    /**
+     * Refuses a player or another entity, alone or directly inside a container, as the value of a column (#2100).
+     * Its text is not an identity, and no stored UUID equals it, so a write would store nonsense and a filter would
+     * match the wrong rows. A field whose declared type can hold the object keeps its behavior.
+     *
+     * @param entity the entity type, which resolves a generic field
+     * @param column the column or JSON path, named if {@code field} is {@code null}
+     * @param field  the mapped field, or {@code null} if the column has none
+     * @throws DataAccessException ({@link ErrorCode#DATA_ENTITY_INVALID}) naming the field and the given type
+     */
+    public static void requireNoPlayer(Class<?> entity, String column, Field field, Object value) {
+        Object player = playerIn(value);
+        if (player == null || holds(entity, field, value, player)) {
+            return;
+        }
+        throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID, "Field '"
+                + (field == null ? column : field.getName()) + "' cannot take a " + player.getClass().getName()
+                + ". A player or entity object is not a stored value. Pass its getUniqueId() instead.");
+    }
+
+    /**
+     * The same refusal where the value is converted with Gson. A class that names its own adapter is written as that
+     * adapter says, except to a String field, whose values are not converted that way.
+     */
+    public static void requireConvertible(Class<?> entity, String column, Field field, Object value) {
+        Object player = playerIn(value);
+        boolean adapted = player != null && player.getClass().isAnnotationPresent(JsonAdapter.class);
+        if (!adapted || field != null && field.getType() == String.class) {
+            requireNoPlayer(entity, column, field, value);
+        }
+    }
+
+    /** The player or entity that {@code value} is or directly contains, or {@code null}. Deeper levels are not read. */
+    static Object playerIn(Object value) {
+        Stream<?> parts = switch (value) {
+            case Collection<?> items -> items.stream();
+            case Map<?, ?> map -> Stream.concat(map.keySet().stream(), map.values().stream());
+            case Object[] items -> Arrays.stream(items);
+            case Optional<?> item -> item.stream();
+            case null, default -> Stream.ofNullable(value);
+        };
+        return parts.filter(part -> part instanceof OfflinePlayer || part instanceof Entity).findFirst().orElse(null);
+    }
+
+    /** Whether the declared type takes the value, and, for a container, one of its element types takes the player. */
+    private static boolean holds(Class<?> entity, Field field, Object value, Object player) {
+        if (field == null) {
+            return false;
+        }
+        TypeToken<?> declared = TypeToken.of(entity).resolveType(field.getGenericType());
+        Class<?> raw = declared.getRawType();
+        return raw.isInstance(value) && (raw.isInstance(player)
+                || raw.isArray() && raw.getComponentType().isInstance(player)
+                || Arrays.stream(raw.getTypeParameters())
+                        .anyMatch(element -> declared.resolveType(element).getRawType().isInstance(player)));
     }
 
     private static Object numericText(Object value) {
