@@ -73,8 +73,8 @@ public final class ModuleScanDiagnostics {
     public static final String COMPATIBILITY_POINTER =
             "If the JAR was built for a newer UltiTools-API version, update UltiTools-API; if it was built for an "
                     + "older one, install or rebuild the JAR for the installed version (see "
-                    + "https://github.com/UltiKits/UltiTools-Reborn/blob/main/COMPATIBILITY.md"
-                    + "#compatibility-and-versioning-policy for the 7.0 migration guide).";
+                    + "https://github.com/UltiKits/UltiTools-Reborn/blob/main/compatibility/7.0.md"
+                    + " for the 7.0 migration guide).";
 
     /** One accumulator entry per scan; cleared as each is emitted. */
     private static final Map<String, List<String>> SKIPPED_CLASSES_BY_SCAN = new ConcurrentHashMap<>();

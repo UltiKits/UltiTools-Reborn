@@ -477,11 +477,10 @@ class ReleaseFixture(object):
         (self.work / "src/main/resources/paper-plugin.yml").write_text(PLUGIN_YML)
         for filename in ("README.md", "README.zh-CN.md"):
             (self.work / filename).write_text(f"Release `{VERSION}`.\n", encoding="utf-8")
-        (self.work / "COMPATIBILITY.md").write_text(
-            "# Compatibility\n\n## 6.3\n\n### API\n\nAPI changes.\n\n### Configuration\n\nConfig changes.\n",
-            encoding="utf-8",
-        )
         (self.work / "compatibility").mkdir()
+        (self.work / "compatibility/6.3.md").write_text(
+            "# 6.3\n\n## API\n\nAPI changes.\n\n## Configuration\n\nConfig changes.\n", encoding="utf-8",
+        )
         (self.work / "compatibility/section-order.json").write_text(
             json.dumps({"6.3": ["API", "Configuration"]}), encoding="utf-8",
         )
@@ -941,19 +940,19 @@ class ReleaseReadmeTests(HandoffTestCase):
 
 class ReleaseCompatibilityTests(HandoffTestCase):
 
-    def write_compatibility(self, document):
-        (self.fx.work / "COMPATIBILITY.md").write_text(document, encoding="utf-8")
-        self.fx.git_raw("add", "COMPATIBILITY.md")
+    def write_compatibility(self, document, page="6.3"):
+        (self.fx.work / f"compatibility/{page}.md").write_text(document, encoding="utf-8")
+        self.fx.git_raw("add", "compatibility")
         self.fx.git_raw("commit", "-q", "-m", "Update compatibility notes")
         self.fx.git_raw("push", "-q", "origin", "main")
         self.fx.log.write_text("")
 
     def test_prepare_rejects_incomplete_compatibility_before_build(self):
         for document, diagnostic in (
-            ("## 6.3\n### API\n_No entries yet._\n### Configuration\n<!-- TODO: fill in -->\n",
+            ("# 6.3\n## API\n_No entries yet._\n## Configuration\n<!-- TODO: fill in -->\n",
              "compatibility_placeholder"),
-            ("## 6.3\n### Configuration\nConfig.\n### API\nChanges.\n", "compatibility_section_order"),
-            ("## 6.2\n### API\nChanges.\n", "compatibility_release_section"),
+            ("# 6.3\n## Configuration\nConfig.\n## API\nChanges.\n", "compatibility_section_order"),
+            ("# 6.2\n## API\n## Configuration\nChanges.\n", "compatibility_release_section"),
         ):
             with self.subTest(diagnostic=diagnostic):
                 self.write_compatibility(document)
@@ -963,14 +962,24 @@ class ReleaseCompatibilityTests(HandoffTestCase):
                 self.assertEqual([argv for argv in self.fx.calls("mvn") if "help:evaluate" not in argv], [])
                 self.assertFalse(retain.exists())
                 if diagnostic == "compatibility_placeholder":
-                    self.assertIn("COMPATIBILITY.md:3:", result.stdout.decode())
-                    self.assertIn("COMPATIBILITY.md:5:", result.stdout.decode())
+                    self.assertIn("compatibility/6.3.md:3:", result.stdout.decode())
+                    self.assertIn("compatibility/6.3.md:5:", result.stdout.decode())
+
+    def test_prepare_rejects_a_missing_compatibility_page_before_build(self):
+        self.fx.git_raw("rm", "-q", "compatibility/6.3.md")
+        self.fx.git_raw("commit", "-q", "-m", "Remove compatibility notes")
+        self.fx.git_raw("push", "-q", "origin", "main")
+        self.fx.log.write_text("")
+        result = self.fx.run_release("--prepare", str(self.retain))
+        self.assert_blocked_without_writes(result, "compatibility_release_section")
+        self.assertIn("compatibility/6.3.md is missing", result.stdout.decode())
+        self.assertFalse(self.retain.exists())
 
     def test_prepare_accepts_ordered_compatibility_and_ignores_other_versions(self):
+        self.write_compatibility("# 6.4\n## Draft\n_No entries yet._\n", page="6.4")
         self.write_compatibility(
-            "## 6.4\n### Draft\n_No entries yet._\n\n"
-            "## 6.3\n### API\nChanges.\n```markdown\n## Sample\n### Example heading\n```\n"
-            "### Configuration\nConfig.\n\n## 6.2\n### Old\n_No entries yet._\n"
+            "# 6.3\n## API\nChanges.\n```markdown\n# Sample\n## Example heading\n```\n"
+            "### Detail\n## Configuration\nConfig.\n"
         )
         self.prepared()
         self.assertEqual(self.fx.gh_writes(), [])
@@ -984,26 +993,30 @@ class ReleaseCompatibilityDocumentTests(unittest.TestCase):
             checkout = Path(directory)
             (checkout / "compatibility").mkdir()
             (checkout / "compatibility/section-order.json").write_text('{"7.5": ["API"]}')
-            (checkout / "COMPATIBILITY.md").write_text(
-                "## 7.5\n### API\nThere are no entries yet for optional integrations.\n"
+            (checkout / "compatibility/7.5.md").write_text(
+                "# 7.5\n## API\nThere are no entries yet for optional integrations.\n"
                 "- **First.** TODO\n_No entries yet._\n- **Second.** TODO markers remain valid prose.\n"
                 "- **X**. TODO\n1. **X.** TODO\n- **A.** **B.** TODO\n"
             )
             problems = helper["Problems"]()
             helper["check_release_compatibility"](checkout, "7.5.0", problems)
         self.assertEqual(problems.items, [
-            ("compatibility_placeholder", "COMPATIBILITY.md:4: placeholder in the 7.5 section"),
-            ("compatibility_placeholder", "COMPATIBILITY.md:5: placeholder in the 7.5 section"),
-            ("compatibility_placeholder", "COMPATIBILITY.md:7: placeholder in the 7.5 section"),
-            ("compatibility_placeholder", "COMPATIBILITY.md:8: placeholder in the 7.5 section"),
-            ("compatibility_placeholder", "COMPATIBILITY.md:9: placeholder in the 7.5 section"),
+            ("compatibility_placeholder", "compatibility/7.5.md:4: placeholder in the 7.5 notes"),
+            ("compatibility_placeholder", "compatibility/7.5.md:5: placeholder in the 7.5 notes"),
+            ("compatibility_placeholder", "compatibility/7.5.md:7: placeholder in the 7.5 notes"),
+            ("compatibility_placeholder", "compatibility/7.5.md:8: placeholder in the 7.5 notes"),
+            ("compatibility_placeholder", "compatibility/7.5.md:9: placeholder in the 7.5 notes"),
         ])
 
-    def test_document_matches_recorded_7_4_order(self):
+    def test_every_recorded_page_matches_its_order(self):
         helper = runpy.run_path(str(HELPER))
-        problems = helper["Problems"]()
-        helper["check_release_compatibility"](REPO_ROOT, "7.4.0", problems)
-        self.assertEqual(problems.items, [])
+        order = json.loads((REPO_ROOT / "compatibility/section-order.json").read_text(encoding="utf-8"))
+        self.assertIn("7.4", order)
+        for minor in order:
+            with self.subTest(minor=minor):
+                problems = helper["Problems"]()
+                helper["check_release_compatibility"](REPO_ROOT, minor + ".0", problems)
+                self.assertEqual(problems.items, [])
 
 
 class TracerHandoffTests(HandoffTestCase):

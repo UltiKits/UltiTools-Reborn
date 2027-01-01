@@ -521,15 +521,15 @@ class ReleaseValidationTests(unittest.TestCase):
                     f'<version>{version}</version></project>')
                 for headings in (["API", "Config"], ["API"], ["Config", "API"], ["API", "Config", "New"]):
                     with self.subTest(version=version, headings=headings):
-                        (root / "COMPATIBILITY.md").write_text(
-                            "## 8.2\n" + "".join(f"### {title}\n" for title in headings))
+                        (root / "compatibility/8.2.md").write_text(
+                            "# 8.2\n" + "".join(f"## {title}\n" for title in headings))
                         result = subprocess.run([BASH, "-ec", step["run"]], cwd=root,
                                                 capture_output=True, text=True, timeout=30)
                         if headings == ["API", "Config"]:
                             self.assertEqual(result.returncode, 0, result.stderr)
                         else:
                             self.assertEqual(result.returncode, 1, result.stderr)
-                            self.assertIn("compatibility_section_order: COMPATIBILITY.md (8.2)", result.stderr)
+                            self.assertIn("compatibility_section_order: compatibility/8.2.md", result.stderr)
                             self.assertIn("compatibility/section-order.json", result.stderr)
 
     def test_ci_allows_missing_compatibility_pair_only_for_new_minor_snapshots(self):
@@ -546,8 +546,8 @@ class ReleaseValidationTests(unittest.TestCase):
                 (snapshot, True, False, "compatibility_section_order"),
                 (snapshot, False, True, "compatibility_release_section"),
                 (snapshot, True, True, None),
-                ("8.3.1-SNAPSHOT", False, False, "compatibility_section_order"),
-                ("8.3.0", False, False, "compatibility_section_order"),
+                ("8.3.1-SNAPSHOT", False, False, "compatibility_release_section"),
+                ("8.3.0", False, False, "compatibility_release_section"),
                 ("7.9.10-SNAPSHOT", False, False, "#1462"),
                 ("7.10.100-SNAPSHOT", False, False, "#1462"),
                 ("7.9.10", False, False, "#1462"),
@@ -558,8 +558,11 @@ class ReleaseValidationTests(unittest.TestCase):
                     if key:
                         order["8.3"] = ["New"]
                     (root / "compatibility/section-order.json").write_text(json.dumps(order))
-                    (root / "COMPATIBILITY.md").write_text(
-                        "## 8.2\n### API\n```md\n## 8.3\n```\n" + ("## 8.3\n### New\n" if heading else ""))
+                    (root / "compatibility/8.2.md").write_text("# 8.2\n## API\n")
+                    page = root / "compatibility/8.3.md"
+                    page.unlink(missing_ok=True)
+                    if heading:
+                        page.write_text("# 8.3\n```md\n# 8.2\n```\n## New\n")
                     result = subprocess.run([BASH, "-ec", step["run"]], cwd=root,
                                             capture_output=True, text=True, timeout=30)
                     self.assertEqual(result.returncode, int(diagnostic is not None), result.stderr)

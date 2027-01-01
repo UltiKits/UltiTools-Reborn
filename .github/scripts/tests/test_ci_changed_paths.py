@@ -100,7 +100,7 @@ class ChangedPathsTests(unittest.TestCase):
         self.assertEqual(self.classify("push")["tooling"], "false")
 
     def test_compatibility_release_inputs_run_tooling_without_publishing(self):
-        for path in ("COMPATIBILITY.md", "compatibility/section-order.json"):
+        for path in ("COMPATIBILITY.md", "compatibility/section-order.json", "compatibility/7.5.md"):
             with self.subTest(path=path):
                 before = self.git("rev-parse", "HEAD")
                 self.commit(path)
@@ -133,7 +133,8 @@ class ChangedPathsTests(unittest.TestCase):
                                  {"product": str(path == "pom.xml").lower(), "build": "true", "tooling": "true"})
 
     def test_only_plain_documentation_uses_the_fast_path(self):
-        cases = {"README.md": False, "guide/setup.md": False, "docs/diagram.png": False,
+        cases = {"README.md": False, "compatibility/7.5.md": False,
+                 "compatibility/archive/6.x/README.md": True, "guide/setup.md": False, "docs/diagram.png": False,
                  ".github/dependabot.yml": True, ".github/pull_request_template.md": True,
                  "compatibility/deprecations.json": True, "compatibility/DEPRECATIONS.md": True,
                  "compatibility/records/6.3.0.md": True, "DEPRECATIONS.md": True, "PROJECT.md": True,
@@ -267,6 +268,13 @@ class MainOnlyWorkflowTests(unittest.TestCase):
         job = load_workflow(WORKFLOWS / 'maven-ci.yml')['jobs']['test']
         check, = [step for step in job['steps'] if step.get('run') ==
                   'python3 -I .github/scripts/check-uat-checklist.py']
+        self.assertNotIn('if', check)
+        self.assertNotIn('continue-on-error', check)
+
+    def test_required_check_resolves_documentation_links_on_every_change(self):
+        job = load_workflow(WORKFLOWS / 'maven-ci.yml')['jobs']['test']
+        check, = [step for step in job['steps'] if step.get('run') ==
+                  'python3 -I .github/scripts/tests/test_compatibility_pages.py']
         self.assertNotIn('if', check)
         self.assertNotIn('continue-on-error', check)
 

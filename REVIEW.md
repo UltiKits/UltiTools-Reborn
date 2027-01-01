@@ -37,7 +37,7 @@ Evidence rules:
   by a PR is still worth reporting.
 - Generated files, such as `compatibility/DEPRECATIONS.md` (regenerated on every `mvn verify`) and
   the recorded contract files under `src/test/resources/ulticloud-contract/`.
-- A case that `COMPATIBILITY.md` already lists as a known limitation, a documentation-only note, or
+- A case that `COMPATIBILITY.md` or a page under `compatibility/` already lists as a known limitation, a documentation-only note, or
   author guidance, unless the PR changes that behaviour or makes the limitation worse.
 - A case listed under **Settled precedents** below, on the same terms.
 
@@ -48,7 +48,8 @@ Evidence rules:
   lists the cases in which an exclude is legitimate; a removal must also be eligible under
   [When a public API becomes eligible for removal](COMPATIBILITY.md#when-a-public-api-becomes-eligible-for-removal).
   The gate breaks only on binary incompatibility, so check source-incompatible changes by reading.
-  A behaviour change third-party developers must act on needs a `COMPATIBILITY.md` entry.
+  A behaviour change third-party developers must act on needs an entry in
+  `compatibility/X.Y.md`, the page of the current minor version.
 - **Both kinds of consumer.** The framework serves module authors (`UltiToolsPlugin`) and external
   plugin developers (`JavaPlugin` + `UltiToolsAPI.connect(this)`); see [CONTRIBUTING.md](CONTRIBUTING.md).
   A change, its documentation and its error messages must work for both, or say which one they cover.
@@ -64,14 +65,14 @@ Evidence rules:
 
 ## Settled precedents
 
-- Rounded plate corners at GUI scales 5 and above can shift by a screen pixel in bitmap fallback. Smooth corners at scales 1–4 keep a four-pixel horizontal limit so the native focus outline stays covered → [Panel geometry](COMPATIBILITY.md#user-interfaces-and-messages-715).
+- Rounded plate corners at GUI scales 5 and above can shift by a screen pixel in bitmap fallback. Smooth corners at scales 1–4 keep a four-pixel horizontal limit so the native focus outline stays covered → [Panel geometry](compatibility/7.15.md#user-interfaces-and-messages-715).
 - Overlapping indivisible graphics in a custom stack → the dialog client draws a higher row first even if the author added it last. Start the foreground graphic on the same row or lower → [Node.Stack](src/main/java/com/ultikits/ultitools/ui/layout/Node.java).
 
-- A missing or damaged texture in a manually merged dialog pack can disable a whole group of graphics → replace the full asset tree as described in [User interfaces and messages](COMPATIBILITY.md#user-interfaces-and-messages-715).
-- The socket accepts an error report before the heartbeat detects a broken connection, or a pre-6.3 credential has not migrated during startup → documented delivery and capture limits → [Panel runtime](COMPATIBILITY.md#panel-runtime).
+- A missing or damaged texture in a manually merged dialog pack can disable a whole group of graphics → replace the full asset tree as described in [User interfaces and messages](compatibility/7.15.md#user-interfaces-and-messages-715).
+- The socket accepts an error report before the heartbeat detects a broken connection, or a pre-6.3 credential has not migrated during startup → documented delivery and capture limits → [Panel runtime](compatibility/7.7.md#panel-runtime).
 
 Each line: trigger → decision → source. Do not report these again unless the PR changes the
-behaviour described. `COMPATIBILITY.md` links point to the section that documents the case.
+behaviour described. Links to `COMPATIBILITY.md` and `compatibility/` point to the section that documents the case.
 
 - Nesting messages inside other messages → rendering work roughly doubles per level for ordinary messages and can quadruple per level for nested `ConfigText` values using `<name>` tags. The result remains correct → [#2161](https://github.com/UltiKits/UltiTools-Reborn/issues/2161).
 - Moving the server clock far backwards → an active `@CmdCD` cooldown lasts longer by the same amount. A rollback past the expiry time can reactivate an expired entry before the next cleanup (every 6,000 ticks). Rejoining clears the cooldown → [#2117](https://github.com/UltiKits/UltiTools-Reborn/issues/2117).
@@ -84,8 +85,8 @@ behaviour described. `COMPATIBILITY.md` links point to the section that document
 - A module refused after its early bootstrap hook ran keeps that start's enchantment, tag or data-pack contributions; a failed hook is not a class sandbox → documented limitation → [Two-stage Paper startup and known limitations][C2].
 - Code that relies on a server plugin it did not declare in `depend`/`softdepend` → not supported, by design → [Two-stage Paper startup and known limitations][C2].
 - Another plugin un-cancels a framework chest click (`setCancelled(false)` / `setResult(ALLOW)`) and duplicates display copies; number-key or Shift moves ignored during a pending redraw → documented limitation → [Chest backend known limitations][C3].
-- An unknown enum name inside a list, a map or a nested object is lost on save → documented limitation → [Storage (7.14.1)](COMPATIBILITY.md#storage-7141).
-- Reusing an entity after a failed or rolled-back enum write, or reinserting it after clearing the name on JSON → read the row again before reuse → [Storage (7.14.1)](COMPATIBILITY.md#storage-7141).
+- An unknown enum name inside a list, a map or a nested object is lost on save → documented limitation → [Storage (7.14.1)](compatibility/7.14.md#storage-7141).
+- Reusing an entity after a failed or rolled-back enum write, or reinserting it after clearing the name on JSON → read the row again before reuse → [Storage (7.14.1)](compatibility/7.14.md#storage-7141).
 - Storage-container writes to cursor, player inventory and offhand are not atomic if a server's setter throws → documented limitation → [Chest UI: storage container gestures][C4].
 - A bean creation callback synchronously waits for another thread that must create an unpublished singleton in the same container → documented limitation (deadlock by misuse) → [Bean creation and lifecycle ownership][C5].
 - Exception advice returns `null` (or `defaultValue = "null"`) for a primitive-returning method → documented, `NullPointerException` on unboxing → [Documentation-only notes (7.4)][C6].
@@ -95,18 +96,18 @@ behaviour described. `COMPATIBILITY.md` links point to the section that document
 - `Messages` path helpers for an external plugin without a bundled catalogue resolving under `ultitools`; 7.3 helpers called from a constructor on 7.0–7.2 → documented, namespace not guaranteed → [#1248](https://github.com/UltiKits/UltiTools-Reborn/issues/1248), [Documentation-only notes (7.4)][C6].
 - Boss bars stay visible after the framework is disabled with players online; repeating entity tasks run during the death animation on Paper 26.3 → documented → [Documentation-only notes (7.4)][C6].
 - A no-break space (`U+00A0`) inside a raw command argument is split by console or panel normalization → documented limitation → [Commands: verbatim arguments and permission diagnosis][C8].
-- An `executeCommand` override that calls `super.executeCommand` later, and whose player quits in between, runs its body without the usage lock → documented limitation → [Commands (7.10.1)](COMPATIBILITY.md#commands-7101).
-- An `executeCommand` override that leaves the call to `super.executeCommand` to another thread or a later task and throws before it is made: the validators receive `onRefused`, then `onComplete`, and the body runs without the usage lock → documented limitation → [Commands (7.12.1)](COMPATIBILITY.md#commands-7121).
-- Another plugin cancels UltiTools' own queued Paper tasks, and a queued command body keeps its usage lock until unload → documented limitation → [Commands (7.10.1)](COMPATIBILITY.md#commands-7101).
+- An `executeCommand` override that calls `super.executeCommand` later, and whose player quits in between, runs its body without the usage lock → documented limitation → [Commands (7.10.1)](compatibility/7.10.md#commands-7101).
+- An `executeCommand` override that leaves the call to `super.executeCommand` to another thread or a later task and throws before it is made: the validators receive `onRefused`, then `onComplete`, and the body runs without the usage lock → documented limitation → [Commands (7.12.1)](compatibility/7.12.md#commands-7121).
+- Another plugin cancels UltiTools' own queued Paper tasks, and a queued command body keeps its usage lock until unload → documented limitation → [Commands (7.10.1)](compatibility/7.10.md#commands-7101).
 - Mapping permissions or completions reveal that a subcommand exists or its permission name → by design, permissions do not keep branch names secret → [Commands: verbatim arguments and permission diagnosis][C8].
 - An operator edits a configuration file after it passed the write check, and the running host keeps its prepared settings → documented limitation → [Configuration (7.3)][C9].
-- Code adds unsaved entries in memory to a map that is valid in the file, and the merge on reload exceeds its `@Size` with `USE_DEFAULT` → the reload is refused, documented limitation → [Configuration (7.10)](COMPATIBILITY.md#configuration-710).
+- Code adds unsaved entries in memory to a map that is valid in the file, and the merge on reload exceeds its `@Size` with `USE_DEFAULT` → the reload is refused, documented limitation → [Configuration (7.10)](compatibility/7.10.md#configuration-710).
 - Two servers share one writable configuration directory, or a map uses the literal key `==` → documented limitation → [#610](https://github.com/UltiKits/UltiTools-Reborn/issues/610), [Known limitations: shared directories and reserved map keys][C10].
 - Stale override text in catalogue-backed config comments, a single lowercase word resolving as a message key, or the legacy connector having no catalogue → documented limitation → [#999](https://github.com/UltiKits/UltiTools-Reborn/issues/999), [Message catalogues and automatic fallback][C16].
-- Dense radio grids exceeding the page budget can fall back to plain text → [User interfaces and messages](COMPATIBILITY.md#user-interfaces-and-messages-715).
+- Dense radio grids exceeding the page budget can fall back to plain text → [User interfaces and messages](compatibility/7.15.md#user-interfaces-and-messages-715).
 - Declarative GUI widgets whose `initState` or `dispose()` throws, or siblings with duplicate or missing `SlotKey`s → documented author guidance → [#690](https://github.com/UltiKits/UltiTools-Reborn/issues/690), [Declarative GUI known limitations][C11].
 - A third-party JDBC driver that commits on close after a failed rollback → documented limitation, driver policy → [#642](https://github.com/UltiKits/UltiTools-Reborn/issues/642).
-- MySQL can finish creating a table, adding a column or building an index after a socket read timeout → documented, check the schema before retrying → [Data and storage (7.8)](COMPATIBILITY.md#data-and-storage-78).
+- MySQL can finish creating a table, adding a column or building an index after a socket read timeout → documented, check the schema before retrying → [Data and storage (7.8)](compatibility/7.8.md#data-and-storage-78).
 - SQLite stores a `double` in a default column with 15 significant digits, so comparisons differ from JSON → documented, declare `type = "DOUBLE"` → [#675](https://github.com/UltiKits/UltiTools-Reborn/issues/675), [Behavioral changes that need no migration period][C14].
 - Remote file API: a separate local process swaps a path component for a link between check and use, a credential file hard-linked into an editable root, or a case variant of the security directory on case-insensitive macOS → documented limitation → [#691](https://github.com/UltiKits/UltiTools-Reborn/issues/691).
 - The panel command blocklist does not cover `execute … run`, `commands.yml` aliases, datapack functions, other plugins' re-dispatch or Brigadier redirects → by design, not a sandbox → [Known limitations of panel command hardening][C12].
@@ -118,27 +119,27 @@ behaviour described. `COMPATIBILITY.md` links point to the section that document
 - Live module unload, reload or update waits on the server thread (bounded: about 10 seconds each for commands with ordered queues, UI storage and player data, about 30 seconds combined) and triggers Paper watchdog warnings → by design, not a crash; a longer or unbounded wait is not covered → [Live-unload waits and Paper watchdog warnings][C13].
 - Behaviour on Paper or SnakeYAML versions other than Paper 26.3 build 258 → not promised, not planned → [Paper and Java baseline][C17], [#904](https://github.com/UltiKits/UltiTools-Reborn/issues/904).
 - Test state isolation under parallel test execution → not planned while each Surefire JVM runs its test classes sequentially (forked JVMs share no static state; they do share the working directory and `target/`) → [#1086](https://github.com/UltiKits/UltiTools-Reborn/issues/1086).
-- Class-shaped status text or a bare tagged label followed directly by manually printed stack frames → `assertNoErrors()` groups transcript text without exception metadata; documented header and allow-list limitations → [Real-server test kit](COMPATIBILITY.md#real-server-test-kit-experimental).
-- An economy request before provider registration uses the caller's one warning for the session → documented in [Commands and economy (7.14.1)](COMPATIBILITY.md#commands-and-economy-7141).
-- A client can reuse another plugin's game-port HTTP connection for a dialog pack → the first request determines which handler owns the connection. Serve files with `Connection: close` → [User interfaces and messages (7.15)](COMPATIBILITY.md#user-interfaces-and-messages-715).
-- A failed client download can discard pending packs from other senders. The server cannot isolate simultaneous downloads → documented in [User interfaces and messages (7.15)](COMPATIBILITY.md#user-interfaces-and-messages-715).
+- Class-shaped status text or a bare tagged label followed directly by manually printed stack frames → `assertNoErrors()` groups transcript text without exception metadata; documented header and allow-list limitations → [Real-server test kit](compatibility/7.7.md#real-server-test-kit-experimental).
+- An economy request before provider registration uses the caller's one warning for the session → documented in [Commands and economy (7.14.1)](compatibility/7.14.md#commands-and-economy-7141).
+- A client can reuse another plugin's game-port HTTP connection for a dialog pack → the first request determines which handler owns the connection. Serve files with `Connection: close` → [User interfaces and messages (7.15)](compatibility/7.15.md#user-interfaces-and-messages-715).
+- A failed client download can discard pending packs from other senders. The server cannot isolate simultaneous downloads → documented in [User interfaces and messages (7.15)](compatibility/7.15.md#user-interfaces-and-messages-715).
 
-[C2]: COMPATIBILITY.md#two-stage-paper-startup-and-known-limitations-as-of-700
-[C3]: COMPATIBILITY.md#chest-backend-known-limitations-as-of-700
-[C4]: COMPATIBILITY.md#chest-ui-storage-container-gestures
-[C5]: COMPATIBILITY.md#bean-creation-and-lifecycle-ownership
-[C6]: COMPATIBILITY.md#documentation-only-notes
-[C7]: COMPATIBILITY.md#documentation-only-notes-1
-[C8]: COMPATIBILITY.md#commands-verbatim-arguments-and-permission-diagnosis
-[C9]: COMPATIBILITY.md#configuration
-[C10]: COMPATIBILITY.md#known-limitations-shared-directories-and-reserved-map-keys
-[C11]: COMPATIBILITY.md#declarative-gui-known-limitations-and-author-guidance
-[C12]: COMPATIBILITY.md#known-limitations-of-panel-command-hardening
-[C13]: COMPATIBILITY.md#live-unload-waits-and-paper-watchdog-warnings
-[C14]: COMPATIBILITY.md#behavioral-changes-that-need-no-migration-period
-[C15]: COMPATIBILITY.md#pending-module-changes
-[C16]: COMPATIBILITY.md#message-catalogues-and-automatic-fallback-as-of-700
-[C17]: COMPATIBILITY.md#paper-and-java-baseline-as-of-700
+[C2]: compatibility/7.0.md#two-stage-paper-startup-and-known-limitations-as-of-700
+[C3]: compatibility/7.0.md#chest-backend-known-limitations-as-of-700
+[C4]: compatibility/7.6.md#chest-ui-storage-container-gestures
+[C5]: compatibility/7.6.md#bean-creation-and-lifecycle-ownership
+[C6]: compatibility/7.4.md#documentation-only-notes
+[C7]: compatibility/7.3.md#documentation-only-notes
+[C8]: compatibility/7.4.md#commands-verbatim-arguments-and-permission-diagnosis
+[C9]: compatibility/7.3.md#configuration
+[C10]: compatibility/configuration.md#known-limitations-shared-directories-and-reserved-map-keys
+[C11]: compatibility/behavior.md#declarative-gui-known-limitations-and-author-guidance
+[C12]: compatibility/ulticloud.md#known-limitations-of-panel-command-hardening
+[C13]: compatibility/7.0.md#live-unload-waits-and-paper-watchdog-warnings
+[C14]: compatibility/behavior.md#changes-made-without-a-migration-period
+[C15]: compatibility/7.7.md#pending-module-changes
+[C16]: compatibility/7.0.md#message-catalogues-and-automatic-fallback-as-of-700
+[C17]: compatibility/7.0.md#paper-and-java-baseline-as-of-700
 
 ## Adding a precedent
 

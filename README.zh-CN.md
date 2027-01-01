@@ -39,17 +39,17 @@
 | 本地化消息 | 设置 Adventure 翻译和回退规则 | [`Messages`](https://dev.ultikits.com/zh/guide/essentials/messages) 提供 MiniMessage 消息目录、回退和服主覆盖 | ✓ | ✓⁸ |
 | 在计分板和聊天格式里显示数值 | 自己编写 PlaceholderAPI 扩展 | 用 [`@Placeholder`](https://dev.ultikits.com/zh/guide/advanced/placeholders) 标注方法即可提供 PlaceholderAPI 占位符，无须依赖该插件 | ✓ | ✓ |
 | 让玩家自己开关功能 | 保存每个玩家的选择并制作设置菜单 | [`PlayerToggles`](https://dev.ultikits.com/zh/guide/advanced/player-toggles) 保存选择，并在 `/settings` 一个页面上列出所有开关 | ✓ | ✓ |
-| 用组件搭建整页界面 | 手动排列对话框控件 | [`Layout`](COMPATIBILITY.md#user-interfaces-and-messages-715)（实验性）支持可选资源包，未加载面板包时显示普通对话框 | ✓ | ✓ |
-| 重绘时清空敏感字段 | 每次重试都手动清空 | [`TextInput.Builder.sensitive()`](COMPATIBILITY.md#forms-and-confirmations-716)（实验性）重绘时不回填，输入时文字仍可见 | ✓ | ✓ |
-| 显示确认和通知 | 为每条消息搭建面板 | [`Confirm` 和 `Notice`](COMPATIBILITY.md#panel-appearance-716)在面板包可用时使用面板，长消息自动分页 | ✓ | ✓ |
-| 显示完整尺寸的物品图标 | 自备图案 | [`Node.icon16`](COMPATIBILITY.md#icons-and-resource-packs-716)（实验性）在面板的 16 像素图标位显示物品图标 | ✓ | ✓ |
-| 为长正文分页 | 手动估算换行位置 | [`PagedBody`](COMPATIBILITY.md#pages-and-actions-716)（实验性）测量一页能容纳的文字并返回下一页的起始位置 | ✓ | ✓ |
+| 用组件搭建整页界面 | 手动排列对话框控件 | [`Layout`](compatibility/7.15.md#user-interfaces-and-messages-715)（实验性）支持可选资源包，未加载面板包时显示普通对话框 | ✓ | ✓ |
+| 重绘时清空敏感字段 | 每次重试都手动清空 | [`TextInput.Builder.sensitive()`](compatibility/7.16.md#forms-and-confirmations-716)（实验性）重绘时不回填，输入时文字仍可见 | ✓ | ✓ |
+| 显示确认和通知 | 为每条消息搭建面板 | [`Confirm` 和 `Notice`](compatibility/7.16.md#panel-appearance-716)在面板包可用时使用面板，长消息自动分页 | ✓ | ✓ |
+| 显示完整尺寸的物品图标 | 自备图案 | [`Node.icon16`](compatibility/7.16.md#icons-and-resource-packs-716)（实验性）在面板的 16 像素图标位显示物品图标 | ✓ | ✓ |
+| 为长正文分页 | 手动估算换行位置 | [`PagedBody`](compatibility/7.16.md#pages-and-actions-716)（实验性）测量一页能容纳的文字并返回下一页的起始位置 | ✓ | ✓ |
 | 游戏期间保管玩家背包 | 手动保存、清空和恢复 | [`PlayerHolds`](https://dev.ultikits.com/zh/guide/advanced/player-holds) 保管背包和经验并原样归还，服务器崩溃后也能归还 | ✓ | ✓ |
 | 为已存储的数据保留副本 | 自己编写备份代码 | SQLite 和 JSON 数据的[数据快照](https://dev.ultikits.com/zh/guide/essentials/data-storage#data-snapshots)，每天一次、更新前一次，无须编写代码 | ✓ | ✓ |
 
 **模块**：由 UltiTools 加载的 JAR。**外部插件**：声明 `depend: [UltiTools]` 并调用 `UltiToolsAPI.connect(this)` 的自有 Paper 插件。✓ 支持 · ◐ 部分支持（见注释） · — 不可用。
 
-¹ 两者都能声明权限、发送者限制、冷却和补全。已接入的外部插件可以[将 `@CmdCD` 绑定到自己的已注册配置](COMPATIBILITY.md#configuration-ownership)。
+¹ 两者都能声明权限、发送者限制、冷却和补全。已接入的外部插件可以[将 `@CmdCD` 绑定到自己的已注册配置](compatibility/7.2.md#configuration-ownership)。
 外部插件无法使用 `manualRegister` 执行器。启动后接入的新根命令或有变更的命令树需要执行 `/minecraft:reload` 或重启服务器。
 
 ² 存储后端由服主统一选择；切换后端不会迁移数据，使用 MySQL 时作者须避免表名冲突。
@@ -58,13 +58,15 @@
 
 自 7.10.0 起，实验性注解 `@Unique` 在三种存储后端上都保证所列各列的每种取值组合只有一行。如果已有的行违反这条规则，模块不会加载，外部插件则接入失败，报错会列出这些行。框架不会改动任何数据。
 
-如果 SQLite 启动时报告旧数据行推导出的 ID 已被另一行占用，则该旧数据行没有已存储的 ID。对从该旧数据行读出的实体调用 `update(entity)`、`updateIf` 或 `updateAll`，会抛出 `DataAccessException`，不改变任何行。通过查询构建器删除时，匹配到该行也会抛出同样的异常，不删除任何行。将推导出的 ID 传给 `update(column, value, id)` 或 `delById(id)` 时，操作针对实际持有该 ID 的行。如果新建实体的 `getId()` 返回该 ID，调用 `update(entity)` 也会更新持有该 ID 的行。
+如果 SQLite 启动时报告旧数据行推导出的 ID 已被另一行占用，则该旧数据行没有已存储的 ID。
+对从该旧数据行读出的实体调用 `update(entity)`、`updateIf` 或 `updateAll`，会抛出 `DataAccessException`，不改变任何行。通过查询构建器删除时，匹配到该行也会抛出同样的异常，不删除任何行。
+将推导出的 ID 传给 `update(column, value, id)` 或 `delById(id)` 时，操作针对实际持有该 ID 的行。如果新建实体的 `getId()` 返回该 ID，调用 `update(entity)` 也会更新持有该 ID 的行。
 清理前请备份数据库，并在备份中确认筛选条件只匹配要清理的行。删除时，将该条件直接传给 `del(WhereCondition...)`。
 
 ³ 只有同一线程上加入同一模块或插件事务的操作才会一起提交或回滚；发送消息等副作用不在事务内，并发读改写仍需条件更新或加锁。
 
 ⁴ 外部插件接入时，只会在自己的 JAR 或类目录中查找主类所在包及其子包下的顶层 `@ConfigEntity` 类。
-组件可以注入这些配置，文件保存在插件的数据目录中。参见[配置归属](COMPATIBILITY.md#configuration-ownership)。
+组件可以注入这些配置，文件保存在插件的数据目录中。参见[配置归属](compatibility/7.2.md#configuration-ownership)。
 配置未通过约束校验时，模块无法加载或插件无法接入。UltiTools 会报告各个相关字段的原因。UltiTools 只在安全时补齐缺失的键。
 
 ⁵ 调用 `connect` 时，类型化配置或配置绑定未通过校验（见 ¹、⁴、⁷）、命令路径重复或补全提供者不存在，都会导致接入失败。外部插件无须声明模块 API 级别，因此不检查这一项。根命令标签冲突时，该命令被拒绝并记日志，接入本身仍成功。
@@ -72,7 +74,7 @@
 ⁶ 外部插件只扫描主类所在包及其子包，沿用 `JavaPlugin` 生命周期，不使用模块钩子。
 
 ⁷ 模块和已接入的外部插件都可以直接设置延时和周期，也可以通过 `delayKey` 和 `periodKey` 将它们绑定到自己的已注册配置。框架会校验这些绑定。
-执行完整的 `/ul reload` 时，有效的调度时间变更会重新调度仍有待执行的绑定任务，有效的冷却变更会应用到新的命令调用。已执行完毕的一次性任务不会再次启动。参见[重载行为](COMPATIBILITY.md#external-plugin-reloads)。
+执行完整的 `/ul reload` 时，有效的调度时间变更会重新调度仍有待执行的绑定任务，有效的冷却变更会应用到新的命令调用。已执行完毕的一次性任务不会再次启动。参见[重载行为](compatibility/7.2.md#external-plugin-reloads)。
 
 ⁸ `language: auto` 时按玩家客户端语言显示。外部插件须随 JAR 提供消息目录。
 执行完整的 `/ul reload` 时，已接入的外部插件在配置成功重载后会刷新消息覆盖内容。如果某份配置校验失败，该配置会保留原值，已成功重载的配置仍使用新值。插件会在本次重载中跳过消息刷新。
@@ -296,7 +298,7 @@ UltiTools 7.16.0 的目标环境是 **Paper 26.3 build 258 和 Java 25**；这�
 
 要迁移 6.x 模块？请按[从 6.x 升级到 7.0](https://dev.ultikits.com/zh/guide/advanced/upgrading-to-7)的说明操作，并用新 API 重新构建。仅修改描述文件无法让 6.x JAR 兼容。外部插件开发者请参阅[独立 Paper 插件迁移说明](https://dev.ultikits.com/zh/guide/advanced/upgrading-to-7#external-paper-plugins)。
 
-另请参阅[支持矩阵](COMPATIBILITY.md#support-matrix)、[启动限制](COMPATIBILITY.md#two-stage-paper-startup-and-known-limitations-as-of-700)和 [7.16.0 更新说明](https://dev.ultikits.com/zh/guide/release-notes/7.16.0)。
+另请参阅[支持矩阵](COMPATIBILITY.md#support-matrix)、[启动限制](compatibility/7.0.md#two-stage-paper-startup-and-known-limitations-as-of-700)和 [7.16.0 更新说明](https://dev.ultikits.com/zh/guide/release-notes/7.16.0)。
 
 ## 社区
 
