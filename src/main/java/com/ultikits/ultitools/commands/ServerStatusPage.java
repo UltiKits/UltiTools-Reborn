@@ -127,11 +127,11 @@ final class ServerStatusPage {
                 yield read(player, context, load, () -> load(running, load.page()));
             }
             case OpenCloud cloud -> read(player, context, cloud, () -> new Cloud(CloudAuthManager.status(), null, cloud.page(), TOP));
-            case Reconnect reconnect -> next(player, context, CONNECTING, AdminPages.read(() -> reconnect(reconnect.from()),
-                    late(new OpenCloud(reconnect.from().page())), busy(reconnect)), StatusKeys.STILL_CONNECTING);
+            case Reconnect reconnect -> next(player, context, CONNECTING, AdminPages.work(
+                    () -> reconnect(reconnect.from()), busy(reconnect)), StatusKeys.STILL_CONNECTING);
             case Reload reload -> onServerThread(player, context, () -> reload(reload));
             case ReloadAll reload -> onServerThread(player, context, () -> reloadAll(reload.from()));
-            case OpenMarket ignored -> {
+            case OpenMarket _ -> {
                 market.accept(player);
                 yield CompletableFuture.completedFuture(UiPage.end());
             }
@@ -284,9 +284,9 @@ final class ServerStatusPage {
             case Result result -> result.lines();
             case Problem problem -> List.of(problem.detail());
             case Cloud cloud -> Stream.ofNullable(cloud.notice()).toList();
-            case Listing ignored -> List.<Text>of();
-            case Details ignored -> List.<Text>of();
-            case ConfirmAll ignored -> List.<Text>of();
+            case Listing _ -> List.<Text>of();
+            case Details _ -> List.<Text>of();
+            case ConfirmAll _ -> List.<Text>of();
         };
         lines.forEach(line -> CommandRuntime.messages().send(recipient, line));
     }

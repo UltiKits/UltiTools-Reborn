@@ -16,6 +16,7 @@ import com.ultikits.ultitools.api.UltiToolsAPI;
 import com.ultikits.ultitools.manager.StartProblem;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Notice;
+import com.ultikits.ultitools.utils.CloudAuthManager;
 import com.ultikits.ultitools.utils.CloudTestAccess;
 import com.ultikits.ultitools.utils.ModuleFileTransactions;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.StartOutcome;
@@ -246,6 +247,7 @@ class ServerStatusPageTest {
             probe.click("MyTowns");
             probe.click("Reload");
             probe.untilShows("External plugin MyTowns has been reloaded");
+            assertThat(probe.buttons()).doesNotContain("Reload again");
         }
     }
 
@@ -422,6 +424,31 @@ class ServerStatusPageTest {
         assertThat(probe.screen()).contains("01JOTHER");
         probe.click("Reconnect");
         probe.untilShows("Restart the server if you restored");
+    }
+
+    /** A login or logout can hold the link for longer than a page waits for a read, which is 8 seconds of real time. */
+    @Test void aReconnectThatOutlastsThePageIsReportedInChat() throws Exception {
+        CloudTestAccess.storeLinkedCredential("Survival", "01JSERVER");
+        openList();
+        probe.click("UltiCloud: not connected");
+        probe.untilShows("01JSERVER");
+        synchronized (CloudAuthManager.class) {
+            probe.click("Reconnect");
+            probe.ticks(220);
+            assertThat(probe.open()).isFalse();
+            assertThat(probe.chat()).isEqualTo("UltiCloud has not answered yet. The result will appear in chat.");
+            Thread.sleep(8_500);
+            probe.ticks(1);
+            assertThat(probe.chat()).isNull();
+        }
+        var answer = new AtomicReference<String>();
+        probe.until(() -> {
+            answer.compareAndSet(null, probe.chat());
+            return answer.get() != null;
+        });
+
+        assertThat(answer.get()).startsWith("Restart the server if you restored");
+        assertThat(probe.chat()).isNull();
     }
 
     /** What a module calls itself and reports is its own text, however long or broken into lines. */

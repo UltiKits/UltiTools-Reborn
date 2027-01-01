@@ -84,15 +84,23 @@ final class AdminPages {
     }
 
     /**
-     * Runs blocking work off the server thread. Answers {@code late} if it takes too long, or {@code busy} at once if
-     * {@value #READS} reads are running. A read cannot be stopped, so it keeps its place until it ends. It runs on a
-     * virtual thread, which a server that stops does not wait for.
+     * Reads off the server thread. Answers {@code late} if it takes too long, and drops what the read answers then, so
+     * it is not for work that changes something.
      */
     static <T> CompletableFuture<T> read(Supplier<T> work, T late, T busy) {
         return read(work, late, busy, READ_LIMIT);
     }
 
     static <T> CompletableFuture<T> read(Supplier<T> work, T late, T busy, Duration limit) {
+        return work(work, busy).completeOnTimeout(late, limit.toMillis(), TimeUnit.MILLISECONDS);
+    }
+
+    /**
+     * Runs blocking work off the server thread until it ends, or answers {@code busy} at once if {@value #READS} reads
+     * or works are running. It cannot be stopped, so it keeps its place until it ends. It runs on a virtual thread,
+     * which a server that stops does not wait for.
+     */
+    static <T> CompletableFuture<T> work(Supplier<T> work, T busy) {
         if (!READING.tryAcquire()) {
             return CompletableFuture.completedFuture(busy);
         }
@@ -102,8 +110,7 @@ final class AdminPages {
             } finally {
                 READING.release();
             }
-        }, Thread.ofVirtual().name("UltiTools-Page-Read")::start)
-                .completeOnTimeout(late, limit.toMillis(), TimeUnit.MILLISECONDS);
+        }, Thread.ofVirtual().name("UltiTools-Page-Read")::start);
     }
 
     /** A page that checks operator status again on every click, because it can have been open for a long time. */
