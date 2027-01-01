@@ -337,6 +337,29 @@ class AdminPagesTest {
         assertThat(clicks).isOne();
     }
 
+    /** An early click shows the screen again, but must not start the second again: an impatient player would never get through. */
+    @Test void aDecisionClickedEveryFewTicksIsStillCarriedOut() {
+        record Go() implements AdminPages.Decision { }
+        AdminPages.<String, Go>guarded(player, "one", state ->
+                Choice.<Go>builder(Text.plain("Page " + state)).option(new Go(), Text.plain("Go")).build(),
+                (state, answer, context) -> {
+                    clicks++;
+                    return CompletableFuture.completedFuture(UiPage.next("two"));
+                }).show(probe.manager.frameworkUi(), player);
+        probe.ticks(1);
+        probe.click("Go");
+        assertThat(clicks).as("the first click is early").isZero();
+
+        for (int i = 0; i < 10 && clicks == 0; i++) {
+            probe.ticks(3);
+            probe.click("Go");
+        }
+        probe.ticks(1);
+
+        assertThat(clicks).isOne();
+        assertThat(probe.screen()).startsWith("Page two");
+    }
+
     /** A new page must be added to {@link #PAGES}, so that its actions are checked below. */
     @Test void everyAdministrationPageIsChecked() throws Exception {
         var found = new ArrayList<String>();
