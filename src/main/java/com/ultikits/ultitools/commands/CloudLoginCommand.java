@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.commands;
 
+import java.util.List;
 import java.util.logging.Level;
 
 import static com.ultikits.ultitools.commands.CoreCommandKeys.*;
@@ -133,52 +134,51 @@ public class CloudLoginCommand extends BaseCommandExecutor {
     @CmdMapping(format = "status")
     public void status(@CmdSender CommandSender sender) {
         CloudAuthManager.CloudStatus status = CloudAuthManager.status();
-        if (status.isLinked()) {
-            Arg name = serverName("name", status.getServerName());
-            CommandRuntime.messages().send(sender, ULTICLOUD_STATUS_LINKED, name,
-                    Arg.string("server_id", String.valueOf(status.getServerId())));
-            CommandRuntime.messages().send(sender, ULTICLOUD_STATUS_CONNECTION,
-                    Arg.text("connection", status.connectionText()));
-        } else {
-            CommandRuntime.messages().send(sender, ULTICLOUD_STATUS_NOT_LINKED);
+        describe(status).forEach(line -> CommandRuntime.messages().send(sender, line));
+        if (!status.isLinked()) {
             CommandRuntime.messages().send(sender, ULTICLOUD_STATUS_LOGIN_HINT);
         }
+    }
+
+    /** The link and the connection, one line each. */
+    static List<Text> describe(CloudAuthManager.CloudStatus status) {
+        return status.isLinked()
+                ? List.of(Text.of(ULTICLOUD_STATUS_LINKED, serverName("name", status.getServerName()),
+                        Arg.string("server_id", String.valueOf(status.getServerId()))),
+                        Text.of(ULTICLOUD_STATUS_CONNECTION, Arg.text("connection", status.connectionText())))
+                : List.of(Text.of(ULTICLOUD_STATUS_NOT_LINKED));
     }
 
     @CmdMapping(format = "reconnect")
     public void reconnect(@CmdSender CommandSender sender) {
         CloudAuthManager.ReconnectResult result = CloudAuthManager.reconnect();
-        switch (result.getKind()) {
-            case STARTED:
-                say(sender, ULTICLOUD_RECONNECT_STARTED);
-                say(sender, ULTICLOUD_RECONNECT_STATUS_HINT);
-                break;
-            case ALREADY_CONNECTED:
-                say(sender, ULTICLOUD_RECONNECT_ALREADY_CONNECTED);
-                break;
-            case ALREADY_CONNECTING:
-                say(sender, ULTICLOUD_RECONNECT_ALREADY_CONNECTING);
-                break;
-            case UPGRADE_REQUIRED:
-                say(sender, ULTICLOUD_RECONNECT_UPGRADE_REQUIRED);
-                break;
-            case RATE_LIMITED:
-                say(sender, ULTICLOUD_RATE_LIMITED, Arg.number("seconds", result.getRemainingSeconds()));
-                break;
-            case NOT_LINKED:
-            default:
-                CloudAuthManager.CloudStatus status = CloudAuthManager.status();
-                if (status == null || !status.isLinked()) {
-                    say(sender, ULTICLOUD_RECONNECT_NOT_LINKED);
-                } else if (status.serverIdMismatch()) {
-                    say(sender, ULTICLOUD_RECONNECT_SERVER_ID_MISMATCH);
-                } else if (status.credentialRejected()) {
-                    say(sender, status.hasReplacementCredential()
-                            ? ULTICLOUD_RECONNECT_REJECTED : ULTICLOUD_RECONNECT_CHECK_FILE);
-                } else {
-                    say(sender, ULTICLOUD_RECONNECT_RESTART);
-                }
+        say(sender, answer(result));
+        if (result.getKind() == CloudAuthManager.ReconnectResult.Kind.STARTED) {
+            say(sender, ULTICLOUD_RECONNECT_STATUS_HINT);
         }
+    }
+
+    /** What a reconnect request led to, in one sentence. Can read the credentials file. */
+    static Text answer(CloudAuthManager.ReconnectResult result) {
+        return switch (result.getKind()) {
+            case STARTED -> Text.of(ULTICLOUD_RECONNECT_STARTED);
+            case ALREADY_CONNECTED -> Text.of(ULTICLOUD_RECONNECT_ALREADY_CONNECTED);
+            case ALREADY_CONNECTING -> Text.of(ULTICLOUD_RECONNECT_ALREADY_CONNECTING);
+            case UPGRADE_REQUIRED -> Text.of(ULTICLOUD_RECONNECT_UPGRADE_REQUIRED);
+            case RATE_LIMITED -> Text.of(ULTICLOUD_RATE_LIMITED, Arg.number("seconds", result.getRemainingSeconds()));
+            case NOT_LINKED -> Text.of(whyNotLinked(CloudAuthManager.status()));
+        };
+    }
+
+    private static MessageKey whyNotLinked(CloudAuthManager.CloudStatus status) {
+        if (status == null || !status.isLinked()) {
+            return ULTICLOUD_RECONNECT_NOT_LINKED;
+        } else if (status.serverIdMismatch()) {
+            return ULTICLOUD_RECONNECT_SERVER_ID_MISMATCH;
+        } else if (status.credentialRejected()) {
+            return status.hasReplacementCredential() ? ULTICLOUD_RECONNECT_REJECTED : ULTICLOUD_RECONNECT_CHECK_FILE;
+        }
+        return ULTICLOUD_RECONNECT_RESTART;
     }
 
     @Override
@@ -202,7 +202,11 @@ public class CloudLoginCommand extends BaseCommandExecutor {
     }
 
     private static void say(CommandSender sender, MessageKey key, Arg... args) {
-        Component line = CommandRuntime.messages().render(key, sender, args);
+        say(sender, Text.of(key, args));
+    }
+
+    private static void say(CommandSender sender, Text text) {
+        Component line = CommandRuntime.messages().render(text, sender);
         sender.sendMessage(line);
         UltiTools instance = UltiTools.getInstance();
         if (instance != null && isRemoteSender(sender)) {

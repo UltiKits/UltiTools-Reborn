@@ -1,5 +1,8 @@
 package com.ultikits.ultitools.commands;
 
+import static com.ultikits.ultitools.commands.AdminPages.addPages;
+import static com.ultikits.ultitools.commands.AdminPages.panel;
+import static com.ultikits.ultitools.commands.AdminPages.small;
 import static com.ultikits.ultitools.commands.ModuleMarketPage.version;
 
 import com.ultikits.ultitools.commands.ModuleMarketPage.Action;
@@ -16,7 +19,6 @@ import com.ultikits.ultitools.commands.ModuleMarketPage.Versions;
 import com.ultikits.ultitools.commands.ModuleMarketPage.View;
 import com.ultikits.ultitools.manager.ModuleApiLevels;
 import com.ultikits.ultitools.text.Arg;
-import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Choice;
 import com.ultikits.ultitools.ui.ChoiceOption;
@@ -31,7 +33,6 @@ import com.ultikits.ultitools.ui.layout.EmptyState;
 import com.ultikits.ultitools.ui.layout.FontSize;
 import com.ultikits.ultitools.ui.layout.FormPage;
 import com.ultikits.ultitools.ui.layout.Node;
-import com.ultikits.ultitools.ui.layout.PagedBody;
 import com.ultikits.ultitools.ui.layout.PopupMenu;
 import com.ultikits.ultitools.ui.layout.SelectCard;
 import com.ultikits.ultitools.ui.layout.Style;
@@ -44,8 +45,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.function.IntFunction;
-import java.util.function.ToIntFunction;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TextReplacementConfig;
 import net.kyori.adventure.text.format.TextDecoration;
@@ -221,7 +220,8 @@ final class ModuleMarketViews {
                     Arg.number("level", level), Arg.number("floor", ModuleApiLevels.MIN_INSTALLABLE_API_LEVEL),
                     Arg.number("max", level))).size(FontSize.SMALL));
         }
-        body.add(reader(view, view.version() == null ? 64 : other ? 78 : 88));
+        body.add(AdminPages.reader(scope -> view.introduction(), view.starts(), view.version() == null ? 64 : other ? 78 : 88,
+                starts -> new Show(view.starts(starts))));
         var buttons = new ArrayList<Node<Action>>();
         buttons.add(Node.fill(Controls.button(BACK, new Load(view.from()))));
         if (view.module().versions().size() > 1) {
@@ -232,33 +232,6 @@ final class ModuleMarketViews {
                     new Install(view), Tone.PRIMARY)));
         }
         return AdminPages.frame(Text.plain(module.name()), Node.column(4, body), Node.row(4, buttons), null);
-    }
-
-    /** The description, divided into pages only if it does not fit. */
-    private static Node<Action> reader(Details view, int height) {
-        Text source = view.introduction();
-        int start = view.starts().getLast();
-        UiComponent<Action> body = scope -> {
-            int width = scope.width() - 10;
-            var whole = PagedBody.<Action>of(scope.withSize(width, height), source, start);
-            if (view.starts().size() == 1 && whole.nextStart().isEmpty()) {
-                return panel(scope.width(), 0, scope.theme(), whole);
-            }
-            var part = PagedBody.<Action>of(scope.withSize(width, height - 18), source, start);
-            var next = part.nextStart();
-            return panel(scope.width(), height + 8, scope.theme(), Node.column(4,
-                    Node.box(Style.builder().height(height - 18).build(), part), Node.row(4,
-                            Node.fill(view.starts().size() == 1 ? Node.space(0, 0)
-                                    : Controls.button(Text.of(MarketKeys.EARLIER), new Show(view.earlier()))),
-                            Node.fill(next.isEmpty() ? Node.space(0, 0)
-                                    : Controls.button(Text.of(MarketKeys.MORE), new Show(view.more(next.getAsInt())))))));
-        };
-        return body;
-    }
-
-    private static Node<Action> panel(int width, int height, Theme theme, Node<Action> content) {
-        return Node.box(Style.builder().width(width).height(height).padding(4).paddingLeft(5).paddingRight(5)
-                .radius(3).fill(theme.surface()).build(), content);
     }
 
     private static Layout<Action> versions(Versions view) {
@@ -283,15 +256,6 @@ final class ModuleMarketViews {
         addPages(plain, view.page(), pages, page -> new Show(new Versions(view.of(), page)));
         return AdminPages.frame(title, Node.grid(3, 4, cells), Node.row(4, footer),
                 plain.option(new Show(view.of()), BACK).build());
-    }
-
-    private static void addPages(Choice.Builder<Action> plain, int page, int pages, IntFunction<Action> action) {
-        if (page > 1) {
-            plain.option(action.apply(page - 1), Text.of(MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ui.previous_page")));
-        }
-        if (page < pages) {
-            plain.option(action.apply(page + 1), Text.of(MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ui.next_page")));
-        }
     }
 
     private static Layout<Action> result(Result view) {
@@ -321,12 +285,6 @@ final class ModuleMarketViews {
     }
 
     // ------------------------------------------------------------------ pieces
-
-    private static Node<Action> small(Text value, ToIntFunction<Theme> color) {
-        UiComponent<Action> label = scope -> Node.<Action>text(value).size(FontSize.SMALL)
-                .color(color.applyAsInt(scope.theme())).overflow(Node.Overflow.ELLIPSIS);
-        return label;
-    }
 
     private static Node<Action> status(LocalModule local) {
         return small(local.status(), local.tone() == Tone.SUCCESS ? Theme::success : Theme::warning);
