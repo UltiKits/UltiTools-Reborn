@@ -186,6 +186,27 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     private final Map<String, Map<String, Object>> enumAliases = new HashMap<>();
 
     /**
+     * Keep DDL and transactional operators on the session owning a MySQL advisory lock.
+     * The caller releases the lock and closes or evicts the underlying session.
+     * @since 7.17.0
+     */
+    @ApiStatus.Internal
+    @ApiStatus.Experimental
+    public static DataSource pinnedSession(DataSource pool, Connection session) {
+        return new TransactionAwareDataSource(pool, () -> null) {
+            @Override
+            public Connection getConnection() {
+                return new NonClosingConnectionProxy(session);
+            }
+
+            @Override
+            public Connection getConnection(String username, String password) {
+                return getConnection();
+            }
+        };
+    }
+
+    /**
      * Creates a new data operator.
      *
      * @param dataSource the data source to use

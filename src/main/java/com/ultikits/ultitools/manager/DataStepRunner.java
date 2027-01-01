@@ -4,6 +4,7 @@ import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.interfaces.impl.data.StoredData;
 import com.ultikits.ultitools.interfaces.impl.data.json.JsonStore;
+import com.ultikits.ultitools.interfaces.impl.data.mysql.MysqlDataStore;
 import java.util.Comparator;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
@@ -35,6 +36,15 @@ record DataStepRunner(String owner, DataScope scope, List<DataConversion<?, ?>> 
         var plan = DataStepPlan.read(entry, scope);
         String owner = (token instanceof ExternalPluginAdapter ? "plugin:" : "module:") + scope.getPluginName();
         var runner = new DataStepRunner(owner, scope, plan);
+        if (store instanceof MysqlDataStore mysql) {
+            var session = new MysqlDataSteps(runner, mysql.getDataSource(scope));
+            int completed = session.probe();
+            if (completed < plan.size()) {
+                runner.requireRestartIfReplacing(host, entry);
+                session.apply(completed);
+            }
+            return;
+        }
         int done;
         StoredData data;
         if (store instanceof SQLiteDataStore) {
@@ -51,9 +61,7 @@ record DataStepRunner(String owner, DataScope scope, List<DataConversion<?, ?>> 
             return;
         }
         if (done < plan.size()) {
-            if (entry instanceof UltiToolsPlugin module && replacing(host, module)) {
-                throw new IllegalStateException("Restart to apply pending data steps for " + owner);
-            }
+            runner.requireRestartIfReplacing(host, entry);
             var backup = UltiTools.getInstance().getDataSnapshots().beforeSteps(data, plan.stream().map(s -> s.id).toList(), done);
             runner.apply(store, done, data.path());
             try {
@@ -61,6 +69,12 @@ record DataStepRunner(String owner, DataScope scope, List<DataConversion<?, ?>> 
             } catch (IOException e) {
                 throw new IllegalStateException("Cannot mark data step backup complete for " + owner, e);
             }
+        }
+    }
+
+    private void requireRestartIfReplacing(PluginHost host, Object entry) {
+        if (entry instanceof UltiToolsPlugin module && replacing(host, module)) {
+            throw new IllegalStateException("Restart to apply pending data steps for " + owner);
         }
     }
 
@@ -155,10 +169,24 @@ record DataStepRunner(String owner, DataScope scope, List<DataConversion<?, ?>> 
 
     // SQLite has one database per host. A different owner here indicates a mismatched file.
     private int prefix(Connection db) throws SQLException {
+        return prefix(db, false);
+    }
+
+    int prefix(Connection db, boolean shared) throws SQLException {
+        String filter = shared ? " WHERE CAST(owner AS BINARY) = CAST(? AS BINARY) OR id LIKE ?" : "";
+        try (var query = db.prepareStatement("SELECT id,format,owner,ordinal_no,step_id FROM "
+                + StepRecord.TABLE + filter + " ORDER BY ordinal_no")) {
+            if (shared) {
+                query.setString(1, owner);
+                query.setString(2, StepRecord.key(owner, 1).substring(0, 65) + "%");
+            }
+            return readPrefix(query);
+        }
+    }
+
+    private int readPrefix(java.sql.PreparedStatement query) throws SQLException {
         int index = 0;
-        try (var query = db.createStatement();
-             var rows = query.executeQuery("SELECT id,format,owner,ordinal_no,step_id FROM "
-                     + StepRecord.TABLE + " ORDER BY ordinal_no")) {
+        try (var rows = query.executeQuery()) {
             while (rows.next()) {
                 int position = index + 1;
                 if (index >= steps.size() || !steps.get(index).id.equals(rows.getString(5))
@@ -247,14 +275,13 @@ record DataStepRunner(String owner, DataScope scope, List<DataConversion<?, ?>> 
         return ScopedValue.where(DataScope.STEP_VIEW, type).call(() -> store.getOperator(scope, type));
     }
 
-    private static long checkSource(Connection db, DataConversion<?, ?> step) throws SQLException {
+    static long checkSource(Connection db, DataConversion<?, ?> step) throws SQLException {
         var columns = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-        try (var query = db.prepareStatement("SELECT name FROM pragma_table_info(?)")) {
-            query.setString(1, step.table);
-            try (var rows = query.executeQuery()) {
-                while (rows.next()) {
-                    columns.add(rows.getString(1));
-                }
+        try (var query = db.createStatement();
+             var rows = query.executeQuery("SELECT * FROM `" + step.table + "` WHERE 1 = 0")) {
+            var metadata = rows.getMetaData();
+            for (int column = 1; column <= metadata.getColumnCount(); column++) {
+                columns.add(metadata.getColumnName(column));
             }
         }
         for (var field : ReflectionUtil.getFields(step.from)) {

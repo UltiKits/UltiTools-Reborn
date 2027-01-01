@@ -61,7 +61,9 @@ record StepBackup(Path directory, Manifest manifest) {
             if (!absent) {
                 copy.write(file);
             }
-            var manifest = new Manifest(1, source.owner(), store, path, steps, done, System.currentTimeMillis(),
+            long created = previous.isEmpty() ? System.currentTimeMillis()
+                    : Math.max(System.currentTimeMillis(), Math.incrementExact(previous.getLast().manifest.created()));
+            var manifest = new Manifest(1, source.owner(), store, path, steps, done, created,
                     absent ? -1 : Files.size(file), absent ? "" : sha256(file.toFile()));
             SnapshotFolder.write(temp.resolve(LIST), JSON.toJson(manifest));
             SnapshotFolder.forceDirectory(temp);
@@ -73,7 +75,7 @@ record StepBackup(Path directory, Manifest manifest) {
                 throw new IOException("Cannot verify " + result);
             }
             prune(previous);
-            LOG.info("Saved data step backup for " + source.owner() + " in " + result);
+            LOG.info("Saved data step backup for " + source.owner() + " in " + home);
             return saved;
         } finally {
             if (Files.isDirectory(temp, NOFOLLOW_LINKS)) {
@@ -96,7 +98,7 @@ record StepBackup(Path directory, Manifest manifest) {
         try {
             var data = JSON.fromJson(Files.readString(list), Manifest.class);
             if (data == null || data.format() != 1 || !owner.equals(data.owner())
-                    || !List.of("sqlite", "json").contains(data.store()) || data.source() == null
+                    || !("sqlite".equals(data.store()) || "json".equals(data.store())) || data.source() == null
                     || data.steps() == null || data.done() < 0 || data.done() >= data.steps().size()) {
                 return null;
             }
