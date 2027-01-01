@@ -146,6 +146,9 @@ public final class DataSnapshots implements AutoCloseable {
                 data, framework, () -> plugin.getConfig().getBoolean("snapshots.enabled", true), plugin::getDataStore,
                 used -> isRunning(plugin, used),
                 Clock.systemDefaultZone(), at -> Files.getFileStore(at).getUsableSpace(), plugin.getLogger()), new SQLiteSnapshot());
+        if (plugin.isTestBoot()) {
+            return snapshots; // Keep mandatory step backups without installing daily or version checks.
+        }
         snapshots.deleteUnfinished();
         if (plugin.getDataStore() instanceof SQLiteDataStore store) {
             store.beforeOpening(snapshots::saveBeforeUpgrade);

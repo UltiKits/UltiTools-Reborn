@@ -54,7 +54,7 @@ record DataStepRunner(String owner, DataScope scope, List<DataConversion<?, ?>> 
         StoredData data;
         if (store instanceof SQLiteDataStore) {
             done = runner.probe();
-            data = new StoredData(scope.getPluginName(), scope.getVersion(), token == entry,
+            data = new StoredData(scope.getPluginName(), scope.getVersion(), !(token instanceof ExternalPluginAdapter),
                     SQLiteDataStore.databaseFile(scope).toPath().toAbsolutePath().normalize());
         } else if (store instanceof JsonStore json) {
             data = json.dataForSteps(scope, false);

@@ -7,7 +7,10 @@ import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
 import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
 import java.io.IOException;
+import java.nio.channels.FileChannel;
+import java.nio.channels.OverlappingFileLockException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLException;
@@ -37,28 +40,56 @@ record StepBackup(Path directory, Manifest manifest) {
     static StepBackup save(Path root, DataSnapshots.Source source, String store, List<String> steps, int done,
                            Copy copy, boolean staged) throws IOException, SQLException {
         Path home = root.resolve(sha256(source.owner().getBytes(StandardCharsets.UTF_8)));
-        if (Files.isSymbolicLink(root) || Files.isSymbolicLink(home) || Files.isSymbolicLink(source.path())) {
-            throw new IOException("Unexpected link for " + source.owner());
+        for (Path path : List.of(root, home, source.path())) {
+            if (Files.isSymbolicLink(path)) {
+                throw new IOException("Replace the symbolic link at " + path + " with the actual file or directory.");
+            }
         }
         Files.createDirectories(home);
+        try (var channel = FileChannel.open(home.resolve(".copy.lock"), StandardOpenOption.CREATE,
+                StandardOpenOption.WRITE, NOFOLLOW_LINKS); var lock = channel.tryLock()) {
+            if (lock == null) {
+                throw new IOException("Backup already in progress at " + home);
+            }
+            return saveLocked(home, source, store, steps, done, copy, staged);
+        } catch (OverlappingFileLockException busy) {
+            throw new IOException("Backup already in progress at " + home, busy);
+        }
+    }
+
+    private static void cleanPartial(Path dir) throws IOException {
+        if (!dir.getFileName().toString().matches("[.]partial-[0-9]+") || !Files.isDirectory(dir, NOFOLLOW_LINKS)) {
+            return;
+        }
+        try (var files = Files.list(dir)) {
+            if (files.anyMatch(p -> !Files.isRegularFile(p, NOFOLLOW_LINKS)
+                    || !List.of(LIST, "data.db", "data.zip", "data.db-journal", "data.db-shm", "data.db-wal")
+                    .contains(p.getFileName().toString()))) {
+                return;
+            }
+        }
+        SnapshotFolder.deleteTree(dir);
+    }
+
+    private static List<StepBackup> previous(Path home, String owner) throws IOException {
         var previous = new ArrayList<StepBackup>();
         try (var entries = Files.list(home)) {
             for (Path entry : entries.toList()) {
-                var backup = read(entry, source.owner());
+                cleanPartial(entry);
+                var backup = read(entry, owner);
                 if (backup != null) {
                     previous.add(backup);
                 }
             }
         }
         previous.sort(Comparator.comparingLong(b -> b.manifest.created()));
+        return previous;
+    }
+
+    private static StepBackup saveLocked(Path home, DataSnapshots.Source source, String store, List<String> steps,
+                                         int done, Copy copy, boolean staged) throws IOException, SQLException {
+        var previous = previous(home, source.owner());
         String path = source.path().toString();
-        for (var backup : previous.reversed()) {
-            var old = backup.manifest;
-            if (!staged && old.source().equals(path) && old.store().equals(store) && old.steps().equals(steps)
-                    && old.done() <= done && backup.directory.getFileName().toString().startsWith("pending-")) {
-                return backup;
-            }
-        }
         Path temp = Files.createTempDirectory(home, ".partial-");
         try {
             Path file = temp.resolve(filename(store));
@@ -72,7 +103,7 @@ record StepBackup(Path directory, Manifest manifest) {
                     absent ? -1 : Files.size(file), absent ? "" : sha256(file.toFile()));
             SnapshotFolder.write(temp.resolve(LIST), JSON.toJson(manifest));
             SnapshotFolder.forceDirectory(temp);
-            // A staged update must never pick up an earlier failed attempt's pre-upgrade data.
+            // A staged rollback records this path before any conversion and needs it to remain stable.
             Path result = home.resolve((staged ? "saved-" : "pending-") + sha256(temp.resolve(LIST).toFile()));
             Files.move(temp, result, ATOMIC_MOVE);
             SnapshotFolder.forceDirectory(home);
@@ -80,8 +111,8 @@ record StepBackup(Path directory, Manifest manifest) {
             if (saved == null) {
                 throw new IOException("Cannot verify " + result);
             }
-            prune(previous);
-            LOG.info("Saved data step backup for " + source.owner() + " in " + home);
+            saved.prune(previous);
+            LOG.info("Saved data step backup for " + source.owner() + " in " + result);
             return saved;
         } finally {
             if (Files.isDirectory(temp, NOFOLLOW_LINKS)) {
@@ -108,14 +139,18 @@ record StepBackup(Path directory, Manifest manifest) {
                     || data.steps() == null || data.done() < 0 || data.done() >= data.steps().size()) {
                 return null;
             }
-            Path file = dir.resolve(filename(data.store()));
-            boolean valid = data.bytes() == -1 ? "".equals(data.hash()) && Files.notExists(file, NOFOLLOW_LINKS)
-                    : Files.isRegularFile(file, NOFOLLOW_LINKS) && data.bytes() == Files.size(file)
-                    && sha256(file.toFile()).equals(data.hash());
-            return valid ? new StepBackup(dir, data) : null;
+            return verified(dir, data);
         } catch (JsonParseException invalid) {
             return null;
         }
+    }
+
+    private static StepBackup verified(Path dir, Manifest data) throws IOException {
+        Path file = dir.resolve(filename(data.store()));
+        boolean valid = data.bytes() == -1 ? "".equals(data.hash()) && Files.notExists(file, NOFOLLOW_LINKS)
+                : Files.isRegularFile(file, NOFOLLOW_LINKS) && data.bytes() == Files.size(file)
+                && sha256(file.toFile()).equals(data.hash());
+        return valid ? new StepBackup(dir, data) : null;
     }
 
     void finish() {
@@ -128,11 +163,30 @@ record StepBackup(Path directory, Manifest manifest) {
         }
     }
 
-    private static void prune(List<StepBackup> previous) throws IOException {
+    // Preserve the first pre-upgrade state through consecutive failed attempts, but always copy current rows.
+    private StepBackup firstAttempt(List<StepBackup> previous) {
+        StepBackup first = this;
+        for (var candidate : previous.reversed()) {
+            var old = candidate.manifest;
+            if (!candidate.directory.getFileName().toString().startsWith("pending-")
+                    || !old.source().equals(manifest.source()) || !old.store().equals(manifest.store())
+                    || !old.steps().equals(manifest.steps())) {
+                break;
+            }
+            first = candidate;
+        }
+        return first;
+    }
+
+    private void prune(List<StepBackup> previous) throws IOException {
+        var first = firstAttempt(previous);
         int remove = previous.size() - 2;
         for (var backup : previous) {
             if (remove <= 0) {
                 return;
+            }
+            if (backup.equals(first)) {
+                continue;
             }
             Path dir = backup.directory;
             // Extra files (including a pin for an unfinished update) are never ours to remove.

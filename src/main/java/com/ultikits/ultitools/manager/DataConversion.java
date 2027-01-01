@@ -4,6 +4,7 @@ import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.DataSteps;
+import com.ultikits.ultitools.interfaces.impl.data.json.SimpleJsonDataOperator;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 import java.lang.reflect.Field;
 import java.sql.Connection;
@@ -84,7 +85,8 @@ final class DataConversion<O extends BaseDataEntity<String>, N extends BaseDataE
             String name = field.getAnnotation(Column.class).value();
             String column = db == null ? name : "`" + name.replace("`", "``") + "`";
             if (!Objects.deepEquals(value, ReflectionUtil.getFieldValue(original, field))
-                    || db != null && field.getType().isPrimitive() && storedNull(db, column, key)) {
+                    || field.getType().isPrimitive() && (target instanceof SimpleJsonDataOperator<?> json
+                    ? json.missingForStep(key, field) : storedNull(db, column, key))) {
                 if (target.updateCounted(column, value, key) != 1) {
                     throw new IllegalStateException("Expected one update for " + name);
                 }

@@ -43,8 +43,43 @@ class JsonDataStepsTest extends LiveReplacementTestBase {
         var module = new WalletModule(folder.toString());
         module.plan = plan;
         var host = new ModuleHost(plugins, module, WalletModule.class, WalletModule.class.getClassLoader());
-        var scope = new DataScope("Wallets", folder.toFile(), Set.of(Original.class, Cents.class, Values.class));
+        var scope = new DataScope("Wallets", folder.toFile(), Set.of(Original.class, Cents.class, Values.class, Wallets.Primitive.class));
         DataStepRunner.run(host, scope, store);
+    }
+
+    @Test
+    void retryArchivesCurrentRowsEvenWithTheSameStepId() throws Exception {
+        seed(root(), 5);
+        assertThatThrownBy(() -> run(Wallets::broken)).hasRootCauseMessage("broken");
+        restart();
+        seed(root(), 500);
+        run(s -> s.convert("defaults", Original.class, Wallets.Primitive.class, (old, next) -> {
+            next.visits = 1;
+            return true;
+        }));
+        try (var files = Files.walk(folder.resolve("step-backups"))) {
+            var copies = files.filter(p -> p.endsWith("data.zip")).toList();
+            assertThat(copies).hasSize(2);
+            assertThat(copies).anySatisfy(p -> {
+                try (var zip = new ZipFile(p.toFile())) {
+                    assertThat(zip.getInputStream(zip.getEntry("wallet/b.json"))).hasContent("{\"id\":\"b\",\"balance\":500.0}");
+                }
+            });
+        }
+    }
+
+    @Test
+    void writesMissingPrimitiveDefaultsButRejectsGenuineNoOps() throws Exception {
+        seed(root(), 0);
+        run(Wallets::defaults);
+        restart();
+        for (String id : new String[]{"a", "b"}) {
+            String text = Files.readString(root().resolve("wallet/" + id + ".json"));
+            assertThat(com.google.gson.JsonParser.parseString(text).toString())
+                    .contains("\"cents\":0", "\"visits\":0", "\"rate\":0.0", "\"enabled\":false");
+        }
+        Files.delete(root().resolve(StepRecord.TABLE).resolve(StepRecord.key("module:Wallets", 1) + ".json"));
+        assertThatThrownBy(() -> run(Wallets::defaults)).hasMessageContaining("wrote 0");
     }
 
     @Test

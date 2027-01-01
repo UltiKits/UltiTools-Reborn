@@ -65,7 +65,7 @@ record MysqlDataSteps(DataStepRunner plan, DataSource pool) {
         try (var db = connect()) {
             boolean released = false;
             try {
-                lock(db, "SELECT GET_LOCK(" + KEY + ", 10)");
+                lock(db.prepareStatement("SELECT GET_LOCK(" + KEY + ", 10)"), true);
                 int done = exists(db, StepRecord.TABLE) ? plan.prefix(db, true) : 0;
                 if (!verifyOnly && done < position) {
                     if (done != position - 1) {
@@ -73,7 +73,7 @@ record MysqlDataSteps(DataStepRunner plan, DataSource pool) {
                     }
                     convert(db, plan.steps().get(done), position);
                 }
-                lock(db, "SELECT RELEASE_LOCK(" + KEY + ")");
+                lock(db.prepareStatement("SELECT RELEASE_LOCK(" + KEY + ")"), false);
                 released = true;
                 return done >= position;
             } finally {
@@ -84,13 +84,21 @@ record MysqlDataSteps(DataStepRunner plan, DataSource pool) {
         }
     }
 
-    private void lock(Connection db, String sql) throws SQLException {
-        try (var call = db.prepareStatement(sql)) {
+    private void lock(java.sql.PreparedStatement call, boolean acquire) throws SQLException {
+        try (call) {
             call.setString(1, plan.owner());
             try (var result = call.executeQuery()) {
-                if (!result.next() || result.getInt(1) != 1) {
-                    throw new SQLException("Could not acquire or release MySQL data step lock for " + plan.owner());
+                if (result.next()) {
+                    int status = result.getInt(1);
+                    if (status == 1) {
+                        return;
+                    }
+                    if (acquire && status == 0 && !result.wasNull()) {
+                        throw new SQLException("Another server is converting data for " + plan.owner()
+                                + ". Restart this server after the conversion finishes.");
+                    }
                 }
+                throw new SQLException("Could not acquire or release MySQL data step lock for " + plan.owner());
             }
         }
     }

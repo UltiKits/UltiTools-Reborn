@@ -591,9 +591,7 @@ public class UltiTools extends JavaPlugin {
             getServer().getPluginManager().disablePlugin(this);
             return;
         }
-        if (!isTestBoot()) {
-            dataSnapshots = DataSnapshots.start(this);
-        }
+        dataSnapshots = DataSnapshots.start(this);
         // The panel responder registry must exist before any module loads, because a module
         // may claim a responder while it loads. Created after the dependency check, so an early
         // return above creates nothing.
