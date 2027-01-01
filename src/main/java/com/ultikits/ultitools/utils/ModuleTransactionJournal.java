@@ -351,6 +351,33 @@ final class ModuleTransactionJournal {
         return new File(transactions.transactionsFolder, idOf(record) + RECORD_SUFFIX);
     }
 
+    // Renaming a file reserved before conversion needs no new journal payload. Keep this evidence
+    // until the normal commit record is durable, even if its parent is full or read-only.
+    boolean confirmData(Record record) {
+        try {
+            refuseLinkedFolders(record);
+            var work = workFolder(record).toPath();
+            Files.move(work.resolve("awaiting-" + record.stepBackup), work.resolve("confirmed-" + record.stepBackup),
+                    StandardCopyOption.ATOMIC_MOVE);
+            return true;
+        } catch (IOException | SecurityException | RecordRefused failed) {
+            logger.log(Level.WARNING, "Could not rename the confirmation for " + record.moduleName, failed);
+            return false;
+        }
+    }
+
+    boolean confirmed(Record record) throws RecordRefused {
+        refuseLinkedFolders(record);
+        var marker = workFolder(record).toPath().resolve("confirmed-" + record.stepBackup);
+        if (Files.notExists(marker, LinkOption.NOFOLLOW_LINKS)) {
+            return false;
+        }
+        if (!Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS)) {
+            throw new RecordRefused("Cannot verify " + marker);
+        }
+        return true;
+    }
+
     Path rollbackMarker(Record record) {
         return workFolder(record).toPath().resolve("rolled-back-" + record.requestedAt);
     }

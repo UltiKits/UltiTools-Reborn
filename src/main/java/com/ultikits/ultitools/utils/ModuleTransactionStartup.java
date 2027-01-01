@@ -40,6 +40,7 @@ import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.text.internal.MessageRenderer;
+import com.ultikits.ultitools.manager.StepRestore;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.CrashPoints;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.FailureMessage;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.HeldFile;
@@ -168,6 +169,17 @@ final class ModuleTransactionStartup {
     private void applyGuarded(Record record) {
         String entryState = record.state;
         try {
+            if (record.stepBackup != null && !record.committing() && !record.dataRestored) {
+                transactions.awaitingRestore.add(record.moduleName);
+            }
+            if (Record.DATA_APPLIED.equals(entryState) && journal.confirmed(record)) {
+                transactions.awaitingRestore.remove(record.moduleName);
+                record.state = Record.DATA_COMMITTING;
+                if (!journal.persist(record)) {
+                    transactions.outcome(record, StartOutcome.Result.APPLIED);
+                    return;
+                }
+            }
             journal.purgeSuperseded(record);
             applyRecord(record);
         } catch (NeedsOperator held) {
@@ -245,16 +257,19 @@ final class ModuleTransactionStartup {
                     applyUpdate(record);
                 }
                 break;
+            case Record.DATA_APPLIED:
             case Record.APPLIED:
                 // The previous start swapped the files and ended before it observed anything.
                 // Nothing was observed, so nothing may be committed: restore before loading.
-                record.state = Record.ROLLING_BACK;
+                record.state = record.stepBackup == null ? Record.ROLLING_BACK : Record.DATA_ROLLING_BACK;
                 journal.persist(record);
                 finishRollback(record, RollbackPhase.UNCONFIRMED);
                 break;
+            case Record.DATA_COMMITTING:
             case Record.COMMITTING:
                 finishCommit(record);
                 break;
+            case Record.DATA_ROLLING_BACK:
             case Record.ROLLING_BACK:
                 finishRollback(record, RollbackPhase.RESUMED);
                 break;
@@ -286,18 +301,13 @@ final class ModuleTransactionStartup {
             try {
                 File target = confined(transactions.modulesFolder, record.targetName);
                 if (isLoadedFrom(record, target, loaded, codeSource)) {
-                    record.state = Record.COMMITTING;
-                    if (!journal.persist(record)) {
-                        // The kept old JAR may be deleted only once the decision is on disk. The
-                        // record still says APPLIED, so the next start restores the old version as
-                        // unconfirmed -- deleting the old JAR now would leave it nothing to restore.
-                        transactions.outcome(record, StartOutcome.Result.NOT_APPLIED);
+                    if (!recordCommit(record)) {
                         continue;
                     }
                     transactions.crashPoints.reached(CrashPoints.AFTER_DECISION_RECORDED);
                     finishCommit(record);
                 } else {
-                    record.state = Record.ROLLING_BACK;
+                    record.state = record.stepBackup == null ? Record.ROLLING_BACK : Record.DATA_ROLLING_BACK;
                     if (journal.persist(record)) {
                         transactions.crashPoints.reached(CrashPoints.AFTER_DECISION_RECORDED);
                     }
@@ -319,6 +329,25 @@ final class ModuleTransactionStartup {
                         string("reason", String.valueOf(describe(unexpected))));
             }
         }
+    }
+
+    private boolean recordCommit(Record record) {
+        record.state = record.stepBackup == null ? Record.COMMITTING : Record.DATA_COMMITTING;
+        boolean confirmed = record.stepBackup != null && journal.confirmData(record);
+        if (journal.persist(record)) {
+            return true;
+        }
+        if (record.stepBackup != null && !confirmed) {
+            confirmed = journal.confirmData(record);
+            if (!confirmed) {
+                transactions.unconfirmedLoads.add(record);
+                java.util.logging.Logger.getLogger(ModuleTransactionStartup.class.getName()).severe(
+                        "Cannot confirm " + record.moduleName + ". Restarting will restore pre-update data."
+                                + " Back up current data and restore write access before shutdown.");
+            }
+        }
+        transactions.outcome(record, confirmed ? StartOutcome.Result.APPLIED : StartOutcome.Result.NOT_APPLIED);
+        return false;
     }
 
     private void applyInstall(Record record) throws RecordRefused {
@@ -727,6 +756,10 @@ final class ModuleTransactionStartup {
 
     /** Keeps the record as {@code NEEDS_OPERATOR}, says so once, and ends the step. */
     private void holdForOperator(Record record, String files, List<HeldFile> unexpected) throws NeedsOperator {
+        if (record.committing()) {
+            releaseData(record);
+            record.stepBackup = null;
+        }
         record.state = Record.NEEDS_OPERATOR;
         rememberFailure(record, UpmKeys.PENDING_FAILURE_UNEXPECTED_FILE, files);
         record.heldFiles = unexpected;
@@ -867,6 +900,7 @@ final class ModuleTransactionStartup {
         // to must still be the staged one at the new JAR's name (Codex round 19, foreign-file rule).
         requireRecorded(record, may(journal.backupOf(record), record.oldSha256), may(journal.stagedOf(record), record.stagedSha256),
                 must(confined(transactions.modulesFolder, record.targetName), record.stagedSha256));
+        releaseData(record);
         transactions.outcome(record, StartOutcome.Result.APPLIED);
         if (!journal.deleteTree(journal.workFolder(record)) || !journal.deleteQuietly(journal.recordFileOf(record))) {
             // Kept as COMMITTING: the next start finishes it. The module is updated either way.
@@ -898,6 +932,10 @@ final class ModuleTransactionStartup {
         // back beside a file it cannot identify (Codex round 19, foreign-file rule).
         requireRecorded(record, may(target, record.stagedSha256), may(backup, record.oldSha256),
                 may(old, record.oldSha256), may(journal.stagedOf(record), record.stagedSha256));
+        if (record.stepBackup != null && !record.dataRestored) {
+            transactions.awaitingRestore.add(record.moduleName);
+            requireRecorded(record, must(backup, record.oldSha256));
+        }
         if (!present(backup)) {
             // Nothing is kept to put back. Either an earlier attempt already put it back (then the
             // new JAR is gone too, and only the record is left to clean up), or the kept JAR went
@@ -922,6 +960,7 @@ final class ModuleTransactionStartup {
                 throw new FileAlreadyExistsException(old.getAbsolutePath(), null,
                         "the previous JAR's name is taken, so it cannot be put back");
             }
+            restoreData(record, phase);
             transactions.ops.move(backup.toPath(), old.toPath());
             if (journal.deleteQuietly(journal.recordFileOf(record)) || phase != RollbackPhase.NOT_RECORDED) {
                 journal.deleteTree(journal.workFolder(record));
@@ -957,6 +996,33 @@ final class ModuleTransactionStartup {
                     string("module", String.valueOf(record.moduleName)),
                     string("old_version", String.valueOf(record.oldVersion)),
                     string("loaded", String.valueOf(record.oldVersion)));
+        }
+    }
+
+    private void restoreData(Record record, RollbackPhase phase) throws IOException {
+        if (record.stepBackup == null) {
+            return;
+        }
+        if (phase == RollbackPhase.AFTER_LOAD) {
+            // Checkpoint workers or pooled connections can still write to the converted data.
+            throw new IOException("Restart to restore the matching data before loading the previous JAR");
+        }
+        if (!record.dataRestored) {
+            StepRestore.restore(transactions.modulesFolder.getParentFile().toPath(), record.moduleName,
+                    record.stepBackup, () -> transactions.crashPoints.reached(CrashPoints.AFTER_DATA_ISOLATION));
+            record.dataRestored = true;
+            if (!journal.persist(record)) {
+                throw new IOException("Cannot record data restoration");
+            }
+            transactions.crashPoints.reached(CrashPoints.AFTER_DATA_RESTORED);
+        }
+        transactions.awaitingRestore.remove(record.moduleName);
+        releaseData(record);
+    }
+
+    private void releaseData(Record record) {
+        if (record.stepBackup != null) {
+            StepRestore.release(transactions.modulesFolder.getParentFile().toPath(), record.moduleName, record.stepBackup);
         }
     }
 

@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiFunction;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.IntSupplier;
 import java.util.logging.Level;
@@ -42,6 +43,7 @@ import com.google.gson.GsonBuilder;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.manager.ModuleApiLevels;
+import com.ultikits.ultitools.manager.StepRestore;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Messages;
@@ -160,7 +162,104 @@ public final class ModuleFileTransactions {
     final List<Report> reports = new ArrayList<>();
     private final List<StartOutcome> startOutcomes = new ArrayList<>();
 
+    final List<Record> unconfirmedLoads = new ArrayList<>();
+
+    /** Retries decisions blocked by persistent storage errors before shutdown.
+     * @since 7.17.0
+     */
+    @ApiStatus.Internal
+    @ApiStatus.Experimental
+    public void retryDataConfirmations() {
+        synchronized (LOCK) {
+            var journal = journal();
+            for (var record : unconfirmedLoads) {
+                var disk = journal.readRecordOrReport(journal.recordFileOf(record));
+                if (disk != null && Record.DATA_APPLIED.equals(disk.state) && record.stepBackup.equals(disk.stepBackup)) {
+                    if (!journal.confirmData(record) && !journal.persist(record)) {
+                        LOGGER.severe("Restarting will restore pre-update data for " + record.moduleName);
+                    }
+                }
+            }
+        }
+    }
+
     final List<Record> appliedThisStart = new ArrayList<>();
+    final java.util.Set<String> awaitingRestore = new java.util.concurrent.ConcurrentSkipListSet<>(String.CASE_INSENSITIVE_ORDER);
+
+    /**
+     * Rejects a module whose update could not be rolled back before discovery.
+     * @since 7.17.0
+     */
+    @ApiStatus.Internal
+    @ApiStatus.Experimental
+    public void requireDataReady(String name) {
+        if (awaitingRestore.contains(name)) {
+            throw new IllegalStateException("Data rollback pending for " + name + ". Fix the cause and restart.");
+        }
+    }
+
+    /**
+     * Binds a local backup to this start's staged update before the first conversion.
+     * @since 7.17.0
+     */
+    @ApiStatus.Internal
+    @ApiStatus.Experimental
+    public @Nullable Consumer<String> dataStepBinding(UltiToolsPlugin module) {
+        if (appliedThisStart.isEmpty()) {
+            return null;
+        }
+        return dataStepBinding(module, codeSourceOf(module));
+    }
+
+    @Nullable Consumer<String> dataStepBinding(UltiToolsPlugin module, File source) {
+        for (Record record : appliedThisStart) {
+            if (!Record.UPDATE.equals(record.type)) {
+                continue;
+            }
+            boolean sameName = record.moduleName.equalsIgnoreCase(module.getPluginName());
+            boolean sameKey = record.key.equals(normalize(module.getIdentifyString()));
+            boolean sameJar = source != null && ModuleTransactionJournal.canonicalPath(source)
+                    .equals(ModuleTransactionJournal.canonicalPath(new File(modulesFolder, record.targetName)));
+            if (!sameName && !sameKey && !sameJar) {
+                continue;
+            }
+            if (!sameKey || !sameJar || !record.moduleName.equals(module.getPluginName())
+                    || !record.newVersion.equals(module.getVersion())) {
+                throw new IllegalStateException("Data step module does not match staged update for " + record.moduleName);
+            }
+            return hash -> bindBackup(record, hash);
+        }
+        return null;
+    }
+
+    private void bindBackup(Record record, String hash) {
+        var journal = journal();
+        try {
+            journal.refuseLinkedFolders(record);
+            File target = confined(modulesFolder, record.targetName);
+            File old = journal.backupOf(record);
+            if (!appliedThisStart.contains(record) || !Record.APPLIED.equals(record.state) || record.stepBackup != null
+                    || Files.isSymbolicLink(target.toPath()) || Files.isSymbolicLink(old.toPath())
+                    || !record.stagedSha256.equals(readSha256(target)) || !record.oldSha256.equals(readSha256(old))) {
+                throw new IOException("Staged update changed");
+            }
+            if (!hash.matches("[a-f0-9]{64}")) {
+                throw new IOException("Invalid data backup identifier");
+            }
+            Files.createFile(journal.workFolder(record).toPath().resolve("awaiting-" + hash));
+            StepRestore.pin(modulesFolder.getParentFile().toPath(), record.moduleName, hash);
+            record.state = Record.DATA_APPLIED;
+            record.stepBackup = hash;
+            if (!journal.persist(record)) {
+                record.state = Record.APPLIED;
+                record.stepBackup = null;
+                StepRestore.release(modulesFolder.getParentFile().toPath(), record.moduleName, hash);
+                throw new IOException("Update record could not be saved");
+            }
+        } catch (IOException | RecordRefused e) {
+            throw new IllegalStateException("Cannot bind data backup for " + record.moduleName + ": " + e.getMessage(), e);
+        }
+    }
     /** The modules-folder file names a recorded deletion still has to remove after this start's removals. */
     final java.util.Set<String> pendingRemovals = new java.util.HashSet<>();
 
@@ -1100,6 +1199,9 @@ public final class ModuleFileTransactions {
 
     /** The first field a record of its type needs and lacks, or {@code null} when it is complete. */
     private static String missingField(Record record) {
+        if (record.state.startsWith("DATA_") && (record.stepBackup == null || !record.stepBackup.matches("[a-f0-9]{64}"))) {
+            return "stepBackup";
+        }
         if (Record.REMOVE.equals(record.type)) {
             if (record.removals == null || record.removals.isEmpty()) {
                 return "removals";
@@ -1264,6 +1366,8 @@ public final class ModuleFileTransactions {
         String AFTER_NEW_MOVED = "after-new-moved";
         String AFTER_APPLIED_RECORDED = "after-applied-recorded";
         String AFTER_DECISION_RECORDED = "after-decision-recorded";
+        String AFTER_DATA_ISOLATION = "after-data-isolation";
+        String AFTER_DATA_RESTORED = "after-data-restored";
         String AFTER_INSTALL_MOVED = "after-install-moved";
         String AFTER_INSTALL_APPLIED_RECORDED = "after-install-applied-recorded";
 
@@ -1275,7 +1379,7 @@ public final class ModuleFileTransactions {
             return switch (armed) {
                 case BEFORE_RECORD_MOVED, AFTER_RECORD_WRITTEN, AFTER_OLD_MOVED, AFTER_NEW_MOVED,
                         AFTER_APPLIED_RECORDED, AFTER_DECISION_RECORDED, AFTER_INSTALL_MOVED,
-                        AFTER_INSTALL_APPLIED_RECORDED -> point -> {
+                        AFTER_INSTALL_APPLIED_RECORDED, AFTER_DATA_ISOLATION, AFTER_DATA_RESTORED -> point -> {
                     if (armed.equals(point)) {
                         LOGGER.severe("Test crash point reached: " + point);
                         Runtime.getRuntime().halt(86);
@@ -1322,6 +1426,14 @@ public final class ModuleFileTransactions {
         static final String PENDING = "PENDING";
         static final String APPLIED = "APPLIED";
         static final String COMMITTING = "COMMITTING";
+        // Older frameworks must leave the journal intact instead of rolling back just the JAR.
+        static final String DATA_APPLIED = "DATA_APPLIED";
+        static final String DATA_ROLLING_BACK = "DATA_ROLLING_BACK";
+        static final String DATA_COMMITTING = "DATA_COMMITTING";
+
+        boolean committing() {
+            return COMMITTING.equals(state) || DATA_COMMITTING.equals(state);
+        }
         static final String ROLLING_BACK = "ROLLING_BACK";
         static final String FAILED = "FAILED";
         /** Held for the operator: a file the transaction cannot identify; later starts do nothing to it. */
@@ -1340,6 +1452,8 @@ public final class ModuleFileTransactions {
         String targetName;
         String newVersion;
         String stagedSha256;
+        String stepBackup;
+        boolean dataRestored;
         String failure;
         FailureMessage failureMessage;
         List<HeldFile> heldFiles;

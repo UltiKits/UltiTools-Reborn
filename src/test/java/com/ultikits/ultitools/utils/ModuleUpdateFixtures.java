@@ -29,6 +29,19 @@ import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
  */
 public final class ModuleUpdateFixtures {
 
+    public static ModuleFileTransactions crashingAt(File dataFolder, String point) {
+        return new ModuleFileTransactions(ModuleFileTransactions.modulesFolder(dataFolder),
+                ModuleFileTransactions.transactionsFolder(dataFolder), ModuleFileTransactions.FileOps.DEFAULT, reached -> {
+                    if (reached.equals(point)) {
+                        throw new AssertionError("crashed at " + point);
+                    }
+                });
+    }
+
+    public static java.util.function.Consumer<String> bind(ModuleFileTransactions tx, UltiToolsPlugin module, File jar) {
+        return tx.dataStepBinding(module, jar);
+    }
+
     private ModuleUpdateFixtures() {
     }
 

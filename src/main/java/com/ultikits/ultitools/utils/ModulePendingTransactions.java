@@ -518,7 +518,8 @@ final class ModulePendingTransactions {
             }
             for (File recordFile : recordFiles) {
                 Record record = updateRecordIn(recordFile);
-                if (record != null && Record.NEEDS_OPERATOR.equals(record.state)
+                if (record != null && (Record.NEEDS_OPERATOR.equals(record.state)
+                        || record.stepBackup != null && !record.committing())
                         && removed.matches(record)) {
                     held.add(recordFile.getAbsolutePath());
                 }

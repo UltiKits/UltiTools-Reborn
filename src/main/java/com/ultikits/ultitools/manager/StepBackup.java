@@ -34,6 +34,11 @@ record StepBackup(Path directory, Manifest manifest) {
 
     static StepBackup save(Path root, DataSnapshots.Source source, String store, List<String> steps, int done,
                            Copy copy) throws IOException, SQLException {
+        return save(root, source, store, steps, done, copy, false);
+    }
+
+    static StepBackup save(Path root, DataSnapshots.Source source, String store, List<String> steps, int done,
+                           Copy copy, boolean staged) throws IOException, SQLException {
         Path home = root.resolve(sha256(source.owner().getBytes(StandardCharsets.UTF_8)));
         for (Path path : List.of(root, home, source.path())) {
             if (Files.isSymbolicLink(path)) {
@@ -46,7 +51,7 @@ record StepBackup(Path directory, Manifest manifest) {
             if (lock == null) {
                 throw new IOException("Backup already in progress at " + home);
             }
-            return saveLocked(home, source, store, steps, done, copy);
+            return saveLocked(home, source, store, steps, done, copy, staged);
         } catch (OverlappingFileLockException busy) {
             throw new IOException("Backup already in progress at " + home, busy);
         }
@@ -82,7 +87,7 @@ record StepBackup(Path directory, Manifest manifest) {
     }
 
     private static StepBackup saveLocked(Path home, DataSnapshots.Source source, String store, List<String> steps,
-                                         int done, Copy copy) throws IOException, SQLException {
+                                         int done, Copy copy, boolean staged) throws IOException, SQLException {
         var previous = previous(home, source.owner());
         String path = source.path().toString();
         Path temp = Files.createTempDirectory(home, ".partial-");
@@ -98,7 +103,8 @@ record StepBackup(Path directory, Manifest manifest) {
                     absent ? -1 : Files.size(file), absent ? "" : sha256(file.toFile()));
             SnapshotFolder.write(temp.resolve(LIST), JSON.toJson(manifest));
             SnapshotFolder.forceDirectory(temp);
-            Path result = home.resolve("pending-" + sha256(temp.resolve(LIST).toFile()));
+            // A staged rollback records this path before any conversion and needs it to remain stable.
+            Path result = home.resolve((staged ? "saved-" : "pending-") + sha256(temp.resolve(LIST).toFile()));
             Files.move(temp, result, ATOMIC_MOVE);
             SnapshotFolder.forceDirectory(home);
             StepBackup saved = read(result, source.owner());
@@ -147,11 +153,15 @@ record StepBackup(Path directory, Manifest manifest) {
         return valid ? new StepBackup(dir, data) : null;
     }
 
-    void finish() throws IOException {
+    void finish() {
         String name = directory.getFileName().toString().replace("pending-", "saved-");
-        Path saved = Files.move(directory, directory.resolveSibling(name), ATOMIC_MOVE);
-        SnapshotFolder.forceDirectory(directory.getParent());
-        LOG.info("Final data step backup for " + manifest.owner() + " in " + saved);
+        try {
+            Path saved = Files.move(directory, directory.resolveSibling(name), ATOMIC_MOVE);
+            SnapshotFolder.forceDirectory(directory.getParent());
+            LOG.info("Final data step backup for " + manifest.owner() + " in " + saved);
+        } catch (IOException e) {
+            throw new IllegalStateException("Cannot mark data step backup complete for " + manifest.owner(), e);
+        }
     }
 
     // Preserve the first pre-upgrade state through consecutive failed attempts, but always copy current rows.

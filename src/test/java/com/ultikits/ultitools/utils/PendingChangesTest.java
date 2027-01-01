@@ -894,8 +894,11 @@ class PendingChangesTest {
                 assertThat(warning.getLevel()).isEqualTo(Level.WARNING);
                 assertThat(warning.getMessage()).isEqualTo("Ignoring unknown ultitools.upm.testCrashAt test crash point.");
             });
-            System.setProperty(property, CrashPoints.AFTER_INSTALL_MOVED);
-            assertThat(CrashPoints.fromSystemProperty()).isNotSameAs(CrashPoints.NONE);
+            for (String name : List.of(CrashPoints.AFTER_INSTALL_MOVED, CrashPoints.AFTER_DATA_ISOLATION,
+                    CrashPoints.AFTER_DATA_RESTORED)) {
+                System.setProperty(property, name);
+                assertThat(CrashPoints.fromSystemProperty()).isNotSameAs(CrashPoints.NONE);
+            }
             assertThat(warnings).hasSize(1);
         } finally {
             logger.removeHandler(capture);

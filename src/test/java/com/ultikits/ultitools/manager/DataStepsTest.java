@@ -52,6 +52,32 @@ class DataStepsTest extends LiveReplacementTestBase {
     }
 
     @Test
+    void stagedUpdateBindsActualPreConversionDatabaseBeforeWritingAnyHistory() throws Exception {
+        seed(database());
+        var changes = mock(com.ultikits.ultitools.utils.ModuleFileTransactions.class);
+        when(framework.getModuleFileTransactions()).thenReturn(changes);
+        var bound = new java.util.concurrent.atomic.AtomicReference<String>();
+        when(changes.dataStepBinding(org.mockito.ArgumentMatchers.any())).thenReturn(hash -> {
+            try {
+                assertThat(query(database(), "SELECT name FROM sqlite_schema WHERE type='table'"))
+                        .containsExactly("wallet");
+                StepRestore.pin(folder, "Wallets", hash);
+                bound.set(hash);
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
+        });
+        run(Wallets::declareBoth);
+        assertThat(done(database())).containsExactly("1/to-cents", "1/to-receipt");
+        assertThat(query(database(), "SELECT receipt FROM wallet ORDER BY id")).containsExactly("a/123", "b/456");
+        restart();
+        StepRestore.restore(folder, "Wallets", bound.get(), () -> assertThat(database()).doesNotExist());
+        assertThat(query(database(), "SELECT name FROM sqlite_schema WHERE type='table'")).containsExactly("wallet");
+        assertThat(query(database(), "SELECT receipt FROM wallet")).containsExactly("same", "same");
+        assertThat(query(database(), "SELECT balance FROM wallet ORDER BY id")).containsExactly("1.23", "4.56");
+    }
+
+    @Test
     void noWritableBackupLocationMeansNoNewColumnOrHistoryTable() throws Exception {
         seed(database());
         Files.writeString(folder.resolve("step-backups"), "unrelated");

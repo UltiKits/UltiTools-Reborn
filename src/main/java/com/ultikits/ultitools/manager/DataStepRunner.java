@@ -33,6 +33,11 @@ record DataStepRunner(String owner, DataScope scope, List<DataConversion<?, ?>> 
     static void run(PluginHost host, DataScope scope, DataStore store) {
         Object token = host.ownerToken();
         Object entry = token instanceof ExternalPluginAdapter adapter ? adapter.getJavaPlugin() : token;
+        var framework = UltiTools.getInstance();
+        var changes = framework == null ? null : framework.getModuleFileTransactions();
+        if (token instanceof UltiToolsPlugin && changes != null) {
+            changes.requireDataReady(scope.getPluginName());
+        }
         var plan = DataStepPlan.read(entry, scope);
         String owner = (token instanceof ExternalPluginAdapter ? "plugin:" : "module:") + scope.getPluginName();
         var runner = new DataStepRunner(owner, scope, plan);
@@ -45,29 +50,39 @@ record DataStepRunner(String owner, DataScope scope, List<DataConversion<?, ?>> 
             }
             return;
         }
+        runner.runLocal(host, entry, store);
+    }
+
+    private void runLocal(PluginHost host, Object entry, DataStore store) {
         int done;
         StoredData data;
         if (store instanceof SQLiteDataStore) {
-            done = runner.probe();
-            data = new StoredData(scope.getPluginName(), scope.getVersion(), !(token instanceof ExternalPluginAdapter),
+            done = probe();
+            data = new StoredData(scope.getPluginName(), scope.getVersion(), !(host.ownerToken() instanceof ExternalPluginAdapter),
                     SQLiteDataStore.databaseFile(scope).toPath().toAbsolutePath().normalize());
         } else if (store instanceof JsonStore json) {
             data = json.dataForSteps(scope, false);
-            done = runner.probeJson(json, data.path());
+            done = probeJson(json, data.path());
         } else {
-            if (!plan.isEmpty()) {
+            if (!steps.isEmpty()) {
                 throw new IllegalStateException("Unsupported store for data steps for " + host.name());
             }
             return;
         }
-        if (done < plan.size()) {
-            runner.requireRestartIfReplacing(host, entry);
-            var backup = UltiTools.getInstance().getDataSnapshots().beforeSteps(data, plan.stream().map(s -> s.id).toList(), done);
-            runner.apply(store, done, data.path());
-            try {
+        if (done < steps.size()) {
+            requireRestartIfReplacing(host, entry);
+            var framework = UltiTools.getInstance();
+            var changes = framework.getModuleFileTransactions();
+            var binding = host.ownerToken() instanceof UltiToolsPlugin module && changes != null
+                    ? changes.dataStepBinding(module) : null;
+            var backup = framework.getDataSnapshots().beforeSteps(data, steps.stream().map(s -> s.id).toList(),
+                    done, binding != null);
+            if (binding != null) {
+                binding.accept(backup.directory().getFileName().toString().substring("saved-".length()));
+            }
+            apply(store, done, data.path());
+            if (binding == null) {
                 backup.finish();
-            } catch (IOException e) {
-                throw new IllegalStateException("Cannot mark data step backup complete for " + owner, e);
             }
         }
     }
