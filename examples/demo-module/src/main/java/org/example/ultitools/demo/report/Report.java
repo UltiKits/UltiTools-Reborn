@@ -27,4 +27,8 @@ public class Report extends BaseDataEntity<String> {
     public String getReason() {
         return reason;
     }
+
+    public long getCreated() {
+        return created;
+    }
 }
