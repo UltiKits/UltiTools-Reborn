@@ -1,4 +1,4 @@
-"""Check the compatibility guide: readable page sizes, a complete index and links that resolve."""
+"""Check the compatibility guide and the maintainer pages: readable sizes, a complete index and working links."""
 
 import re
 import unittest
@@ -7,7 +7,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 GUIDE = ROOT / "COMPATIBILITY.md"
 PAGES = sorted(page for page in (ROOT / "compatibility").glob("*.md") if page.name != "DEPRECATIONS.md")
-READERS = [GUIDE, *PAGES, *(ROOT / name for name in
+INVENTORY = sorted((ROOT / "maintainers").glob("*/*.md"))
+READERS = [GUIDE, *PAGES, *INVENTORY, *(ROOT / name for name in
                             ("README.md", "README.zh-CN.md", "REVIEW.md", "CONTRIBUTING.md", "PROJECT.md"))]
 # Anchors of the single-file guide. Published JARs and older pages still link to them.
 OLD_ANCHORS = ROOT / ".github/scripts/testdata/compatibility-anchors.txt"
@@ -64,7 +65,8 @@ def broken_links(path):
 class CompatibilityPagesTests(unittest.TestCase):
 
     def test_pages_stay_small_enough_to_render(self):
-        for page in (GUIDE, *PAGES):
+        self.assertTrue(INVENTORY)
+        for page in (GUIDE, *PAGES, *INVENTORY):
             with self.subTest(page=page.name):
                 self.assertLess(page.stat().st_size, SIZE_LIMIT)
 
@@ -80,7 +82,7 @@ class CompatibilityPagesTests(unittest.TestCase):
 
     def test_links_resolve(self):
         for reader in READERS:
-            with self.subTest(reader=reader.name):
+            with self.subTest(reader=str(reader.relative_to(ROOT))):
                 self.assertEqual(broken_links(reader), [])
 
 

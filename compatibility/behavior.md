@@ -153,7 +153,7 @@ when a change needs no migration period.
   exactly as the relational backends do — so an `AuditableDataEntity`'s `updatedAt`/`updatedBy`
   show on the caller's instance on the JSON backend, and `exist(entity)` looks the entry
   up by the entity's id, as the relational backends do. The cost is one Gson round trip per entity returned, the same materialisation the
-  relational backends already pay (see `ultitools.storage.detached-reads` in `FEATURES.md`).
+  relational backends already pay (see `ultitools.storage.detached-reads` in the [feature inventory](../maintainers/features/storage.md)).
 - As of 7.7.2, `Query#delete()` throws `DataAccessException` before deleting anything without a complete predicate (#1439).
   Give each comparison its own `where(column)` or `and(column)`, a mapped column and a non-null operand.
   Unfiltered reads still return all rows. To clear a table intentionally, fetch the rows once with `getAll()`.
@@ -165,7 +165,7 @@ when a change needs no migration period.
   counted), and a matched row with a `null` id is refused with a `DataAccessException` naming the
   entity type **before** any row is deleted, since no delete can address it. A third-party
   `DataOperator` implementation, which cannot report what its `delById` removed, is counted by
-  checking that the row existed immediately before that call and is gone after it (see `ultitools.storage.query-delete-count` in `FEATURES.md`).
+  checking that the row existed immediately before that call and is gone after it (see `ultitools.storage.query-delete-count` in the [feature inventory](../maintainers/features/storage.md)).
 - Rows left without an id by UltiTools-API 6.2.0 are repaired, and addressing a row by a null id
   is refused (#546). When a SQLite-backed table is
   initialised every row whose `id` is `NULL` is given the id its entity reports through `getId()`,
@@ -188,14 +188,14 @@ when a change needs no migration period.
   accepted a `NULL` id and runs no backfill. Independently, `update(T)`, `update(column, value, id)`,
   `delById` and `updateAll` addressed by a `null` id throw `DataAccessException` on every
   backend; `updateAll` checks every entity before it writes any.  See `ultitools.storage.null-id-backfill` and
-  `ultitools.storage.null-id-refused` in `FEATURES.md`.
+  `ultitools.storage.null-id-refused` in the [feature inventory](../maintainers/features/storage.md).
 - `DataOperator#updateIf(T entity, WhereCondition... expected)` (#543):
   a conditional write that applies only while the stored row still matches every expected
   condition, and reports whether it applied, on the JSON, SQLite and MySQL backends. Its default body throws `UnsupportedOperationException` naming the implementing
   class rather than quietly performing an unconditional write — a third-party `DataOperator`
   implementation keeps working for every other method and must implement `updateIf` before a caller
   can rely on it. The framework's own operators implement it (see
-  `ultitools.storage.conditional-update` in `FEATURES.md`). **A `null` expected value means `IS NULL`**
+  `ultitools.storage.conditional-update` in the [feature inventory](../maintainers/features/storage.md)). **A `null` expected value means `IS NULL`**
   (#640): a condition `WhereCondition.builder().column(c).value(null)`
   with the default `EQUAL` comparison holds only while the stored column is unset — on SQLite and
   MySQL `<c> IS NULL` inside the same single `UPDATE`, on JSON an entry whose field is absent or JSON
@@ -211,7 +211,7 @@ when a change needs no migration period.
   `int updateCounted(T entity)` on `DataOperator`: `1` for a written row, `0` when no row has the id.
   It is a `default` method; a third-party implementation that does not override it is counted by whether the row
   exists before its `update` (the one remaining miscount: a delete by another writer during that
-  call). See `ultitools.storage.missing-row-update` in `FEATURES.md`.
+  call). See `ultitools.storage.missing-row-update` in the [feature inventory](../maintainers/features/storage.md).
 - A transaction whose own failure path fails does not end in an implicit commit (#634). JDBC
   commits an open transaction when auto-commit is switched on; auto-commit is restored only after a commit or rollback that succeeded;
   otherwise the connection is discarded (a HikariCP pool evicts it, so it is never handed out
@@ -239,7 +239,7 @@ when a change needs no migration period.
   on an `Error`; see
   [A failing joined `@Transactional` method rolls back the whole transaction](#a-failing-joined-transactional-method-rolls-back-the-whole-transaction-630--changed-without-a-migration-period)
   and
-  [A failed nested `DataOperator#transaction(...)` marks the whole transaction rollback-only](#a-failed-nested-dataoperatortransaction-marks-the-whole-transaction-rollback-only-630). See `ultitools.storage.transaction-failure-paths` in `FEATURES.md`.
+  [A failed nested `DataOperator#transaction(...)` marks the whole transaction rollback-only](#a-failed-nested-dataoperatortransaction-marks-the-whole-transaction-rollback-only-630). See `ultitools.storage.transaction-failure-paths` in the [feature inventory](../maintainers/features/storage.md).
 
   **Known limitation — third-party JDBC drivers** (#642): after a rollback fails, the framework
   requests no further commit, but closing the unresolved transaction follows the driver's policy.
@@ -313,7 +313,7 @@ when a change needs no migration period.
   A numeric field's column that holds non-numeric text,
   written by hand or by another program, compares on SQLite as its leading number (`'abc'` as 0,
   `'12abc'` as 12), while JSON compares that row as text. See `ultitools.storage.where-comparisons`
-  in `FEATURES.md`.
+  in the [feature inventory](../maintainers/features/storage.md).
 
 - `PluginManager#getPluginList()` returning an unmodifiable snapshot, and
   `PluginManager#unregister(UltiToolsPlugin)` delisting the module (#507). `getPluginList()` returns a copy taken at the moment of the
@@ -626,7 +626,7 @@ apply where described below. The scheduling, session and diagnostic guidance her
   callback already persists all of the bean's caches; do not rely on a failed save preserving entries.
   The periodic expiry sweep (`PlayerCacheManager.ExpiringPlayerCache`)
   also contains an `Error` from one bean, so the beans after it are still swept. See
-  `ultitools.runtime.player-cache-quit` in `FEATURES.md`.
+  `ultitools.runtime.player-cache-quit` in the [feature inventory](../maintainers/features/tasks-and-lifecycle.md).
 
 - **Command validator lifecycle, inherited `@CmdTarget` scan isolation.**
   The shared-validator lifecycle limits below are documented rather than defended in code.

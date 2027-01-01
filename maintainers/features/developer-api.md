@@ -1,0 +1,33 @@
+# Developer API
+
+Part of the [feature inventory](README.md).
+
+## Selection API
+
+| ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
+|---|---|---|---|---|---|---|---|---|
+| ultitools.selection.online | Select all online players, ordered by case-insensitive name and then UUID. Without a limit, live player and entity queries can short-circuit existence checks, count without sorting and select the first match in one pass. This experimental API is available as of 7.6.0 to module authors and external `JavaPlugin` developers; external plugins declare a dependency on UltiTools but need not call `connect`. | gate | `Players.online().toList()` on the owning thread | n/a | n/a | internal | brief | Players#byName |
+| ultitools.selection.near | Select same-world online players inside a three-dimensional sphere, ordered by distance then UUID. A live query runs on the thread that owns the queried worlds and entities; on Paper this is the server thread. | gate | `Players.near(anchor, radius).toList()` on the owning thread | n/a | n/a | internal | brief | Players#near |
+| ultitools.selection.near.zero | A radius of zero matches players and loaded entities at the exact anchor position. | gate | `Players.near(anchor, 0)` and `Entities.near(anchor, 0)` on the owning thread | n/a | n/a | internal | brief | OrderedSelection#near |
+| ultitools.selection.near.entity-boundary | Include loaded entities with zero-size hitboxes at exactly the requested radius, without including entities beyond it. | gate | `Entities.near(anchor, radius).toList()` on the owning thread | n/a | n/a | internal | brief | Entities#candidates |
+| ultitools.selection.visible-to | As of 7.10.0, select the online players a sender can see, ordered by name. A player viewer is included and does not see players hidden from them; the console sees everyone; the selection is empty while the viewer is offline. | gate | `Players.visibleTo(sender).toList()` on the owning thread | n/a | n/a | internal | none | Players#visibleTo |
+| ultitools.selection.chunks | Select already loaded chunks inside the square radius of the anchor chunk without loading other chunks. | gate | `Chunks.inRadius(anchor, radius).toList()` on the owning thread | n/a | n/a | internal | brief | Chunks#query |
+| ultitools.selection.snapshot | Capture current selection membership on the owning thread and read it from another thread; the referenced Bukkit objects remain live. | gate | `snapshot()` on a live selection, then `count()` on the snapshot | n/a | n/a | internal | brief | LiveSelectionImpl#snapshot |
+
+## External Plugin API
+
+| ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
+|----|---------|------|--------------|------------|--------|------|--------|--------|
+| ultitools.external.connect-entity | A plain Bukkit plugin connecting at enable discovers `@Table` entities in its own JAR through its own class loader, so its `DataOperator` is available on first start and after a clean restart | persistence | `UltiToolsAPI.connect(this)` and `getDataOperator(this, VisitorRecord.class)` in `UltiToolsExtExample` on Paper 26.3 | n/a | n/a | internal | detailed | ModuleEntityDiscovery#createExternalDataScope |
+| ultitools.external.execute-command | A connected external plugin's annotated command is registered in Paper's command tree and invokes the external plugin's injected service for a player | gate | As a player with `ultiext.greet`, run `/ultiext hello` from a verified 7.0 build of `UltiToolsExtExample` | n/a | n/a | player | detailed | CommandManager#registerAllExternal |
+| ultitools.external.transactional-service | From 7.1.0 an external plugin's managed `@Transactional` service runs with its own transaction manager even when a `@Configuration` class first creates the service during scanning | gate | Call an external probe's injected `@Transactional` service through its scanned command on Paper 26.3 with SQLite | n/a | n/a | internal | detailed | PluginHostWiring#wireTransactional |
+| ultitools.external.host-services | Each external connection has its own injected `Scheduler` and `UiService`. Disconnect ends its UI sessions and retires both submitted and `@Scheduled` tasks before `@PreDestroy` | gate | Open a screen and run both kinds of tasks from an external probe on Paper, then disable the plugin; the screen closes and both tasks stop | n/a | n/a | internal | detailed | PluginHostWiring#bindHostServices; HostAssembly#detach |
+| ultitools.external.disconnect | As of 7.3.0, disconnect rejects async calls without releasing resources, keeps the connection listed through teardown, and releases that connection's registrations before allowing a reconnect | gate | From a connected external probe on Paper, attempt async disconnect, then disconnect and reconnect on the server thread | n/a | n/a | internal | detailed | UltiToolsAPI#disconnect; ExternalPluginLifecycle#unregisterExternal |
+| ultitools.external.enabled-by | As of 7.10.0 (#1857) a connected external plugin can put `@EnabledBy` on its scanned commands and listeners and `enabledKey` on its tasks, bound to its own typed configuration. `/ul reload`, `/ul reload <name>` and `UltiToolsAPI.reload(this)` apply the setting. Listeners the plugin registers with Bukkit itself are not switched | gate | an external probe whose setting is changed in the file and applied with `/ul reload <name>` | n/a | n/a | internal | detailed | HostConfigBindings#refreshSwitches; ConfigSwitch#refresh |
+| ultitools.external.typed-config | A connected external plugin discovers its own typed configuration and validates it without rewriting rejected input. Its config can be reloaded with `/ul reload`, `/ul reload <name>` or `UltiToolsAPI.reload`; valid values feed config-bound scheduled tasks and cooldowns. | gate | Run the external typed-configuration probes under `Configuration`, from connection through reload and disconnect | n/a | n/a | internal | brief | HostAssembly#assemble, UltiToolsAPI#reload, HostConfigBindings#applyReloadedConfigBindings |
+
+## Packaged developer documentation
+
+| ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
+|----|---------|------|--------------|------------|--------|------|--------|--------|
+| ultitools.docs.packaged-bundle | As of v7.7.0, both framework JARs contain the complete indexed documentation bundle, including the migration table's schema for offline validation. | gate | Read `META-INF/ultitools-docs/` in the primary or sources JAR | n/a | n/a | internal | brief | GenerateDocsIndex#main; `pom.xml` documentation resources |
