@@ -47,7 +47,8 @@ class MysqlDataStepsTest {
         module.plan = plan;
         org.mockito.Mockito.doCallRealMethod().when(module).declare(any());
         var host = new ModuleHost(mock(PluginManager.class), module, WalletModule.class, WalletModule.class.getClassLoader());
-        var scope = new DataScope("Wallets", folder.toFile(), Set.of(Original.class, Wallets.Cents.class, Values.class, Wallets.Primitive.class));
+        var scope = new DataScope("Wallets", folder.toFile(), Set.of(Original.class, Wallets.Cents.class, Values.class, Wallets.Primitive.class,
+                Wallets.CurrentMoney.class));
         var store = mock(MysqlDataStore.class);
         when(store.getDataSource(any())).thenReturn(pool);
         DataStepRunner.run(host, scope, store);
@@ -147,6 +148,17 @@ class MysqlDataStepsTest {
             run(pool, Wallets::defaults);
             assertThat(read("SELECT count(*) FROM wallet WHERE balance_cents=0 AND visits=0 AND rate=0 AND enabled=0"))
                     .isEqualTo("2");
+        }
+
+        /** SQL keeps a value in its column, so a renamed Java field holds it with or without a copy. */
+        @ParameterizedTest
+        @ValueSource(strings = {"copies", "never copies", "skips every row"})
+        void renamedJavaFieldKeepsEveryValueOfItsColumn(String how) throws SQLException {
+            seed();
+            execute("INSERT INTO wallet VALUES ('c',0),('d',-5)");
+            run(pool, s -> Wallets.renameBalance(s, how).mayChangeNothing());
+            assertThat(read("SELECT group_concat(balance ORDER BY id) FROM wallet")).isEqualTo("1.23,4.56,0,-5");
+            assertThat(read("SELECT step_id FROM ultitools_data_steps")).isEqualTo("rename");
         }
 
         @Test

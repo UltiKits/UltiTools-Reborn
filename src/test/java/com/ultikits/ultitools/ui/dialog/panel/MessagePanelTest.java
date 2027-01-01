@@ -263,6 +263,17 @@ class MessagePanelTest {
         assertOversized(Component.text("1\n2\n3\n4\n5\n6\n7\n8\n").append(oversizedLines()));
     }
 
+    @Test void largeTextSpreadOverTwoPagesKeepsThePanel() {
+        var part = Component.text("h".repeat(47_000));
+        var lines = Component.text("one\ntwo\nthree\nfour\nfive")
+                .hoverEvent(HoverEvent.showText(Component.textOfChildren(part,part,part)));
+        var pages = checkPages(Component.textOfChildren(lines,Component.text("\nsix\nseven\neight\n"),lines));
+        assertThat(pages).hasSize(2);
+        var sizes = pages.stream().mapToInt(page -> json(page.page().body()).length()).toArray();
+        assertThat(sizes[0]).isBetween(700_000,1024*1024);
+        assertThat(sizes[1]).isBetween(700_000,1024*1024);
+    }
+
     // Eight lines each need their own copy of a 141,000-byte hover.
     private static Component oversizedLines() {
         var part = Component.text("h".repeat(47_000));
