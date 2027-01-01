@@ -875,16 +875,21 @@ public class UltiTools extends JavaPlugin {
             for (String section : incompleteSections(file)) {
                 changed |= migrateShippedSection(file, getLogger(), section);
             }
-        } catch (IOException | RuntimeException failure) {
+        } catch (IOException failure) {
+            warnSettingsNotAdded(file, failure.toString());
+        } catch (RuntimeException failure) {
             // The message of a YAML failure can quote the operator's values, so only its class is named.
-            getLogger().warning("Not all missing settings could be added to " + file.getAbsolutePath() + ": "
-                    + (failure instanceof IOException ? failure : failure.getClass().getSimpleName())
-                    + ". Your existing settings are unchanged, and the built-in defaults answer for the missing ones."
-                    + " The next start tries again.");
+            warnSettingsNotAdded(file, failure.getClass().getSimpleName());
         }
         if (changed) {
             reloadConfig();
         }
+    }
+
+    private void warnSettingsNotAdded(File file, String reason) {
+        getLogger().warning("Not all missing settings could be added to " + file.getAbsolutePath() + ": " + reason
+                + ". Your existing settings are unchanged, and the built-in defaults answer for the missing ones."
+                + " The next start tries again.");
     }
 
     /**
