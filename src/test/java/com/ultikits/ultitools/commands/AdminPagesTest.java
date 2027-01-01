@@ -10,9 +10,12 @@ import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Choice;
 import com.ultikits.ultitools.ui.UiPage;
 import com.ultikits.ultitools.utils.TestHelper;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -29,6 +32,7 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
@@ -322,15 +326,37 @@ class AdminPagesTest {
         assertThat(clicks).isOne();
     }
 
-    /** An action that is not named here must be a {@link AdminPages.Decision}. */
+    /** The actions that only show a page. */
+    private static final Set<Class<?>> SHOWING = Set.of(
+            ModuleMarketPage.Show.class, ModuleMarketPage.Load.class, ModuleMarketPage.Open.class, ModuleMarketPage.Leave.class,
+            ModuleChangesPage.Show.class, ModuleChangesPage.OpenUpdates.class, ModuleChangesPage.OpenPending.class,
+            ModuleChangesPage.OpenUninstall.class, ModuleChangesPage.ToMarket.class,
+            ServerStatusPage.Show.class, ServerStatusPage.Load.class, ServerStatusPage.OpenCloud.class,
+            ServerStatusPage.OpenMarket.class, ServerStatusPage.OpenPending.class,
+            SchedulePage.Show.class, SchedulePage.Load.class, OwedPage.Show.class, OwedPage.Load.class);
+
+    /** The {@code Action} type of every class that builds its page with {@link AdminPages#guarded}. A page without one fails here. */
+    static List<Class<?>> actionsOfEveryPage() throws Exception {
+        var found = new ArrayList<Class<?>>();
+        try (var sources = Files.list(Path.of("src/main/java/com/ultikits/ultitools/commands"))) {
+            for (var source : sources.sorted().toList()) {
+                String page = source.getFileName().toString().replace(".java", "");
+                if (!"AdminPages".equals(page) && Files.isRegularFile(source) && Files.readString(source).contains("guarded(")) {
+                    found.add(Class.forName(AdminPages.class.getPackageName() + "." + page + "$Action"));
+                }
+            }
+        }
+        assertThat(found).contains(ModuleMarketPage.Action.class, ModuleChangesPage.Action.class, ServerStatusPage.Action.class,
+                SchedulePage.Action.class, OwedPage.Action.class);
+        return found;
+    }
+
+    /** An action that is not in {@link #SHOWING} must be a {@link AdminPages.Decision}. */
     @ParameterizedTest
-    @ValueSource(classes = {ModuleMarketPage.Action.class, ModuleChangesPage.Action.class, ServerStatusPage.Action.class,
-        SchedulePage.Action.class, OwedPage.Action.class})
+    @MethodSource("actionsOfEveryPage")
     void everyActionThatDoesMoreThanShowAPageIsADecision(Class<?> actions) {
         assertThat(actions.getPermittedSubclasses()).isNotEmpty()
-                .filteredOn(action -> !AdminPages.Decision.class.isAssignableFrom(action)).extracting(Class::getSimpleName)
-                .isSubsetOf("Show", "Load", "Open", "Leave", "OpenUpdates", "OpenPending", "OpenUninstall", "ToMarket",
-                        "OpenCloud", "OpenMarket");
+                .filteredOn(action -> !AdminPages.Decision.class.isAssignableFrom(action)).isSubsetOf(SHOWING);
     }
 
     @Test void stalledReadsAreLimitedAndEndWithTheLateAnswer() throws Exception {
