@@ -40,7 +40,6 @@ import java.util.List;
 import java.util.function.Function;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Material;
-import org.jetbrains.annotations.Nullable;
 
 /** Draws the screens of {@link ServerStatusPage}. */
 final class ServerStatusViews {
@@ -48,8 +47,6 @@ final class ServerStatusViews {
     private static final Text BACK = Text.of(MarketKeys.BACK);
     private static final Text MARKET = Text.of(MarketKeys.TITLE);
     private static final Text RELOAD_ALL = Text.of(StatusKeys.RELOAD_ALL);
-    private static final int ROW = 22;
-    private static final int GAP = 2;
     /** The height of the text on a page that holds nothing else. */
     private static final int TEXT = 108;
 
@@ -75,11 +72,11 @@ final class ServerStatusViews {
         Node<Action> body = view.entries().isEmpty()
                 ? EmptyState.<Action>builder(Text.of(StatusKeys.EMPTY_TITLE)).icon(Node.icon16(UiIcon.item(Material.SPYGLASS)))
                         .description(Text.of(StatusKeys.EMPTY_DETAIL)).build()
-                : Node.column(GAP, view.shown().stream().map(entry -> row(entry, view.page())).toList());
+                : Node.column(AdminPages.GAP, view.shown().stream().map(entry -> row(entry, view.page())).toList());
         var footer = new ArrayList<Node<Action>>();
         if (view.pages() > 1) {
             // Every page keeps one height, so that the page buttons stay under the pointer.
-            body = Node.box(Style.builder().height(Listing.SIZE * (ROW + GAP) - GAP).build(), body);
+            body = Node.box(Style.builder().height(Listing.SIZE * (AdminPages.ROW + AdminPages.GAP) - AdminPages.GAP).build(), body);
             footer.add(Controls.pages(view.page(), view.pages(), page -> new Show(view.page(page))));
         }
         footer.add(Node.row(4, Node.fill(Controls.button(cloudButton(view.cloud()), new OpenCloud(view.page()))),
@@ -108,10 +105,7 @@ final class ServerStatusViews {
         }
         Node<Action> lines = Node.column(1, Node.row(6, Node.fill(Node.<Action>text(name).bold(true)
                 .overflow(Node.Overflow.ELLIPSIS)), status(entry)), Node.row(6, second));
-        UiComponent<Action> card = scope -> Node.box(Style.builder().width(scope.width()).height(ROW).padding(3)
-                .paddingLeft(4).paddingRight(5).radius(3).fill(scope.theme().surface()).build(),
-                Node.row(5, Node.icon16(icon(entry)), Node.fill(lines)));
-        return Node.target(name, ServerStatusPage.details(entry, page), card);
+        return AdminPages.card(name, ServerStatusPage.details(entry, page), Node.row(5, Node.icon16(icon(entry)), Node.fill(lines)));
     }
 
     /** The plain dialog starts with the entries. What is known about one is in the hover text and on its page. */

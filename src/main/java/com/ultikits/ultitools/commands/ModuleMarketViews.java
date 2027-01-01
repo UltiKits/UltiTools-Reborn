@@ -54,8 +54,6 @@ import org.bukkit.Material;
 final class ModuleMarketViews {
     private static final Text TITLE = Text.of(MarketKeys.TITLE);
     private static final Text BACK = Text.of(MarketKeys.BACK);
-    private static final int ROW = 22;
-    private static final int GAP = 2;
     private static final int VERSIONS_PER_PAGE = 12;
     private static final char NO_BREAK_SPACE = '\u00a0';
     /** Keeps a command that the player has to type on one line. */
@@ -100,11 +98,11 @@ final class ModuleMarketViews {
             body = EmptyState.<Action>builder(Text.of(MarketKeys.EMPTY_TITLE))
                     .icon(Node.icon16(UiIcon.item(Material.SPYGLASS))).description(Text.of(MarketKeys.EMPTY_DETAIL)).build();
         } else {
-            body = Node.column(GAP, view.page().modules().stream().map(module -> row(view, module)).toList());
+            body = Node.column(AdminPages.GAP, view.page().modules().stream().map(module -> row(view, module)).toList());
         }
         // Pages of one search keep one height, so that the page buttons stay under the pointer.
         if (view.pages() > 1) {
-            body = Node.box(Style.builder().height(ModuleMarketPage.PAGE_SIZE * (ROW + GAP) - GAP).build(), body);
+            body = Node.box(Style.builder().height(ModuleMarketPage.PAGE_SIZE * (AdminPages.ROW + AdminPages.GAP) - AdminPages.GAP).build(), body);
         }
         return AdminPages.frame(TITLE, Node.column(3, Node.row(4, header), body),
                 view.pages() == 1 ? null : Controls.pages(query.page(), view.pages(), page -> new Load(query.page(page))),
@@ -145,10 +143,7 @@ final class ModuleMarketViews {
         }
         Node<Action> lines = Node.column(1, Node.row(6, top),
                 Node.row(6, Node.fill(small(introduction(module), module.summary().isBlank() ? Theme::muted : Theme::text)), small(downloads(module), Theme::muted)));
-        UiComponent<Action> card = scope -> Node.box(Style.builder().width(scope.width()).height(ROW).padding(3)
-                .paddingLeft(4).paddingRight(5).radius(3).fill(scope.theme().surface()).build(),
-                Node.row(5, Node.icon16(icon(module)), Node.fill(lines)));
-        return Node.target(name, new Open(view.query(), module.identifier()), card);
+        return AdminPages.card(name, new Open(view.query(), module.identifier()), Node.row(5, Node.icon16(icon(module)), Node.fill(lines)));
     }
 
     /** The plain dialog starts with the module buttons. What a module does is in the hover text and on its page. */

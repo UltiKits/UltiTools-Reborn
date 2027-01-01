@@ -5,10 +5,14 @@ import com.ultikits.ultitools.abstracts.command.CommandKeys;
 import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.exceptions.Refusal;
 import com.ultikits.ultitools.scheduling.TaskContext;
+import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Choice;
+import com.ultikits.ultitools.ui.ChoiceOption;
 import com.ultikits.ultitools.ui.Layout;
+import com.ultikits.ultitools.ui.Tone;
+import com.ultikits.ultitools.ui.UiIcon;
 import com.ultikits.ultitools.ui.UiIntent;
 import com.ultikits.ultitools.ui.UiPage;
 import com.ultikits.ultitools.ui.UiService;
@@ -24,6 +28,7 @@ import com.ultikits.ultitools.ui.layout.Style;
 import com.ultikits.ultitools.ui.layout.Theme;
 import com.ultikits.ultitools.ui.layout.UiComponent;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -40,6 +45,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Stream;
 import org.bukkit.Bukkit;
+import org.bukkit.Material;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.Nullable;
@@ -49,6 +55,10 @@ import org.jetbrains.annotations.Nullable;
  * frame around a page and the pieces that several pages draw. Nothing here knows about a particular page.
  */
 final class AdminPages {
+    static final int PAGE_SIZE = 5;
+    /** The height of a {@link #card} and the space between two of them. */
+    static final int ROW = 22;
+    static final int GAP = 2;
     private static final Logger LOGGER = Logger.getLogger(AdminPages.class.getName());
     /** Shorter than the time after which a waiting screen closes. */
     private static final Duration READ_LIMIT = Duration.ofSeconds(8);
@@ -58,9 +68,17 @@ final class AdminPages {
     /** The framework shows its own notice after one second, which cannot say what the player waits for. */
     private static final Duration SHOW_WAITING = Duration.ofMillis(700);
     private static final Duration CLOSE_WAITING = Duration.ofSeconds(10);
+    /** A double click takes up to half a second. Its second half must not answer the question that the first half opened. */
+    private static final Duration READ_QUESTION = Duration.ofSeconds(1);
 
     private AdminPages() {
     }
+
+    /** A view drawn by {@link #confirm}. A {@link Decision} counts only after the question was open for a second. */
+    interface Question { }
+
+    /** The action of a {@link Question} that does what was asked. */
+    interface Decision { }
 
     /** The screen shown while the player waits. */
     record Waiting(Text title, Text message) {
@@ -113,14 +131,25 @@ final class AdminPages {
         }, Thread.ofVirtual().name("UltiTools-Page-Read")::start);
     }
 
-    /** A page that checks operator status again on every click, because it can have been open for a long time. */
+    /**
+     * A page that checks operator status again on every click, because it can have been open for a long time. It
+     * shows a {@link Question} again if the answer comes too early. That second is counted in ticks: a click that
+     * waited while the server was held up is still early.
+     */
     static <S, A> UiPage<S, A> guarded(Player player, UiPage.Actions<S, A> views,
                                        UiPage.AsyncAction<S, A, Optional<S>> action) {
+        var readable = new AtomicReference<S>(); // The question that was open long enough.
         return views.onAsyncWithContext((state, answer, context) -> {
             if (!player.isOp()) {
                 throw Refusal.of(Text.of(CommandKeys.OP_REQUIRED));
             }
-            return action.apply(state, answer, context);
+            if (state instanceof Question && answer instanceof Decision && readable.get() != state) { // NOPMD - this very question
+                return CompletableFuture.completedFuture(UiPage.next(state));
+            }
+            var result = action.apply(state, answer, context);
+            result.thenAccept(next -> next.filter(Question.class::isInstance).ifPresent(question -> CommandRuntime.scheduler()
+                    .entity(player).runLater(READ_QUESTION, () -> readable.set(question))));
+            return result;
         }).labels(UiPage.Labels.DEFAULT.withCancel(UiPage.Labels.DEFAULT.leave()));
     }
 
@@ -270,6 +299,63 @@ final class AdminPages {
                 .root(body).footer(footer).fallback(plain).build();
     }
 
+    /** One entry of a {@link #list}: {@code lines} in the panel, {@code option} with {@code tooltip} without it. */
+    record Row<A>(Text name, A open, Node<A> lines, Text option, Text tooltip) { }
+
+    /** A list with pages. A {@code notice} takes the place of the summary, so that a full page still fits. */
+    static <A> Layout<A> list(Text title, Text summary, @Nullable Text notice, List<Row<A>> rows, int page, int pages,
+                              IntFunction<A> turn, @Nullable ChoiceOption<A> extra) {
+        var plain = Choice.<A>builder(title).columns(2).summary(summary);
+        if (notice != null) {
+            plain.addBody(notice);
+        }
+        if (pages > 1) {
+            plain.addBody(Text.of(MarketKeys.PAGE, Arg.number("page", page), Arg.number("pages", pages)));
+        }
+        rows.forEach(row -> plain.option(ChoiceOption.builder(row.open(), row.option()).tooltip(row.tooltip()).build()));
+        addPages(plain, page, pages, turn);
+        var footer = new ArrayList<Node<A>>();
+        if (pages > 1) {
+            footer.add(Node.fill(Controls.pages(page, pages, turn)));
+        }
+        if (extra != null) {
+            footer.add(Controls.button(extra.label(), extra.value(), extra.tone()));
+            plain.option(extra);
+        }
+        Node<A> cards = Node.column(GAP,
+                rows.stream().map(row -> card(row.name(), row.open(), row.lines())).toList());
+        // Pages of one list keep one height, so that the page buttons stay under the pointer.
+        int height = PAGE_SIZE * (ROW + GAP) - GAP;
+        return frame(title, Node.column(3, notice == null ? small(summary, Theme::muted)
+                        : small(notice, Theme::warning),
+                pages == 1 ? cards : Node.box(Style.builder().height(height).build(), cards)),
+                footer.isEmpty() ? null : Node.row(4, footer), plain.build());
+    }
+
+    /** Says why there is nothing to list, below a {@code notice}, with a button to try again if that can help. */
+    static <A> Layout<A> nothing(Text title, @Nullable Text notice, Material icon, Text what, Text why, @Nullable A retry) {
+        var state = EmptyState.<A>builder(what).icon(Node.icon16(UiIcon.item(icon))).description(why);
+        if (retry != null) {
+            state.action(Text.of(MarketKeys.RETRY), retry);
+        }
+        return frame(title, notice == null ? state.build()
+                : Node.column(3, small(notice, Theme::warning), state.build()), null, null);
+    }
+
+    /**
+     * Asks before something that cannot be undone or affects much. Both looks mark the action as dangerous. The
+     * view must be a {@link Question} and {@code action} a {@link Decision}, so that a double click does not answer it.
+     */
+    static <A> Layout<A> confirm(Text title, List<Text> body, A back, Text label, A action) {
+        Text goBack = Text.of(MarketKeys.BACK);
+        var plain = Choice.<A>builder(title).body(body).option(ChoiceOption.<A>builder(action, label).tone(Tone.DANGER).build())
+                .option(back, goBack).build();
+        UiComponent<A> words = scope -> panel(scope.width(), 0, scope.theme(),
+                Node.column(5, body.stream().map(Node::<A>text).toList()));
+        return frame(title, words, Node.row(4, Node.fill(Controls.button(goBack, back)),
+                Node.fill(Controls.button(label, action, Tone.DANGER))), plain);
+    }
+
     /** Text from a module, a plugin or the catalogue for a place that holds one line. */
     static String oneLine(String text) {
         return text.replaceAll("\\s+", " ").strip();
@@ -311,6 +397,13 @@ final class AdminPages {
                                     turn.apply(Stream.concat(starts.stream(), Stream.of(next.getAsInt())).toList()))))));
         };
         return body;
+    }
+
+    /** One row of a list. */
+    static <A> Node<A> card(Text name, A open, Node<A> content) {
+        UiComponent<A> card = scope -> Node.box(Style.builder().width(scope.width()).height(ROW).padding(3)
+                .paddingLeft(4).paddingRight(5).radius(3).fill(scope.theme().surface()).build(), content);
+        return Node.target(name, open, card);
     }
 
     /** Adds the page buttons of a plain dialog. */

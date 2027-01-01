@@ -543,6 +543,29 @@ class OwedItemsTest {
 
             assertThat(diamonds(alice)).isEqualTo(10);
         }
+
+        @ParameterizedTest
+        @ValueSource(booleans = {true, false})
+        void anAttemptThatTwoServersDecideAtOnceIsDecidedOnce(boolean redeliver) {
+            SavedPlayer before = join();
+            start().serviceFor(true, "Shop").give(ALICE, diamonds(5), "prize");
+            awaitState(OwedItemRow.DELIVERING);
+            crash();
+            before.disconnect();
+            OwedItemManager here = start();
+            OwedItemManager there = start();
+            SavedPlayer alice = join();
+            var seen = await(here.unfinished()).getFirst();
+
+            CompletableFuture<Boolean> first = here.resolve(seen.id(), seen.code(), redeliver, "Here").toCompletableFuture();
+            CompletableFuture<Boolean> second = there.resolve(seen.id(), seen.code(), redeliver, "There").toCompletableFuture();
+            await(CompletableFuture.allOf(first, second));
+            awaitRow(seen.id(), row -> row.getState().equals(redeliver ? OwedItemRow.DELIVERED : OwedItemRow.VOIDED));
+
+            assertThat(List.of(first.join(), second.join())).containsExactlyInAnyOrder(true, false);
+            assertThat(await(here.resolve(seen.id(), seen.code(), true, "Later"))).isFalse();
+            assertThat(diamonds(alice)).isEqualTo(redeliver ? 5 : 0);
+        }
     }
 
     @Nested

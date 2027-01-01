@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 
 
 import org.bukkit.Bukkit;
@@ -19,6 +20,7 @@ import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.abstracts.command.CommandContext;
 import com.ultikits.ultitools.abstracts.command.CommandKeys;
 import com.ultikits.ultitools.abstracts.command.CommandRuntime;
+import com.ultikits.ultitools.abstracts.command.validation.CommandValidator.ValidationResult;
 import com.ultikits.ultitools.abstracts.command.validation.ValidatorChain;
 import com.ultikits.ultitools.api.UltiToolsAPI;
 import com.ultikits.ultitools.text.Arg;
@@ -49,6 +51,27 @@ public class UltiToolsCommands extends BaseCommandExecutor {
     private final ScheduleAdmin schedule = new ScheduleAdmin();
     // The market keeps its own command, because a server that stops waits for that command's installations.
     private final ServerStatusPage status = new ServerStatusPage(player -> player.performCommand("ultitools:upm"));
+
+    /** The commands that open a page for a player, and the usages that every other sender still gets for them. */
+    private static final Map<String, List<String>> PAGES = Map.of(
+            "owed", List.of("owed redeliver <id>", "owed redeliver <id> <code>", "owed void <id>", "owed void <id> <code>", "owed list"),
+            "schedule", List.of("schedule disable all", "schedule list"));
+
+    /** Creates the command. */
+    public UltiToolsCommands() {
+        addValidator(UltiToolsCommands::answerWithoutPage);
+    }
+
+    /** Comes before the check of the sender type, which would answer that only players can use the command. */
+    private static ValidationResult answerWithoutPage(CommandContext context) {
+        List<String> usages = context.isPlayer() ? null : PAGES.get(context.getMatchedFormat());
+        if (usages == null) {
+            return ValidationResult.success();
+        }
+        usages.forEach(format -> CommandRuntime.messages().send(context.getSender(), CommandKeys.USAGE,
+                Arg.string("label", context.getCommandName()), Arg.string("format", format)));
+        return ValidationResult.failure((String) null); // Answered above.
+    }
 
     @Override
     protected void executeCommand(CommandContext context, Method method, Object[] params,
@@ -147,6 +170,10 @@ public class UltiToolsCommands extends BaseCommandExecutor {
                 .toList();
     }
 
+    @CmdMapping(format = "owed")
+    @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
+    void openOwedItems(@CmdSender Player player) { new OwedPage().open(player); }
+
     @CmdMapping(format = "owed list")
     public void listOwedItems(@CmdSender CommandSender sender) { owedItems.list(sender); }
 
@@ -174,6 +201,10 @@ public class UltiToolsCommands extends BaseCommandExecutor {
 
     /** The records that {@code /ul owed list} showed last. */
     public List<String> suggestOwedItems() { return owedItems.listed(); }
+
+    @CmdMapping(format = "schedule")
+    @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
+    void openScheduledTasks(@CmdSender Player player) { new SchedulePage().open(player); }
 
     @CmdMapping(format = "schedule list")
     public void listScheduledTasks(@CmdSender CommandSender sender) { schedule.list(sender); }
