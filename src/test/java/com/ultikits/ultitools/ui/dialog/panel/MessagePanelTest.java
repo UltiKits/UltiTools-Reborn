@@ -5,7 +5,6 @@ import com.ultikits.ultitools.ui.Tone;
 import com.ultikits.ultitools.ui.UiIcon;
 import com.ultikits.ultitools.ui.dialog.*;
 import com.ultikits.ultitools.ui.dialog.layout.LayoutFonts;
-import com.ultikits.ultitools.ui.dialog.layout.LayoutRenderer;
 import com.ultikits.ultitools.ui.layout.*;
 import io.papermc.paper.dialog.Dialog;
 import io.papermc.paper.registry.data.dialog.*;
@@ -20,15 +19,18 @@ import net.kyori.adventure.text.format.Style;
 import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import net.kyori.adventure.text.format.TextDecoration;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
 class MessagePanelTest {
+    @TempDir java.nio.file.Path directory;
+
     private final DialogModel.Button no = new DialogModel.Button(Component.text("Back"),null,new ButtonRole.No());
     private final DialogModel.Button yes = new DialogModel.Button(Component.text("Erase"),null,
             new ButtonRole.Yes(),Tone.DANGER,null,null);
@@ -250,12 +252,60 @@ class MessagePanelTest {
         var line = Component.text().hoverEvent(HoverEvent.showText(Component.text("h".repeat(60_000))));
         for (int i=0; i<100; i++) line.append(Component.text("a"))
                 .append(Component.text("b").hoverEvent(HoverEvent.showText(Component.text("small"))));
-        var presenter = new PanelPresenter(PanelTheme.read(Map.of(),ignored -> {}));
-        var model = confirmation(line.build());
-        var player = mock(Player.class);
-        var ticket = mock(DialogTicket.class);
-        assertThatThrownBy(() -> presenter.tryShow(player,model,ticket))
-                .isInstanceOfSatisfying(LayoutRenderer.Failure.class,f -> assertThat(f.kind()).isEqualTo("size"));
+        assertOversized(line.build());
+    }
+
+    @Test void threeOversizedMessagesKeepThePanelForOrdinaryOnes() {
+        assertOversized(oversizedLines());
+    }
+
+    @Test void anOversizedLaterPageUsesThePlainDialogFromTheStart() {
+        assertOversized(Component.text("1\n2\n3\n4\n5\n6\n7\n8\n").append(oversizedLines()));
+    }
+
+    // Eight lines each need their own copy of a 141,000-byte hover.
+    private static Component oversizedLines() {
+        var part = Component.text("h".repeat(47_000));
+        return Component.text("one\ntwo\nthree\nfour\nfive\nsix\nseven\neight")
+                .hoverEvent(HoverEvent.showText(Component.textOfChildren(part,part,part)));
+    }
+
+    private void assertOversized(Component body) {
+        var warnings = new ArrayList<String>();
+        var plain = mock(DialogPresenter.class);
+        var big = confirmation(body);
+        var small = confirmation(Component.text("hello"));
+        try (var adapters = mockConstruction(PaperDialogPresenter.class); var clients = mockStatic(PanelClient.class);
+             var panels = new PanelDelivery(directory,"7.17.0",warnings::add,plain,PanelPresenter::new,() -> {})) {
+            clients.when(() -> PanelClient.supported(any())).thenReturn(true);
+            var config = new YamlConfiguration();
+            config.set("dialog-panel.mode","merged");
+            panels.reload(config);
+            warnings.clear();
+            for (int i=0; i<3; i++) {
+                var player = mock(Player.class);
+                var ticket = mock(DialogTicket.class);
+                PanelDelivery.renderFor(panels,"Shop",() -> {
+                    panels.show(player,big,ticket);
+                    return null;
+                });
+                // The plain presenter receives the complete message and the live answer buttons.
+                verify(plain).show(player,big,ticket);
+            }
+            assertThat(warnings).filteredOn(w -> !w.contains("body text")).singleElement().asString()
+                    .contains("Shop","message text over 1 MiB","original plain dialog");
+            var player = mock(Player.class);
+            var ticket = mock(DialogTicket.class);
+            panels.show(player,small,ticket);
+            verify(plain,never()).show(player,small,ticket);
+            var presenter = adapters.constructed().stream()
+                    .filter(each -> !mockingDetails(each).getInvocations().isEmpty()).toList();
+            assertThat(presenter).hasSize(1);
+            verify(presenter.getFirst()).showPanel(same(player),any(PanelLayout.Page.class),same(ticket));
+            verifyNoMoreInteractions(presenter.getFirst());
+        } catch (java.io.IOException failure) {
+            throw new java.io.UncheckedIOException(failure);
+        }
     }
 
     private DialogModel confirmation(Component body) {
