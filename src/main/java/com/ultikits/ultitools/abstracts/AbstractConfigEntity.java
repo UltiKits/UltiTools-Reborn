@@ -98,6 +98,9 @@ public abstract class AbstractConfigEntity {
     /** Why {@link #lastLoadUnparseable} protects the file: its initialization write failed, although it was read. */
     @Getter(AccessLevel.NONE)
     boolean initializationWriteFailed;
+    /** The settings as they were when {@link #save()} last named changes it cannot write; {@code null} if none are pending (#2410). */
+    @Getter(AccessLevel.NONE)
+    Map<Field, Object> reportedUnsaved;
     @Getter(AccessLevel.NONE)
     private volatile boolean lastInitIncomplete;
     @Getter(AccessLevel.NONE)
@@ -276,6 +279,14 @@ public abstract class AbstractConfigEntity {
      * <p>
      * Use it for a change the operator asked for through the module, or for shipped text the module re-renders after
      * a language switch. A failed write leaves the effective baseline as it was, so the change is still unsaved.
+     * <p>
+     * Nothing is written, and nothing is thrown, while the file is protected because it could not be read, parsed or
+     * written when it was last loaded, or while it uses YAML anchors. As of 7.18.0 a WARNING then names the file and the
+     * changed settings. It is logged again only when a setting has changed since, so a repeated save adds no line.
+     * The change stays in memory. The next successful reload takes the file's value if the first load had failed. In the
+     * other cases it keeps the change, unless the file now holds another value for that setting.
+     * {@link #changeAndSave(Map)} and the {@code saveOperator} methods throw instead.
+     * <p>
      * During framework loading, a save on the loading host's own configuration joins its prepared batch on the
      * loading thread. It reaches disk only after binding validation; publication failures are logged at that time.
      *
@@ -285,7 +296,7 @@ public abstract class AbstractConfigEntity {
      */
     public void save() throws IOException {
         synchronized (this) {
-            if (lastLoadUnparseable) { return; }
+            if (lastLoadUnparseable) { configWrites().reportProtectedChanges(); return; }
             configWrites().saveModuleChanges();
         }
     }

@@ -54,6 +54,9 @@ final class ConfigEntityWrites {
             + " could not be undone, so it may hold part of that write; compare it with the backup the server log names,"
             + " then reload";
 
+    /** Stands for a value that has no plain form in {@link AbstractConfigEntity#reportedUnsaved}. */
+    private static final Object NOT_COMPARABLE = new Object();
+
     private final AbstractConfigEntity entity;
     private final BiFunction<ConfigOwner, Path, ConfigLoadResult> startupReader;
     private final AbstractConfigEntity.StartupConfigWriter startupWriter;
@@ -266,11 +269,18 @@ final class ConfigEntityWrites {
                 throw failure;
             }
             if (result.applied()) {
+                entity.reportedUnsaved = null;
                 onDisk.addAll(toWrite);
                 acknowledgeWritten(result.readFingerprint(), result.fingerprint(), result.document(), onDisk);
+            } else if (result.isAnchored()) {
+                // The gate names such a file once per server run, usually at startup and not for this change (#2410).
+                List<String> keys = new ArrayList<>();
+                for (ModuleChange change : toWrite) { keys.add(entity.configValidation().describeKey(change.field, change.leaf)); }
+                warnUnsavedOnce(current, keys, ErrorCode.CONFIG_MODULE_CHANGE_CONFLICT, result.reason());
             }
-        } else if (!onDisk.isEmpty()) {
-            acknowledgeWritten(loaded.fingerprint(), loaded.fingerprint(), read, onDisk);
+        } else {
+            entity.reportedUnsaved = null;
+            if (!onDisk.isEmpty()) { acknowledgeWritten(loaded.fingerprint(), loaded.fingerprint(), read, onDisk); }
         }
         if (!unwritten.isEmpty()) { warnNotWritten(unwritten, null); }
     }
@@ -919,9 +929,7 @@ final class ConfigEntityWrites {
     OperatorFileWriter.Staged stageOperatorChanges(List<ModuleChange> changes) throws IOException {
         Path target = entity.configOwner.configFile(entity.configFilePath).toPath();
         if (entity.lastLoadUnparseable) {
-            throw refused(entity.initializationWriteFailed
-                    ? "the file could not be written when it was last loaded; make it writable, then reload it first"
-                    : "the file could not be read or parsed when it was last loaded; reload a valid file first");
+            throw refused(protectedReason());
         }
         if (entity.fileNotRestored) { throw refused(NOT_RESTORED); }
         ConfigLoadResult loaded = ConfigDocument.load(target);
@@ -1027,10 +1035,57 @@ final class ConfigEntityWrites {
         return changes;
     }
 
+    /** Why a file that {@link AbstractConfigEntity#lastLoadUnparseable} protects is not written. */
+    private String protectedReason() {
+        return entity.initializationWriteFailed
+                ? "the file could not be written when it was last loaded; make it writable, then reload it first"
+                : "the file could not be read or parsed when it was last loaded; reload a valid file first";
+    }
+
+    /** Names what the module changed since the last load or save of a protected file. Nothing is written (#2410). */
+    void reportProtectedChanges() {
+        Map<Field, Object> current = new LinkedHashMap<>();
+        Map<Field, Object> base = entity.savedSnapshot == null ? entity.declaredDefaults : entity.savedSnapshot;
+        List<String> keys = new ArrayList<>();
+        for (Field field : entity.configSettings().configEntryFields()) {
+            try { current.put(field, entity.configSettings().plainValue(field)); }
+            catch (RuntimeException failure) {
+                // The file format cannot hold the value, such as a location in an unloaded world. A later change of it is
+                // not seen either, so it stays one line until the value can be compared again.
+                current.put(field, NOT_COMPARABLE);
+                keys.add(entity.configValidation().describeKey(field, List.of()) + " (cannot be compared)");
+                continue;
+            }
+            List<List<String>> leaves = new ArrayList<>();
+            ConfigEntitySettings.changedLeaves(base.get(field), current.get(field), entity.configSettings().declaredType(field),
+                    new ArrayList<>(), leaves);
+            for (List<String> leaf : leaves) { keys.add(entity.configValidation().describeKey(field, leaf)); }
+        }
+        warnUnsavedOnce(current, keys, ErrorCode.CONFIG_EDIT_REQUIRES_RELOAD,
+                protectedReason() + "; nothing is saved to it until then");
+    }
+
+    /**
+     * Names changes that stay unsaved until the operator acts. A module may save on a timer, and a later command may make
+     * another change, so a line is logged when a setting differs from the last line, not on each save and not only once.
+     */
+    private void warnUnsavedOnce(Map<Field, Object> current, List<String> keys, ErrorCode code, String reason) {
+        if (keys.isEmpty()) { entity.reportedUnsaved = null; return; }
+        Map<Field, Object> reported = entity.reportedUnsaved;
+        if (reported != null && current.entrySet().stream()
+                .allMatch(setting -> PlainData.plainEquals(setting.getValue(), reported.get(setting.getKey())))) { return; }
+        entity.reportedUnsaved = current;
+        warnNotWritten(keys, code, reason);
+    }
+
     /** @param reason why nothing was written, or {@code null} for the save rule's "not the value made from" */
     private void warnNotWritten(List<String> keys, String reason) {
+        warnNotWritten(keys, ErrorCode.CONFIG_MODULE_CHANGE_CONFLICT, reason);
+    }
+
+    private void warnNotWritten(List<String> keys, ErrorCode code, String reason) {
         // Values are deliberately omitted: any key may hold a credential.
-        refusalLogger.get().log(Level.WARNING, ConfigEntityValidation.configDiagnostic(ErrorCode.CONFIG_MODULE_CHANGE_CONFLICT,
+        refusalLogger.get().log(Level.WARNING, ConfigEntityValidation.configDiagnostic(code,
                 "Configuration file '" + entity.configOwner.configFile(entity.configFilePath).getAbsolutePath()
                         + "': the " + entity.configOwner.kindLabel() + "'s changes to " + String.join(", ", keys) + " were not written, because "
                         + (reason == null ? "the file does not hold the value they were made from there (edited, deleted or"

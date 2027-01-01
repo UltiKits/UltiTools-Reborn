@@ -96,6 +96,9 @@ class ConfigFailedStartupWriteReportTest {
         clearInvocations(frameworkLogger);
         config.limit = 99;
         config.save();
+        assertThat(stopReports()).as("the save itself").singleElement().asString()
+                .contains(file.toString(), "'limit' were not written", "could not be written when it was last loaded");
+        clearInvocations(frameworkLogger);
 
         manager.reportUnsavedAtStop();
 

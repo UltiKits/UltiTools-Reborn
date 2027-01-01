@@ -760,7 +760,8 @@ class ConfigManagerShutdownSaveTest {
         config.save();
         assertThat(read(scalarFile)).contains("value: set-by-code");
         configManager.saveAll();
-        assertThat(unparseableWarnings()).isEmpty();
+        assertThat(unparseableWarnings()).as("the first of the two saves of one change (#2410)").singleElement().asString()
+                .contains("'value' were not written").doesNotContain("set-by-code");
     }
 
     // ==================== 15. canonicalization needs both passes (round-2 IN2-01) ====================
