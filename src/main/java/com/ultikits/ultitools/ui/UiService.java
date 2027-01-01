@@ -19,8 +19,9 @@ import org.jetbrains.annotations.ApiStatus;
  * session open. As of 7.18.0, so does a dialog with a text that cannot be rendered or that is over 65,535 modified
  * UTF-8 bytes. A {@link UiPage} whose first view fails this way ends with {@link CloseReason#INTERRUPTED} instead and
  * also leaves the previous session open. Two cases still end the previous session first: a failure while the finished
- * dialog is being sent, and a {@link UiPage} or {@link Layout} that is found unusable only after the player answered
- * a pending resource pack prompt.
+ * dialog is being sent, and a dialog of any kind that turns out to be unusable only after the player answered a
+ * resource pack prompt. While such a prompt is pending, the previous session ends and the dialog waits for the
+ * answer, then its text is rendered again.
  *
  * <p>A question asked with {@link GridSession#ask} does not replace its grid: the grid stays open behind it
  * and comes back when the question ends.
