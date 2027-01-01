@@ -8,7 +8,9 @@ import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 import com.google.gson.JsonArray;
@@ -216,7 +218,7 @@ final class CatalogueClient {
 
     /** Reads one page of a search, and says why when there is none. */
     static ModuleListings.Answer<ModuleListings.Page> search(String text, ModuleListings.Sort sort, int page, int pageSize) {
-        String query = text.isBlank() ? "" : "&q=" + encodeSegment(text.trim());
+        String query = text.isBlank() ? "" : "&q=" + encodeSegment(text.strip());
         CatalogueHttp.Json answer = CatalogueHttp.getJson(MODULES + "?page=" + page + "&pageSize=" + pageSize
                 + "&sort=" + sort.id() + query);
         ModuleListings.Answer<ModuleListings.Page> problem = problem(answer);
@@ -225,7 +227,7 @@ final class CatalogueClient {
         }
         JsonArray items = itemsOf(answer);
         BigDecimal total = items == null ? null : integer(dataObject(answer).get("total"));
-        if (total == null || total.signum() < 0) {
+        if (total == null || total.signum() < 0 || items.size() > pageSize) {
             return ModuleListings.Answer.failed(ModuleListings.Problem.UNREADABLE);
         }
         List<ModuleListings.Module> modules = new ArrayList<>();
@@ -237,7 +239,7 @@ final class CatalogueClient {
             modules.add(module);
         }
         return ModuleListings.Answer.of(new ModuleListings.Page(modules,
-                total.min(BigDecimal.valueOf(Integer.MAX_VALUE)).intValue()));
+                (int) clamp(total, Integer.MAX_VALUE)));
     }
 
     /** Reads one module's card without its versions, and says why when there is none. */
@@ -261,11 +263,24 @@ final class CatalogueClient {
                 description == null ? module.summary() : description, List.of()));
     }
 
+    /** Reads the names of one module's installable versions, and says why when there are none to read. */
+    static ModuleListings.Answer<List<String>> versionNames(String identifyString, int level) {
+        List<Version> versions = new ArrayList<>();
+        AtomicReference<CatalogueHttp.Json> last = new AtomicReference<>();
+        VersionLookup lookup = readVersionPages(moduleRef(identifyString), level, versions, false,
+                () -> false, last::set);
+        if (lookup.getOutcome() == VersionLookup.Outcome.FOUND) {
+            return ModuleListings.Answer.of(versions.stream().map(Version::version).toList());
+        }
+        ModuleListings.Answer<List<String>> problem = problem(last.get());
+        return problem != null ? problem : ModuleListings.Answer.failed(ModuleListings.Problem.UNREADABLE);
+    }
+
     private static <T> ModuleListings.Answer<T> problem(CatalogueHttp.Json answer) {
         if (answer.kind() == CatalogueHttp.Kind.OVERSIZE) {
             return ModuleListings.Answer.failed(ModuleListings.Problem.UNREADABLE);
         }
-        if (answer.kind() != CatalogueHttp.Kind.OK) {
+        if (answer.kind() != CatalogueHttp.Kind.OK && answer.kind() != CatalogueHttp.Kind.REDIRECT) {
             return ModuleListings.Answer.failed(ModuleListings.Problem.UNREACHABLE);
         }
         if (isMissing(answer)) {
@@ -288,8 +303,13 @@ final class CatalogueClient {
         BigDecimal number = category != null && category.isJsonObject()
                 ? integer(category.getAsJsonObject().get("id")) : null;
         return new ModuleListings.Module(identifier, name, summary == null ? "" : summary,
-                string(card, "latestVersion"), downloads == null ? 0 : downloads.longValue(),
-                number == null ? 0 : number.intValue());
+                string(card, "latestVersion"), clamp(downloads, Long.MAX_VALUE),
+                (int) clamp(number, Integer.MAX_VALUE));
+    }
+
+    /** @return the number between 0 and {@code most}, or 0 when it is absent */
+    private static long clamp(BigDecimal number, long most) {
+        return number == null ? 0 : number.max(BigDecimal.ZERO).min(BigDecimal.valueOf(most)).longValue();
     }
 
     /**
@@ -324,7 +344,7 @@ final class CatalogueClient {
         if (ref == null) {
             return VersionLookup.failed("invalid module identifier");
         }
-        return readVersionPages(ref, level, versions, false, () -> false);
+        return readVersionPages(ref, level, versions, false, () -> false, answer -> { });
     }
 
     /**
@@ -415,7 +435,7 @@ final class CatalogueClient {
             return VersionLookup.none();
         }
         List<Version> versions = new ArrayList<>();
-        VersionLookup lookup = readVersionPages(ref, level, versions, true, stopped);
+        VersionLookup lookup = readVersionPages(ref, level, versions, true, stopped, answer -> { });
         if (lookup.getOutcome() != VersionLookup.Outcome.FOUND) {
             return lookup;
         }
@@ -500,7 +520,8 @@ final class CatalogueClient {
      * Latest-only lookups may stop at the first marked version, just as {@link #newest} does.
      */
     private static VersionLookup readVersionPages(String ref, int level, List<Version> versions,
-                                                 boolean stopAtLatest, BooleanSupplier stopped) {
+                                                 boolean stopAtLatest, BooleanSupplier stopped,
+                                                 Consumer<CatalogueHttp.Json> received) {
         List<Version> collected = new ArrayList<>();
         Set<String> seenVersions = new HashSet<>();
         BigDecimal firstTotal = null;
@@ -510,6 +531,7 @@ final class CatalogueClient {
             }
             CatalogueHttp.Json answer = CatalogueHttp.getJson(MODULES + "/" + ref + "/versions" + levelQuery(level)
                     + "&page=" + page + "&pageSize=" + VERSION_PAGE_SIZE);
+            received.accept(answer);
             VersionLookup failure = versionPageFailure(answer, page);
             if (failure != null) {
                 return failure;

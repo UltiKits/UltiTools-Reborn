@@ -1,8 +1,11 @@
 package com.ultikits.ultitools.utils;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.intThat;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
@@ -14,6 +17,7 @@ import com.ultikits.ultitools.stub.StubCatalogue;
 import com.ultikits.ultitools.utils.ModuleListings.Problem;
 import com.ultikits.ultitools.utils.ModuleListings.Sort;
 import java.io.IOException;
+import java.net.ConnectException;
 import java.net.HttpURLConnection;
 import java.net.SocketTimeoutException;
 import java.net.URL;
@@ -83,6 +87,7 @@ class ModuleListingsTest {
         "\"  two words \"|two%20words",
         "a&sort=name|a%26sort%3Dname",
         "50%+#?/|50%25%2B%23%3F%2F",
+        "\u3000chat\u3000|chat",
         "聊天|%E8%81%8A%E5%A4%A9"})
     void theSearchTextStaysOneEncodedParameter(String text, String encoded) {
         ModuleListings.search(text, Sort.NAME, 2, 5);
@@ -99,7 +104,7 @@ class ModuleListingsTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"422, REFUSED, 422", "500, REFUSED, 500", "404, MISSING, 0"})
+    @CsvSource({"302, REFUSED, 302", "422, REFUSED, 422", "500, REFUSED, 500", "404, MISSING, 0"})
     void aRefusalKeepsItsStatus(int status, Problem problem, int reported) {
         String code = status == 404 ? "not_found" : "refused";
         stub.serveVendored(MODULES, status, "{\"error\":{\"code\":\"" + code + "\",\"message\":\"no\"}}");
@@ -122,6 +127,24 @@ class ModuleListingsTest {
         stub.serveVendored(MODULES, 200, body);
 
         assertThat(first().problem()).isEqualTo(Problem.UNREADABLE);
+    }
+
+    @Test
+    void morePageEntriesThanRequestedAreUnreadable() throws IOException {
+        stub.serveVendored(MODULES, 200, ContractFixtures.resource(LIST + "page.json"));
+
+        assertThat(ModuleListings.search("", Sort.POPULAR, 1, 1).problem()).isEqualTo(Problem.UNREADABLE);
+    }
+
+    @Test
+    void numbersOutsideTheContractStayInRange() {
+        String entry = "{\"identifier\":\"a.b\",\"name\":\"B\",\"downloads\":%s,\"category\":{\"id\":%s}}";
+        stub.serveVendored(MODULES, 200, "{\"data\":{\"items\":[" + entry.formatted("9223372036854775808", "4294967299")
+                + "," + entry.formatted("-5", "-1") + "],\"total\":2}}");
+
+        assertThat(first().value().modules())
+                .extracting(ModuleListings.Module::downloads, ModuleListings.Module::category)
+                .containsExactly(tuple(Long.MAX_VALUE, Integer.MAX_VALUE), tuple(0L, 0));
     }
 
     @Test
@@ -165,11 +188,39 @@ class ModuleListingsTest {
         assertThat(answer.value().versions()).isEmpty();
     }
 
-    @Test
-    void aVersionListThatFailsIsAProblemAndNotAnEmptyList() {
-        stub.serveVendored(DEMO + "/versions", 500, "{}");
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "500 | {} | REFUSED | 500",
+        "429 | {} | REFUSED | 429",
+        "302 | {} | REFUSED | 302",
+        "404 | {} | MISSING | 0",
+        "200 | <html> | UNREADABLE | 0",
+        "200 | {\"data\":{\"items\":[]}} | UNREADABLE | 0"})
+    void aVersionListThatFailsSaysWhy(int status, String body, Problem problem, int reported) {
+        stub.serveVendored(DEMO + "/versions", status, body);
 
-        assertThat(ModuleListings.details(StubCatalogue.MODULE).problem()).isEqualTo(Problem.UNREACHABLE);
+        assertThat(ModuleListings.details(StubCatalogue.MODULE))
+                .isEqualTo(new ModuleListings.Answer<>(null, problem, reported));
+    }
+
+    @Test
+    void aVersionListThatIsTooLargeIsUnreadable() {
+        stub.serveVendored(DEMO + "/versions", 200, " ".repeat(4 * 1024 * 1024 + 1));
+
+        assertThat(ModuleListings.details(StubCatalogue.MODULE).problem()).isEqualTo(Problem.UNREADABLE);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"&page=1&", "&page=2&"})
+    void aVersionPageThatDoesNotAnswerIsUnreachable(String page) {
+        stub.versionChangelogs(7, 1);
+        try (var tls = mockStatic(FrameworkTls.class, CALLS_REAL_METHODS)) {
+            tls.when(() -> FrameworkTls.open(argThat(url -> url != null && url.toString().contains(page))))
+                    .thenThrow(new ConnectException("refused"));
+
+            assertThat(ModuleListings.details(StubCatalogue.MODULE).problem()).isEqualTo(Problem.UNREACHABLE);
+            tls.verify(() -> FrameworkTls.open(argThat(url -> url.toString().contains(page))));
+        }
     }
 
     @Test

@@ -1,12 +1,15 @@
 package com.ultikits.ultitools.utils;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+import com.ultikits.ultitools.manager.ModuleApiLevels;
 import org.jetbrains.annotations.ApiStatus;
 
-/** What the administration pages read from the module catalogue. Every method blocks on the network. */
+/**
+ * What the administration pages read from the module catalogue. Every method blocks on the network, without a limit on
+ * the total time, and must not be called on a server thread.
+ */
 @ApiStatus.Internal
 public final class ModuleListings {
     /** The longest search text the catalogue accepts. */
@@ -83,12 +86,8 @@ public final class ModuleListings {
         if (card.problem() != null) {
             return card;
         }
-        List<String> versions = new ArrayList<>();
-        var lookup = PluginInstallUtils.lookUpPluginVersions(identifier, versions);
-        return switch (lookup.getOutcome()) {
-            case FOUND -> Answer.of(new Details(card.value().module(), card.value().description(), versions));
-            case NONE -> Answer.failed(Problem.MISSING);
-            case FAILED -> Answer.failed(Problem.UNREACHABLE);
-        };
+        var versions = CatalogueClient.versionNames(identifier, ModuleApiLevels.frameworkLevel());
+        return versions.problem() != null ? new Answer<>(null, versions.problem(), versions.status())
+                : Answer.of(new Details(card.value().module(), card.value().description(), versions.value()));
     }
 }
