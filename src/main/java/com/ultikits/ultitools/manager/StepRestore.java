@@ -102,6 +102,8 @@ public final class StepRestore {
             if (lock == null) {
                 throw new IOException("Restore in progress at " + quarantine);
             }
+            Logger.getLogger(StepRestore.class.getName()).warning("Restoring pre-update data for " + module
+                    + ". Large datasets may take tens of seconds. Do not stop the server.");
             restoreLocked(backup, live, quarantine, afterIsolation);
         }
         Logger.getLogger(StepRestore.class.getName()).warning("Restored pre-update data for " + module

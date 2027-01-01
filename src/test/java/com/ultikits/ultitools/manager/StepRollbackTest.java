@@ -9,15 +9,20 @@ import static com.ultikits.ultitools.utils.ModuleUpdateFixtures.loadedModule;
 import static com.ultikits.ultitools.utils.ModuleUpdateFixtures.moduleJar;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 import com.google.gson.JsonParser;
 import com.ultikits.ultitools.interfaces.impl.data.StoredData;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import com.ultikits.ultitools.utils.ModuleFileTransactions;
+import com.ultikits.ultitools.utils.TestLogCapture;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.logging.Handler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -244,6 +249,22 @@ class StepRollbackTest {
         restart();
         assertThat(db).doesNotExist();
         assertThat(oldJar).isRegularFile();
+    }
+
+    @Test
+    void warnsBeforeIsolatingConvertedData() throws Exception {
+        Path path = Files.writeString(db(), "before");
+        var saved = save(path, "sqlite", t -> Files.copy(path, t));
+        String hash = saved.directory().getFileName().toString().substring(6);
+        Files.writeString(path, "converted");
+        var handler = mock(Handler.class);
+        try (var logs = new TestLogCapture()) {
+            logs.attachAtAllLevels(StepRestore.class, handler);
+            StepRestore.restore(core, "Demo", hash, () -> verify(handler).publish(argThat(record ->
+                    record.getMessage().equals("Restoring pre-update data for Demo. "
+                            + "Large datasets may take tens of seconds. Do not stop the server."))));
+        }
+        assertThat(path).hasContent("before");
     }
 
     @Test
