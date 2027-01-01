@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 
 import com.ultikits.ultitools.config.document.ConfigDocument;
 import com.ultikits.ultitools.config.document.OperatorFileWriter;
+import com.ultikits.ultitools.services.impl.DefaultEmailService;
 import com.ultikits.ultitools.utils.TestLogCapture;
 import java.io.IOException;
 import java.io.InputStream;
@@ -25,6 +26,8 @@ import java.util.List;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
+import javax.mail.internet.MimeMessage;
+import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -129,6 +132,32 @@ class FrameworkConfigMissingSettingsTest {
         assertThat(log).isEmpty();
     }
 
+    /** The code answers a missing sender itself, so the inserted one must lead to the same mail (#2405). */
+    @ParameterizedTest
+    @ValueSource(strings = {"", "  from:\n    address: me@example.invalid\n", "  from:\n    name: Ours\n",
+            "  from:\n    #address: \"other@example.invalid\"\n    name: Ours\n", "  from:\n"})
+    void mailKeepsItsSenderAddressAndName(String from) throws Exception {
+        String before = "email:\n  enable: true\n  smtp:\n    host: mail.example.invalid\n"
+                + "    username: login@example.invalid\n    password: x\n" + from + "language: zh\n";
+        String sender = sender(before);
+        assertThat(sender).contains(from.contains("\n    address") ? "<me@example.invalid>" : "<login@example.invalid>");
+
+        start(before);
+
+        assertThat(yaml(Files.readString(file)).isSet("email.from.address")).isEqualTo(!"  from:\n".equals(from));
+        assertThat(sender(Files.readString(file))).isEqualTo(sender);
+    }
+
+    /** The comment says two spaces deeper than {@code fixed}, whatever indentation the file has. */
+    @Test void theFixedCommentHoldsInAFileIndentedByFourSpaces() throws Exception {
+        start("snapshots:\n    enabled: true\n");
+
+        String after = Files.readString(file);
+        assertThat(after).contains("two spaces deeper than fixed", "\n    fixed:\n");
+        assertThat(yaml(after.replace("\n    fixed:\n", "\n    fixed:\n      module:MyTree/fell-tree: off\n"))
+                .get("player-settings.fixed.module:MyTree/fell-tree")).isEqualTo(false);
+    }
+
     /** A deleted setting comes back with its default, which already applied. An empty section is a way to keep it out. */
     @Test void aDeletedSectionComesBackAndAnEmptyOneStays() throws Exception {
         String shipped = resource("/config.yml");
@@ -231,6 +260,15 @@ class FrameworkConfigMissingSettingsTest {
         assertLinesKept(before, Files.readString(file));
         assertThat(log).singleElement().asString().contains(file.toString(), "disk full");
         verify(plugin).reloadConfig();
+    }
+
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // Builds the mail without a mail server.
+    private static String sender(String text) throws Exception {
+        Method create = DefaultEmailService.class.getDeclaredMethod("createMessage", FileConfiguration.class, String.class,
+                String.class, String.class, boolean.class);
+        create.setAccessible(true);
+        return ((MimeMessage) create.invoke(new DefaultEmailService(), onServer(text), "to@example.invalid", "s", "c", false))
+                .getFrom()[0].toString();
     }
 
     private void start(String text) throws Exception {

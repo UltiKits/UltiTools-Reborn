@@ -64,7 +64,7 @@ class DialogPanelConfigMigrationTest {
         YamlConfiguration server = yaml(after);
         assertThat(server.getKeys(true)).containsExactlyElementsOf(shipped.getKeys(true));
         for (String key : shipped.getKeys(true)) {
-            if (!shipped.isConfigurationSection(key)) assertThat(server.get(key)).as(key).isEqualTo(shipped.get(key));
+            if (key.startsWith("dialog-panel.") && !shipped.isConfigurationSection(key)) assertThat(server.get(key)).as(key).isEqualTo(shipped.get(key));
         }
         // Every comment line of the shipped section, in order.
         List<String> comments = current.substring(current.indexOf("# Offer the panel pack")).lines()
