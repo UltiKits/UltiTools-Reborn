@@ -30,9 +30,9 @@
 #   --prepare <dir>           Build the framework and the standalone test kit once with tests.
 #                             Before building, reject stale or pre-release references in either README,
 #                             stale versioned links in src/main/agent-docs, and
-#                             placeholders or misordered subsections in COMPATIBILITY.md.
+#                             placeholders or misordered sections in compatibility/X.Y.md.
 #                             CI allows X.Y.0-SNAPSHOT to start without a compatibility entry.
-#                             Add the COMPATIBILITY.md ## X.Y section and its subsection order
+#                             Add the page compatibility/X.Y.md and its section order
 #                             in compatibility/section-order.json in the same commit.
 #                             Before the first --prepare, both must be present and match.
 #                             Retain both JARs, publication POMs, sources and javadoc JARs, plus

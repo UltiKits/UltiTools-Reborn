@@ -10,7 +10,8 @@ package com.ultikits.ultitools.testkit.server;
  * </ul>
  * {@code TestPlayerServerIT} covers this, and CI fails if that test fails or is skipped. To ship one release without
  * {@code join}, remove {@code test-player} from both places in {@code maven-ci.yml} (the Maven goals and
- * {@code --require-executed}) and from {@code test_demo_server_workflow.py}, and say so in {@code COMPATIBILITY.md}.
+ * {@code --require-executed}) and from {@code test_demo_server_workflow.py}, and say so in
+ * that version's page under {@code compatibility/}.
  */
 final class PaperInternals extends PaperReflection {
     static final String PACKETS = "net.minecraft.network.protocol.";
