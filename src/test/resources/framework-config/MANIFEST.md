@@ -16,6 +16,10 @@ The directory is marked `-text` in `.gitattributes`, so no checkout converts lin
 | `config-6.2.3.yml` | 6.2.3 | `cfeda0b9ddca957a808b4ca2ac3484263c3ea132f8adb8a34231647b52b1e065` | `e2385d3a477a8a6ca9eed2d5742c43c999d8cc58c0f7535bf2ddee6a7ef6ac29` |
 | `config-6.2.4.yml` | 6.2.4 | `3f53e7cd4f8d4f8185fce4f34ca01f72ec0b3a9da5a28b5326804dfead1791ad` | `e2385d3a477a8a6ca9eed2d5742c43c999d8cc58c0f7535bf2ddee6a7ef6ac29` |
 | `config-6.2.5.yml` | 6.2.5 | `e0daa4e27fb7228ae4be5c5de3d3b1c04c858c61d904af05ee924c4fb8f93b74` | `e2385d3a477a8a6ca9eed2d5742c43c999d8cc58c0f7535bf2ddee6a7ef6ac29` |
+| `config-7.14.1.yml` | 7.14.1 | `7ea54f5ed65272f0ad714a12536d5ef6740ce44158287f938ed27c43df6c2191` | `0efc9dae6c3dbaeca8def64bdbf162b172934e1407916c0602d1a3e705bb31ba` |
 
 6.2.0 … 6.2.2 ship one file (no `ultipanel` section) and 6.2.3 … 6.2.5 another (`ultipanel.logging.error-reporting`);
 the fixtures are kept per version so each release is measured by name.
+
+7.14.1 is from Maven Central. It is the last release without a `dialog-panel` section and is used by
+`DialogPanelConfigMigrationTest` (#2392).
