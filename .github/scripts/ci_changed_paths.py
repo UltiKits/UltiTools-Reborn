@@ -20,7 +20,15 @@ def commit(value):
     return value
 
 
+def compatibility_page(path):
+    """Match notes for one version or topic, not the generated registry or the archive."""
+    return (path.startswith(b"compatibility/") and path.count(b"/") == 1 and path.endswith(b".md")
+            and path != b"compatibility/DEPRECATIONS.md")
+
+
 def plain_documentation(path):
+    if compatibility_page(path):
+        return True
     # Configuration, compatibility records and test fixtures remain build inputs even when Markdown.
     if path.startswith((b".github/", b"compatibility/", b"src/")):
         return False
@@ -62,7 +70,7 @@ def classify(event_name, event, head):
                   or p.startswith((b"src/main/", b"testkit/src/main/")) for p in paths)
     return {"product": product,
             "build": product or any(not plain_documentation(p) for p in paths),
-            "tooling": any(p in (b"COMPATIBILITY.md", b"compatibility/section-order.json")
+            "tooling": any(p in (b"COMPATIBILITY.md", b"compatibility/section-order.json") or compatibility_page(p)
                            or p.rsplit(b"/", 1)[-1] == b"pom.xml"
                            or p.startswith((b".github/scripts/", b".github/workflows/")) for p in paths)}
 
