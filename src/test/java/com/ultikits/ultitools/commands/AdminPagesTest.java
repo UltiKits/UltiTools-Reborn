@@ -32,7 +32,7 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.FieldSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
@@ -42,6 +42,17 @@ import org.mockito.Mockito;
 @Timeout(30)
 @ExtendWith({CommandTestExtension.class, TestHelper.UltiToolsStateExtension.class})
 class AdminPagesTest {
+    /** The actions of every administration page. */
+    private static final List<Class<?>> PAGES = List.of(ModuleMarketPage.Action.class, ModuleChangesPage.Action.class,
+            ServerStatusPage.Action.class, SchedulePage.Action.class, OwedPage.Action.class);
+    /** The actions that only show a page. */
+    private static final Set<Class<?>> SHOWING = Set.of(
+            ModuleMarketPage.Show.class, ModuleMarketPage.Load.class, ModuleMarketPage.Open.class, ModuleMarketPage.Leave.class,
+            ModuleChangesPage.Show.class, ModuleChangesPage.OpenUpdates.class, ModuleChangesPage.OpenPending.class,
+            ModuleChangesPage.OpenUninstall.class, ModuleChangesPage.ToMarket.class,
+            ServerStatusPage.Show.class, ServerStatusPage.Load.class, ServerStatusPage.OpenCloud.class,
+            ServerStatusPage.OpenMarket.class, ServerStatusPage.OpenPending.class,
+            SchedulePage.Show.class, SchedulePage.Load.class, OwedPage.Show.class, OwedPage.Load.class);
     private static final Waiting WAITING = new Waiting(Text.plain("Title"), Text.plain("Please wait"));
     private final List<String> reports = new ArrayList<>();
     private final List<CommandSender> recipients = new ArrayList<>();
@@ -326,34 +337,24 @@ class AdminPagesTest {
         assertThat(clicks).isOne();
     }
 
-    /** The actions that only show a page. */
-    private static final Set<Class<?>> SHOWING = Set.of(
-            ModuleMarketPage.Show.class, ModuleMarketPage.Load.class, ModuleMarketPage.Open.class, ModuleMarketPage.Leave.class,
-            ModuleChangesPage.Show.class, ModuleChangesPage.OpenUpdates.class, ModuleChangesPage.OpenPending.class,
-            ModuleChangesPage.OpenUninstall.class, ModuleChangesPage.ToMarket.class,
-            ServerStatusPage.Show.class, ServerStatusPage.Load.class, ServerStatusPage.OpenCloud.class,
-            ServerStatusPage.OpenMarket.class, ServerStatusPage.OpenPending.class,
-            SchedulePage.Show.class, SchedulePage.Load.class, OwedPage.Show.class, OwedPage.Load.class);
-
-    /** The {@code Action} type of every class that builds its page with {@link AdminPages#guarded}. A page without one fails here. */
-    static List<Class<?>> actionsOfEveryPage() throws Exception {
-        var found = new ArrayList<Class<?>>();
+    /** A new page must be added to {@link #PAGES}, so that its actions are checked below. */
+    @Test void everyAdministrationPageIsChecked() throws Exception {
+        var found = new ArrayList<String>();
         try (var sources = Files.list(Path.of("src/main/java/com/ultikits/ultitools/commands"))) {
-            for (var source : sources.sorted().toList()) {
-                String page = source.getFileName().toString().replace(".java", "");
-                if (!"AdminPages".equals(page) && Files.isRegularFile(source) && Files.readString(source).contains("guarded(")) {
-                    found.add(Class.forName(AdminPages.class.getPackageName() + "." + page + "$Action"));
+            for (var source : sources.filter(Files::isRegularFile).toList()) {
+                if (Files.readString(source).contains("guarded(")) {
+                    found.add(source.getFileName().toString());
                 }
             }
         }
-        assertThat(found).contains(ModuleMarketPage.Action.class, ModuleChangesPage.Action.class, ServerStatusPage.Action.class,
-                SchedulePage.Action.class, OwedPage.Action.class);
-        return found;
+        found.remove("AdminPages.java");
+        assertThat(PAGES).extracting(actions -> actions.getDeclaringClass().getSimpleName() + ".java")
+                .containsExactlyInAnyOrderElementsOf(found);
     }
 
     /** An action that is not in {@link #SHOWING} must be a {@link AdminPages.Decision}. */
     @ParameterizedTest
-    @MethodSource("actionsOfEveryPage")
+    @FieldSource("PAGES")
     void everyActionThatDoesMoreThanShowAPageIsADecision(Class<?> actions) {
         assertThat(actions.getPermittedSubclasses()).isNotEmpty()
                 .filteredOn(action -> !AdminPages.Decision.class.isAssignableFrom(action)).isSubsetOf(SHOWING);
