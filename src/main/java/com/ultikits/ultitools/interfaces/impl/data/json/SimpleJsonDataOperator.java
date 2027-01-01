@@ -1004,6 +1004,11 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         // Validate against the mapping even when the store has no rows to inspect.
         return new QueryImpl<>(this) {
             @Override
+            protected Class<?> entityType() {
+                return type;
+            }
+
+            @Override
             public Query<T> where(String column) {
                 if (column == null || columnToFieldName.containsValue(column)) {
                     return super.where(column);
@@ -1049,8 +1054,19 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     /** Validate query and delete values before any table read or lock wait. */
     private void validateQueryValue(WhereCondition condition) {
         ConditionValues.requireComparable(condition, type.getName());
+        requireNoPlayer(condition);
         if (!(condition.getValue() instanceof Serializable)) {
             throw new DataAccessException(ErrorCode.DATA_QUERY_FAILED, "Query value is not serializable");
+        }
+    }
+
+    private void requireNoPlayer(WhereCondition condition) {
+        String path = resolveColumn(condition.getColumn());
+        Field field = path == null ? null : ReflectionUtil.getField(type, path);
+        if (isIdPath(path)) {
+            ConditionValues.requireNoPlayer(type, path, field, condition.getValue());
+        } else {
+            ConditionValues.requireConvertible(type, path, field, condition.getValue());
         }
     }
 
@@ -1428,6 +1444,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         if (ConditionValues.isUnstorable(value, mapped == null ? null : mapped.getType())) {
             throw ConditionValues.notFinite(path, id, tableName());
         }
+        ConditionValues.requireConvertible(type, path, mapped, value);
         if (value != null && !Serializable.class.isAssignableFrom(value.getClass())) {
             // GATE-05 group two (08-21): routed to the typed data-access hierarchy. Unlike the
             // two WhereCondition checks above, this validates the value being written by
@@ -1718,6 +1735,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
                 continue;
             }
             ConditionValues.requireFinite(condition, type.getName());
+            requireNoPlayer(condition);
             if (!Serializable.class.isAssignableFrom(condition.getValue().getClass())) {
                 throw new DataAccessException(ErrorCode.DATA_QUERY_FAILED, "Query value is not serializable");
             }
