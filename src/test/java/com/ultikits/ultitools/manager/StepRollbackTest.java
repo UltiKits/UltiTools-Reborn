@@ -21,7 +21,9 @@ import com.ultikits.ultitools.utils.ModuleFileTransactions;
 import com.ultikits.ultitools.utils.TestLogCapture;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
 import java.util.List;
+import java.util.Set;
 import java.util.logging.Handler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -200,7 +202,7 @@ class StepRollbackTest {
         Files.writeString(row, "converted");
         Files.writeString(row.resolveSibling("other.json"), "new");
         var extra = Files.writeString(row.resolveSibling("other.txt"), "keep");
-        Files.setPosixFilePermissions(extra, java.nio.file.attribute.PosixFilePermissions.fromString("r--r--r--"));
+        Files.setPosixFilePermissions(extra, Set.of(PosixFilePermission.OWNER_READ));
         var config = Files.writeString(folder.resolve("other.json"), "keep too");
         var redo = Files.createDirectories(folder.resolve(".ultitools-journal")).resolve("redo");
         Files.writeString(redo, "converted");

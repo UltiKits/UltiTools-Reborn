@@ -110,9 +110,7 @@ public final class StepRestore {
                 + ". Converted files retained in " + quarantine);
     }
 
-    private static void restoreLocked(StepBackup backup, Path live, Path quarantine, Runnable afterIsolation)
-            throws IOException {
-        Path original = checked(quarantine.resolve("converted"));
+    private static Path prepareScratch(Path quarantine) throws IOException {
         // Only this unpublished scratch copy is disposable. Never sweep a previously live file or sidecar.
         Path next = checked(quarantine.resolve("next"));
         Path scratch = checked(quarantine.resolve(".scratch"));
@@ -123,6 +121,13 @@ public final class StepRestore {
             throw new IOException("Unrecognized restore files at " + quarantine);
         }
         SnapshotFolder.deleteTree(next);
+        return next;
+    }
+
+    private static void restoreLocked(StepBackup backup, Path live, Path quarantine, Runnable afterIsolation)
+            throws IOException {
+        Path original = checked(quarantine.resolve("converted"));
+        Path next = prepareScratch(quarantine);
         boolean json = "json".equals(backup.manifest().store());
         if (json) {
             rebuildJson(backup, Files.notExists(original, NOFOLLOW_LINKS) ? live : original, next);
@@ -161,7 +166,9 @@ public final class StepRestore {
         }
         try (var before = Files.walk(live); var after = Files.walk(next)) {
             var files = before.toList();
-            if (files.size() != after.count()) {
+            long liveCount = files.size();
+            long restoredCount = after.count();
+            if (liveCount != restoredCount) {
                 return false;
             }
             for (var file : files) {
