@@ -10,10 +10,12 @@ import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
+import java.util.logging.Logger;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -22,10 +24,34 @@ import org.mockbukkit.mockbukkit.MockBukkit;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.utils.PluginYmlReader;
 
 import fixture.inprocess.FixtureModule;
 
 class FrameworkBootTest {
+    @Test
+    void bootDoesNotReportTheFrameworksOwnJarAsABrokenModule(@TempDir Path dir) throws Exception {
+        var reader = Logger.getLogger(PluginYmlReader.class.getName());
+        var previous = reader.getFilter();
+        var messages = new ArrayList<String>();
+        // Starting MockBukkit removes every log handler but keeps filters.
+        reader.setFilter(entry -> {
+            messages.add(entry.getMessage());
+            return true;
+        });
+        try {
+            try (var boot = FrameworkBoot.start(List.of(FixtureModule.class), List.of(), Map.of())) {
+                assertThat(boot.server()).isNotNull();
+                // Control: the same filter sees the warning for a module JAR that really is empty.
+                assertThat(messages).isEmpty();
+                PluginYmlReader.readFromJarFile(Files.createFile(dir.resolve("broken-module.jar")).toFile());
+                assertThat(messages).singleElement().asString().contains("ULTI-6006", "broken-module.jar");
+            }
+        } finally {
+            reader.setFilter(previous);
+        }
+    }
+
     @Test
     void rejectsAnUnexpectedDataFolderEvenInsideTheTemporaryRoot() {
         var framework = mock(UltiTools.class);
