@@ -163,6 +163,28 @@ class ImagePackTest {
         assertThatThrownBy(this::generate).isInstanceOf(IOException.class);
     }
 
+    /** Each file is intact, so only the animation chunk can be the reason for the refusal. */
+    @Test void rejectAnimatedPng() throws IOException {
+        var path = picture("badge", 4, 3);
+        var still = Files.readAllBytes(path);
+        Files.write(path, withChunk(still, "tEXt", "Title\0Badge".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1)));
+        assertThat(generate().sizes()).containsKey("badge");
+        // One frame, played forever.
+        Files.write(path, withChunk(still, "acTL", new byte[]{0, 0, 0, 1, 0, 0, 0, 0}));
+        assertThatThrownBy(this::generate).hasMessageContaining("Damaged or animated PNG: badge.png");
+    }
+
+    /** Inserts a chunk with a valid checksum after the header, which ends at byte 33. */
+    private static byte[] withChunk(byte[] png, String type, byte[] data) {
+        var chunk = java.nio.ByteBuffer.allocate(data.length + 12).putInt(data.length)
+                .put(type.getBytes(java.nio.charset.StandardCharsets.US_ASCII)).put(data);
+        var crc = new CRC32();
+        crc.update(chunk.array(), 4, data.length + 4);
+        chunk.putInt((int) crc.getValue());
+        return java.nio.ByteBuffer.allocate(png.length + chunk.capacity()).put(png, 0, 33).put(chunk.array())
+                .put(png, 33, png.length - 33).array();
+    }
+
     @Test void plainTextAndGeometryShareOneComponent() {
         Text alt = Text.plain("海港 Harbor");
         var image = Node.<String>image("badge", 24, 24, alt);

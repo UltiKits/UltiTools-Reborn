@@ -84,6 +84,28 @@ class ComponentConsistencyTest {
         assertEquals(FontSize.SMALL,line.size());
     }
 
+    /** Labels set their own bold default: true for the current step, false for the others here. The frame overrides it. */
+    @Test void labelsInheritBoldFromTheirFrame() {
+        var card = SelectCard.of(X,"go").detail(X);
+        var menu = PopupMenu.builder(X,List.of(card)).openAction("go").dismiss(X,"close").build();
+        var steps = StepBar.<String>of(List.of(X,X),0);
+        assertBoldness(false, card);
+        assertBoldness(false, menu);
+        assertBoldness(true, card.style(SelectCardPart.CARD,(b,x) -> b.bold(true)));
+        assertBoldness(true, menu.style(PopupMenuPart.TRIGGER,(b,x) -> b.bold(true)));
+        assertBoldness(true, steps.style(StepBarPart.STEP,(b,x) -> b.bold(true)));
+        assertBoldness(false, steps.style(StepBarPart.STEP,(b,x) -> b.bold(false)));
+        assertBoldness(false, menu.style(PopupMenuPart.TRIGGER,(b,x) -> b.bold(true))
+                .style(PopupMenuPart.LABEL,(b,x) -> b.bold(false)).style(PopupMenuPart.MARKER,(b,x) -> b.bold(false)));
+    }
+
+    private static void assertBoldness(boolean bold, Node<String> view) {
+        var runs = draw(view).commands().stream().filter(DrawCommand.Line.class::isInstance)
+                .map(DrawCommand.Line.class::cast).flatMap(line -> line.runs().stream()).toList();
+        assertFalse(runs.isEmpty());
+        assertTrue(runs.stream().allMatch(run -> run.bold() == bold), () -> runs.toString());
+    }
+
     @Test void crowdedTabsWrapWithIdentityEditsAndThemes() {
         var tabs = Controls.tabs(java.util.Collections.nCopies(14,X),0,i -> "go");
         var themed = S.theme().toBuilder().style(TabPart.LABEL,(b,x) -> b).build();
