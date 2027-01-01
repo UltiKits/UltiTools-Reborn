@@ -22,6 +22,10 @@ not say: how to recover from failures, how releases work and how tests are divid
   artifacts. Otherwise Maven contacts Central again for cached files that were first downloaded through another
   repository, and a brief outage fails the build. This runs after every restore, so it also covers older caches.
   Checks that prove where a published artifact came from use a fresh repository and must not do this.
+  `snapshot-publish.yml` does not do this: its own cache caused no such requests in the runs checked, so only a run
+  that falls back to the `test` cache may contact Central again.
+  Known limitation: if a PR removes or misspells a repository in a POM, CI can still pass with files from an older
+  cache. The weekly `random-order-tests.yml` uses no cache and finds such an error in the root POM only.
 - If a dependency outage breaks `Populate main dependency caches` after a POM change, the merge queue
   has already verified that commit. Once the dependency service recovers, rerun just that job on `main`.
 - Queue builds and fallback `main` builds require the repository's Codacy project token (`CODACY_PROJECT_TOKEN`) for coverage upload and fail visibly if it is empty.
