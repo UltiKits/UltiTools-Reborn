@@ -41,6 +41,7 @@ import java.util.logging.Logger;
 import net.kyori.adventure.key.Key;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.ApiStatus;
+import org.jetbrains.annotations.Nullable;
 
 /** Paper Dialog renderer for notices, confirmations, forms and choices. */
 @ApiStatus.Internal
@@ -163,7 +164,6 @@ public final class DialogBackend implements UiBackend {
     }
 
     private void present(Player viewer, DialogModel model, DialogTicket ticket, UiIntent<?> content, FormPanel panel) {
-        DialogTextLimit.check(model, model.title());
         if (content instanceof Choice<?> choice) ticket.detailLines(choice.detailLines());
         if (panel != null) presentForm(viewer, panel.model(), ticket, panel.band());
         else if (presenter instanceof DialogPresenter.Capture capture) {
@@ -214,15 +214,70 @@ public final class DialogBackend implements UiBackend {
         return Float.isFinite(single) && Math.abs(value - (double) single) <= tolerance;
     }
 
+    /**
+     * Renders and checks a dialog while the previous screen is still open. Null if the viewer cannot see one now,
+     * which {@link #open(UiSession, BackendCallbacks, DialogModel)} reports.
+     * @throws RuntimeException if the dialog can never be shown, for example a {@link DialogTextLimit}
+     * @since 7.18.0
+     */
+    public @Nullable DialogModel preflight(UiSession<?> session) {
+        Player viewer = session.viewer();
+        if (!viewer.isOnline() || viewer.isDead()) return null;
+        return checked(mapper.map(session.intent(), viewer, ESCAPE_CLOSES));
+    }
+
+    /** As {@link #preflight(UiSession)}, for one frame of a page session.
+     * @since 7.18.0 */
+    public DialogModel preflight(UiSession<?> session, UiIntent<?> content, DialogMapper.Retry retry,
+                                 UiPage.Labels labels, Theme inherited) {
+        Player viewer = session.viewer();
+        // Prefilled multiline inputs need draft validation, but that alone does not opt into page navigation.
+        boolean standalone = content instanceof Form form && !form.hasRules() && content == session.intent(); // NOPMD - identity distinguishes a standalone form
+        return checked(standalone ? mapper.standalone((Form) content, viewer, retry)
+                : mapper.page(content, viewer, waiting(session, content), retry, labels).inherit(inherited));
+    }
+
+    /** Checks the text that a prepared layout will send.
+     * @since 7.18.0 */
+    public void check(Prepared<?> frame) {
+        boolean form = frame.layout.root() instanceof FormPage<?>;
+        if (frame.page != null && !form) {
+            DialogTextLimit.check(frame.page);
+            return;
+        }
+        checked(frame.model);
+        if (frame.drawing == null || !(presenter instanceof DialogPresenter.Capture)) return;
+        // Non-form captures stop at the drawing, before hints become Paper hover events.
+        for (var command : frame.drawing.commands()) {
+            if (command instanceof DrawCommand.Hit hit && hit.hint() != null)
+                DialogTextLimit.component(frame.scope.resolve().apply(hit.hint()));
+        }
+    }
+
+    private static DialogModel checked(DialogModel model) {
+        DialogTextLimit.check(model, model.title());
+        return model;
+    }
+
+    private static boolean waiting(UiSession<?> session, UiIntent<?> content) {
+        return content instanceof Notice && content == session.intent(); // NOPMD - the session owns one distinct waiting notice
+    }
+
     @Override
     public <R> void open(UiSession<R> session, BackendCallbacks<R> callbacks) {
+        open(session, callbacks, null);
+    }
+
+    /** Opens the result of {@link #preflight(UiSession)}, or renders the dialog now if there is none.
+     * @since 7.18.0 */
+    public <R> void open(UiSession<R> session, BackendCallbacks<R> callbacks, @Nullable DialogModel prepared) {
         Player viewer = session.viewer();
         boolean online = viewer.isOnline();
         if (!online || viewer.isDead()) {
             if (online) { callbacks.interrupted(CloseCause.OPEN_REFUSED); } else { callbacks.closed(CloseReason.DISCONNECTED); }
             return;
         }
-        DialogModel model = mapper.map(session.intent(), viewer, ESCAPE_CLOSES);
+        DialogModel model = prepared == null ? checked(mapper.map(session.intent(), viewer, ESCAPE_CLOSES)) : prepared;
         String owner = ownerNames.apply(session);
         var panel = formPanel(owner, session.intent(), viewer, model, null);
         DialogTicket ticket = new DialogTicket(session, callbacks, answers, logger, owner,
@@ -254,13 +309,18 @@ public final class DialogBackend implements UiBackend {
     public <A> void page(UiSession<?> session, UiIntent<A> content, AtomicReference<Runnable> exit,
                          Consumer<? super A> answer, BackendCallbacks<?> callbacks, DialogMapper.Retry retry,
                          UiPage.Labels labels, Theme inherited) {
+        showPage(session, content, exit, answer, callbacks, retry, labels,
+                preflight(session, content, retry, labels, inherited));
+    }
+
+    /** Presents the result of {@link #preflight(UiSession, UiIntent, DialogMapper.Retry, UiPage.Labels, Theme)}.
+     * @since 7.18.0 */
+    public <A> void showPage(UiSession<?> session, UiIntent<A> content, AtomicReference<Runnable> exit,
+                             Consumer<? super A> answer, BackendCallbacks<?> callbacks, DialogMapper.Retry retry,
+                             UiPage.Labels labels, DialogModel model) {
         Player viewer = session.viewer();
         LongSupplier clock = viewer.getServer() instanceof DialogPresenter.TestServer test ? test::dialogNanos : nanoTime;
-        boolean waiting = content instanceof Notice && content == session.intent(); // NOPMD - the session owns one distinct waiting notice
-        // Prefilled multiline inputs need draft validation, but that alone does not opt into page navigation.
-        boolean standalone = content instanceof Form form && !form.hasRules() && content == session.intent(); // NOPMD - identity distinguishes a standalone form
-        DialogModel model = standalone ? mapper.standalone((Form) content, viewer, retry)
-                : mapper.page(content, viewer, waiting, retry, labels).inherit(inherited);
+        boolean waiting = waiting(session, content);
         String owner = ownerNames.apply(session);
         var panel = formPanel(owner, content, viewer, model, retry);
         DialogTicket ticket = new DialogTicket(viewer.getUniqueId(), owner, logger, exit, (role, response) -> {
@@ -596,12 +656,6 @@ public final class DialogBackend implements UiBackend {
         if (frame.drawing == null && frame.layout.root() instanceof FormPage<?> plain)
             present(viewer,frame.model,ticket,plain.form(),null);
         else if (presenter instanceof DialogPresenter.Capture capture) {
-            DialogTextLimit.check(frame.model, frame.model.title());
-            // Non-form captures stop at the drawing, before hints become Paper hover events.
-            for (var command : frame.drawing.commands()) {
-                if (command instanceof DrawCommand.Hit hit && hit.hint() != null)
-                    DialogTextLimit.component(frame.scope.resolve().apply(hit.hint()));
-            }
             capture.presentLayout(viewer, frame.model, ticket, frame.layout, frame.drawing, frame.scope);
         } else if (form && frame.layout.root() instanceof FormPage<?> root)
             presentForm(viewer, frame.model, ticket, root.band(frame.layout.theme()));

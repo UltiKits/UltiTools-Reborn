@@ -229,6 +229,29 @@ class PackPromptTest {
         verifyNoInteractions(plain, panel);
     }
 
+    @ParameterizedTest @CsvSource({"true, false", "false, false", "false, true"})
+    void dialogThatNoReplyCanShowLeavesTheGridOpen(boolean longText, boolean layout) {
+        var chest = mock(UiBackend.class);
+        when(chest.id()).thenReturn(net.kyori.adventure.key.Key.key("test", "chest"));
+        when(chest.supports(any(Grid.class), eq(viewer))).thenReturn(true);
+        runtime.register(chest);
+        var grid = ui.show(viewer, Grid.builder(Text.plain("Grid"), 1).build());
+        clock.advanceTicks(1);
+        offer(PanelPack.ID);
+        // Rules move the form to the page session, which waits for the pack before it opens anything.
+        var form = Form.builder(Text.plain("Order")).input(longText
+                ? TextInput.builder("name", Text.literal(Component.text("x".repeat(65_536)))).build()
+                : SliderInput.builder("amount", Text.plain("Amount"), 16_777_216, 16_777_217).step(1).build())
+                .check(_ -> true, Text.plain("Invalid")).build();
+        UiIntent<?> intent = layout ? com.ultikits.ultitools.ui.layout.FormPage.of(form, values -> values).build() : form;
+        var session = ui.show(viewer, intent);
+        clock.advanceTicks(1);
+        closed(session, CloseReason.UNSUPPORTED);
+        assertThat(grid.isOpen()).isTrue();
+        verify(chest, never()).close(any());
+        verifyNoInteractions(plain, panel);
+    }
+
     @Test void mappedConfirmationUsesViewerScopeAndKeepsItsAnswerAcrossTurns() {
         offer(PanelPack.ID);
         answer(PanelPack.ID, Status.SUCCESSFULLY_LOADED);
