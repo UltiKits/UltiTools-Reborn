@@ -25,7 +25,7 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Compile checks for every replacement in COMPATIBILITY.md's item-construction migration table.
+ * Compile checks for every replacement in compatibility/7.0.md's item-construction migration table.
  * These examples are deliberately not executed: compiling an API call does not establish real-server behaviour.
  */
 final class ItemConstructionMigrationCompileCheck {

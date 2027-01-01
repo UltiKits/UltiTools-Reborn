@@ -10,7 +10,7 @@ import io.papermc.paper.registry.data.EnchantmentRegistryEntry;
  * Experimental: these channels use Paper's bootstrap lifecycle and {@code RegistryEvents.ENCHANTMENT}.
  * Paper 26.3 marks {@code PluginBootstrap}, {@code LifecycleEvents.TAGS},
  * {@code LifecycleEvents.DATAPACK_DISCOVERY} and {@code io.papermc.paper.registry.tag.Tag} experimental.
- * A later 7.x release may adapt this interface to Paper changes; see COMPATIBILITY.md.
+ * A later 7.x release may adapt this interface to Paper changes; see compatibility/7.0.md.
  *
  * @since 7.0.0
  */

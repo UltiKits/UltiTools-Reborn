@@ -156,8 +156,9 @@ record StepBackup(Path directory, Manifest manifest) {
     void finish() {
         String name = directory.getFileName().toString().replace("pending-", "saved-");
         try {
-            Files.move(directory, directory.resolveSibling(name), ATOMIC_MOVE);
+            Path saved = Files.move(directory, directory.resolveSibling(name), ATOMIC_MOVE);
             SnapshotFolder.forceDirectory(directory.getParent());
+            LOG.info("Final data step backup for " + manifest.owner() + " in " + saved);
         } catch (IOException e) {
             throw new IllegalStateException("Cannot mark data step backup complete for " + manifest.owner(), e);
         }
