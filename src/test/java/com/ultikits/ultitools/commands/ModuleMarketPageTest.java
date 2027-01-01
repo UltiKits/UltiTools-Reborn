@@ -87,6 +87,7 @@ class ModuleMarketPageTest {
         openList();
         probe.click(moduleButton());
         probe.untilShows("[Install ");
+        probe.read();
     }
 
     private static String list(int total, String... entries) {
@@ -290,6 +291,7 @@ class ModuleMarketPageTest {
         probe.until(() -> probe.open() && !probe.screen().contains("Loading"));
         probe.click(moduleButton());
         probe.untilShows("[Install ");
+        probe.read();
         var work = probe.holdWork();
         probe.click("Install " + StubCatalogue.VERSION);
         assertThat(work).hasSize(1);
@@ -322,6 +324,7 @@ class ModuleMarketPageTest {
         probe.until(() -> probe.open() && !probe.screen().contains("Loading"));
         probe.click(moduleButton());
         probe.untilShows("[Install ");
+        probe.read();
         var work = probe.holdWork();
         probe.click("Install " + StubCatalogue.VERSION);
         probe.ticks(15);
@@ -347,6 +350,11 @@ class ModuleMarketPageTest {
         assertThat(pending.snapshot().entries()).isEmpty();
 
         catalogue.mode(StubCatalogue.Mode.NORMAL);
+        int asked = catalogue.paths().size();
+        probe.clickAgain("Try again");
+        assertThat(catalogue.paths()).as("a double click does not try again").hasSize(asked);
+        assertThat(probe.buttons()).contains("Try again");
+        probe.read();
         probe.click("Try again");
         probe.untilShows("revoke");
         assertThat(pending.findByModule(StubCatalogue.MODULE).toVersion()).isEqualTo(StubCatalogue.VERSION);

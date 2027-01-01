@@ -56,7 +56,7 @@ final class OwedPage {
     /** {@code changed} is the delivery that could not be decided because it was not the same any more, or null. */
     record Listing(List<Item> items, int page, int pages, int total, @Nullable Item changed) implements View { }
     record Details(Item item, int from, List<Integer> starts) implements View { }
-    record Confirm(Details from, boolean redeliver) implements View, AdminPages.Question { }
+    record Confirm(Details from, boolean redeliver) implements View { }
     /** {@code chat} is what the command answers in the same case. */
     record Result(Item item, MessageKey title, MessageKey message, MessageKey chat) implements View { }
     record Failure(MessageKey problem, int page) implements View { }

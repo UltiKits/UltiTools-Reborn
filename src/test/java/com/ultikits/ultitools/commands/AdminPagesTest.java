@@ -10,9 +10,12 @@ import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Choice;
 import com.ultikits.ultitools.ui.UiPage;
 import com.ultikits.ultitools.utils.TestHelper;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -29,6 +32,7 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.FieldSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
@@ -38,6 +42,17 @@ import org.mockito.Mockito;
 @Timeout(30)
 @ExtendWith({CommandTestExtension.class, TestHelper.UltiToolsStateExtension.class})
 class AdminPagesTest {
+    /** The actions of every administration page. */
+    private static final List<Class<?>> PAGES = List.of(ModuleMarketPage.Action.class, ModuleChangesPage.Action.class,
+            ServerStatusPage.Action.class, SchedulePage.Action.class, OwedPage.Action.class);
+    /** The actions that only show a page. */
+    private static final Set<Class<?>> SHOWING = Set.of(
+            ModuleMarketPage.Show.class, ModuleMarketPage.Load.class, ModuleMarketPage.Open.class, ModuleMarketPage.Leave.class,
+            ModuleChangesPage.Show.class, ModuleChangesPage.OpenUpdates.class, ModuleChangesPage.OpenPending.class,
+            ModuleChangesPage.OpenUninstall.class, ModuleChangesPage.ToMarket.class,
+            ServerStatusPage.Show.class, ServerStatusPage.Load.class, ServerStatusPage.OpenCloud.class,
+            ServerStatusPage.OpenMarket.class, ServerStatusPage.OpenPending.class,
+            SchedulePage.Show.class, SchedulePage.Load.class, OwedPage.Show.class, OwedPage.Load.class);
     private static final Waiting WAITING = new Waiting(Text.plain("Title"), Text.plain("Please wait"));
     private final List<String> reports = new ArrayList<>();
     private final List<CommandSender> recipients = new ArrayList<>();
@@ -320,6 +335,29 @@ class AdminPagesTest {
         probe.answer(go, null);
 
         assertThat(clicks).isOne();
+    }
+
+    /** A new page must be added to {@link #PAGES}, so that its actions are checked below. */
+    @Test void everyAdministrationPageIsChecked() throws Exception {
+        var found = new ArrayList<String>();
+        try (var sources = Files.list(Path.of("src/main/java/com/ultikits/ultitools/commands"))) {
+            for (var source : sources.filter(Files::isRegularFile).toList()) {
+                if (Files.readString(source).contains("guarded(")) {
+                    found.add(source.getFileName().toString());
+                }
+            }
+        }
+        found.remove("AdminPages.java");
+        assertThat(PAGES).extracting(actions -> actions.getDeclaringClass().getSimpleName() + ".java")
+                .containsExactlyInAnyOrderElementsOf(found);
+    }
+
+    /** An action that is not in {@link #SHOWING} must be a {@link AdminPages.Decision}. */
+    @ParameterizedTest
+    @FieldSource("PAGES")
+    void everyActionThatDoesMoreThanShowAPageIsADecision(Class<?> actions) {
+        assertThat(actions.getPermittedSubclasses()).isNotEmpty()
+                .filteredOn(action -> !AdminPages.Decision.class.isAssignableFrom(action)).isSubsetOf(SHOWING);
     }
 
     @Test void stalledReadsAreLimitedAndEndWithTheLateAnswer() throws Exception {

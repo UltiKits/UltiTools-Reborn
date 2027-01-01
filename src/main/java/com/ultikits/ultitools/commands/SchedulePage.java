@@ -39,7 +39,7 @@ final class SchedulePage {
     /** {@code revision} changes with every change of a task, but not with a run. */
     record Listing(List<Task> tasks, int page, int pages, int total, int enabled, long revision, boolean changed) implements View { }
     record Details(Task task, int from, List<Integer> starts) implements View { }
-    record Confirm(Listing from) implements View, AdminPages.Question { }
+    record Confirm(Listing from) implements View { }
     /** {@code revision} is that of the tasks after the attempt. */
     record Result(Text message, boolean done, long revision) implements View { }
     record Unreadable() implements View { }

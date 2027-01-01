@@ -111,13 +111,14 @@ class ServerStatusPageTest {
         openList();
         probe.click("Shop");
         probe.untilShows("[Reload]");
+        probe.read();
     }
 
     private void confirmAll() throws InterruptedException {
         openList();
         probe.click("Reload all");
         probe.untilShows("This reloads UltiTools itself");
-        probe.ticks(20);
+        probe.read();
     }
 
     private List<String> console() {
@@ -175,6 +176,7 @@ class ServerStatusPageTest {
         when(shop.getPluginName()).thenReturn(name);
         openList();
         probe.click("N".repeat(80) + "…");
+        probe.read();
         probe.click("Reload");
         probe.untilShows("Back to the list");
 
@@ -225,6 +227,10 @@ class ServerStatusPageTest {
         probe.untilShows("Partly reloaded");
         assertThat(probe.screen()).contains("did not restart", "prices were not read");
 
+        probe.clickAgain("Reload again");
+        verify(shop, times(1)).reloadWithReport();
+        assertThat(probe.screen()).contains("Partly reloaded");
+        probe.read();
         probe.click("Reload again");
         probe.untilShows("has been reloaded");
     }
@@ -246,6 +252,7 @@ class ServerStatusPageTest {
             api.when(() -> UltiToolsAPI.reload(towns)).thenReturn(new ReloadReport());
             openList();
             probe.click("MyTowns");
+            probe.read();
             probe.click("Reload");
             probe.untilShows("External plugin MyTowns has been reloaded");
             assertThat(probe.buttons()).doesNotContain("Reload again");
@@ -407,9 +414,13 @@ class ServerStatusPageTest {
         assertThat(probe.screen()).contains("Connection: not connected", "/ulticloud logout in the server console")
                 .doesNotContain("ucs_", "cred-1");
 
+        probe.read();
         probe.click("Reconnect");
         probe.untilShows("Restart the server if you restored");
         assertThat(probe.screen()).contains("Linked as Survival");
+        probe.clickAgain("Reconnect");
+        assertThat(probe.screen()).contains("Restart the server if you restored");
+        probe.read();
         probe.click("Reconnect");
         probe.untilShows("Please wait");
     }
@@ -431,6 +442,7 @@ class ServerStatusPageTest {
             openList();
             probe.click("UltiCloud: not connected");
             probe.untilShows("01JSERVER");
+            probe.read();
             probe.click("Reconnect");
             probe.untilShows("Restart the server if you restored");
             probe.click("Back");
@@ -451,10 +463,12 @@ class ServerStatusPageTest {
         probe.click("UltiCloud: not connected");
         probe.untilShows("01JSERVER");
         CloudTestAccess.storeLinkedCredential("Creative", "01JOTHER");
+        probe.read();
         probe.click("Reconnect");
         probe.untilShows("linked or unlinked since");
 
         assertThat(probe.screen()).contains("01JOTHER");
+        probe.read();
         probe.click("Reconnect");
         probe.untilShows("Restart the server if you restored");
     }
@@ -465,6 +479,7 @@ class ServerStatusPageTest {
         openList();
         probe.click("UltiCloud: not connected");
         probe.untilShows("01JSERVER");
+        probe.read();
         synchronized (CloudAuthManager.class) {
             probe.click("Reconnect");
             probe.ticks(220);
@@ -496,6 +511,7 @@ class ServerStatusPageTest {
         openList();
         assertThat(probe.buttons()).contains("Two lines (Did not start)");
         probe.click("Shop");
+        probe.read();
         var longest = new AtomicReference<>(Duration.ZERO);
         probe.click("Reload");
         for (int i = 0; i < 1000 && !probe.screen().contains("Partly reloaded"); i++) {

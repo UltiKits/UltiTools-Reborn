@@ -35,6 +35,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
@@ -68,16 +69,13 @@ final class AdminPages {
     /** The framework shows its own notice after one second, which cannot say what the player waits for. */
     private static final Duration SHOW_WAITING = Duration.ofMillis(700);
     private static final Duration CLOSE_WAITING = Duration.ofSeconds(10);
-    /** A double click takes up to half a second. Its second half must not answer the question that the first half opened. */
-    private static final Duration READ_QUESTION = Duration.ofSeconds(1);
+    /** A double click takes up to half a second. Its second half must not change anything on the page that the first half opened. */
+    private static final Duration READ_PAGE = Duration.ofSeconds(1);
 
     private AdminPages() {
     }
 
-    /** A view drawn by {@link #confirm}. A {@link Decision} counts only after the question was open for a second. */
-    interface Question { }
-
-    /** The action of a {@link Question} that does what was asked. */
+    /** An action that does more than show a page. It counts only after its page was open for a second. */
     interface Decision { }
 
     /** The screen shown while the player waits. */
@@ -133,32 +131,29 @@ final class AdminPages {
 
     /**
      * A page that checks operator status again on every click, because it can have been open for a long time. It
-     * shows a {@link Question} again if the answer comes too early. That second is counted in ticks: a click that
+     * shows the same screen again if a {@link Decision} comes too early. That second is counted in ticks: a click that
      * waited while the server was held up is still early.
-     *
-     * @param first the first screen, which can be a question too
      */
     static <S, A> UiPage<S, A> guarded(Player player, S first, Function<S, UiIntent<? extends A>> draw,
                                        UiPage.AsyncAction<S, A, Optional<S>> action) {
-        var readable = new AtomicReference<S>(); // The question that was open long enough.
-        letRead(player, first, readable);
+        var unread = new AtomicInteger(); // The screens that appeared in the last second.
+        letRead(player, unread);
         return UiPage.of(first).<A>view(draw).onAsyncWithContext((state, answer, context) -> {
             if (!player.isOp()) {
                 throw Refusal.of(Text.of(CommandKeys.OP_REQUIRED));
             }
-            if (state instanceof Question && answer instanceof Decision && readable.get() != state) { // NOPMD - this very question
+            if (answer instanceof Decision && unread.get() > 0) {
                 return CompletableFuture.completedFuture(UiPage.next(state));
             }
             var result = action.apply(state, answer, context);
-            result.thenAccept(next -> next.ifPresent(shown -> letRead(player, shown, readable)));
+            result.thenAccept(next -> next.ifPresent(shown -> letRead(player, unread)));
             return result;
         }).labels(UiPage.Labels.DEFAULT.withCancel(UiPage.Labels.DEFAULT.leave()));
     }
 
-    private static <S> void letRead(Player player, S shown, AtomicReference<S> readable) {
-        if (shown instanceof Question) {
-            CommandRuntime.scheduler().entity(player).runLater(READ_QUESTION, () -> readable.set(shown));
-        }
+    private static void letRead(Player player, AtomicInteger unread) {
+        unread.incrementAndGet();
+        CommandRuntime.scheduler().entity(player).runLater(READ_PAGE, unread::decrementAndGet);
     }
 
     /** Shows the waiting screen, then the page for what {@code first} answers unless the player has left. */
@@ -368,7 +363,7 @@ final class AdminPages {
 
     /**
      * Asks before something that cannot be undone or affects much. Both looks mark the action as dangerous. The
-     * view must be a {@link Question} and {@code action} a {@link Decision}, so that a double click does not answer it.
+     * {@code action} must be a {@link Decision}, so that a double click does not answer the question.
      */
     static <A> Layout<A> confirm(Text title, List<Text> body, A back, Text label, A action) {
         Text goBack = Text.of(MarketKeys.BACK);

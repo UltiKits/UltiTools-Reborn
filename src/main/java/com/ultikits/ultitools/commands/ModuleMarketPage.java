@@ -73,7 +73,7 @@ final class ModuleMarketPage {
     record Show(View view) implements Action { }
     record Load(Query query) implements Action { }
     record Open(Query from, String identifier, String name) implements Action { }
-    record Install(Details details) implements Action { }
+    record Install(Details details) implements Action, AdminPages.Decision { }
     /** Goes to another page, which leads back to {@code from}. */
     record Leave(ModuleChangesPage.Action to, Action from) implements Action { }
 

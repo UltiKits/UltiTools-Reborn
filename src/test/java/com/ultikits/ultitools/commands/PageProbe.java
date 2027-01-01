@@ -77,6 +77,17 @@ final class PageProbe implements DialogPresenter, AutoCloseable {
 
     void ticks(int ticks) { runtime.advanceTicks(ticks); }
 
+    /** Waits until the page on screen takes clicks that change something. */
+    void read() { ticks(20); }
+
+    /** The second half of a double click that began on the page before. Gives what it must not start every chance to happen. */
+    void clickAgain(String label) throws InterruptedException {
+        ticks(5);
+        click(label);
+        Thread.sleep(100);
+        ticks(5);
+    }
+
     /** Ticks until the condition holds while workers run in real time. */
     void until(BooleanSupplier done) throws InterruptedException {
         for (int i = 0; i < 1000 && !done.getAsBoolean(); i++) {

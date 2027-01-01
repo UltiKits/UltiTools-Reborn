@@ -89,7 +89,7 @@ final class ServerStatusPage {
         List<Entry> running() { return entries.stream().filter(Entry::runs).toList(); }
     }
     record Details(Entry entry, int page, List<Integer> starts) implements View { }
-    record ConfirmAll(Listing from) implements View, AdminPages.Question { }
+    record ConfirmAll(Listing from) implements View { }
     record Result(Text title, List<Text> lines, @Nullable Action again, int page, List<Integer> starts) implements View { }
     /** {@code notice} is the answer to the last click, or null. */
     record Cloud(CloudStatus status, @Nullable Text notice, int page, List<Integer> starts) implements View { }
@@ -99,10 +99,10 @@ final class ServerStatusPage {
     sealed interface Action { }
     record Show(View view) implements Action { }
     record Load(int page) implements Action { }
-    record Reload(Entry entry, int page) implements Action { }
+    record Reload(Entry entry, int page) implements Action, AdminPages.Decision { }
     record ReloadAll(Listing from) implements Action, AdminPages.Decision { }
     record OpenCloud(int page) implements Action { }
-    record Reconnect(Cloud from) implements Action { }
+    record Reconnect(Cloud from) implements Action, AdminPages.Decision { }
     record OpenMarket() implements Action { }
     record OpenPending() implements Action { }
 
