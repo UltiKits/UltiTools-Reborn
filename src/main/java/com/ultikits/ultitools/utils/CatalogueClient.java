@@ -214,6 +214,84 @@ final class CatalogueClient {
         return entities;
     }
 
+    /** Reads one page of a search, and says why when there is none. */
+    static ModuleListings.Answer<ModuleListings.Page> search(String text, ModuleListings.Sort sort, int page, int pageSize) {
+        String query = text.isBlank() ? "" : "&q=" + encodeSegment(text.trim());
+        CatalogueHttp.Json answer = CatalogueHttp.getJson(MODULES + "?page=" + page + "&pageSize=" + pageSize
+                + "&sort=" + sort.id() + query);
+        ModuleListings.Answer<ModuleListings.Page> problem = problem(answer);
+        if (problem != null) {
+            return problem;
+        }
+        JsonArray items = itemsOf(answer);
+        BigDecimal total = items == null ? null : integer(dataObject(answer).get("total"));
+        if (total == null || total.signum() < 0) {
+            return ModuleListings.Answer.failed(ModuleListings.Problem.UNREADABLE);
+        }
+        List<ModuleListings.Module> modules = new ArrayList<>();
+        for (JsonElement item : items) {
+            ModuleListings.Module module = item.isJsonObject() ? listed(item.getAsJsonObject()) : null;
+            if (module == null) {
+                return ModuleListings.Answer.failed(ModuleListings.Problem.UNREADABLE);
+            }
+            modules.add(module);
+        }
+        return ModuleListings.Answer.of(new ModuleListings.Page(modules,
+                total.min(BigDecimal.valueOf(Integer.MAX_VALUE)).intValue()));
+    }
+
+    /** Reads one module's card without its versions, and says why when there is none. */
+    static ModuleListings.Answer<ModuleListings.Details> card(String identifyString) {
+        String ref = moduleRef(identifyString);
+        if (ref == null) {
+            return ModuleListings.Answer.failed(ModuleListings.Problem.MISSING);
+        }
+        CatalogueHttp.Json answer = CatalogueHttp.getJson(MODULES + "/" + ref);
+        ModuleListings.Answer<ModuleListings.Details> problem = problem(answer);
+        if (problem != null) {
+            return problem;
+        }
+        JsonObject card = dataObject(answer);
+        ModuleListings.Module module = card == null ? null : listed(card);
+        if (module == null) {
+            return ModuleListings.Answer.failed(ModuleListings.Problem.UNREADABLE);
+        }
+        String description = string(card, "description");
+        return ModuleListings.Answer.of(new ModuleListings.Details(module,
+                description == null ? module.summary() : description, List.of()));
+    }
+
+    private static <T> ModuleListings.Answer<T> problem(CatalogueHttp.Json answer) {
+        if (answer.kind() == CatalogueHttp.Kind.OVERSIZE) {
+            return ModuleListings.Answer.failed(ModuleListings.Problem.UNREADABLE);
+        }
+        if (answer.kind() != CatalogueHttp.Kind.OK) {
+            return ModuleListings.Answer.failed(ModuleListings.Problem.UNREACHABLE);
+        }
+        if (isMissing(answer)) {
+            return ModuleListings.Answer.failed(ModuleListings.Problem.MISSING);
+        }
+        return answer.status() >= 200 && answer.status() <= 299 ? null
+                : new ModuleListings.Answer<>(null, ModuleListings.Problem.REFUSED, answer.status());
+    }
+
+    /** @return the entry, or {@code null} without the identifier and name every entry must have */
+    private static ModuleListings.Module listed(JsonObject card) {
+        String identifier = string(card, "identifier");
+        String name = string(card, "name");
+        if (identifier == null || name == null) {
+            return null;
+        }
+        String summary = string(card, "shortDescription");
+        BigDecimal downloads = integer(card.get("downloads"));
+        JsonElement category = card.get("category");
+        BigDecimal number = category != null && category.isJsonObject()
+                ? integer(category.getAsJsonObject().get("id")) : null;
+        return new ModuleListings.Module(identifier, name, summary == null ? "" : summary,
+                string(card, "latestVersion"), downloads == null ? 0 : downloads.longValue(),
+                number == null ? 0 : number.intValue());
+    }
+
     /**
      * Reads the versions one framework can install, newest first as the catalogue lists them.
      * Reads every page before returning the list.
