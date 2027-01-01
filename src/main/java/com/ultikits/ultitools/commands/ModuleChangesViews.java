@@ -86,9 +86,12 @@ final class ModuleChangesViews {
         final List<Node<Action>> rows = new ArrayList<>();
         final List<ChoiceOption<Action>> actions = new ArrayList<>();
         final Choice.Builder<Action> plain;
+        /** Three full entries below a note of two lines need the space between the rows. */
+        final int gap;
 
         Lists(Text title, PendingReply note) {
             this.title = title;
+            gap = note == null ? 2 : 1;
             plain = Choice.<Action>builder(title).columns(2);
             heading.add(Node.fill(Node.<Action>text(title).size(FontSize.TITLE).bold(true)));
             if (note != null) {
@@ -97,7 +100,7 @@ final class ModuleChangesViews {
         }
 
         void line(Text value) {
-            rows.add(small(value, Theme::text));
+            rows.add(clipped(value, FontSize.SMALL, 2));
             plain.addBody(value);
         }
 
@@ -119,7 +122,7 @@ final class ModuleChangesViews {
             addPages(plain, page, pages, turn);
             actions.forEach(plain::option);
             rows.addFirst(Node.row(4, heading));
-            return AdminPages.frame(title, Node.column(2, rows), Node.row(4, footer), plain.build()).toBuilder().noTitle().build();
+            return AdminPages.frame(title, Node.column(gap, rows), Node.row(4, footer), plain.build()).toBuilder().noTitle().build();
         }
     }
 
@@ -171,26 +174,23 @@ final class ModuleChangesViews {
 
     private static Layout<Action> pending(Pending view) {
         var lists = new Lists(Text.of(ChangesKeys.PENDING_TITLE), view.note());
-        int results = view.outcomes().size();
-        int total = results + view.changes().entries().size();
-        int page = page(view.page(), total);
+        int changes = view.changes().entries().size();
+        int total = changes + view.outcomes().size();
+        int page = page(view.page() == ModuleChangesPage.LAST_START ? changes / PAGE_SIZE + 1 : view.page(), total);
         int first = (page - 1) * PAGE_SIZE;
-        for (int i = first; i < Math.min(total, first + PAGE_SIZE); i++) {
-            if (i < results) {
-                if (i == first) {
-                    lists.line(Text.of(UpmKeys.PENDING_LAST_START_HEADER));
-                }
-                lists.line(text(PluginInstallCommands.startOutcome(view.outcomes().get(i))));
-            } else {
-                if (i == first || i == results) {
-                    lists.line(Text.of(UpmKeys.PENDING_HEADER));
-                }
-                entry(lists, view.changes().entries().get(i - results), page);
-            }
-        }
-        if (view.changes().entries().isEmpty()) {
+        if (changes == 0) {
             lists.line(Text.of(ChangesKeys.EMPTY_TITLE));
             lists.line(Text.of(ChangesKeys.EMPTY_DETAIL));
+        }
+        for (int i = first; i < Math.min(total, first + PAGE_SIZE); i++) {
+            if (i == first || i == changes) {
+                lists.line(Text.of(i < changes ? UpmKeys.PENDING_HEADER : UpmKeys.PENDING_LAST_START_HEADER));
+            }
+            if (i < changes) {
+                entry(lists, view.changes().entries().get(i), page);
+            } else {
+                lists.line(text(PluginInstallCommands.startOutcome(view.outcomes().get(i - changes))));
+            }
         }
         if (view.changes().truncated() > 0) {
             Text more = Text.of(UpmKeys.PENDING_TRUNCATED, Arg.number("count", view.changes().truncated()));

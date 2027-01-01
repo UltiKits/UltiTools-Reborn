@@ -15,6 +15,10 @@ import com.ultikits.ultitools.entities.UpdateInfo;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.ui.Choice;
 import com.ultikits.ultitools.ui.Layout;
+import com.ultikits.ultitools.ui.dialog.layout.LayoutFonts;
+import com.ultikits.ultitools.ui.layout.DrawCommand;
+import com.ultikits.ultitools.ui.layout.Drawing;
+import com.ultikits.ultitools.ui.layout.Theme;
 import com.ultikits.ultitools.utils.ModuleContent;
 import com.ultikits.ultitools.utils.ModuleContentKind;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.StartOutcome;
@@ -28,6 +32,7 @@ import java.io.File;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
@@ -108,6 +113,55 @@ class ModuleChangesViewsTest {
         }
         var outcome = new StartOutcome(Kind.UPDATE, LONG_NAME, LONG_VERSION, LONG_VERSION, StartOutcome.Result.NEEDS_OPERATOR);
         assertThat(sizeWarnings(pending(Collections.nCopies(20, outcome), List.of()), language)).isEmpty();
+    }
+
+    /** Changes and results share a page, which then has both headings. */
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "zh"})
+    void theLargestSharedPendingPagesStayBelowTheSizeLimit(String language) {
+        var outcome = new StartOutcome(Kind.UPDATE, LONG_NAME, LONG_VERSION, LONG_VERSION, StartOutcome.Result.NEEDS_OPERATOR);
+        for (int changes = 1; changes < 3; changes++) {
+            var items = Collections.nCopies(changes, change("id", LONG_NAME, State.NEEDS_OPERATOR, EVERY_KIND, "失败Wm ".repeat(200),
+                    Collections.nCopies(20, LONG_NAME + ".jar")));
+            assertThat(sizeWarnings(pending(Collections.nCopies(20, outcome), items), language)).isEmpty();
+        }
+    }
+
+    /** The words a panel draws, without its hover texts. */
+    private String panel(View view, String language) {
+        Locale locale = Locale.of(language);
+        var page = ((Layout<?>) ModuleChangesViews.draw(view)).toBuilder().theme(Theme.DARK).build();
+        return Drawing.layout(page, locale, LayoutFonts.INSTANCE, ModuleMarketViewsTest.scope(text, locale).resolve())
+                .commands().stream().filter(DrawCommand.Line.class::isInstance).map(DrawCommand.Line.class::cast)
+                .flatMap(line -> line.runs().stream()).map(DrawCommand.Run::text).collect(Collectors.joining(" "));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "zh"})
+    void whatTheLastClickDidIsNotCut(String language) {
+        for (var note : List.of(PluginInstallCommands.line(ChangesKeys.CHANGED),
+                PluginInstallCommands.line(ChangesKeys.WAITING_MODULE, Arg.string("module", "HarborWarpsAndMoreLongName")))) {
+            var view = new Pending(List.of(), new PendingChanges.Snapshot(List.of(), 0, 1), 1, note);
+            assertThat(panel(view, language)).doesNotContain("…");
+        }
+        var unconfirmed = List.of("HarborWarps", "HarborShops", "HarborQuests", "HarborChat");
+        assertThat(panel(new Updates(null, List.of(), unconfirmed, 1, null), language)).contains("HarborChat").doesNotContain("…");
+    }
+
+    @Test void theLongestModuleNameDoesNotHideWhatToDoBeforeAnUninstall() {
+        var note = PluginInstallCommands.line(ChangesKeys.WAITING_MODULE, Arg.string("module", LONG_NAME));
+        var view = new Pending(List.of(), new PendingChanges.Snapshot(List.of(), 0, 1), 1, note);
+
+        assertThat(panel(view, "en").replaceAll("\\s+", " ")).contains("Undo the change that waits for a restart before you uninstall");
+        assertThat(panel(view, "zh").replaceAll("\\s+", "")).contains("请先撤销等待重启的那项变更，再卸载");
+    }
+
+    @Test void waitingChangesComeBeforeTheResultsOfTheLastStart() {
+        var change = change("id", "Demo", State.PENDING, ModuleContent.NONE, null, List.of());
+        var outcome = new StartOutcome(Kind.INSTALL, "Old", null, "1", StartOutcome.Result.APPLIED);
+        var body = plain(pending(List.of(outcome), List.of(change))).getFirst().body().toString();
+
+        assertThat(body.indexOf("Demo")).isPositive().isLessThan(body.indexOf("Old"));
     }
 
     @ParameterizedTest

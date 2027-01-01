@@ -71,7 +71,7 @@ class ModuleMarketViewsTest {
                 ModuleMarketViews.readable(""), local, version, List.of(0));
     }
 
-    private static BuildScope scope(CommandMessageTestSupport text, Locale locale) {
+    static BuildScope scope(CommandMessageTestSupport text, Locale locale) {
         return BuildScope.of(Theme.DARK, 288, locale, LayoutFonts.INSTANCE, value -> text.messages().render(value, locale));
     }
 

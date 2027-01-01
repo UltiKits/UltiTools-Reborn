@@ -44,6 +44,9 @@ import org.bukkit.entity.Player;
 record ModuleChangesPage(Player player, Executor worker, ModuleMarketPage market, ModuleMarketPage.Action from) {
     private static final Logger LOGGER = Logger.getLogger(ModuleChangesPage.class.getName());
 
+    /** Stands for the page of the pending changes on which the results of the last start begin. */
+    static final int LAST_START = 0;
+
     /** One module that the start-up check found a newer version for, with the change that waits for the restart. */
     record Update(String module, String identifier, String current, String latest, PendingChange pending) {
         boolean open() { return pending == null || pending.state() == State.FAILED; }

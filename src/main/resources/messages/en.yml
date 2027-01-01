@@ -398,7 +398,7 @@ changes:
   changed_module: "<yellow><module> was not updated, because its state changed in the meantime."
   stopped_module: "<yellow><module> was not updated, because the server is stopping."
   failed_module: "<red><module> could not be updated. The reason is in the server log."
-  waiting_module: "<yellow>A change of <module> is already waiting for a restart. Undo it first to uninstall the module."
+  waiting_module: "<yellow>Undo the change that waits for a restart before you uninstall <module>."
   open_page: "Click to open the page"
   updates:
     title: "Module updates"

@@ -21,7 +21,7 @@ import org.jetbrains.annotations.ApiStatus;
 @ApiStatus.Internal
 public final class PageLinks {
     /** The page that a notice opens. */
-    public enum Target { UPDATES, PENDING }
+    public enum Target { UPDATES, PENDING, LAST_START }
 
     /** An operator can come back to a notice long after joining. */
     private static final Duration NOTICE_LIFETIME = Duration.ofDays(365);
@@ -29,6 +29,7 @@ public final class PageLinks {
     /** The server keeps every link until it expires, so all notices of one kind share one. */
     private static final ClickEvent<?> UPDATES = link(new ModuleChangesPage.OpenUpdates(1), NOTICE_LIFETIME);
     private static final ClickEvent<?> PENDING = link(new ModuleChangesPage.OpenPending(1), NOTICE_LIFETIME);
+    private static final ClickEvent<?> LAST_START = link(new ModuleChangesPage.OpenPending(ModuleChangesPage.LAST_START), NOTICE_LIFETIME);
 
     private static volatile ModuleMarketPage market;
 
@@ -41,7 +42,11 @@ public final class PageLinks {
 
     /** Sends a notice that opens a page wherever the player clicks it. */
     public static void send(Messages messages, Player player, Target target, Text notice) {
-        player.sendMessage(text(messages, player, notice, ChangesKeys.OPEN_PAGE, target == Target.UPDATES ? UPDATES : PENDING));
+        player.sendMessage(text(messages, player, notice, ChangesKeys.OPEN_PAGE, switch (target) {
+            case UPDATES -> UPDATES;
+            case PENDING -> PENDING;
+            case LAST_START -> LAST_START;
+        }));
     }
 
     /** A button that asks whether to uninstall a loaded module. */

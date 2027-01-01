@@ -96,7 +96,7 @@ public final class PendingChangesJoinListener implements Listener {
 
     private static void sendNotice(Player player, int pendingCount, List<StartOutcome> outcomes) {
         if (pendingCount != 0) {
-            send(player, UpmKeys.PENDING_NOTICE_WAITING, pendingCount);
+            send(player, PageLinks.Target.PENDING, UpmKeys.PENDING_NOTICE_WAITING, pendingCount);
         }
         if (!outcomes.isEmpty()) {
             sendStartSummary(player, outcomes);
@@ -106,13 +106,13 @@ public final class PendingChangesJoinListener implements Listener {
     private static void sendStartSummary(Player player, List<StartOutcome> outcomes) {
         long problems = outcomes.stream().filter(outcome -> outcome.result() != StartOutcome.Result.APPLIED).count();
         if (problems != 0) {
-            send(player, UpmKeys.PENDING_NOTICE_LAST_START_PROBLEMS, problems);
+            send(player, PageLinks.Target.LAST_START, UpmKeys.PENDING_NOTICE_LAST_START_PROBLEMS, problems);
         } else {
-            send(player, UpmKeys.PENDING_NOTICE_LAST_START_OK, outcomes.size());
+            send(player, PageLinks.Target.LAST_START, UpmKeys.PENDING_NOTICE_LAST_START_OK, outcomes.size());
         }
     }
 
-    private static void send(Player player, MessageKey notice, long count) {
-        PageLinks.send(CommandRuntime.messages(), player, PageLinks.Target.PENDING, Text.of(notice, Arg.number("count", count)));
+    private static void send(Player player, PageLinks.Target target, MessageKey notice, long count) {
+        PageLinks.send(CommandRuntime.messages(), player, target, Text.of(notice, Arg.number("count", count)));
     }
 }

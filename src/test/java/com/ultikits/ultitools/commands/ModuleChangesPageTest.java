@@ -369,6 +369,21 @@ class ModuleChangesPageTest {
         assertThat(probe.screen()).contains("Demo");
     }
 
+    @Test void theNoticeAboutTheLastStartOpensThePageWithItsResults() throws Exception {
+        for (int i = 0; i < 4; i++) {
+            load("M" + i, "m" + i);
+            assertThat(PluginInstallUtils.requestUninstall("M" + i, null).queued()).isTrue();
+        }
+        doReturn(List.of(new StartOutcome(Kind.UPDATE, "Old", "1.0", "2.0", StartOutcome.Result.ROLLED_BACK)))
+                .when(transactions).startOutcomes();
+        openPage(PageLinks.Target.PENDING);
+        assertThat(probe.screen()).contains("Page 1 of 2").doesNotContain("Old 2.0");
+        probe.escape();
+
+        openPage(PageLinks.Target.LAST_START);
+        assertThat(probe.screen()).contains("Page 2 of 2", "Old 2.0 did not load; 1.0 was restored");
+    }
+
     @Test void undoLeavesAChangeAloneThatReplacedTheOneOnThePage() throws Exception {
         queueDemo();
         openPage(PageLinks.Target.PENDING);
@@ -446,7 +461,7 @@ class ModuleChangesPageTest {
         probe.escape();
         askUninstall("Demo");
         assertThat(probe.buttons()).contains(UNDO_DEMO);
-        assertThat(probe.screen()).contains("A change of Demo is already waiting").doesNotContain("The state changed");
+        assertThat(probe.screen()).contains("Undo the change that waits for a restart before you uninstall Demo.").doesNotContain("The state changed");
     }
 
     @Test void theMarketAsksAboutItsOwnModuleIfAnotherOneIsNamedLikeItsIdentifier() throws Exception {
