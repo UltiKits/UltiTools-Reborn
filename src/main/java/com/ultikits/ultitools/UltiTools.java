@@ -16,7 +16,6 @@ import com.ultikits.ultitools.utils.PluginYmlReader;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.Reader;
 import java.net.URISyntaxException;
 import java.net.URL;
@@ -25,6 +24,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -57,6 +57,7 @@ import com.ultikits.ultitools.commands.tabcomplete.TabCompletionManager;
 import com.ultikits.ultitools.commands.UltiToolsCommands;
 import com.ultikits.ultitools.config.document.ConfigDocument;
 import com.ultikits.ultitools.config.document.ConfigLoadResult;
+import com.ultikits.ultitools.config.document.ConfigParseException;
 import com.ultikits.ultitools.config.document.OperatorFileWriter;
 import com.ultikits.ultitools.config.document.OwnedPaths;
 import com.ultikits.ultitools.entities.Capability;
@@ -859,19 +860,52 @@ public class UltiTools extends JavaPlugin {
     }
 
     /**
-     * Adds the panel, item-names and dialog-panel keys the framework's own {@code config.yml} is missing, invoked from
+     * Adds every setting of the shipped {@code config.yml} that the framework's own file is missing, invoked from
      * {@link #onEnable()} after {@link #saveDefaultConfig()} (called in {@link #onLoad()}) and before
      * {@link #initWebSocketManagers()}. Reloads {@link #getConfig()} only when the file was written, so every
      * manager constructed afterward sees the merged file; when the write is refused nothing is reloaded and the
      * jar's {@code config.yml}, which {@link #getConfig()} uses as its defaults, answers for the missing keys.
+     * A failed write never stops the start. It would fail for the next section too, so it ends the migration.
      */
     private void migrateCapabilitiesConfig() {
-        boolean changed = migrateCapabilitiesConfig(configFile(), getLogger());
-        changed |= migrateShippedSection(configFile(), getLogger(), "item-names");
-        changed |= migrateShippedSection(configFile(), getLogger(), "dialog-panel");
+        File file = configFile();
+        boolean changed = false;
+        try {
+            changed = migrateCapabilitiesConfig(file, getLogger());
+            for (String section : incompleteSections(file)) {
+                changed |= migrateShippedSection(file, getLogger(), section);
+            }
+        } catch (IOException failure) {
+            warnSettingsNotAdded(file, failure.toString());
+        } catch (RuntimeException failure) {
+            // The message of a YAML failure can quote the operator's values, so only its class is named.
+            warnSettingsNotAdded(file, failure.getClass().getSimpleName());
+        }
         if (changed) {
             reloadConfig();
         }
+    }
+
+    private void warnSettingsNotAdded(File file, String reason) {
+        getLogger().warning("Not all missing settings could be added to " + file.getAbsolutePath() + ": " + reason
+                + ". Your existing settings are unchanged, and the built-in defaults answer for the missing ones."
+                + " The next start tries again.");
+    }
+
+    /**
+     * The top-level sections and keys of the shipped {@code config.yml} that lack a setting in the operator's file, in
+     * file order. Read in one pass, because on most starts nothing is missing.
+     */
+    private static List<String> incompleteSections(File configFile) {
+        ConfigLoadResult loaded = ConfigDocument.load(configFile.toPath());
+        YamlConfiguration server = loaded.state() == ConfigLoadResult.State.LOADED
+                ? bukkitReading(configFile, loaded.fingerprint()) : null;
+        if (server == null || server.getKeys(false).isEmpty()) {
+            return List.of();
+        }
+        ConfigDocument shipped = shippedConfig();
+        return shipped.toPlain().keySet().stream()
+                .filter(section -> !missingSettings(loaded.document(), server, shipped, section).isEmpty()).toList();
     }
 
     /**
@@ -883,7 +917,7 @@ public class UltiTools extends JavaPlugin {
      *
      * @return {@code true} if the file was written
      */
-    private static boolean migrateShippedSection(File configFile, Logger logger, String section) {
+    private static boolean migrateShippedSection(File configFile, Logger logger, String section) throws IOException {
         ConfigLoadResult loaded = ConfigDocument.load(configFile.toPath());
         if (loaded.state() != ConfigLoadResult.State.LOADED) {
             return false;
@@ -892,44 +926,45 @@ public class UltiTools extends JavaPlugin {
         if (server == null || server.getKeys(false).isEmpty()) {
             return false;
         }
-        ConfigDocument document = loaded.document();
-        YamlConfiguration shipped = shippedConfig();
-        Map<List<String>, Object> missing = new LinkedHashMap<>();
+        ConfigDocument shipped = shippedConfig();
+        Map<List<String>, Object> missing = missingSettings(loaded.document(), server, shipped, section);
         Map<List<String>, List<String>> comments = new LinkedHashMap<>();
-        shippedValues(shipped, section).forEach((dottedPath, value) -> {
-            if (!insideWrittenValue(document, dottedPath)) {
-                addIfAbsent(document, server, missing, comments, dottedPath, value, shippedComment(shipped, dottedPath));
-            }
-        });
         for (List<String> path : missing.keySet()) {
-            for (int length = 1; length < path.size(); length++) {
-                List<String> parent = path.subList(0, length);
-                if (!document.contains(parent)) {
-                    comments.putIfAbsent(parent, shippedComment(shipped, String.join(".", parent)));
+            for (int length = 1; length <= path.size(); length++) {
+                List<String> key = path.subList(0, length);
+                if (!loaded.document().contains(key)) {
+                    comments.putIfAbsent(key, shippedComment(shipped, key));
                 }
             }
         }
         return insertMissing(configFile, logger, section, loaded, server, missing, comments);
     }
 
-    /** The shipped settings of a section by dotted path, in file order. An empty section, such as colors, is a value. */
-    private static Map<String, Object> shippedValues(YamlConfiguration shipped, String section) {
-        Map<String, Object> values = new LinkedHashMap<>();
-        for (String key : shipped.getConfigurationSection(section).getKeys(true)) {
-            String dottedPath = section + "." + key;
-            ConfigurationSection nested = shipped.getConfigurationSection(dottedPath);
-            if (nested == null) {
-                values.put(dottedPath, shipped.get(dottedPath));
-            } else if (nested.getKeys(false).isEmpty()) {
-                values.put(dottedPath, Map.of());
-            }
-        }
-        return values;
+    /** The shipped settings at or below a top-level key that neither reading of the operator's file holds. */
+    private static Map<List<String>, Object> missingSettings(ConfigDocument document, YamlConfiguration server,
+                                                             ConfigDocument shipped, String section) {
+        Map<List<String>, Object> settings = new LinkedHashMap<>();
+        collectSettings(List.of(section), shipped.get(List.of(section)), settings);
+        settings.keySet().removeIf(path -> document.contains(path) || server.contains(String.join(".", path))
+                || insideWrittenValue(document, path));
+        return settings;
     }
 
-    /** Whether the operator wrote a value, or nothing, where {@code dottedPath} needs a section. It stays as written. */
-    private static boolean insideWrittenValue(ConfigDocument document, String dottedPath) {
-        List<String> path = Arrays.asList(dottedPath.split("\\."));
+    /** The settings at or below {@code path}, in file order. An empty section, such as colors, is a value. */
+    private static void collectSettings(List<String> path, Object value, Map<List<String>, Object> settings) {
+        if (value instanceof Map<?, ?> section && !section.isEmpty()) {
+            section.forEach((key, child) -> {
+                List<String> below = new ArrayList<>(path);
+                below.add(key.toString());
+                collectSettings(below, child, settings);
+            });
+        } else {
+            settings.put(path, value);
+        }
+    }
+
+    /** Whether the operator wrote a value, or nothing, where {@code path} needs a section. It stays as written. */
+    private static boolean insideWrittenValue(ConfigDocument document, List<String> path) {
         for (int length = 1; length < path.size(); length++) {
             List<String> parent = path.subList(0, length);
             if (document.contains(parent) && !(document.get(parent) instanceof Map)) {
@@ -939,14 +974,18 @@ public class UltiTools extends JavaPlugin {
         return false;
     }
 
-    private static YamlConfiguration shippedConfig() {
-        return YamlConfiguration.loadConfiguration(new InputStreamReader(
-                UltiTools.class.getResourceAsStream("/config.yml"), StandardCharsets.UTF_8));
+    private static ConfigDocument shippedConfig() {
+        try (InputStream shipped = UltiTools.class.getResourceAsStream("/config.yml")) {
+            return ConfigDocument.parse(new String(shipped.readAllBytes(), StandardCharsets.UTF_8));
+        } catch (IOException | ConfigParseException unreadable) {
+            throw new IllegalStateException("The config.yml in the UltiTools JAR cannot be read", unreadable);
+        }
     }
 
-    /** The comment lines above a shipped key, without the blank ones. */
-    private static List<String> shippedComment(YamlConfiguration shipped, String dottedPath) {
-        return shipped.getComments(dottedPath).stream().filter(java.util.Objects::nonNull).toList();
+    /** The comment lines directly above a shipped key. What stands before a blank line belongs to the key before it. */
+    private static List<String> shippedComment(ConfigDocument shipped, List<String> path) {
+        List<String> lines = shipped.blockComment(path);
+        return lines.subList(lines.lastIndexOf(null) + 1, lines.size());
     }
 
     /**
@@ -973,8 +1012,9 @@ public class UltiTools extends JavaPlugin {
      * @param configFile the {@code config.yml} file to migrate
      * @param logger     where to log a load or write failure
      * @return {@code true} if the file was written
+     * @throws IOException if the file cannot be written
      */
-    private static boolean migrateCapabilitiesConfig(File configFile, Logger logger) {
+    private static boolean migrateCapabilitiesConfig(File configFile, Logger logger) throws IOException {
         ConfigLoadResult loaded = ConfigDocument.load(configFile.toPath());
         if (loaded.state() != ConfigLoadResult.State.LOADED) {
             logger.log(Level.SEVERE, "Cannot load " + configFile.getAbsolutePath() + " for capability migration: "
@@ -1023,7 +1063,7 @@ public class UltiTools extends JavaPlugin {
      */
     private static boolean insertMissing(File configFile, Logger logger, String keys, ConfigLoadResult loaded,
                                          YamlConfiguration server, Map<List<String>, Object> missing,
-                                         Map<List<String>, List<String>> comments) {
+                                         Map<List<String>, List<String>> comments) throws IOException {
         if (missing.isEmpty()) {
             return false;
         }
@@ -1034,33 +1074,32 @@ public class UltiTools extends JavaPlugin {
         }
         java.util.function.Consumer<ConfigDocument> insert = candidate -> {
             for (Map.Entry<List<String>, Object> entry : missing.entrySet()) {
-                candidate.set(entry.getKey(), entry.getValue());
+                if (entry.getValue() == null) {
+                    candidate.addWithoutValue(entry.getKey());
+                } else {
+                    candidate.set(entry.getKey(), entry.getValue());
+                }
             }
             comments.forEach(candidate::setFrameworkComment);
         };
-        try {
-            String changed = keyBukkitWouldReadDifferently(configFile, loaded.fingerprint(), server, insert);
-            if (changed != null) {
-                // #826: the whole file stays neutral; a named key also says why, with examples covering both
-                // layouts that produce it, so neither is reported as if it were the other.
-                String why = "the whole file".equals(changed)
-                        ? " Inserting the missing panel keys could not be verified to preserve how the server reads the"
-                        + " existing file."
-                        : " Inserting the missing panel keys would change how the server reads '" + changed + "' (for"
-                        + " example, the same setting written both as one dotted key and as a nested section, or a value"
-                        + " where the inserted keys need a section).";
-                logger.warning("Configuration file " + configFile.getAbsolutePath() + " was not written: " + keys
-                        + " migration validation failed for '" + changed + "'." + why + " The built-in defaults answer"
-                        + " for the missing keys; the file is unchanged.");
-                return false;
-            }
-            OperatorFileWriter.Result result = OperatorFileWriter.write(configFile.toPath(), owned.build(),
-                    loaded.fingerprint(), insert);
-            return result.outcome() == OperatorFileWriter.Outcome.WRITTEN;
-        } catch (IOException | RuntimeException e) {
-            logger.log(Level.SEVERE, "Failed to persist " + keys + " migration: " + e.getMessage(), e);
+        String changed = keyBukkitWouldReadDifferently(configFile, loaded.fingerprint(), server, insert);
+        if (changed != null) {
+            // #826: the whole file stays neutral; a named key also says why, with examples covering both
+            // layouts that produce it, so neither is reported as if it were the other.
+            String why = "the whole file".equals(changed)
+                    ? " Inserting the missing keys could not be verified to preserve how the server reads the"
+                    + " existing file."
+                    : " Inserting the missing keys would change how the server reads '" + changed + "' (for"
+                    + " example, the same setting written both as one dotted key and as a nested section, or a value"
+                    + " where the inserted keys need a section).";
+            logger.warning("Configuration file " + configFile.getAbsolutePath() + " was not written: " + keys
+                    + " migration validation failed for '" + changed + "'." + why + " The built-in defaults answer"
+                    + " for the missing keys; the file is unchanged.");
             return false;
         }
+        OperatorFileWriter.Result result = OperatorFileWriter.write(configFile.toPath(), owned.build(),
+                loaded.fingerprint(), insert);
+        return result.outcome() == OperatorFileWriter.Outcome.WRITTEN;
     }
 
     /** Only failure categories and numeric locations: parser messages and throwable chains can quote operator values. */
@@ -1133,9 +1172,9 @@ public class UltiTools extends JavaPlugin {
             return "the whole file";
         }
         ConfigDocument candidate = fresh.document();
-        insert.accept(candidate);
         YamlConfiguration after = new YamlConfiguration();
         try {
+            insert.accept(candidate);
             after.loadFromString(candidate.render());
         } catch (InvalidConfigurationException | RuntimeException unreadable) {
             return "the whole file";
