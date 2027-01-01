@@ -1,0 +1,478 @@
+package com.ultikits.ultitools.commands;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.abstracts.ReloadReport;
+import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.abstracts.command.CommandTestExtension;
+import com.ultikits.ultitools.api.UltiToolsAPI;
+import com.ultikits.ultitools.manager.StartProblem;
+import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.Notice;
+import com.ultikits.ultitools.utils.CloudAuthManager;
+import com.ultikits.ultitools.utils.CloudTestAccess;
+import com.ultikits.ultitools.utils.ModuleFileTransactions;
+import com.ultikits.ultitools.utils.ModuleFileTransactions.StartOutcome;
+import com.ultikits.ultitools.utils.PendingChanges;
+import com.ultikits.ultitools.utils.TestHelper;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
+import java.util.logging.SimpleFormatter;
+import java.util.logging.StreamHandler;
+import java.util.stream.Stream;
+import org.bukkit.Bukkit;
+import org.bukkit.entity.Player;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.mockbukkit.mockbukkit.MockBukkit;
+import org.mockbukkit.mockbukkit.command.ConsoleCommandSenderMock;
+import org.mockbukkit.mockbukkit.entity.PlayerMock;
+import org.mockito.MockedStatic;
+import org.mockito.Mockito;
+
+/** The server status page as an operator without the resource pack uses it. */
+@Timeout(60)
+@ExtendWith({CommandTestExtension.class, TestHelper.UltiToolsStateExtension.class})
+class ServerStatusPageTest {
+    private final List<Player> market = new ArrayList<>();
+    private final UltiToolsPlugin shop = module("Shop", "2.1.0");
+    @TempDir private Path files;
+    private PlayerMock player;
+    private PageProbe probe;
+    private UltiTools framework;
+
+    @BeforeEach void setUp() {
+        player = MockBukkit.mock().addPlayer();
+        player.setOp(true);
+        TestHelper.mockUltiToolsInstance();
+        framework = UltiTools.getInstance();
+        CloudTestAccess.useTemporaryCredentials(files);
+        probe = new PageProbe(player);
+        when(probe.manager.getPluginList()).thenReturn(List.of(shop));
+    }
+
+    @AfterEach void tearDown() {
+        try { probe.close(); } finally {
+            CloudTestAccess.reset();
+            MockBukkit.unmock();
+        }
+    }
+
+    private static UltiToolsPlugin module(String name, String version) {
+        UltiToolsPlugin plugin = mock(UltiToolsPlugin.class);
+        when(plugin.getPluginName()).thenReturn(name);
+        when(plugin.getVersion()).thenReturn(version);
+        when(plugin.reloadWithReport()).thenReturn(new ReloadReport());
+        return plugin;
+    }
+
+    private static StartProblem problem(String name, String reason, boolean external) {
+        StartProblem problem = mock(StartProblem.class);
+        when(problem.getName()).thenReturn(name);
+        when(problem.getVersion()).thenReturn("1.4");
+        when(problem.getFile()).thenReturn(external ? null : "homewarp-1.4.jar");
+        when(problem.isExternal()).thenReturn(external);
+        when(problem.getKind()).thenReturn(StartProblem.Kind.CONFIG);
+        when(problem.getReason()).thenReturn(reason);
+        return problem;
+    }
+
+    private void problems(StartProblem... problems) {
+        when(probe.manager.getStartProblems()).thenReturn(List.of(problems));
+    }
+
+    private void openList() throws InterruptedException {
+        new ServerStatusPage(market::add).open(player);
+        probe.until(() -> probe.open() && !probe.screen().contains("Reading the server status"));
+    }
+
+    private void openShop() throws InterruptedException {
+        openList();
+        probe.click("Shop");
+        probe.untilShows("[Reload]");
+    }
+
+    private void confirmAll() throws InterruptedException {
+        openList();
+        probe.click("Reload all");
+        probe.untilShows("This reloads UltiTools itself");
+    }
+
+    private List<String> console() {
+        var lines = new ArrayList<String>();
+        var console = (ConsoleCommandSenderMock) Bukkit.getConsoleSender();
+        for (var line = console.nextComponentMessage(); line != null; line = console.nextComponentMessage()) {
+            lines.add(PageProbe.plain(line));
+        }
+        return lines;
+    }
+
+    @Test void whatDidNotWorkComesBeforeWhatRuns() throws Exception {
+        var towns = MockBukkit.createMockPlugin("MyTowns", "4.2");
+        problems(problem("HomeWarp", "'maxHomes' is 99", false), problem("MyMarket", "boom", true));
+        var transactions = mock(ModuleFileTransactions.class);
+        when(transactions.startOutcomes()).thenReturn(Stream.of(StartOutcome.Result.APPLIED, StartOutcome.Result.ROLLED_BACK)
+                .map(result -> new StartOutcome(PendingChanges.Kind.UPDATE, "Kits", "1.0", "2.0", result)).toList());
+        when(framework.getModuleFileTransactions()).thenReturn(transactions);
+        try (MockedStatic<UltiToolsAPI> api = mockStatic(UltiToolsAPI.class)) {
+            api.when(() -> UltiToolsAPI.isConnected(towns)).thenReturn(true);
+            openList();
+        }
+
+        assertThat(probe.screen()).isEqualTo("""
+                Server status
+                Problems: 3 · Running: 2
+                Page 1 of 2
+                [HomeWarp (Did not start)]
+                [MyMarket (Not connected)]
+                [Kits (Not applied)]
+                [Shop]
+                [Next]
+                [UltiCloud: not linked]
+                [Reload all]
+                [Module market]
+                """);
+        assertThat(PageProbe.plain(probe.button("HomeWarp (Did not start)").tooltip())).isEqualTo("'maxHomes' is 99 (1.4)");
+        probe.click("Next");
+        assertThat(probe.buttons()).startsWith("MyTowns").contains("Previous");
+    }
+
+    @Test void aProblemShowsItsFileReasonAndFixWithoutAReloadButton() throws Exception {
+        problems(problem("HomeWarp", "'maxHomes' is 99", false));
+        openList();
+        probe.click("HomeWarp (Did not start)");
+        probe.ticks(2);
+
+        assertThat(probe.screen()).contains("Version 1.4", "File: homewarp-1.4.jar", "\nReason: 'maxHomes' is 99",
+                "\nHow to fix: correct the setting");
+        assertThat(probe.buttons()).contains("Back").doesNotContain("Reload");
+    }
+
+    @Test void aLongNameIsCutOnThePageButNotInTheResult() throws Exception {
+        String name = "N".repeat(300);
+        when(shop.getPluginName()).thenReturn(name);
+        openList();
+        probe.click("N".repeat(80) + "…");
+        probe.click("Reload");
+        probe.untilShows("Back to the list");
+
+        assertThat(probe.screen().replaceAll("\\s", "")).contains(name);
+    }
+
+    @Test void twoEqualRecordsOfTheLastStartAreOneLine() throws Exception {
+        var outcome = new StartOutcome(PendingChanges.Kind.UPDATE, "Kits", "1.0", "2.0", StartOutcome.Result.NOT_APPLIED);
+        var transactions = mock(ModuleFileTransactions.class);
+        when(transactions.startOutcomes()).thenReturn(List.of(outcome, outcome));
+        when(framework.getModuleFileTransactions()).thenReturn(transactions);
+        openList();
+
+        assertThat(probe.buttons()).containsOnlyOnce("Kits (Not applied)");
+    }
+
+    @Test void aServerWithoutModulesSaysWhereToGetOne() throws Exception {
+        when(probe.manager.getPluginList()).thenReturn(List.of());
+        openList();
+
+        assertThat(probe.screen()).contains("No modules are loaded", "[Module market]").doesNotContain("Page ");
+        probe.click("Module market");
+        probe.ticks(2);
+        assertThat(market).containsExactly(player);
+        assertThat(probe.open()).isFalse();
+    }
+
+    @Test void aModulePageSaysWhatAReloadDoesAndReportsIt() throws Exception {
+        openShop();
+        assertThat(probe.screen()).contains("It does not load a");
+        probe.click("Reload");
+        probe.untilShows("Module Shop has been reloaded");
+
+        verify(shop).reloadWithReport();
+        assertThat(probe.buttons()).doesNotContain("Reload again");
+        assertThat(probe.chat()).isNull();
+        probe.click("Back to the list");
+        probe.untilShows("[Shop]");
+    }
+
+    @Test void aPartialReloadNamesEveryPartAndCanBeRepeated() throws Exception {
+        var report = new ReloadReport();
+        report.partial("scoreboard\r\ndid not restart");
+        report.partial("prices were not read");
+        when(shop.reloadWithReport()).thenReturn(report, new ReloadReport());
+        openShop();
+        probe.click("Reload");
+        probe.untilShows("Partly reloaded");
+        assertThat(probe.screen()).contains("did not restart", "prices were not read");
+
+        probe.click("Reload again");
+        probe.untilShows("has been reloaded");
+    }
+
+    @Test void aFailedReloadGivesTheReason() throws Exception {
+        when(shop.reloadWithReport()).thenThrow(new IllegalStateException("broken on purpose"));
+        openShop();
+        probe.click("Reload");
+        probe.untilShows("Reload failed");
+
+        assertThat(probe.screen()).contains("broken on purpose", "[Reload again]");
+    }
+
+    @Test void aConnectedPluginReloadsLikeAModule() throws Exception {
+        var towns = MockBukkit.createMockPlugin("MyTowns", "4.2");
+        when(probe.manager.getPluginList()).thenReturn(List.of());
+        try (MockedStatic<UltiToolsAPI> api = mockStatic(UltiToolsAPI.class)) {
+            api.when(() -> UltiToolsAPI.isConnected(towns)).thenReturn(true);
+            api.when(() -> UltiToolsAPI.reload(towns)).thenReturn(new ReloadReport());
+            openList();
+            probe.click("MyTowns");
+            probe.click("Reload");
+            probe.untilShows("External plugin MyTowns has been reloaded");
+            assertThat(probe.buttons()).doesNotContain("Reload again");
+        }
+    }
+
+    @Test void everythingReloadsOnlyAfterAConfirmation() throws Exception {
+        when(framework.reloadPluginsAndReport()).thenReturn(List.of("Failed to reload 1 of 2 modules: Kits.", "Shop: partly"));
+        confirmAll();
+        assertThat(probe.screen()).contains("modules (1)", "plugins (0)", "The server pauses");
+        verify(framework, never()).reloadPluginsAndReport();
+        probe.click("Reload all");
+        probe.untilShows("Result of the reload");
+
+        assertThat(probe.screen()).contains("Failed to reload 1 of 2 modules: Kits.", "Shop: partly");
+        verify(framework).reloadPluginsAndReport();
+    }
+
+    @Test void aFormerOperatorReloadsNothing() throws Exception {
+        openShop();
+        player.setOp(false);
+        probe.click("Reload");
+        probe.ticks(20);
+
+        assertThat(probe.open()).isFalse();
+        verify(shop, never()).reloadWithReport();
+    }
+
+    @Test void twoClicksReloadOnce() throws Exception {
+        openShop();
+        var reload = probe.button("Reload").role();
+        probe.answer(reload, null);
+        probe.answer(reload, null);
+        probe.untilShows("has been reloaded");
+        probe.ticks(20);
+
+        verify(shop, times(1)).reloadWithReport();
+    }
+
+    @Test void anOldPageNeverReloadsAModuleThatWasLoadedAgain() throws Exception {
+        openShop();
+        var newer = module("Shop", "2.2.0");
+        when(probe.manager.getPluginList()).thenReturn(List.of(newer));
+        probe.click("Reload");
+        probe.untilShows("This page was out of date");
+
+        verify(shop, never()).reloadWithReport();
+        verify(newer, never()).reloadWithReport();
+        probe.click("Refresh");
+        probe.untilShows("[Shop]");
+        assertThat(PageProbe.plain(probe.button("Shop").tooltip())).contains("2.2.0");
+    }
+
+    @Test void anOldConfirmationReloadsNothingOnceTheModulesChanged() throws Exception {
+        confirmAll();
+        var kits = module("Kits", "1.0");
+        when(probe.manager.getPluginList()).thenReturn(List.of(shop, kits));
+        probe.click("Reload all");
+        probe.untilShows("This page was out of date");
+
+        verify(framework, never()).reloadPluginsAndReport();
+    }
+
+    @Test void aReloadThatTakesThePageAwayIsReportedInChat() throws Exception {
+        openShop();
+        when(shop.reloadWithReport()).thenAnswer(call -> {
+            probe.manager.frameworkUi().show(player, Notice.builder(Text.plain("Shop says hello")).build());
+            return new ReloadReport();
+        });
+        probe.click("Reload");
+        probe.ticks(10);
+
+        assertThat(probe.screen()).contains("Shop says hello");
+        assertThat(probe.chat()).isEqualTo("Module Shop has been reloaded");
+        assertThat(probe.chat()).isNull();
+    }
+
+    @Test void aReloadWhosePlayerQuitsIsReportedToTheConsole() throws Exception {
+        openShop();
+        when(shop.reloadWithReport()).thenAnswer(call -> {
+            probe.runtime.disconnect(player);
+            return new ReloadReport();
+        });
+        probe.click("Reload");
+        probe.ticks(20);
+
+        assertThat(console()).singleElement().asString().contains("Shop 已重载");
+        assertThat(probe.runtime.warnings()).isEmpty();
+    }
+
+    @Test void aResultAfterTheStopGoesToTheConsole() throws Exception {
+        openShop();
+        when(shop.reloadWithReport()).thenAnswer(call -> {
+            when(framework.isEnabled()).thenReturn(false);
+            return new ReloadReport();
+        });
+        probe.click("Reload");
+        probe.ticks(5);
+
+        assertThat(console()).singleElement().asString().contains("Shop 已重载");
+        assertThat(probe.chat()).isNull();
+    }
+
+    @Test void aFailedReadSaysSoAndCanBeTriedAgain() throws Exception {
+        when(probe.manager.getStartProblems()).thenThrow(new IllegalStateException("broken on purpose")).thenReturn(List.of());
+        openList();
+        assertThat(probe.screen()).contains("The status could not be read").doesNotContain("broken on purpose");
+
+        probe.click("Try again");
+        probe.untilShows("[Shop]");
+    }
+
+    @Test void anUnlinkedServerNamesTheConsoleCommandAndOffersNoReconnect() throws Exception {
+        openList();
+        probe.click("UltiCloud: not linked");
+        probe.untilShows("Not linked");
+
+        assertThat(probe.screen()).contains("/ulticloud login in the server console");
+        assertThat(probe.buttons()).containsExactly("Back", "Refresh");
+    }
+
+    @Test void theLinkShowsNoMoreThanTheStatusCommandAndReconnects() throws Exception {
+        CloudTestAccess.storeLinkedCredential("Survival", "01JSERVER");
+        openList();
+        probe.click("UltiCloud: not connected");
+        probe.untilShows("Linked as Survival (server ID 01JSERVER)");
+        assertThat(probe.screen()).contains("Connection: not connected", "/ulticloud logout in the server console")
+                .doesNotContain("ucs_", "cred-1");
+
+        probe.click("Reconnect");
+        probe.untilShows("Restart the server if you restored");
+        assertThat(probe.screen()).contains("Linked as Survival");
+        probe.click("Reconnect");
+        probe.untilShows("Please wait");
+    }
+
+    @Test void noSecretOfTheLinkReachesAPageOrTheLog() throws Exception {
+        CloudTestAccess.storeLinkedCredential("Survival", "01JSERVER");
+        Path file = files.resolve("credentials.json");
+        Files.writeString(file, Files.readString(file).replaceFirst("\\{", "{\"access_token\": \"FAKE-ACCESS-TOKEN\","));
+        assertThat(Files.readString(file)).contains("ucs_TESTSECRET", "cred-1", "FAKE-ACCESS-TOKEN");
+        var log = new StringBuffer();
+        var handler = new StreamHandler(OutputStream.nullOutputStream(), new SimpleFormatter()) {
+            @Override public void publish(LogRecord entry) { log.append(getFormatter().format(entry)); }
+        };
+        handler.setLevel(Level.ALL);
+        var root = Logger.getLogger("");
+        root.addHandler(handler);
+        try {
+            root.info("positive control");
+            openList();
+            probe.click("UltiCloud: not connected");
+            probe.untilShows("01JSERVER");
+            probe.click("Reconnect");
+            probe.untilShows("Restart the server if you restored");
+            probe.click("Back");
+            probe.untilShows("[Shop]");
+        } finally {
+            root.removeHandler(handler);
+        }
+
+        // The whole dialogs, with their hover texts and click events.
+        String shown = probe.shown.toString() + Mockito.mockingDetails(framework.getLogger()).getInvocations();
+        assertThat(shown).contains("01JSERVER").doesNotContain("TESTSECRET", "cred-1", "FAKE-ACCESS");
+        assertThat(log.toString()).contains("positive control").doesNotContain("TESTSECRET", "cred-1", "FAKE-ACCESS");
+    }
+
+    @Test void anOldPageNeverReconnectsAnotherLink() throws Exception {
+        CloudTestAccess.storeLinkedCredential("Survival", "01JSERVER");
+        openList();
+        probe.click("UltiCloud: not connected");
+        probe.untilShows("01JSERVER");
+        CloudTestAccess.storeLinkedCredential("Creative", "01JOTHER");
+        probe.click("Reconnect");
+        probe.untilShows("linked or unlinked since");
+
+        assertThat(probe.screen()).contains("01JOTHER");
+        probe.click("Reconnect");
+        probe.untilShows("Restart the server if you restored");
+    }
+
+    /** A login or logout can hold the link for longer than a page waits for a read, which is 8 seconds of real time. */
+    @Test void aReconnectThatOutlastsThePageIsReportedInChat() throws Exception {
+        CloudTestAccess.storeLinkedCredential("Survival", "01JSERVER");
+        openList();
+        probe.click("UltiCloud: not connected");
+        probe.untilShows("01JSERVER");
+        synchronized (CloudAuthManager.class) {
+            probe.click("Reconnect");
+            probe.ticks(220);
+            assertThat(probe.open()).isFalse();
+            assertThat(probe.chat()).isEqualTo("UltiCloud has not answered yet. The result will appear in chat.");
+            Thread.sleep(8_500);
+            probe.ticks(1);
+            assertThat(probe.chat()).isNull();
+        }
+        var answer = new AtomicReference<String>();
+        probe.until(() -> {
+            answer.compareAndSet(null, probe.chat());
+            return answer.get() != null;
+        });
+
+        assertThat(answer.get()).startsWith("Restart the server if you restored");
+        assertThat(probe.chat()).isNull();
+    }
+
+    /** What a module calls itself and reports is its own text, however long or broken into lines. */
+    @ParameterizedTest
+    @CsvSource({"' ', -", "W, W", "'a\n', a"})
+    void hostileTextNeverHoldsUpTheServer(String unit, String end) throws Exception {
+        String text = "x" + unit.repeat(100_000 / unit.length()) + end;
+        var report = new ReloadReport();
+        report.partial(text);
+        when(shop.reloadWithReport()).thenReturn(report);
+        problems(problem("Two\nlines", text.substring(0, 400), false));
+        openList();
+        assertThat(probe.buttons()).contains("Two lines (Did not start)");
+        probe.click("Shop");
+        var longest = new AtomicReference<>(Duration.ZERO);
+        probe.click("Reload");
+        for (int i = 0; i < 1000 && !probe.screen().contains("Partly reloaded"); i++) {
+            long start = System.nanoTime();
+            probe.ticks(1);
+            var taken = Duration.ofNanos(System.nanoTime() - start);
+            longest.accumulateAndGet(taken, (one, other) -> one.compareTo(other) > 0 ? one : other);
+        }
+
+        assertThat(probe.screen()).contains("Partly reloaded");
+        assertThat(longest.get()).isLessThan(Duration.ofSeconds(1));
+    }
+}

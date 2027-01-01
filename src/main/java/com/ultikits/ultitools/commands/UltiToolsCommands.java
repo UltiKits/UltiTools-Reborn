@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.commands;
 
 import java.io.IOException;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -20,8 +21,10 @@ import com.ultikits.ultitools.abstracts.command.CommandContext;
 import com.ultikits.ultitools.abstracts.command.CommandKeys;
 import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.abstracts.command.validation.CommandValidator.ValidationResult;
+import com.ultikits.ultitools.abstracts.command.validation.ValidatorChain;
 import com.ultikits.ultitools.api.UltiToolsAPI;
 import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.Text;
 
 import static com.ultikits.ultitools.commands.CoreCommandKeys.*;
 import com.ultikits.ultitools.annotations.command.CmdExecutor;
@@ -46,6 +49,8 @@ import com.ultikits.ultitools.utils.ModuleFileTransactions;
 public class UltiToolsCommands extends BaseCommandExecutor {
     private final OwedItemsAdmin owedItems = new OwedItemsAdmin();
     private final ScheduleAdmin schedule = new ScheduleAdmin();
+    // The market keeps its own command, because a server that stops waits for that command's installations.
+    private final ServerStatusPage status = new ServerStatusPage(player -> player.performCommand("ultitools:upm"));
 
     /** The commands that open a page for a player, and the usages that every other sender still gets for them. */
     private static final Map<String, List<String>> PAGES = Map.of(
@@ -66,6 +71,25 @@ public class UltiToolsCommands extends BaseCommandExecutor {
         usages.forEach(format -> CommandRuntime.messages().send(context.getSender(), CommandKeys.USAGE,
                 Arg.string("label", context.getCommandName()), Arg.string("format", format)));
         return ValidationResult.failure((String) null); // Answered above.
+    }
+
+    @Override
+    protected void executeCommand(CommandContext context, Method method, Object[] params,
+                                  ValidatorChain.ChainValidationResult validationResult) {
+        if (context.getArgCount() == 0 && !(context.getSender() instanceof Player)) {
+            // What a command without an argument answers by itself, with the alias that was typed.
+            CommandRuntime.messages().send(context.getSender(), CommandKeys.UNKNOWN,
+                    Arg.string("label", context.getCommandName()), Arg.string("help", helpCommand()));
+            handleHelp(context.getSender());
+            return;
+        }
+        super.executeCommand(context, method, params, validationResult);
+    }
+
+    /** Opens the status page. {@link #executeCommand} answers every sender that is not a player. */
+    @CmdMapping(format = "")
+    void openStatus(@CmdSender CommandSender sender) {
+        status.open((Player) sender);
     }
 
     /**
@@ -137,7 +161,7 @@ public class UltiToolsCommands extends BaseCommandExecutor {
         return names;
     }
 
-    private static List<JavaPlugin> connectedExternalPlugins() {
+    static List<JavaPlugin> connectedExternalPlugins() {
         return Arrays.stream(Bukkit.getPluginManager().getPlugins())
                 .filter(JavaPlugin.class::isInstance)
                 .map(JavaPlugin.class::cast)
@@ -223,7 +247,11 @@ public class UltiToolsCommands extends BaseCommandExecutor {
                     Arg.string("file", problem.getFile()));
         }
         CommandRuntime.messages().send(sender, UL_LIST_FAILED_REASON, Arg.string("reason", problem.getReason()));
-        CommandRuntime.messages().send(sender, switch (problem.getKind()) {
+        CommandRuntime.messages().send(sender, howToFix(problem));
+    }
+
+    static Text howToFix(StartProblem problem) {
+        return Text.of(switch (problem.getKind()) {
             case FILE -> UL_LIST_FAILED_FIX_FILE;
             case VERSION -> UL_LIST_FAILED_FIX_VERSION;
             case JAVA -> UL_LIST_FAILED_FIX_JAVA;
@@ -237,11 +265,14 @@ public class UltiToolsCommands extends BaseCommandExecutor {
     }
 
     /** The {@code /upm} changes the last start could not make; the others are in {@code /upm pending}. */
-    private static void listUnappliedChanges(CommandSender sender) {
+    static List<ModuleFileTransactions.StartOutcome> unappliedChanges() {
         var transactions = UltiTools.getInstance().getModuleFileTransactions();
-        var unapplied = transactions == null ? List.<ModuleFileTransactions.StartOutcome>of()
-                : transactions.startOutcomes().stream()
-                        .filter(outcome -> outcome.result() != ModuleFileTransactions.StartOutcome.Result.APPLIED).toList();
+        return transactions == null ? List.of() : transactions.startOutcomes().stream()
+                .filter(outcome -> outcome.result() != ModuleFileTransactions.StartOutcome.Result.APPLIED).toList();
+    }
+
+    private static void listUnappliedChanges(CommandSender sender) {
+        var unapplied = unappliedChanges();
         if (!unapplied.isEmpty()) {
             CommandRuntime.messages().send(sender, UL_LIST_CHANGES);
             unapplied.forEach(outcome -> PluginInstallCommands.sendStartOutcome(sender, outcome));

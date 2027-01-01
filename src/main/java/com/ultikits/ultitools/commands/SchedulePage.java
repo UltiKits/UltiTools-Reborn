@@ -30,7 +30,7 @@ final class SchedulePage {
                     : Text.of(ScheduleKeys.NEXT, Arg.string("time", ScheduleAdmin.time(next.getFirst()))),
                     Text.of(ScheduleKeys.LAST, Arg.text("result", last == null ? Text.of(CoreCommandKeys.UL_SCHEDULE_NEVER)
                             : ScheduleAdmin.result(last))),
-                    last == null || last.message() == null ? null : ModuleMarketPage.oneLine(last.message()));
+                    last == null || last.message() == null ? null : AdminPages.oneLine(last.message()));
         }
     }
 

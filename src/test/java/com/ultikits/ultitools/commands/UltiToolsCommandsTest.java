@@ -199,6 +199,38 @@ class UltiToolsCommandsTest {
         assertThat(list(player)).hasSize(4).last().asString().startsWith("    怎么修：").endsWith("。");
     }
 
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"ul", "ulti", "ultitools"})
+    void onlyAPlayerGetsThePageForTheBareCommand(String label) {
+        var console = server.getConsoleSender();
+        var remote = mock(org.bukkit.command.RemoteConsoleCommandSender.class);
+        when(remote.isOp()).thenReturn(true);
+        when(mockCommand.getName()).thenReturn(label);
+        for (CommandSender sender : List.of(console, remote)) {
+            CommandTestSupport.dispatch(executor, sender, mockCommand, label, new String[0]);
+        }
+        CommandTestSupport.dispatch(executor, console, mockCommand, label, new String[]{"help"});
+
+        var lines = new ArrayList<String>();
+        for (Component line; (line = console.nextComponentMessage()) != null; ) {
+            lines.add(CommandMessageTestSupport.plain(line));
+        }
+        assertThat(lines).hasSize(3);
+        assertThat(lines.getFirst()).contains("/" + label + " help");
+        assertThat(lines.get(1)).contains("/ul reload").isEqualTo(lines.get(2));
+        assertThat(org.mockito.Mockito.mockingDetails(remote).getInvocations().stream()
+                .filter(call -> call.getMethod().getName().equals("sendMessage"))
+                .map(call -> CommandMessageTestSupport.plain(call.getArgument(0, Component.class))))
+                .containsExactlyElementsOf(lines.subList(0, 2));
+
+        try (var probe = new PageProbe(player)) {
+            CommandTestSupport.dispatch(executor, player, mockCommand, label, new String[0]);
+            probe.ticks(2);
+            assertThat(probe.open()).isTrue();
+            assertThat(probe.chat()).isNull();
+        }
+    }
+
     private List<String> list(CommandSender reader) {
         assertThat(CommandTestSupport.dispatch(executor, reader, mockCommand, "ul", new String[]{"list"})).isTrue();
         server.getScheduler().performOneTick();

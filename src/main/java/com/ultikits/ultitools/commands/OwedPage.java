@@ -38,10 +38,10 @@ final class OwedPage {
         static Item of(Unfinished entry) {
             String uuid = entry.player().toString();
             String name = Bukkit.getOfflinePlayer(entry.player()).getName();
-            String items = ModuleMarketPage.oneLine(entry.items());
+            String items = AdminPages.oneLine(entry.items());
             return new Item(entry.id(), entry.code(), name == null ? uuid : name, uuid, cut(items, MAX_ITEMS), cut(items, MAX_LINE),
-                    ModuleMarketPage.oneLine(entry.owner()), ModuleMarketPage.oneLine(entry.reason()),
-                    cut(ModuleMarketPage.oneLine(entry.server()), MAX_LINE),
+                    AdminPages.oneLine(entry.owner()), AdminPages.oneLine(entry.reason()),
+                    cut(AdminPages.oneLine(entry.server()), MAX_LINE),
                     OwedItemsAdmin.TIME.format(entry.started().atZone(ZoneId.systemDefault())), entry.running());
         }
 

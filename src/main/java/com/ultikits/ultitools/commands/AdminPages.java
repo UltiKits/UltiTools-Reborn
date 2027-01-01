@@ -6,6 +6,7 @@ import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.exceptions.Refusal;
 import com.ultikits.ultitools.scheduling.TaskContext;
 import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Choice;
 import com.ultikits.ultitools.ui.ChoiceOption;
@@ -16,9 +17,12 @@ import com.ultikits.ultitools.ui.UiIntent;
 import com.ultikits.ultitools.ui.UiPage;
 import com.ultikits.ultitools.ui.UiService;
 import com.ultikits.ultitools.ui.UiSession;
+import com.ultikits.ultitools.ui.layout.BuildScope;
 import com.ultikits.ultitools.ui.layout.Controls;
 import com.ultikits.ultitools.ui.layout.EmptyState;
+import com.ultikits.ultitools.ui.layout.FontSize;
 import com.ultikits.ultitools.ui.layout.Node;
+import com.ultikits.ultitools.ui.layout.PagedBody;
 import com.ultikits.ultitools.ui.layout.Spinner;
 import com.ultikits.ultitools.ui.layout.Style;
 import com.ultikits.ultitools.ui.layout.Theme;
@@ -36,8 +40,10 @@ import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.function.IntFunction;
 import java.util.function.Supplier;
+import java.util.function.ToIntFunction;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.stream.Stream;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.command.CommandSender;
@@ -45,11 +51,14 @@ import org.bukkit.entity.Player;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * What the framework's administration pages share: threads, the operator check, the waiting screen and the
- * frame around a page. Nothing here knows about a particular page.
+ * What the framework's administration pages share: threads, the operator check, the waiting screen, the
+ * frame around a page and the pieces that several pages draw. Nothing here knows about a particular page.
  */
 final class AdminPages {
     static final int PAGE_SIZE = 5;
+    /** The height of a {@link #card} and the space between two of them. */
+    static final int ROW = 22;
+    static final int GAP = 2;
     private static final Logger LOGGER = Logger.getLogger(AdminPages.class.getName());
     /** Shorter than the time after which a waiting screen closes. */
     private static final Duration READ_LIMIT = Duration.ofSeconds(8);
@@ -93,15 +102,23 @@ final class AdminPages {
     }
 
     /**
-     * Runs blocking work off the server thread. Answers {@code late} if it takes too long, or {@code busy} at once if
-     * {@value #READS} reads are running. A read cannot be stopped, so it keeps its place until it ends. It runs on a
-     * virtual thread, which a server that stops does not wait for.
+     * Reads off the server thread. Answers {@code late} if it takes too long, and drops what the read answers then, so
+     * it is not for work that changes something.
      */
     static <T> CompletableFuture<T> read(Supplier<T> work, T late, T busy) {
         return read(work, late, busy, READ_LIMIT);
     }
 
     static <T> CompletableFuture<T> read(Supplier<T> work, T late, T busy, Duration limit) {
+        return work(work, busy).completeOnTimeout(late, limit.toMillis(), TimeUnit.MILLISECONDS);
+    }
+
+    /**
+     * Runs blocking work off the server thread until it ends, or answers {@code busy} at once if {@value #READS} reads
+     * or works are running. It cannot be stopped, so it keeps its place until it ends. It runs on a virtual thread,
+     * which a server that stops does not wait for.
+     */
+    static <T> CompletableFuture<T> work(Supplier<T> work, T busy) {
         if (!READING.tryAcquire()) {
             return CompletableFuture.completedFuture(busy);
         }
@@ -111,8 +128,7 @@ final class AdminPages {
             } finally {
                 READING.release();
             }
-        }, Thread.ofVirtual().name("UltiTools-Page-Read")::start)
-                .completeOnTimeout(late, limit.toMillis(), TimeUnit.MILLISECONDS);
+        }, Thread.ofVirtual().name("UltiTools-Page-Read")::start);
     }
 
     /**
@@ -297,7 +313,7 @@ final class AdminPages {
             plain.addBody(Text.of(MarketKeys.PAGE, Arg.number("page", page), Arg.number("pages", pages)));
         }
         rows.forEach(row -> plain.option(ChoiceOption.builder(row.open(), row.option()).tooltip(row.tooltip()).build()));
-        ModuleMarketViews.addPages(plain, page, pages, turn);
+        addPages(plain, page, pages, turn);
         var footer = new ArrayList<Node<A>>();
         if (pages > 1) {
             footer.add(Node.fill(Controls.pages(page, pages, turn)));
@@ -306,12 +322,12 @@ final class AdminPages {
             footer.add(Controls.button(extra.label(), extra.value(), extra.tone()));
             plain.option(extra);
         }
-        Node<A> cards = Node.column(ModuleMarketViews.GAP,
-                rows.stream().map(row -> ModuleMarketViews.card(row.name(), row.open(), row.lines())).toList());
+        Node<A> cards = Node.column(GAP,
+                rows.stream().map(row -> card(row.name(), row.open(), row.lines())).toList());
         // Pages of one list keep one height, so that the page buttons stay under the pointer.
-        int height = PAGE_SIZE * (ModuleMarketViews.ROW + ModuleMarketViews.GAP) - ModuleMarketViews.GAP;
-        return frame(title, Node.column(3, notice == null ? ModuleMarketViews.small(summary, Theme::muted)
-                        : ModuleMarketViews.small(notice, Theme::warning),
+        int height = PAGE_SIZE * (ROW + GAP) - GAP;
+        return frame(title, Node.column(3, notice == null ? small(summary, Theme::muted)
+                        : small(notice, Theme::warning),
                 pages == 1 ? cards : Node.box(Style.builder().height(height).build(), cards)),
                 footer.isEmpty() ? null : Node.row(4, footer), plain.build());
     }
@@ -323,7 +339,7 @@ final class AdminPages {
             state.action(Text.of(MarketKeys.RETRY), retry);
         }
         return frame(title, notice == null ? state.build()
-                : Node.column(3, ModuleMarketViews.small(notice, Theme::warning), state.build()), null, null);
+                : Node.column(3, small(notice, Theme::warning), state.build()), null, null);
     }
 
     /**
@@ -334,9 +350,69 @@ final class AdminPages {
         Text goBack = Text.of(MarketKeys.BACK);
         var plain = Choice.<A>builder(title).body(body).option(ChoiceOption.<A>builder(action, label).tone(Tone.DANGER).build())
                 .option(back, goBack).build();
-        UiComponent<A> words = scope -> ModuleMarketViews.panel(scope.width(), 0, scope.theme(),
+        UiComponent<A> words = scope -> panel(scope.width(), 0, scope.theme(),
                 Node.column(5, body.stream().map(Node::<A>text).toList()));
         return frame(title, words, Node.row(4, Node.fill(Controls.button(goBack, back)),
                 Node.fill(Controls.button(label, action, Tone.DANGER))), plain);
+    }
+
+    /** Text from a module, a plugin or the catalogue for a place that holds one line. */
+    static String oneLine(String text) {
+        return text.replaceAll("\\s+", " ").strip();
+    }
+
+    static <A> Node<A> small(Text value, ToIntFunction<Theme> color) {
+        UiComponent<A> label = scope -> Node.<A>text(value).size(FontSize.SMALL)
+                .color(color.applyAsInt(scope.theme())).overflow(Node.Overflow.ELLIPSIS);
+        return label;
+    }
+
+    static <A> Node<A> panel(int width, int height, Theme theme, Node<A> content) {
+        return Node.box(Style.builder().width(width).height(height).padding(4).paddingLeft(5).paddingRight(5)
+                .radius(3).fill(theme.surface()).build(), content);
+    }
+
+    /**
+     * A text in a panel, divided into pages only if it does not fit.
+     *
+     * @param starts the offsets of the pages read so far, which is only 0 at first
+     * @param turn   the action that shows the same screen with other offsets
+     */
+    static <A> Node<A> reader(Function<BuildScope, Text> text, List<Integer> starts, int height, Function<List<Integer>, A> turn) {
+        int start = starts.getLast();
+        UiComponent<A> body = scope -> {
+            Text source = text.apply(scope);
+            int width = scope.width() - 10;
+            var whole = PagedBody.<A>of(scope.withSize(width, height), source, start);
+            if (starts.size() == 1 && whole.nextStart().isEmpty()) {
+                return panel(scope.width(), 0, scope.theme(), whole);
+            }
+            var part = PagedBody.<A>of(scope.withSize(width, height - 18), source, start);
+            var next = part.nextStart();
+            return panel(scope.width(), height + 8, scope.theme(), Node.column(4,
+                    Node.box(Style.builder().height(height - 18).build(), part), Node.row(4,
+                            Node.fill(starts.size() == 1 ? Node.space(0, 0) : Controls.button(Text.of(MarketKeys.EARLIER),
+                                    turn.apply(List.copyOf(starts.subList(0, starts.size() - 1))))),
+                            Node.fill(next.isEmpty() ? Node.space(0, 0) : Controls.button(Text.of(MarketKeys.MORE),
+                                    turn.apply(Stream.concat(starts.stream(), Stream.of(next.getAsInt())).toList()))))));
+        };
+        return body;
+    }
+
+    /** One row of a list. */
+    static <A> Node<A> card(Text name, A open, Node<A> content) {
+        UiComponent<A> card = scope -> Node.box(Style.builder().width(scope.width()).height(ROW).padding(3)
+                .paddingLeft(4).paddingRight(5).radius(3).fill(scope.theme().surface()).build(), content);
+        return Node.target(name, open, card);
+    }
+
+    /** Adds the page buttons of a plain dialog. */
+    static <A> void addPages(Choice.Builder<A> plain, int page, int pages, IntFunction<A> action) {
+        if (page > 1) {
+            plain.option(action.apply(page - 1), Text.of(MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ui.previous_page")));
+        }
+        if (page < pages) {
+            plain.option(action.apply(page + 1), Text.of(MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ui.next_page")));
+        }
     }
 }

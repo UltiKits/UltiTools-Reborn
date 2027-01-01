@@ -1,6 +1,6 @@
 package com.ultikits.ultitools.commands;
 
-import static com.ultikits.ultitools.commands.ModuleMarketViews.small;
+import static com.ultikits.ultitools.commands.AdminPages.small;
 
 import com.ultikits.ultitools.commands.OwedPage.Action;
 import com.ultikits.ultitools.commands.OwedPage.Confirm;
@@ -78,7 +78,7 @@ final class OwedViews {
             buttons.add(Node.fill(Controls.button(Text.of(OwedKeys.VOID), new Show(new Confirm(view, false)))));
             buttons.add(Node.fill(Controls.button(Text.of(OwedKeys.REDELIVER), new Show(new Confirm(view, true)), Tone.PRIMARY)));
         }
-        return AdminPages.frame(Text.plain(item.player()), ModuleMarketViews.reader(record, view.starts(), 112,
+        return AdminPages.frame(Text.plain(item.player()), AdminPages.reader(scope -> record, view.starts(), 112,
                 starts -> new Show(new Details(item, view.from(), starts))), Node.row(4, buttons), null);
     }
 
@@ -96,7 +96,7 @@ final class OwedViews {
     }
 
     private static Layout<Action> result(Result view) {
-        UiComponent<Action> body = scope -> ModuleMarketViews.panel(scope.width(), 0, scope.theme(),
+        UiComponent<Action> body = scope -> AdminPages.panel(scope.width(), 0, scope.theme(),
                 Node.column(5, Node.text(subject(view.item())), Node.text(Text.of(view.message()))));
         return AdminPages.frame(Text.of(view.title()), body,
                 Controls.button(Text.of(MarketKeys.BACK_TO_LIST), new Load(1), Tone.PRIMARY), null);

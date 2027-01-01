@@ -1,6 +1,6 @@
 package com.ultikits.ultitools.commands;
 
-import static com.ultikits.ultitools.commands.ModuleMarketViews.small;
+import static com.ultikits.ultitools.commands.AdminPages.small;
 
 import com.ultikits.ultitools.commands.SchedulePage.Action;
 import com.ultikits.ultitools.commands.SchedulePage.Confirm;
@@ -70,16 +70,15 @@ final class ScheduleViews {
 
     private static Layout<Action> details(Details view) {
         var task = view.task();
-        UiComponent<Action> body = scope -> {
+        Node<Action> body = AdminPages.reader(scope -> {
             var words = Component.text().append(scope.resolve().apply(task.next())).append(Component.newline())
                     .append(scope.resolve().apply(task.last()));
             if (task.message() != null) {
                 words.append(Component.newline()).append(Component.text(task.message()));
             }
             words.append(Component.text("\n\n")).append(scope.resolve().apply(Text.of(ScheduleKeys.EDIT_HINT)));
-            return ModuleMarketViews.reader(Text.literal(words.build()), view.starts(), 100,
-                    starts -> new Show(new Details(task, view.from(), starts)));
-        };
+            return Text.literal(words.build());
+        }, view.starts(), 100, starts -> new Show(new Details(task, view.from(), starts)));
         return AdminPages.frame(Text.plain(task.name()), body, Controls.button(BACK, new Load(view.from())), null);
     }
 
@@ -90,7 +89,7 @@ final class ScheduleViews {
     }
 
     private static Layout<Action> result(Result view) {
-        UiComponent<Action> body = scope -> ModuleMarketViews.panel(scope.width(), 0, scope.theme(), Node.text(view.message()));
+        UiComponent<Action> body = scope -> AdminPages.panel(scope.width(), 0, scope.theme(), Node.text(view.message()));
         Node<Action> back = Controls.button(Text.of(MarketKeys.BACK_TO_LIST), new Load(1), view.done() ? Tone.PRIMARY : Tone.DEFAULT);
         return AdminPages.frame(Text.of(view.done() ? ScheduleKeys.DONE : ScheduleKeys.NOT_DONE), body, view.done() ? back
                 : Node.row(4, Node.fill(back), Node.fill(Controls.button(Text.of(MarketKeys.RETRY),
