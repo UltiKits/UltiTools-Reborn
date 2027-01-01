@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.commands;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport;
 import com.ultikits.ultitools.commands.ModuleMarketPage.Details;
@@ -24,18 +25,22 @@ import com.ultikits.ultitools.utils.ModuleListings.Sort;
 import com.ultikits.ultitools.utils.PendingChanges.Kind;
 import com.ultikits.ultitools.utils.PendingChanges.PendingChange;
 import com.ultikits.ultitools.utils.PendingChanges.State;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import net.kyori.adventure.text.Component;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
@@ -62,7 +67,8 @@ class ModuleMarketViewsTest {
 
     private static Details details(LocalModule local, String version, String... versions) {
         var module = new ModuleListings.Module("a.b", "B", "", "1.1.0", 1, 1);
-        return new Details(QUERY, new ModuleListings.Details(module, "", List.of(versions)), local, version, List.of(0));
+        return new Details(QUERY, new ModuleListings.Details(module, "", List.of(versions)),
+                ModuleMarketViews.readable(""), local, version, List.of(0));
     }
 
     private BuildScope scope(Locale locale) {
@@ -157,5 +163,29 @@ class ModuleMarketViewsTest {
 
         assertThat(plain(listing).options()).allSatisfy(option -> assertThat(option.detail()).isNull());
         assertThat(words(listing)).doesNotContain("·");
+    }
+
+    private String markdown(String source) {
+        return CommandMessageTestSupport.plain(text.messages().render(ModuleMarketViews.readable(source), Locale.ENGLISH));
+    }
+
+    @Test void markdownMarksAreRemovedAndTheWordsStay() {
+        assertThat(markdown("# Title\r\n\r\n\r\n\r\nSome **bold** `code`\n | --- | :---: | \n- one\n  * two\n-three\n#tag\n--\n---"))
+                .isEqualTo("Title\n\nSome bold code\n\u2022\u00a0one\n  \u2022\u00a0two\n-three\n#tag\n--");
+    }
+
+    /** The longest introduction of the catalogue contract, written to make a search go back as often as possible. */
+    @ParameterizedTest
+    @MethodSource("hostileTexts")
+    void noIntroductionTakesLongToRead(String start, String unit, String end) {
+        String text = start + unit.repeat((50_000 - start.length() - end.length()) / unit.length()) + end;
+
+        assertThat(assertTimeoutPreemptively(Duration.ofSeconds(5), () -> ModuleMarketViews.readable(text))).isNotNull();
+    }
+
+    private static Stream<Arguments> hostileTexts() {
+        return Stream.of(Arguments.of("x\n" + " ".repeat(25_000), "-", "a"), Arguments.of("x\n", "-", "a"),
+                Arguments.of("x\n", " |:-", "a"), Arguments.of("", "#", "a"), Arguments.of("", "*", "a"),
+                Arguments.of("", "a\n", ""), Arguments.of("a", "\n", "a"), Arguments.of("a", "\r", "a"));
     }
 }

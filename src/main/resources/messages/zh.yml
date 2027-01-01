@@ -446,6 +446,7 @@ market:
     refused: "UltiCloud 拒绝了这次请求（HTTP <status>）。请稍后重试。"
     unreadable: "UltiCloud 的回应是这个版本的 UltiTools 读不懂的。请稍后重试。"
     missing: "目录里已经没有这个模块。"
+    busy: "正忙，请稍后重试。"
 upm:
   submitted: "<aqua>已提交请求。请在服务器控制台查看结果。"
   framework_not_running: "UltiTools 未运行"

@@ -52,6 +52,7 @@ final class MarketKeys {
     static final MessageKey PROBLEM_REFUSED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "market.problem.refused");
     static final MessageKey PROBLEM_UNREADABLE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "market.problem.unreadable");
     static final MessageKey PROBLEM_MISSING = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "market.problem.missing");
+    static final MessageKey PROBLEM_BUSY = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "market.problem.busy");
 
     private MarketKeys() {
     }

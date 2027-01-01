@@ -21,12 +21,14 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.Consumer;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import org.bukkit.Bukkit;
+import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.Nullable;
 
@@ -38,6 +40,7 @@ final class AdminPages {
     private static final Logger LOGGER = Logger.getLogger(AdminPages.class.getName());
     /** Shorter than the time after which a waiting screen closes. */
     private static final Duration READ_LIMIT = Duration.ofSeconds(8);
+    private static final String FAILED = "An administration page failed";
     private static final int READS = 4;
     private static final Semaphore READING = new Semaphore(READS);
     /** The framework shows its own notice after one second, which cannot say what the player waits for. */
@@ -51,8 +54,8 @@ final class AdminPages {
     record Waiting(Text title, Text message) {
     }
 
-    /** Work that goes on after its page has closed: what chat says then, and who reports the outcome. */
-    record Background<S>(Text closing, Consumer<S> report) {
+    /** Work that goes on after its page has closed: what chat says then, and who tells the outcome to whom. */
+    record Background<S>(Text closing, BiConsumer<CommandSender, S> report) {
     }
 
     private static UiService ui() {
@@ -60,17 +63,17 @@ final class AdminPages {
     }
 
     /**
-     * Runs blocking work off the server thread. Answers {@code late} if it takes too long, or at once if
+     * Runs blocking work off the server thread. Answers {@code late} if it takes too long, or {@code busy} at once if
      * {@value #READS} reads are running. A read cannot be stopped, so it keeps its place until it ends. It runs on a
      * virtual thread, which a server that stops does not wait for.
      */
-    static <T> CompletableFuture<T> read(Supplier<T> work, T late) {
-        return read(work, late, READ_LIMIT);
+    static <T> CompletableFuture<T> read(Supplier<T> work, T late, T busy) {
+        return read(work, late, busy, READ_LIMIT);
     }
 
-    static <T> CompletableFuture<T> read(Supplier<T> work, T late, Duration limit) {
+    static <T> CompletableFuture<T> read(Supplier<T> work, T late, T busy, Duration limit) {
         if (!READING.tryAcquire()) {
-            return CompletableFuture.completedFuture(late);
+            return CompletableFuture.completedFuture(busy);
         }
         return CompletableFuture.supplyAsync(() -> {
             try {
@@ -94,11 +97,11 @@ final class AdminPages {
     }
 
     /** Shows the waiting screen, then the page for what {@code first} answers unless the player has left. */
-    static <S> void open(Player player, Waiting waiting, Supplier<S> first, S late, Function<S, UiPage<S, ?>> page) {
+    static <S> void open(Player player, Waiting waiting, Supplier<S> first, S late, S busy, Function<S, UiPage<S, ?>> page) {
         var viewer = CommandRuntime.scheduler().entity(player);
         viewer.execute(() -> {
             var session = show(player, waiting);
-            read(first, late).whenCompleteAsync((state, failure) ->
+            read(first, late, busy).whenCompleteAsync((state, failure) ->
                     resume(player, session, state, failure, page, null), viewer);
         });
     }
@@ -107,22 +110,41 @@ final class AdminPages {
      * Continues a page with the state that {@code work} answers. If that takes a while, the waiting screen
      * replaces the page and a page with the new state replaces the waiting screen.
      *
-     * @param background for work that cannot be stopped; without it, an answer nobody waits for is dropped
+     * @param background for work that cannot be stopped: its outcome is reported unless a page has shown it.
+     *                   Without it, an answer nobody waits for is dropped
      */
     static <S> CompletionStage<Optional<S>> next(Player player, UiPage.Context context, Waiting waiting,
                                                  CompletableFuture<S> work, Function<S, UiPage<S, ?>> page,
                                                  @Nullable Background<S> background) {
         var viewer = CommandRuntime.scheduler().entity(player);
-        var replaced = new AtomicBoolean();
+        var screen = new AtomicReference<UiSession<?>>();
+        var step = new CompletableFuture<Optional<S>>();
+        BiConsumer<S, Throwable> deliver = (state, failure) -> viewer.runOrElse(() -> {
+            if (screen.get() != null) {
+                resume(player, screen.get(), state, failure, page, background);
+            } else if (!context.isCurrent()) {
+                report(background, player, state, failure);
+            } else if (failure != null) {
+                step.completeExceptionally(failure);
+            } else if (player.isOp()) {
+                display(player, state, page, background);
+            } else {
+                report(background, player, state, null);
+                step.completeExceptionally(Refusal.of(Text.of(CommandKeys.OP_REQUIRED)));
+            }
+        }, left -> report(background, player, state, failure));
+        if (background != null) {
+            work.whenComplete(deliver);
+        }
         viewer.runLater(SHOW_WAITING, () -> {
             if (work.isDone() || !context.isCurrent()) {
                 return;
             }
-            replaced.set(true);
             var session = show(player, waiting);
-            work.whenComplete((state, failure) -> viewer.runOrElse(
-                    () -> resume(player, session, state, failure, page, background),
-                    left -> report(background, state)));
+            screen.set(session);
+            if (background == null) {
+                work.whenComplete(deliver);
+            }
             viewer.runLater(CLOSE_WAITING.minus(SHOW_WAITING), () -> {
                 if (session.isOpen()) {
                     session.close();
@@ -131,18 +153,34 @@ final class AdminPages {
                 }
             });
         });
-        return work.thenApply(state -> {
-            if (!replaced.get() && !context.isCurrent()) {
-                report(background, state);
+        // A page whose outcome must not get lost is shown by display, which learns whether it appeared.
+        return background == null ? work.thenApply(UiPage::next) : step;
+    }
+
+    /** Shows the page for a state and reports the state after all if the page ends before the player saw it. */
+    private static <S> void display(Player player, S state, Function<S, UiPage<S, ?>> page,
+                                    @Nullable Background<S> background) {
+        var session = page.apply(state).show(ui(), player);
+        session.result().thenRun(() -> {
+            if (!session.wasShown()) {
+                report(background, player, state, null);
             }
-            return UiPage.next(state);
         });
     }
 
-    /** @param state null if the work failed */
-    private static <S> void report(@Nullable Background<S> background, @Nullable S state) {
-        if (background != null && state != null) {
-            background.report().accept(state);
+    /** Tells the outcome of background work: to the player, or to the console without one who may know it. */
+    private static <S> void report(@Nullable Background<S> background, Player player, S state, Throwable failure) {
+        if (background == null) {
+            return;
+        }
+        boolean present = player.isOp() && Bukkit.getPlayer(player.getUniqueId()) == player; // NOPMD - a rejoin is another player object
+        if (failure == null) {
+            background.report().accept(present ? player : Bukkit.getConsoleSender(), state);
+            return;
+        }
+        LOGGER.log(Level.WARNING, FAILED, failure);
+        if (present) {
+            CommandRuntime.messages().send(player, UiPage.Labels.DEFAULT.error());
         }
     }
 
@@ -156,19 +194,19 @@ final class AdminPages {
     private static <S> void resume(Player player, UiSession<?> waiting, S state, Throwable failure,
                                    Function<S, UiPage<S, ?>> page, @Nullable Background<S> background) {
         if (!waiting.isOpen()) {
-            report(background, state);
-            return;
-        }
-        if (failure == null && player.isOp()) {
-            page.apply(state).show(ui(), player);
+            report(background, player, state, failure);
             return;
         }
         waiting.close();
         if (failure != null) {
-            LOGGER.log(Level.WARNING, "An administration page failed", failure);
+            LOGGER.log(Level.WARNING, FAILED, failure);
+            CommandRuntime.messages().send(player, UiPage.Labels.DEFAULT.error());
+        } else if (player.isOp()) {
+            display(player, state, page, background);
+        } else {
+            report(background, player, state, null);
+            CommandRuntime.messages().send(player, Text.of(CommandKeys.OP_REQUIRED));
         }
-        CommandRuntime.messages().send(player,
-                failure == null ? Text.of(CommandKeys.OP_REQUIRED) : UiPage.Labels.DEFAULT.error());
     }
 
     /** The common look. The plain dialog is derived from the nodes unless {@code plain} replaces it. */

@@ -446,6 +446,7 @@ market:
     refused: "UltiCloud refused the request (HTTP <status>). Try again later."
     unreadable: "UltiCloud sent an answer that this UltiTools version cannot read. Try again later."
     missing: "This module is no longer in the catalogue."
+    busy: "Busy right now. Please try again in a moment."
 upm:
   submitted: "<aqua>Submitted the request. See the server console for the result."
   framework_not_running: "UltiTools is not running"

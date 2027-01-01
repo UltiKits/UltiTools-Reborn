@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport;
 import com.ultikits.ultitools.abstracts.command.CommandRuntime;
+import com.ultikits.ultitools.abstracts.command.CommandTestExtension;
 import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.scheduling.TaskContext;
@@ -115,6 +116,10 @@ final class PageProbe implements DialogPresenter, AutoCloseable {
         var held = new ArrayList<Runnable>();
         TaskContext async = mock(TaskContext.class);
         doAnswer(call -> held.add(call.getArgument(0))).when(async).execute(any());
+        when(async.run(any())).thenAnswer(call -> {
+            held.add(call.getArgument(0));
+            return CommandTestExtension.acceptedTask();
+        });
         when(CommandRuntime.scheduler().async()).thenReturn(async);
         return held;
     }

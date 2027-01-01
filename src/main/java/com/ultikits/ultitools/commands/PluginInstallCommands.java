@@ -64,8 +64,9 @@ public class PluginInstallCommands extends BaseCommandExecutor {
     private static final String LIST_SEPARATOR = "---------------------";
     private static final TextColor LIST_CYAN = TextColor.color(0x00ffff);
 
-    private final ModuleMarketPage market = new ModuleMarketPage((player, result) ->
-            replyOnServerThread(() -> sendResult(onlineRecipient(player), result)));
+    private final ModuleMarketPage market = new ModuleMarketPage(
+            body -> CommandRuntime.runTracked(this, body),
+            (recipient, result) -> replyOnServerThread(() -> sendResult(recipient, result)));
     private final AtomicBoolean refreshingSuggestions = new AtomicBoolean();
     private volatile List<String> suggestions = List.of();
 

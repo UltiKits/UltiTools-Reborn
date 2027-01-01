@@ -183,7 +183,7 @@ final class ModuleMarketViews {
 
     private static Text introduction(ModuleListings.Module module) {
         return module.summary().isBlank() ? Text.of(MarketKeys.NO_DESCRIPTION)
-                : Text.plain(module.summary().replaceAll("\\s+", " ").trim());
+                : Text.plain(module.summary());
     }
 
     private static Layout<Action> search(Listing from) {
@@ -236,8 +236,7 @@ final class ModuleMarketViews {
 
     /** The description, divided into pages only if it does not fit. */
     private static Node<Action> reader(Details view, int height) {
-        String description = view.module().description();
-        Text source = description.isBlank() ? Text.of(MarketKeys.NO_DESCRIPTION) : readable(description);
+        Text source = view.introduction();
         int start = view.starts().getLast();
         UiComponent<Action> body = scope -> {
             int width = scope.width() - 10;
@@ -310,6 +309,7 @@ final class ModuleMarketViews {
     private static Layout<Action> failure(Failure view) {
         Text detail = switch (view.problem()) {
             case UNREACHABLE -> Text.of(MarketKeys.PROBLEM_UNREACHABLE);
+            case BUSY -> Text.of(MarketKeys.PROBLEM_BUSY);
             case REFUSED -> Text.of(MarketKeys.PROBLEM_REFUSED, Arg.string("status", String.valueOf(view.status())));
             case UNREADABLE -> Text.of(MarketKeys.PROBLEM_UNREADABLE);
             case MISSING -> Text.of(MarketKeys.PROBLEM_MISSING);
@@ -340,17 +340,42 @@ final class ModuleMarketViews {
         return Text.of(MarketKeys.DOWNLOADS, Arg.number("count", module.downloads()));
     }
 
-    /** Removes the Markdown marks a description is written with. The words stay as the author wrote them. */
+    /**
+     * Removes the Markdown marks a description is written with. The words stay as the author wrote them. Each line is
+     * looked at a fixed number of times, whatever it holds.
+     */
     static Text readable(String markdown) {
+        if (markdown.isBlank()) {
+            return Text.of(MarketKeys.NO_DESCRIPTION);
+        }
         var result = Component.text();
-        var lines = markdown.strip().replaceAll("\\r\\n?", "\n").replaceAll("(?m)^[ \\t]*\\|?[ :|-]*-{3}[ :|-]*$\\n?", "")
-                .replaceAll("\\n{3,}", "\n\n").split("\n");
-        for (int i = 0; i < lines.length; i++) {
-            boolean heading = lines[i].matches("#{1,6} .*");
-            String line = (heading ? lines[i].replaceFirst("^#+ +", "") : lines[i])
-                    .replaceFirst("^(\\s*)[-*] ", "$1•" + NO_BREAK_SPACE).replaceAll("\\*\\*|`", "");
-            result.append(Component.text(i == 0 ? line : "\n" + line).decoration(TextDecoration.BOLD, heading));
+        int empty = 0;
+        boolean first = true;
+        for (String line : markdown.strip().lines().filter(line -> !isRule(line)).toList()) {
+            empty = line.isEmpty() ? empty + 1 : 0;
+            if (empty > 1) {
+                continue;
+            }
+            int marks = 0;
+            while (marks < line.length() && line.charAt(marks) == '#') {
+                marks++;
+            }
+            boolean heading = marks > 0 && marks <= 6 && marks < line.length() && line.charAt(marks) == ' ';
+            String words = (heading ? line.substring(marks).stripLeading() : bullet(line)).replace("**", "").replace("`", "");
+            result.append(Component.text(first ? words : "\n" + words).decoration(TextDecoration.BOLD, heading));
+            first = false;
         }
         return Text.literal(result.build());
+    }
+
+    /** Whether a line only divides the text or the head of a table from its rows. */
+    private static boolean isRule(String line) {
+        return line.contains("---") && line.chars().allMatch(mark -> " \t|:-".indexOf(mark) >= 0);
+    }
+
+    private static String bullet(String line) {
+        int start = line.length() - line.stripLeading().length();
+        boolean item = line.startsWith("- ", start) || line.startsWith("* ", start);
+        return item ? line.substring(0, start) + '•' + NO_BREAK_SPACE + line.substring(start + 2) : line;
     }
 }

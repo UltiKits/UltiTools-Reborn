@@ -6,6 +6,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.abstracts.command.CommandTestExtension;
 import com.ultikits.ultitools.stub.StubCatalogue;
 import com.ultikits.ultitools.ui.dialog.ButtonRole;
@@ -19,8 +20,11 @@ import io.papermc.paper.dialog.DialogResponseView;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -67,7 +71,7 @@ class ModuleMarketPageTest {
     }
 
     private void openList() throws InterruptedException {
-        new ModuleMarketPage((viewer, result) -> chat.add(result)).open(player);
+        new ModuleMarketPage(work -> CommandRuntime.scheduler().async().execute(work), (viewer, result) -> chat.add(result)).open(player);
         probe.until(() -> probe.open() && !probe.screen().contains("Loading"));
     }
 
@@ -129,6 +133,24 @@ class ModuleMarketPageTest {
         catalogue.serveVendored(MODULES, 200, list(1, "{\"identifier\":\"a.one\",\"name\":\"One\"}"));
         probe.click("Try again");
         probe.untilShows("[One]");
+    }
+
+    @Test void aPageThatMustWaitForOthersSaysSoInsteadOfBlamingTheNetwork() throws Exception {
+        var gate = new CountDownLatch(1);
+        try {
+            for (int i = 0; i < 4; i++) {
+                AdminPages.read(() -> {
+                    try { return gate.await(30, TimeUnit.SECONDS); } catch (InterruptedException stopped) { return false; }
+                }, false, false);
+            }
+            openList();
+            assertThat(probe.screen()).contains("Busy right now", "[Try again]").doesNotContain("UltiCloud");
+        } finally {
+            gate.countDown();
+        }
+        Thread.sleep(50);
+        probe.click("Try again");
+        probe.untilShows("[Search]");
     }
 
     @Test void aVersionListThatIsRefusedSaysSoInsteadOfBlamingTheNetwork() throws Exception {
@@ -226,6 +248,50 @@ class ModuleMarketPageTest {
         assertThat(chat).hasSize(1);
         assertThat(pending.snapshot().entries()).hasSize(1);
         assertThat(probe.runtime.warnings()).isEmpty();
+    }
+
+    /** A backtracking search takes seconds for this line, and the page is drawn on the server thread. */
+    @Test void aHostileIntroductionNeverHoldsUpTheServer() throws Exception {
+        openList();
+        String line = " ".repeat(1600) + "-".repeat(1600) + "a";
+        catalogue.serveVendored(DEMO, 200, "{\"data\":{\"identifier\":\"demo\",\"name\":\"Demo\",\"description\":\"x\\n" + line + "\"}}");
+
+        long longest = 0;
+        probe.click(moduleButton());
+        for (int i = 0; i < 1000 && !(probe.open() && probe.screen().contains("[Back]")); i++) {
+            long start = System.nanoTime();
+            probe.ticks(1);
+            longest = Math.max(longest, System.nanoTime() - start);
+            Thread.sleep(5);
+        }
+        assertThat(probe.screen()).contains("[Back]");
+        assertThat(Duration.ofNanos(longest)).isLessThan(Duration.ofSeconds(1));
+    }
+
+    @Test void aLineBreakInANameOrSummaryBecomesASpace() throws Exception {
+        catalogue.serveVendored(MODULES, 200, list(1,
+                "{\"identifier\":\"a.one\",\"name\":\"Two\\nlines\",\"shortDescription\":\"First\\r\\nsecond\"}"));
+        openList();
+
+        assertThat(moduleButton()).isEqualTo("Two lines");
+        assertThat(PageProbe.plain(probe.button("Two lines").tooltip())).startsWith("First second");
+    }
+
+    @Test void aStoppingServerWaitsForAnInstallationLikeForTheCommand() throws Exception {
+        var commands = new PluginInstallCommands();
+        commands.openMarket(player);
+        probe.until(() -> probe.open() && !probe.screen().contains("Loading"));
+        probe.click(moduleButton());
+        probe.untilShows("[Install ");
+        var work = probe.holdWork();
+        probe.click("Install " + StubCatalogue.VERSION);
+        assertThat(work).hasSize(1);
+
+        var stopping = Thread.ofVirtual().start(commands::awaitAsyncCommands);
+        assertThat(stopping.join(Duration.ofMillis(200))).as("stops without waiting").isFalse();
+        work.getFirst().run();
+        assertThat(stopping.join(Duration.ofSeconds(5))).isTrue();
+        assertThat(pending.snapshot().entries()).hasSize(1);
     }
 
     @Test void aRefusedDownloadQueuesNothingAndOffersTheSameVersionAgain() throws Exception {
