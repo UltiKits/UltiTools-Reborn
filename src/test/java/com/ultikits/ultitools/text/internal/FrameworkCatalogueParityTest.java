@@ -400,6 +400,7 @@ class FrameworkCatalogueParityTest {
         assertThat(en.keySet().stream().filter(key -> en.get(key).equals(zh.get(key))).toList())
                 .containsExactlyInAnyOrder(
                         "command.reply.argument_error", // The supplied error already contains the wording.
+                        "schedule_page.plain_row", // Two lines that are worded elsewhere.
                         "command.help.entry",           // The command format is printed verbatim.
                         "command.help.entry_described", // The module or plugin translates the description.
                         "settings.label",               // Both names come from the owner of the toggle.

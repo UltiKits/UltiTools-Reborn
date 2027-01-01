@@ -5,16 +5,21 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 
 
 import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
+import com.ultikits.ultitools.abstracts.command.CommandContext;
+import com.ultikits.ultitools.abstracts.command.CommandKeys;
 import com.ultikits.ultitools.abstracts.command.CommandRuntime;
+import com.ultikits.ultitools.abstracts.command.validation.CommandValidator.ValidationResult;
 import com.ultikits.ultitools.api.UltiToolsAPI;
 import com.ultikits.ultitools.text.Arg;
 
@@ -41,6 +46,26 @@ import com.ultikits.ultitools.utils.ModuleFileTransactions;
 public class UltiToolsCommands extends BaseCommandExecutor {
     private final OwedItemsAdmin owedItems = new OwedItemsAdmin();
     private final ScheduleAdmin schedule = new ScheduleAdmin();
+
+    /** The commands that open a page for a player, and the usages that every other sender still gets for them. */
+    private static final Map<String, List<String>> PAGES = Map.of(
+            "schedule", List.of("schedule disable all", "schedule list"));
+
+    /** Creates the command. */
+    public UltiToolsCommands() {
+        addValidator(UltiToolsCommands::answerWithoutPage);
+    }
+
+    /** Comes before the check of the sender type, which would answer that only players can use the command. */
+    private static ValidationResult answerWithoutPage(CommandContext context) {
+        List<String> usages = context.isPlayer() ? null : PAGES.get(context.getMatchedFormat());
+        if (usages == null) {
+            return ValidationResult.success();
+        }
+        usages.forEach(format -> CommandRuntime.messages().send(context.getSender(), CommandKeys.USAGE,
+                Arg.string("label", context.getCommandName()), Arg.string("format", format)));
+        return ValidationResult.failure((String) null); // Answered above.
+    }
 
     /**
      * Reloads the framework, modules and connected external plugins. {@code /ul reload} is handled by {@link
@@ -147,6 +172,10 @@ public class UltiToolsCommands extends BaseCommandExecutor {
 
     /** The records that {@code /ul owed list} showed last. */
     public List<String> suggestOwedItems() { return owedItems.listed(); }
+
+    @CmdMapping(format = "schedule")
+    @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
+    void openScheduledTasks(@CmdSender Player player) { new SchedulePage().open(player); }
 
     @CmdMapping(format = "schedule list")
     public void listScheduledTasks(@CmdSender CommandSender sender) { schedule.list(sender); }

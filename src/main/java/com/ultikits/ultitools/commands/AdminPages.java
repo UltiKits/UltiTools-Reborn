@@ -5,18 +5,27 @@ import com.ultikits.ultitools.abstracts.command.CommandKeys;
 import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.exceptions.Refusal;
 import com.ultikits.ultitools.scheduling.TaskContext;
+import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Choice;
+import com.ultikits.ultitools.ui.ChoiceOption;
 import com.ultikits.ultitools.ui.Layout;
+import com.ultikits.ultitools.ui.Tone;
+import com.ultikits.ultitools.ui.UiIcon;
 import com.ultikits.ultitools.ui.UiIntent;
 import com.ultikits.ultitools.ui.UiPage;
 import com.ultikits.ultitools.ui.UiService;
 import com.ultikits.ultitools.ui.UiSession;
+import com.ultikits.ultitools.ui.layout.Controls;
 import com.ultikits.ultitools.ui.layout.EmptyState;
 import com.ultikits.ultitools.ui.layout.Node;
 import com.ultikits.ultitools.ui.layout.Spinner;
+import com.ultikits.ultitools.ui.layout.Style;
 import com.ultikits.ultitools.ui.layout.Theme;
+import com.ultikits.ultitools.ui.layout.UiComponent;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
@@ -25,10 +34,12 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
+import java.util.function.IntFunction;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.bukkit.Bukkit;
+import org.bukkit.Material;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.Nullable;
@@ -38,6 +49,7 @@ import org.jetbrains.annotations.Nullable;
  * frame around a page. Nothing here knows about a particular page.
  */
 final class AdminPages {
+    static final int PAGE_SIZE = 5;
     private static final Logger LOGGER = Logger.getLogger(AdminPages.class.getName());
     /** Shorter than the time after which a waiting screen closes. */
     private static final Duration READ_LIMIT = Duration.ofSeconds(8);
@@ -250,5 +262,59 @@ final class AdminPages {
     static <A> Layout<A> frame(Text title, Node<A> body, @Nullable Node<A> footer, @Nullable UiIntent<? extends A> plain) {
         return Layout.<A>builder(title).theme(Theme.serverOr(Theme.DARK)).fadeIn(Duration.ZERO)
                 .root(body).footer(footer).fallback(plain).build();
+    }
+
+    /** One entry of a {@link #list}: {@code lines} in the panel, {@code option} with {@code tooltip} without it. */
+    record Row<A>(Text name, A open, Node<A> lines, Text option, Text tooltip) { }
+
+    /** A list with pages. A {@code notice} takes the place of the summary, so that a full page still fits. */
+    static <A> Layout<A> list(Text title, Text summary, @Nullable Text notice, List<Row<A>> rows, int page, int pages,
+                              IntFunction<A> turn, @Nullable ChoiceOption<A> extra) {
+        var plain = Choice.<A>builder(title).columns(2).summary(summary);
+        if (notice != null) {
+            plain.addBody(notice);
+        }
+        if (pages > 1) {
+            plain.addBody(Text.of(MarketKeys.PAGE, Arg.number("page", page), Arg.number("pages", pages)));
+        }
+        rows.forEach(row -> plain.option(ChoiceOption.builder(row.open(), row.option()).tooltip(row.tooltip()).build()));
+        ModuleMarketViews.addPages(plain, page, pages, turn);
+        var footer = new ArrayList<Node<A>>();
+        if (pages > 1) {
+            footer.add(Node.fill(Controls.pages(page, pages, turn)));
+        }
+        if (extra != null) {
+            footer.add(Controls.button(extra.label(), extra.value(), extra.tone()));
+            plain.option(extra);
+        }
+        Node<A> cards = Node.column(ModuleMarketViews.GAP,
+                rows.stream().map(row -> ModuleMarketViews.card(row.name(), row.open(), row.lines())).toList());
+        // Pages of one list keep one height, so that the page buttons stay under the pointer.
+        int height = PAGE_SIZE * (ModuleMarketViews.ROW + ModuleMarketViews.GAP) - ModuleMarketViews.GAP;
+        return frame(title, Node.column(3, notice == null ? ModuleMarketViews.small(summary, Theme::muted)
+                        : ModuleMarketViews.small(notice, Theme::warning),
+                pages == 1 ? cards : Node.box(Style.builder().height(height).build(), cards)),
+                footer.isEmpty() ? null : Node.row(4, footer), plain.build());
+    }
+
+    /** Says why there is nothing to list, below a {@code notice}, with a button to try again if that can help. */
+    static <A> Layout<A> nothing(Text title, @Nullable Text notice, Material icon, Text what, Text why, @Nullable A retry) {
+        var state = EmptyState.<A>builder(what).icon(Node.icon16(UiIcon.item(icon))).description(why);
+        if (retry != null) {
+            state.action(Text.of(MarketKeys.RETRY), retry);
+        }
+        return frame(title, notice == null ? state.build()
+                : Node.column(3, ModuleMarketViews.small(notice, Theme::warning), state.build()), null, null);
+    }
+
+    /** Asks before something that cannot be undone or affects much. Both looks mark the action as dangerous. */
+    static <A> Layout<A> confirm(Text title, List<Text> body, A back, Text label, A action) {
+        Text goBack = Text.of(MarketKeys.BACK);
+        var plain = Choice.<A>builder(title).body(body).option(ChoiceOption.<A>builder(action, label).tone(Tone.DANGER).build())
+                .option(back, goBack).build();
+        UiComponent<A> words = scope -> ModuleMarketViews.panel(scope.width(), 0, scope.theme(),
+                Node.column(5, body.stream().map(Node::<A>text).toList()));
+        return frame(title, words, Node.row(4, Node.fill(Controls.button(goBack, back)),
+                Node.fill(Controls.button(label, action, Tone.DANGER))), plain);
     }
 }
