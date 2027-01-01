@@ -96,6 +96,7 @@ final class DataConversion<O extends BaseDataEntity<String>, N extends BaseDataE
 
     // Primitive defaults (0, false, ...) do not distinguish an actual value from SQL NULL.
     private boolean storedNull(Connection db, String column, String key) throws SQLException {
+        // nosemgrep: java_inject_rule-SqlInjection -- DataStepPlan checks the table identifier, convert quotes and escapes the mapped column, and the row id is bound.
         try (var check = db.prepareStatement("SELECT 1 FROM `" + table + "` WHERE id = ? AND " + column + " IS NULL")) {
             check.setString(1, key);
             try (var row = check.executeQuery()) {
