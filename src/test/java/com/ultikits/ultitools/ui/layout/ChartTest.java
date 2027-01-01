@@ -61,6 +61,27 @@ class ChartTest {
         }
     }
 
+    /** Slices start at the top and run clockwise: A is the right upper quarter, B the right lower one, C the left half. */
+    @Test void eachSliceShowsItsOwnHint() {
+        var data = List.of(Chart.Entry.of(Text.plain("A"), 1, 1), Chart.Entry.of(Text.plain("B"), 1, 2),
+                Chart.Entry.of(Text.plain("C"), 2, 3));
+        for (var chart : List.of(Chart.pie(data), Chart.ring(data))) {
+            var hits = Drawing.record(chart, SCOPE, 74).commands().stream()
+                    .filter(DrawCommand.Hit.class::isInstance).map(DrawCommand.Hit.class::cast).toList();
+            assertEquals("A 1 (25%)", hintAt(hits, 52, 18));
+            assertEquals("B 1 (25%)", hintAt(hits, 52, 46));
+            assertEquals("C 2 (50%)", hintAt(hits, 12, 46));
+            assertEquals("C 2 (50%)", hintAt(hits, 12, 18));
+        }
+    }
+
+    private static String hintAt(List<DrawCommand.Hit> hits, int x, int y) {
+        var found = hits.stream().filter(h -> x >= h.rect().x() && x < h.rect().x() + h.rect().width()
+                && y >= h.rect().y() && y < h.rect().y() + h.rect().height()).toList();
+        assertEquals(1, found.size(), "hints at " + x + "," + y);
+        return SCOPE.plain(found.getFirst().hint());
+    }
+
     @Test void canvasKeepsCommandsInBoundsAndRetainsOneDegreeAndLegendColors() {
         var small = Chart.Entry.of(Text.plain("A"), 1, 0xff3300);
         var data = List.of(small, entry(359));
