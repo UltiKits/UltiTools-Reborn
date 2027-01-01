@@ -49,4 +49,4 @@ Docs: <!-- Write none, or link to the documentation update. -->
 External contributors can leave this group unchecked.
 
 - [ ] Documentation synced in `UltiTools-Dev-Doc` (branch `alpha`) if documented behaviour changed
-- [ ] `FEATURES.md` and `UAT-CHECKLIST.md` updated for every feature change in this PR, or N/A with the reason
+- [ ] `maintainers/features/` and `maintainers/uat/` updated for every feature change in this PR, or N/A with the reason

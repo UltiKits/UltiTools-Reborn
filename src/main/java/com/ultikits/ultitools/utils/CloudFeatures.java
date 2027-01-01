@@ -816,7 +816,7 @@ public final class CloudFeatures {
     }
 
     /**
-     * Records a request the capability gate refused as exactly one DENIED entry (FEATURES.md
+     * Records a request the capability gate refused as exactly one DENIED entry (maintainers/features
      * {@code ultitools.remote.file-refusal-audit}, as 6.3.0 did): the switch that decides the capability, the request
      * type as action, its {@code command} or {@code path} as target when it carries one (the type otherwise), the
      * panel as actor and the refusal sentence naming the configuration key as reason. A capability no
