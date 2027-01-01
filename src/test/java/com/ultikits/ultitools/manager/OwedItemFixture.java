@@ -12,6 +12,9 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.inventory.ItemStack;
 
@@ -54,6 +57,17 @@ public final class OwedItemFixture implements AutoCloseable {
     }
 
     public String state(String id) { return rows.getById(id).getState(); }
+
+    /** Keeps the storage thread busy, so that what is asked of it next waits until the returned action runs. */
+    public Runnable holdStorage() throws ReflectiveOperationException {
+        var field = OwedItemManager.class.getDeclaredField("storage");
+        field.setAccessible(true); // NOPMD - the order of a stop and a decision cannot be fixed from outside
+        var held = new CountDownLatch(1);
+        ((ExecutorService) field.get(manager)).execute(() -> {
+            try { held.await(30, TimeUnit.SECONDS); } catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
+        });
+        return held::countDown;
+    }
 
     /** Lets the storage thread finish, as a stopping server does. */
     public void stop() {

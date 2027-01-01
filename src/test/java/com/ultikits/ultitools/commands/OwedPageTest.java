@@ -275,13 +275,17 @@ class OwedPageTest {
     @Test void aStoppingServerStoresTheDecisionAndTellsTheConsole() throws Exception {
         String id = crash(5, "prize");
         ask("Write off");
+        var release = owed.holdStorage();
         probe.click("Write off");
+        assertThat(owed.state(id)).isEqualTo("DELIVERING");
         when(UltiTools.getInstance().isEnabled()).thenReturn(false);
+        release.run();
         owed.stop();
-        for (int i = 0; i < 200 && owed.state(id).equals("DELIVERING"); i++) { Thread.sleep(5); }
 
         assertThat(owed.state(id)).isEqualTo("VOIDED");
         assertThat(console()).filteredOn(line -> line.contains(id)).hasSize(1);
+        probe.ticks(20);
+        assertThat(console()).as("reported again").isEmpty();
     }
 
     @Test void aDeliveryThatIsStillRunningHereCannotBeDecided() throws Exception {
