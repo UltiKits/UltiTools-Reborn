@@ -662,7 +662,7 @@ public final class ConverterRegistry {
                 for (String name : component.names()) {
                     if (!selected.equals(name) && held.containsKey(name)) {
                         components.put(name, Object.class);
-                        if (ctx.trace.unused != null) {
+                        if (ctx.trace.unused != null && !Objects.equals(held.get(name), held.get(selected))) {
                             ctx.trace.unused.add("Record key '" + name + "' is unused because '" + selected + "' is present.");
                         }
                     }

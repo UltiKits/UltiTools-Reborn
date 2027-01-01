@@ -1,5 +1,6 @@
 package com.ultikits.testfixtures.datasteps;
 
+import com.google.gson.annotations.SerializedName;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
@@ -68,6 +69,60 @@ public final class Wallets {
     public static class Typo extends BaseDataEntity<String> {
         @Column("balnce")
         public Double misspelled;
+    }
+
+    /** Correct on SQL. JSON rows hold {@code balance}, the released field name. */
+    @Table("wallet")
+    @DataSteps.Previous
+    public static class OtherField extends BaseDataEntity<String> {
+        @Column(value = "balance", type = "DOUBLE")
+        public double oldBalance;
+    }
+
+    @Table("wallet")
+    @DataSteps.Previous
+    public static class StoredField extends BaseDataEntity<String> {
+        @SerializedName(value = "amount", alternate = "balance")
+        @Column(value = "balance", type = "DOUBLE")
+        public double oldBalance;
+    }
+
+    @Table("wallet")
+    @DataSteps.Previous
+    public static class Noted extends Cents {
+        @Column("note")
+        public String note;
+    }
+
+    /** The same mapping while it was the current one, before a later release added a step. */
+    @Table("wallet")
+    public static class CurrentNoted extends Noted { }
+
+    @Table("ledger")
+    @DataSteps.Previous
+    public static class OldLedger extends BaseDataEntity<String> {
+        @Column(value = "balance", type = "DOUBLE")
+        public double balance;
+    }
+
+    @Table("ledger")
+    public static class Ledger extends BaseDataEntity<String> {
+        @Column(value = "balance_cents", type = "BIGINT")
+        public long cents;
+    }
+
+    public static void otherField(DataSteps.Steps steps) {
+        steps.convert("to-cents", OtherField.class, Primitive.class, (old, next) -> {
+            next.cents = Math.round(old.oldBalance * 100);
+            return true;
+        });
+    }
+
+    public static void ledger(DataSteps.Steps steps) {
+        steps.convert("to-cents", OldLedger.class, Ledger.class, (old, next) -> {
+            next.cents = Math.round(old.balance * 100);
+            return true;
+        });
     }
 
     @Table("wallet")

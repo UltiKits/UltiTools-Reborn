@@ -367,6 +367,17 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         return value == null || value.isJsonNull();
     }
 
+    /** Whether the stored row lacks the member, unlike an explicit null. Unknown for a type with its own adapter.
+     * @since 7.17.0
+     */
+    @org.jetbrains.annotations.ApiStatus.Internal
+    @org.jetbrains.annotations.ApiStatus.Experimental
+    public boolean absentForStep(Object key, Field field) {
+        var row = GSON.fromJson(table.text(Objects.requireNonNull(current(key))), JsonObject.class);
+        return !type.isAnnotationPresent(com.google.gson.annotations.JsonAdapter.class)
+                && EntityJsonReader.jsonNames(field).stream().noneMatch(row::has);
+    }
+
     private File fileOf(Object key) {
         return new File(storeLocation, key + JsonFileNames.EXTENSION);
     }

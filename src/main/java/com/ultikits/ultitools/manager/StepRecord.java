@@ -22,6 +22,9 @@ final class StepRecord extends BaseDataEntity<String> {
     @Column(value = "step_id", type = "VARCHAR(96)")
     @com.google.gson.annotations.SerializedName("step_id")
     private String stepId;
+    @Column(value = "table_name", type = "VARCHAR(64)")
+    @com.google.gson.annotations.SerializedName("table_name")
+    private String table;
 
     StepRecord() { }
 
@@ -31,17 +34,18 @@ final class StepRecord extends BaseDataEntity<String> {
 
     void check(DataStepRunner plan, int position) {
         if (format != 1 || !plan.owner().equals(owner) || ordinal != position || !key(owner, ordinal).equals(getId())
-                || position > plan.steps().size() || !plan.steps().get(position - 1).id.equals(stepId)) {
+                || position > plan.steps().size() || !plan.steps().get(position - 1).matches(stepId, table)) {
             throw new IllegalStateException("Unknown or invalid data step " + stepId + " at " + position);
         }
     }
 
-    StepRecord(String owner, int ordinal, String stepId) {
+    StepRecord(String owner, int ordinal, DataConversion<?, ?> step) {
         setId(key(owner, ordinal));
         this.format = 1;
         this.owner = owner;
         this.ordinal = ordinal;
-        this.stepId = stepId;
+        this.stepId = step.id;
+        this.table = step.table;
     }
 
     static String key(String owner, int ordinal) {

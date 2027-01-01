@@ -52,6 +52,17 @@ class MysqlDataStepsTest {
         DataStepRunner.run(host, scope, store);
     }
 
+    /** Another host name over the same database, as after a rename or a change from module to external plugin. */
+    private void runAs(String owner, DataSource pool, DataSteps plan) {
+        var module = mock(WalletModule.class);
+        module.plan = plan;
+        org.mockito.Mockito.doCallRealMethod().when(module).declare(any());
+        var scope = new DataScope(owner.substring(owner.indexOf(':') + 1), folder.toFile(), Set.of(Original.class,
+                Wallets.Cents.class, Values.class, Wallets.Primitive.class, Wallets.OldLedger.class, Wallets.Ledger.class));
+        var steps = new MysqlDataSteps(new DataStepRunner(owner, scope, DataStepPlan.read(module, scope)), pool);
+        steps.apply(steps.probe());
+    }
+
     @Test
     void probeOutageBlocksOnlyDeclaredSteps() throws SQLException {
         var pool = mock(DataSource.class);
@@ -100,6 +111,7 @@ class MysqlDataStepsTest {
         void open() throws SQLException {
             pool = RelationalTestEngines.realMysql();
             RelationalTestEngines.dropTableIfExists(pool, "wallet");
+            RelationalTestEngines.dropTableIfExists(pool, "ledger");
             RelationalTestEngines.dropTableIfExists(pool, StepRecord.TABLE);
         }
 
@@ -209,6 +221,76 @@ class MysqlDataStepsTest {
         }
 
         @ParameterizedTest
+        @ValueSource(strings = {"module:WalletsPlus", "module:wallets", "plugin:Wallets"})
+        void anotherHostNameCannotRepeatAStepOverCurrentRows(String renamed) throws SQLException {
+            seed();
+            DataSteps toCents = s -> s.convert("to-cents", Original.class, Wallets.Primitive.class, (old, next) -> {
+                next.cents = Math.round(old.balance * 100);
+                return true;
+            });
+            run(pool, toCents);
+            execute("UPDATE wallet SET balance_cents=99999");
+            execute("CREATE TABLE ledger(id varchar(32) primary key,balance double) ENGINE=InnoDB");
+            DataSteps laterConflict = s -> {
+                s.convert("ledger", Wallets.OldLedger.class, Wallets.Ledger.class, (old, next) -> true);
+                toCents.declare(s);
+            };
+            for (DataSteps plan : java.util.List.<DataSteps>of(toCents, laterConflict)) {
+                assertThatThrownBy(() -> runAs(renamed, pool, plan)).hasMessageContainingAll("'wallet'", "to-cents",
+                        "module:Wallets", renamed, "Server owners:", "Authors:");
+            }
+            assertThat(read("SELECT group_concat(DISTINCT balance_cents) FROM wallet")).isEqualTo("99999");
+            assertThat(read("SELECT group_concat(DISTINCT owner) FROM ultitools_data_steps")).isEqualTo("module:Wallets");
+            assertThat(read("SELECT count(*) FROM information_schema.columns WHERE table_schema=DATABASE() "
+                    + "AND table_name='ledger'")).isEqualTo("2");
+            run(pool, toCents);
+            assertThat(read("SELECT group_concat(step_id,'@',table_name ORDER BY ordinal_no) FROM ultitools_data_steps"))
+                    .isEqualTo("to-cents@wallet");
+        }
+
+        @Test
+        void unrelatedHostWithTheSameStepIdOnItsOwnTableStillConverts() throws SQLException {
+            seed();
+            execute("CREATE TABLE ledger(id varchar(32) primary key,balance double) ENGINE=InnoDB");
+            execute("INSERT INTO ledger VALUES ('x',7.89)");
+            run(pool, Wallets::declareBoth);
+            runAs("module:Ledgers", pool, Wallets::ledger);
+            assertThat(read("SELECT balance_cents FROM ledger")).isEqualTo("789");
+            assertThat(read("SELECT count(*) FROM ultitools_data_steps WHERE step_id='to-cents'")).isEqualTo("2");
+        }
+
+        @Test
+        void simultaneousFirstStartsUnderTwoNamesConvertOnce() throws Exception {
+            seed();
+            var entered = new CountDownLatch(1);
+            var resume = new CountDownLatch(1);
+            var conversions = new AtomicInteger();
+            DataSteps plan = s -> s.convert("once", Original.class, Values.class, (old, next) -> {
+                conversions.incrementAndGet();
+                entered.countDown();
+                assertThat(assertDoesNotThrow(() -> resume.await(8, TimeUnit.SECONDS))).isTrue();
+                next.receipt = old.getId();
+                return true;
+            });
+            try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+                var first = workers.submit(() -> run(pool, plan));
+                assertThat(entered.await(8, TimeUnit.SECONDS)).isTrue();
+                var second = workers.submit(() -> runAs("module:WalletsPlus", pool, plan));
+                // The second session is queued for a lock: the conversion lock, or a row that the first one changed.
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                while ("0".equals(read("SELECT count(*) FROM information_schema.processlist WHERE info LIKE 'SELECT GET_LOCK%'"))
+                        && System.nanoTime() < deadline) {
+                    Thread.sleep(20);
+                }
+                resume.countDown();
+                first.get(10, TimeUnit.SECONDS);
+                assertThatThrownBy(() -> second.get(15, TimeUnit.SECONDS)).hasStackTraceContaining("recorded by module:Wallets");
+            }
+            assertThat(conversions.get()).isEqualTo(2);
+            assertThat(read("SELECT group_concat(owner) FROM ultitools_data_steps")).isEqualTo("module:Wallets");
+        }
+
+        @ParameterizedTest
         @ValueSource(strings = {"confirmed", "missing", "unavailable"})
         void lostCommitReplyNeverReplaysTheCallback(String outcome) throws SQLException {
             seed();
@@ -256,6 +338,7 @@ class MysqlDataStepsTest {
             execute("INSERT INTO ultitools_data_steps(id,format,owner,ordinal_no,step_id) VALUES ('foreign-key',1,'plugin:Wallets',1,'other')");
             run(pool, Wallets::declareBoth);
             assertThat(read("SELECT count(*) FROM ultitools_data_steps")).isEqualTo("3");
+            assertThat(read("SELECT count(*) FROM ultitools_data_steps WHERE table_name='wallet'")).isEqualTo("2");
             assertThat(read("SELECT count(*) FROM information_schema.tables WHERE table_schema=DATABASE() "
                     + "AND table_name='wallet'")).isEqualTo("0");
             assertThatThrownBy(() -> run(pool, s -> { })).hasMessageContaining("invalid data step");

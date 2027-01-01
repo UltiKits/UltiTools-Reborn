@@ -14,6 +14,7 @@ import com.ultikits.ultitools.interfaces.DataSteps;
 import com.ultikits.ultitools.interfaces.impl.data.json.JsonStore;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.ZipFile;
@@ -43,7 +44,8 @@ class JsonDataStepsTest extends LiveReplacementTestBase {
         var module = new WalletModule(folder.toString());
         module.plan = plan;
         var host = new ModuleHost(plugins, module, WalletModule.class, WalletModule.class.getClassLoader());
-        var scope = new DataScope("Wallets", folder.toFile(), Set.of(Original.class, Cents.class, Values.class, Wallets.Primitive.class));
+        var scope = new DataScope("Wallets", folder.toFile(), Set.of(Original.class, Cents.class, Values.class, Wallets.Primitive.class,
+                Wallets.OtherField.class, Wallets.StoredField.class, Wallets.WithLevel.class, Wallets.Noted.class, Wallets.CurrentNoted.class));
         DataStepRunner.run(host, scope, store);
     }
 
@@ -104,6 +106,8 @@ class JsonDataStepsTest extends LiveReplacementTestBase {
         assertThat(Files.readString(root().resolve("wallet/a.json"))).contains("first", "1.23", "a/123");
         assertThat(Files.readString(root().resolve("wallet/b.json"))).contains("b/456");
         assertThat(Files.readString(external.resolve("wallet/b.json"))).contains("b/877");
+        assertThat(Files.readString(root().resolve(StepRecord.TABLE).resolve(StepRecord.key("module:Wallets", 1) + ".json")))
+                .contains("\"table_name\": \"wallet\"");
         try (var files = Files.walk(folder.resolve("step-backups"))) {
             var archives = files.filter(p -> p.endsWith("data.zip")).toList();
             assertThat(archives).hasSize(2);
@@ -114,6 +118,86 @@ class JsonDataStepsTest extends LiveReplacementTestBase {
                 }
             }
         }
+    }
+
+    @Test
+    void sourceFieldMissingFromEveryRowStopsBothHostsBeforeAnyChange() throws Exception {
+        var plugin = MockBukkit.loadSimple(WalletPlugin.class);
+        var external = plugin.getDataFolder().toPath().resolve("data");
+        seed(root(), 4.56);
+        seed(external, 8.77);
+        assertThatThrownBy(() -> run(Wallets::otherField)).hasMessageContainingAll("wallet.balance", "'oldBalance'",
+                "@SerializedName", "OptionalColumn", "intermediate");
+        plugin.plan = Wallets::otherField;
+        assertThatThrownBy(plugin::connectAndRead).hasMessageContainingAll("wallet.balance", "'oldBalance'");
+        restart();
+        for (Path root : List.of(root(), external)) {
+            assertThat(Files.readString(root.resolve("wallet/a.json")))
+                    .isEqualTo("{\"id\":\"a\",\"balance\":1.23,\"memo\":\"first\"}");
+            assertThat(root.resolve(StepRecord.TABLE)).doesNotExist();
+        }
+        run(s -> s.convert("to-cents", Wallets.StoredField.class, Wallets.Primitive.class, (old, next) -> {
+            next.cents = Math.round(old.oldBalance * 100);
+            return true;
+        }));
+        restart();
+        assertThat(Files.readString(root().resolve("wallet/a.json"))).contains("\"cents\": 123");
+    }
+
+    @Test
+    void optionalFieldsPartialRowsAndEmptyTablesStillConvert() throws Exception {
+        seed(root(), 4.56);
+        Files.writeString(root().resolve("wallet/b.json"), "{\"id\":\"b\"}");
+        run(Wallets::levelToRank);
+        restart();
+        assertThat(Files.readString(root().resolve("wallet/b.json"))).contains("b/starter");
+
+        Files.createDirectories(folder.resolve("jsonDB/Empty/wallet"));
+        var scope = new DataScope("Empty", folder.toFile(), Set.of(Wallets.OtherField.class, Wallets.Primitive.class));
+        var module = new WalletModule(folder.toString());
+        module.plan = Wallets::otherField;
+        DataStepRunner.run(new ModuleHost(plugins, module, WalletModule.class, WalletModule.class.getClassLoader()), scope, store);
+        restart();
+        assertThat(folder.resolve("jsonDB/Empty").resolve(StepRecord.TABLE)).isNotEmptyDirectory();
+    }
+
+    private static <T extends Wallets.Noted> void note(DataSteps.Steps steps, Class<T> target, boolean write) {
+        steps.convert("to-cents", Original.class, target, (old, next) -> {
+            next.cents = Math.round(old.balance * 100);
+            return write;
+        }).mayChangeNothing();
+    }
+
+    private static void receipt(DataSteps.Steps steps) {
+        steps.convert("to-receipt", Wallets.Noted.class, Values.class, (old, next) -> {
+            next.receipt = old.cents + "/" + old.note;
+            return true;
+        });
+    }
+
+    /** As on SQL, a field that an earlier step introduced counts as present even if no row has a value for it. */
+    @Test
+    void laterStepReadsFieldsThatAnEarlierStepLeftEmpty() throws Exception {
+        seed(root(), 4.56);
+        run(s -> note(s, Wallets.CurrentNoted.class, true));
+        restart();
+        run(s -> {
+            note(s, Wallets.Noted.class, true);
+            receipt(s);
+        });
+        restart();
+        assertThat(Files.readString(root().resolve("wallet/a.json"))).contains("123/null");
+    }
+
+    @Test
+    void laterStepInTheSameStartRunsAfterAStepThatSkippedEveryRow() throws Exception {
+        seed(root(), 4.56);
+        run(s -> {
+            note(s, Wallets.Noted.class, false);
+            receipt(s);
+        });
+        restart();
+        assertThat(Files.readString(root().resolve("wallet/a.json"))).contains("null/null");
     }
 
     @Test

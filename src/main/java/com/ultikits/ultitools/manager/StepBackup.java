@@ -171,12 +171,18 @@ record StepBackup(Path directory, Manifest manifest) {
             var old = candidate.manifest;
             if (!candidate.directory.getFileName().toString().startsWith("pending-")
                     || !old.source().equals(manifest.source()) || !old.store().equals(manifest.store())
-                    || !old.steps().equals(manifest.steps())) {
+                    || !continues(old.steps(), manifest.steps())) {
                 break;
             }
             first = candidate;
         }
         return first;
+    }
+
+    /** A fixed release can append steps before the retry. The shared steps still identify one series of attempts. */
+    private static boolean continues(List<String> before, List<String> now) {
+        int shared = Math.min(before.size(), now.size());
+        return before.subList(0, shared).equals(now.subList(0, shared));
     }
 
     private void prune(List<StepBackup> previous) throws IOException {

@@ -68,7 +68,7 @@ class DataStepsTest extends LiveReplacementTestBase {
             }
         });
         run(Wallets::declareBoth);
-        assertThat(done(database())).containsExactly("1/to-cents", "1/to-receipt");
+        assertThat(done(database())).containsExactly("1/to-cents@wallet", "1/to-receipt@wallet");
         assertThat(query(database(), "SELECT receipt FROM wallet ORDER BY id")).containsExactly("a/123", "b/456");
         restart();
         StepRestore.restore(folder, "Wallets", bound.get(), () -> assertThat(database()).doesNotExist());
@@ -150,7 +150,8 @@ class DataStepsTest extends LiveReplacementTestBase {
     }
 
     private static List<String> done(Path file) throws Exception {
-        return query(file, "SELECT format || '/' || step_id FROM ultitools_data_steps ORDER BY ordinal_no");
+        return query(file, "SELECT format || '/' || step_id || COALESCE('@' || table_name, '')"
+                + " FROM ultitools_data_steps ORDER BY ordinal_no");
     }
 
     @Test
@@ -176,7 +177,7 @@ class DataStepsTest extends LiveReplacementTestBase {
         assertThat(plugins.register(module(Wallets::declareBoth))).isTrue();
         assertThat(query(database(), "SELECT receipt FROM wallet ORDER BY id")).containsExactly("a/123", "b/456");
         assertThat(query(database(), "SELECT balance FROM wallet ORDER BY id")).containsExactly("1.23", "4.56");
-        assertThat(done(database())).containsExactly("1/to-cents", "1/to-receipt");
+        assertThat(done(database())).containsExactly("1/to-cents@wallet", "1/to-receipt@wallet");
         assertThat(done(external)).isEqualTo(done(database()));
     }
 
@@ -194,8 +195,8 @@ class DataStepsTest extends LiveReplacementTestBase {
         assertThat(calls).hasValue(2);
         assertRolledBack();
         // Negative control: persist a valid completion independently, without converting either row.
-        execute(database(), "INSERT INTO ultitools_data_steps(id,format,owner,ordinal_no,step_id)"
-                + " VALUES ('" + StepRecord.key("module:Wallets", 1) + "',1,'module:Wallets',1,'convert')");
+        execute(database(), "INSERT INTO ultitools_data_steps(id,format,owner,ordinal_no,step_id,table_name)"
+                + " VALUES ('" + StepRecord.key("module:Wallets", 1) + "',1,'module:Wallets',1,'convert','wallet')");
         assertThatThrownBy(this::assertRolledBack).isInstanceOf(AssertionError.class);
     }
 
@@ -215,17 +216,17 @@ class DataStepsTest extends LiveReplacementTestBase {
             });
             steps.convert("to-receipt", Cents.class, Values.class, (old, next) -> false);
         }))).isFalse();
-        assertThat(done(database())).containsExactly("1/to-cents");
+        assertThat(done(database())).containsExactly("1/to-cents@wallet");
         restart();
         execute(database(), "CREATE TRIGGER reject_record BEFORE INSERT ON ultitools_data_steps"
                 + " BEGIN SELECT RAISE(ABORT,'no space'); END");
         assertThat(plugins.register(module(Wallets::declareBoth))).isFalse();
         assertThat(query(database(), "SELECT receipt FROM wallet")).containsExactly("same", "same");
-        assertThat(done(database())).containsExactly("1/to-cents");
+        assertThat(done(database())).containsExactly("1/to-cents@wallet");
         execute(database(), "DROP TRIGGER reject_record");
         restart();
         assertThat(plugins.register(module(Wallets::declareBoth))).isTrue();
-        assertThat(done(database())).containsExactly("1/to-cents", "1/to-receipt");
+        assertThat(done(database())).containsExactly("1/to-cents@wallet", "1/to-receipt@wallet");
     }
 
     @Test
@@ -307,7 +308,7 @@ class DataStepsTest extends LiveReplacementTestBase {
                 .hasMessageContaining("wrote 0");
         assertRolledBack();
         run(s -> s.convert("a", Original.class, Values.class, (a, b) -> false).mayChangeNothing());
-        assertThat(done(database())).containsExactly("1/a");
+        assertThat(done(database())).containsExactly("1/a@wallet");
         assertThatThrownBy(() -> run(Wallets::declareBoth)).hasMessageContaining("invalid data step a");
     }
 
@@ -318,7 +319,7 @@ class DataStepsTest extends LiveReplacementTestBase {
             next.receipt = "duplicate";
             return true;
         })))).isFalse();
-        assertThat(done(database())).containsExactly("1/duplicate");
+        assertThat(done(database())).containsExactly("1/duplicate@wallet");
         assertThat(query(database(), "SELECT receipt FROM wallet")).containsExactly("duplicate", "duplicate");
     }
 

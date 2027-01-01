@@ -43,6 +43,10 @@ final class DataConversion<O extends BaseDataEntity<String>, N extends BaseDataE
         return this;
     }
 
+    boolean matches(String recordedId, String recordedTable) {
+        return id.equals(recordedId) && table.equalsIgnoreCase(recordedTable);
+    }
+
     void freeze() {
         frozen = true;
     }
@@ -91,6 +95,14 @@ final class DataConversion<O extends BaseDataEntity<String>, N extends BaseDataE
                     throw new IllegalStateException("Expected one update for " + name);
                 }
                 changed = true;
+            }
+        }
+        if (changed && target instanceof SimpleJsonDataOperator<?> json) {
+            // As with a new SQL column, later steps can tell an empty field from one that was never stored.
+            for (Field field : fields) {
+                if (ReflectionUtil.getFieldValue(next, field) == null && json.absentForStep(key, field)) {
+                    target.updateCounted(field.getAnnotation(Column.class).value(), null, key);
+                }
             }
         }
         return changed;

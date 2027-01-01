@@ -5,7 +5,8 @@ import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.interfaces.impl.data.StoredData;
 import com.ultikits.ultitools.interfaces.impl.data.json.JsonStore;
 import com.ultikits.ultitools.interfaces.impl.data.mysql.MysqlDataStore;
-import java.util.Comparator;
+import com.ultikits.ultitools.interfaces.impl.data.EntityJsonReader;
+import com.ultikits.ultitools.interfaces.impl.data.json.SimpleJsonDataOperator;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.api.ExternalPluginAdapter;
@@ -15,11 +16,15 @@ import com.ultikits.ultitools.interfaces.DataStore;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataStore;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.logging.Logger;
@@ -189,7 +194,7 @@ record DataStepRunner(String owner, DataScope scope, List<DataConversion<?, ?>> 
 
     int prefix(Connection db, boolean shared) throws SQLException {
         String filter = shared ? " WHERE CAST(owner AS BINARY) = CAST(? AS BINARY) OR id LIKE ?" : "";
-        try (var query = db.prepareStatement("SELECT id,format,owner,ordinal_no,step_id FROM "
+        try (var query = db.prepareStatement("SELECT id,format,owner,ordinal_no,step_id,table_name FROM "
                 + StepRecord.TABLE + filter + " ORDER BY ordinal_no")) {
             if (shared) {
                 query.setString(1, owner);
@@ -204,7 +209,7 @@ record DataStepRunner(String owner, DataScope scope, List<DataConversion<?, ?>> 
         try (var rows = query.executeQuery()) {
             while (rows.next()) {
                 int position = index + 1;
-                if (index >= steps.size() || !steps.get(index).id.equals(rows.getString(5))
+                if (index >= steps.size() || !steps.get(index).matches(rows.getString(5), rows.getString(6))
                         || !"1".equals(rows.getString(2)) || !owner.equals(rows.getString(3))
                         || !Integer.toString(position).equals(rows.getString(4))
                         || !StepRecord.key(owner, position).equals(rows.getString(1))) {
@@ -228,10 +233,12 @@ record DataStepRunner(String owner, DataScope scope, List<DataConversion<?, ?>> 
         for (int index = done; index < steps.size(); index++) {
             int position = index + 1;
             var step = steps.get(index);
+            // Within one start the same class wrote and reads these fields. They can be absent if every row was skipped.
+            boolean known = steps.subList(done, index).stream().anyMatch(earlier -> earlier.to == step.from);
             try {
                 var counts = records.writeTransaction(() -> store instanceof SQLiteDataStore sqlite
                         ? commit(sqlite, records, step, position)
-                        : commitJson(store, records, step, position, root.resolve(step.table)));
+                        : commitJson(store, records, step, position, root.resolve(step.table), known));
                 LOG.info(owner + " completed data step " + step.id + " " + counts);
             } catch (Exception error) {
                 throw new IllegalStateException(owner + " stopped at step " + position + " (" + step.id
@@ -241,7 +248,7 @@ record DataStepRunner(String owner, DataScope scope, List<DataConversion<?, ?>> 
     }
 
     private <O extends BaseDataEntity<String>, N extends BaseDataEntity<String>> DataConversion.Counts commitJson(
-            DataStore store, DataOperator<StepRecord> records, DataConversion<O, N> step, int position, Path path) {
+            DataStore store, DataOperator<StepRecord> records, DataConversion<O, N> step, int position, Path path, boolean known) {
         if (jsonPrefix(records) != position - 1) {
             throw new IllegalStateException("Data step history changed");
         }
@@ -254,9 +261,13 @@ record DataStepRunner(String owner, DataScope scope, List<DataConversion<?, ?>> 
             var to = store.getOperator(scope, step.to);
             readable(from);
             readable(to);
-            counts = step.apply(from, to, from.getAll().size(), null);
+            var rows = from.getAll();
+            if (!known) {
+                checkSource((SimpleJsonDataOperator<O>) from, step, rows);
+            }
+            counts = step.apply(from, to, rows.size(), null);
         }
-        records.insert(new StepRecord(owner, position, step.id));
+        records.insert(new StepRecord(owner, position, step));
         if (jsonPrefix(records) != position) {
             throw new IllegalStateException("Missing completion record");
         }
@@ -279,7 +290,7 @@ record DataStepRunner(String owner, DataScope scope, List<DataConversion<?, ?>> 
             long expected = checkSource(db, step);
             counts = step.apply(view(store, step.from), view(store, step.to), expected, db);
         }
-        records.insert(new StepRecord(owner, position, step.id));
+        records.insert(new StepRecord(owner, position, step));
         if (prefix(db) != position) {
             throw new IllegalStateException("Missing completion record");
         }
@@ -288,6 +299,31 @@ record DataStepRunner(String owner, DataScope scope, List<DataConversion<?, ?>> 
 
     private <T extends BaseDataEntity<String>> DataOperator<T> view(SQLiteDataStore store, Class<T> type) {
         return ScopedValue.where(DataScope.STEP_VIEW, type).call(() -> store.getOperator(scope, type));
+    }
+
+    private static List<Field> requiredFields(DataConversion<?, ?> step) {
+        return Arrays.stream(ReflectionUtil.getFields(step.from)).filter(field -> field.isAnnotationPresent(Column.class)
+                && !field.isAnnotationPresent(DataSteps.OptionalColumn.class)).toList();
+    }
+
+    private static IllegalStateException missing(DataConversion<?, ?> step, String column, String detail) {
+        return new IllegalStateException("Missing historical column " + step.table + "." + column + detail
+                + ". Authors: mark a later addition with @DataSteps.OptionalColumn."
+                + " Server owners: install the intermediate version first.");
+    }
+
+    /** Without this, a source class that only matches the SQL columns reads 0 or null from every row. */
+    private static <O extends BaseDataEntity<String>> void checkSource(SimpleJsonDataOperator<O> from,
+            DataConversion<O, ?> step, List<O> rows) {
+        var ids = rows.stream().map(BaseDataEntity::getId).filter(Objects::nonNull).toList();
+        for (var field : requiredFields(step)) {
+            String column = field.getAnnotation(Column.class).value();
+            if (!ids.isEmpty() && !"id".equalsIgnoreCase(column)
+                    && ids.stream().allMatch(id -> from.absentForStep(id, field))) {
+                throw missing(step, column, ": no JSON row has '" + EntityJsonReader.jsonName(field)
+                        + "'. JSON uses the Java field name or @SerializedName, not @Column");
+            }
+        }
     }
 
     static long checkSource(Connection db, DataConversion<?, ?> step) throws SQLException {
@@ -299,13 +335,10 @@ record DataStepRunner(String owner, DataScope scope, List<DataConversion<?, ?>> 
                 columns.add(metadata.getColumnName(column));
             }
         }
-        for (var field : ReflectionUtil.getFields(step.from)) {
-            var column = field.getAnnotation(Column.class);
-            if (column != null && !columns.contains(column.value())
-                    && !field.isAnnotationPresent(DataSteps.OptionalColumn.class)) {
-                throw new IllegalStateException("Missing historical column " + step.table + "." + column.value()
-                        + ". Authors: mark a later addition with @DataSteps.OptionalColumn."
-                        + " Server owners: install the intermediate version first.");
+        for (var field : requiredFields(step)) {
+            String column = field.getAnnotation(Column.class).value();
+            if (!columns.contains(column)) {
+                throw missing(step, column, "");
             }
         }
         // Table names are restricted to ASCII identifiers at declaration.
