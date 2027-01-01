@@ -24,6 +24,7 @@ import com.ultikits.ultitools.ui.UiPage;
 import com.ultikits.ultitools.ui.UiResult;
 import com.ultikits.ultitools.ui.dialog.DialogAnswers;
 import com.ultikits.ultitools.ui.dialog.DialogBackend;
+import com.ultikits.ultitools.ui.dialog.DialogModel;
 import com.ultikits.ultitools.ui.dialog.LayoutFallback;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -131,25 +132,44 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
 
     private <V> void frame(UiIntent<V> content, Consumer<? super V> accepted, Retry retry) {
         if (!active()) { return; }
+        // No pack reply can change these, so find out while the previous screen is still open.
+        var root = formRoot(content);
+        boolean unsupported = root != null && !dialogs.supports(root.form(), viewer);
+        boolean layout = content instanceof Layout<?>;
+        if (layout ? unsupported && ((Layout<?>) content).fallback() == null : !dialogs.supports(content, viewer)) {
+            requestClose(CloseReason.UNSUPPORTED);
+            return;
+        }
+        var model = layout ? null : dialogs.preflight(this, content, retry, labels, pageTheme.get());
+        if (!active()) { return; }
         if (defer(() -> frame(content, accepted, retry), wasShown())) return;
         if (content instanceof Layout<V> pageLayout) {
             var declared = pageLayout.explicitTheme();
             pageTheme = declared == null ? dialogs::defaultTheme : () -> declared;
         }
-        var prepared = content instanceof Layout<V> layout ? dialogs.prepare(this, layout, labels, retry) : null;
+        var prepared = content instanceof Layout<V> page ? dialogs.prepare(this, page, labels, retry) : null;
         if (!active()) { return; }
-        var root = formRoot(content);
-        boolean unsupported = root != null && !dialogs.supports(root.form(), viewer);
         if (showFallback(accepted, retry, prepared, unsupported)) return;
-        if (unsupported || (prepared == null && !dialogs.supports(content, viewer))) {
+        if (unsupported) {
             requestClose(CloseReason.UNSUPPORTED);
             return;
         }
-        showFrame(content, accepted, retry, prepared, root);
+        LayoutFallback<V> plain = null;
+        if (prepared != null && root == null && prepared.drawing() == null) {
+            plain = LayoutFallback.of(prepared.layout(), prepared.scope(), labels);
+            model = plain.preflight(dialogs, this, labels);
+        } else if (prepared != null) { dialogs.check(prepared); }
+        if (!active()) { return; }
+        showFrame(content, accepted, retry, new Frame<>(prepared, root, plain, model));
     }
 
-    private <V> void showFrame(UiIntent<V> content, Consumer<? super V> accepted, Retry retry,
-                               DialogBackend.Prepared<V> prepared, FormPage<V> root) {
+    /** One rendered and checked frame: a prepared layout, its plain pages or an ordinary dialog. */
+    private record Frame<V>(DialogBackend.Prepared<V> prepared, FormPage<V> root, LayoutFallback<V> plain,
+                            DialogModel model) {}
+
+    private <V> void showFrame(UiIntent<V> content, Consumer<? super V> accepted, Retry retry, Frame<V> frame) {
+        var prepared = frame.prepared();
+        var root = frame.root();
         if (!wasShown()) {
             if (backend == null) {
                 runtime.replacePrevious(this);
@@ -163,9 +183,8 @@ final class RuntimePageSession<S, A, R> extends RuntimeSession<R> implements Lay
         long current = generation;
         Consumer<V> answer = value -> dispatchFrame(() -> runIfCurrent(current,
                 () -> validateAnswer(content, accepted, value, retry)));
-        if (prepared == null) dialogs.page(this, content, exit, answer, callbacks(), retry, labels, pageTheme.get());
-        else if (root == null && prepared.drawing() == null) LayoutFallback.show(dialogs, this, prepared.layout(), exit, answer,
-                callbacks(), retry, prepared.scope(), labels);
+        if (prepared == null) dialogs.showPage(this, content, exit, answer, callbacks(), retry, labels, frame.model());
+        else if (frame.plain() != null) frame.plain().show(dialogs, this, exit, answer, callbacks(), labels, frame.model());
         else if (root != null) dialogs.layout(this, prepared, exit, answer, callbacks(),
                 values -> dispatch(() -> runIfCurrent(current, () -> validate(root.form(), values,
                         next -> frame(content, accepted, next), () -> accepted.accept(root.submit(values))))),

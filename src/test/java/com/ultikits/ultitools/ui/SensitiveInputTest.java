@@ -148,7 +148,7 @@ class SensitiveInputTest implements DialogPresenter.Capture {
         press(0, response(SAMPLE));
         checkFrame(2, SAMPLE);
         var retry = org.mockito.ArgumentCaptor.forClass(DialogMapper.Retry.class);
-        verify(backend, times(2)).page(any(), any(), any(), any(), any(), retry.capture(), any(), any());
+        verify(backend, times(2)).showPage(any(), any(), any(), any(), any(), retry.capture(), any(), any());
         assertThat(retry.getValue().values().get(field)).isEmpty();
         assertThat(retry.getValue().values().get(note)).isEqualTo(SAMPLE);
         assertThat(session.isOpen()).isTrue();

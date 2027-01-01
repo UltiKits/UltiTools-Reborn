@@ -16,7 +16,13 @@ import org.jetbrains.annotations.ApiStatus;
  * <p>A player has at most one open session. When an intent opens for a player who has one, the previous
  * session ends with {@link CloseReason#REPLACED} and its screen is closed before the new one opens. An intent
  * that no backend supports ends with {@link CloseReason#UNSUPPORTED}, opens nothing and leaves the previous
- * session open. The one exception is a question asked with {@link GridSession#ask}: its grid stays open behind it
+ * session open. As of 7.18.0, so does a dialog with a text that cannot be rendered or that is over 65,535 modified
+ * UTF-8 bytes. A {@link UiPage} whose first view fails this way ends with {@link CloseReason#INTERRUPTED} instead and
+ * also leaves the previous session open. Two cases still end the previous session first: a failure while the finished
+ * dialog is being sent, and a {@link UiPage} or {@link Layout} that is found unusable only after the player answered
+ * a pending resource pack prompt.
+ *
+ * <p>A question asked with {@link GridSession#ask} does not replace its grid: the grid stays open behind it
  * and comes back when the question ends.
  *
  * <p>{@code show} to a viewer who is offline returns a session that is already not open, with
