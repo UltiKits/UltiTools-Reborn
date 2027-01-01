@@ -18,6 +18,10 @@ not say: how to recover from failures, how releases work and how tests are divid
   `before` commit is unreadable, snapshot publication fails closed. A push to `main` reuses the merge queue
   run for the same commit only if that run and its six required jobs succeeded; otherwise it verifies in
   full.
+- Each `maven-ci.yml` job that restores a Maven cache then removes the `_remote.repositories` files of third-party
+  artifacts. Otherwise Maven contacts Central again for cached files that were first downloaded through another
+  repository, and a brief outage fails the build. This runs after every restore, so it also covers older caches.
+  Checks that prove where a published artifact came from use a fresh repository and must not do this.
 - If a dependency outage breaks `Populate main dependency caches` after a POM change, the merge queue
   has already verified that commit. Once the dependency service recovers, rerun just that job on `main`.
 - Queue builds and fallback `main` builds require the repository's Codacy project token (`CODACY_PROJECT_TOKEN`) for coverage upload and fail visibly if it is empty.
