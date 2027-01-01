@@ -136,6 +136,8 @@ class ModuleMarketPageTest {
         catalogue.serveVendored(DEMO + "/versions", 429, "{}");
         probe.click(moduleButton());
         probe.untilShows("429");
+
+        assertThat(probe.buttons()).contains("Try again");
     }
 
     @Test void anOldPageInstallsTheVersionItShows() throws Exception {
