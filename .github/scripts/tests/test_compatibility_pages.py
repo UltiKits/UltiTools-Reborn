@@ -10,6 +10,8 @@ PAGES = sorted(page for page in (ROOT / "compatibility").glob("*.md") if page.na
 INVENTORY = sorted((ROOT / "maintainers").glob("*/*.md"))
 READERS = [GUIDE, *PAGES, *INVENTORY, *(ROOT / name for name in
                             ("README.md", "README.zh-CN.md", "REVIEW.md", "CONTRIBUTING.md", "PROJECT.md"))]
+# Anchors of the single-file guide. Published JARs and older pages still link to them.
+OLD_ANCHORS = ROOT / ".github/scripts/testdata/compatibility-anchors.txt"
 # GitHub stops rendering Markdown at 512 KB.
 SIZE_LIMIT = 400_000
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
@@ -34,10 +36,9 @@ def prose(path):
 
 
 def anchors(path):
-    """Return the heading anchors GitHub generates, plus explicit ones."""
+    """Return the heading anchors GitHub generates."""
     seen, found = {}, set()
     for line in prose(path):
-        found.update(re.findall(r'<a id="([^"]+)">', line))
         heading = HEADING.match(line)
         if heading:
             title = re.sub(r"\[([^]]*)\]\([^)]*\)", r"\1", heading[1]).lower()
@@ -73,6 +74,11 @@ class CompatibilityPagesTests(unittest.TestCase):
         self.assertTrue(PAGES)
         listed = set(re.findall(r"^\| \[[^]]+\]\(compatibility/([^)#]+)\)", GUIDE.read_text(encoding="utf-8"), re.M))
         self.assertEqual(listed, {page.name for page in PAGES})
+
+    def test_old_anchors_still_exist_in_the_guide(self):
+        old = set(OLD_ANCHORS.read_text(encoding="utf-8").split())
+        self.assertIn("command-engine-as-of-700", old)
+        self.assertEqual(old - anchors(GUIDE), set())
 
     def test_links_resolve(self):
         for reader in READERS:

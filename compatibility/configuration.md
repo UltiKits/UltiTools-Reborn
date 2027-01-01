@@ -52,7 +52,7 @@ maintainer's decision of 2026-10-06 treats that as most likely accidental, so th
 back below that line instead of refusing at every start. It is the one line outside a write's own keys that the gate
 lets the write touch, and only in this shape: the line keeps the key as written (its indentation and quotes included), the comment
 text and the line ending; only whitespace on it may be normalized - a space before the colon, the spaces before the
-comment, and trailing spaces after the comment or at the end of a line without one (`messages :   # reset  ` comes back
+comment, and trailing spaces after the comment or at the end of a line without one (`messages :   # reset` with two trailing spaces comes back
 as `messages: # reset`). The section's value goes from nothing to exactly the inserted keys, and every other line stays
 byte for byte. A child the operator commented out under the line stays where it is, below the restored keys, when its
 comment lines follow the section line directly, as one run without a blank line, at the file's indentation for that level
@@ -353,8 +353,8 @@ A setting the file lacks is inserted below the section the file already holds it
 section ([#614](https://github.com/UltiKits/UltiTools-Reborn/issues/614)): below the longest prefix of the
 setting path the file holds as a section (a mapping, or a key with no value), the rest of the path as nested keys. With
 `a.b:` / `c: 3` and a declared `a.b.d`, the start-up insert writes `d:` under `a.b:`. When a declared setting of the same section is written with the rest of its path as
-one dotted key below the section, such as `a:` / `  b.c: 3`, the missing `a.b.d` is written the same way beside it,
-`  b.d: 2`, never as a nested `b:` / `d:` copy (maintainer decision, gate-1 review of the #614 fix); when such siblings are
+one dotted key below the section, such as `a:` with `b.c: 3` indented below it, the missing `a.b.d` is written the same way beside it,
+`b.d: 2` at the same indentation, never as a nested `b:` / `d:` copy (maintainer decision, gate-1 review of the #614 fix); when such siblings are
 written in different splits, the insert is refused as below. When the file holds that section in several forms, the setting goes below the one
 form that holds another declared setting of the section; when none or more than one does, the insert is refused: the
 WARNING (or, for an operator command, `ConfigWriteRefusedException`) names the file, the settings and the section, never a

@@ -133,7 +133,7 @@ class ChangedPathsTests(unittest.TestCase):
                                  {"product": str(path == "pom.xml").lower(), "build": "true", "tooling": "true"})
 
     def test_only_plain_documentation_uses_the_fast_path(self):
-        cases = {"README.md": False, "compatibility/7.5.md": False, "compatibility/DEPRECATIONS.md": True,
+        cases = {"README.md": False, "compatibility/7.5.md": False,
                  "compatibility/archive/6.x/README.md": True, "guide/setup.md": False, "docs/diagram.png": False,
                  ".github/dependabot.yml": True, ".github/pull_request_template.md": True,
                  "compatibility/deprecations.json": True, "compatibility/DEPRECATIONS.md": True,
@@ -268,6 +268,13 @@ class MainOnlyWorkflowTests(unittest.TestCase):
         job = load_workflow(WORKFLOWS / 'maven-ci.yml')['jobs']['test']
         check, = [step for step in job['steps'] if step.get('run') ==
                   'python3 -I .github/scripts/check-uat-checklist.py']
+        self.assertNotIn('if', check)
+        self.assertNotIn('continue-on-error', check)
+
+    def test_required_check_resolves_documentation_links_on_every_change(self):
+        job = load_workflow(WORKFLOWS / 'maven-ci.yml')['jobs']['test']
+        check, = [step for step in job['steps'] if step.get('run') ==
+                  'python3 -I .github/scripts/tests/test_compatibility_pages.py']
         self.assertNotIn('if', check)
         self.assertNotIn('continue-on-error', check)
 

@@ -241,7 +241,6 @@ when a change needs no migration period.
   and
   [A failed nested `DataOperator#transaction(...)` marks the whole transaction rollback-only](#a-failed-nested-dataoperatortransaction-marks-the-whole-transaction-rollback-only-630). See `ultitools.storage.transaction-failure-paths` in the [feature inventory](../maintainers/features/storage.md).
 
-
   **Known limitation — third-party JDBC drivers** (#642): after a rollback fails, the framework
   requests no further commit, but closing the unresolved transaction follows the driver's policy.
   A third-party driver that commits on close can therefore persist writes; neither closing nor
@@ -629,7 +628,6 @@ apply where described below. The scheduling, session and diagnostic guidance her
   also contains an `Error` from one bean, so the beans after it are still swept. See
   `ultitools.runtime.player-cache-quit` in the [feature inventory](../maintainers/features/tasks-and-lifecycle.md).
 
-
 - **Command validator lifecycle, inherited `@CmdTarget` scan isolation.**
   The shared-validator lifecycle limits below are documented rather than defended in code.
   Inherited-signature linkage
@@ -966,7 +964,6 @@ the failure is thrown out of the scheduled flush task and appears in the server 
   distinct ignoring case before writing data. If a journal record holding an unnameable id reaches a Windows
   server, start-up keeps that plugin's JSON data closed and names the record: apply it on the Linux server
   that wrote it, or move it out of the journal folder and lose its changes.
-
 
 ## A failing joined `@Transactional` method rolls back the whole transaction (6.3.0) — changed without a migration period
 

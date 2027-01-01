@@ -58,7 +58,9 @@
 
 自 7.10.0 起，实验性注解 `@Unique` 在三种存储后端上都保证所列各列的每种取值组合只有一行。如果已有的行违反这条规则，模块不会加载，外部插件则接入失败，报错会列出这些行。框架不会改动任何数据。
 
-如果 SQLite 启动时报告旧数据行推导出的 ID 已被另一行占用，则该旧数据行没有已存储的 ID。对从该旧数据行读出的实体调用 `update(entity)`、`updateIf` 或 `updateAll`，会抛出 `DataAccessException`，不改变任何行。通过查询构建器删除时，匹配到该行也会抛出同样的异常，不删除任何行。将推导出的 ID 传给 `update(column, value, id)` 或 `delById(id)` 时，操作针对实际持有该 ID 的行。如果新建实体的 `getId()` 返回该 ID，调用 `update(entity)` 也会更新持有该 ID 的行。
+如果 SQLite 启动时报告旧数据行推导出的 ID 已被另一行占用，则该旧数据行没有已存储的 ID。
+对从该旧数据行读出的实体调用 `update(entity)`、`updateIf` 或 `updateAll`，会抛出 `DataAccessException`，不改变任何行。通过查询构建器删除时，匹配到该行也会抛出同样的异常，不删除任何行。
+将推导出的 ID 传给 `update(column, value, id)` 或 `delById(id)` 时，操作针对实际持有该 ID 的行。如果新建实体的 `getId()` 返回该 ID，调用 `update(entity)` 也会更新持有该 ID 的行。
 清理前请备份数据库，并在备份中确认筛选条件只匹配要清理的行。删除时，将该条件直接传给 `del(WhereCondition...)`。
 
 ³ 只有同一线程上加入同一模块或插件事务的操作才会一起提交或回滚；发送消息等副作用不在事务内，并发读改写仍需条件更新或加锁。
