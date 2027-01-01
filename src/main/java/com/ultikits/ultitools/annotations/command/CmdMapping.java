@@ -8,7 +8,7 @@ import java.lang.annotation.Target;
 /**
  * Command mapping annotation.
  *
- * @see <a href="https://dev.ultikits.com/guide/essentials/cmd-executor#basic-usage">Command Executor</a>
+ * @see <a href="https://dev.ultikits.com/guide/essentials/cmd-executor#format">Command Format</a>
  */
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.METHOD)

@@ -101,7 +101,7 @@ report:
 
 **[配置](https://dev.ultikits.com/zh/guide/essentials/config-file)**：给字段加注解，比如 `@Range(min = 1, max = 5) int repeat`。UltiTools 会生成带注释的 YAML 文件，并检查服主填的值。
 
-**可靠的数据**：加上 `@Transactional`，几次写入要么全部成功，要么全部撤回，三种存储都支持。SQLite 和 JSON 的数据每天备份一次，更新前也会备份。→ [数据存储](https://dev.ultikits.com/zh/guide/essentials/data-storage) · [事务](https://dev.ultikits.com/zh/guide/advanced/transactions)
+**可靠的数据**：加上 `@Transactional`，几次写入要么全部成功，要么全部撤回，三种存储都支持。SQLite 和 JSON 的数据每天备份一次，更新前也会备份。→ [数据存储](https://dev.ultikits.com/zh/guide/essentials/data-storage#data-snapshots) · [事务](https://dev.ultikits.com/zh/guide/advanced/declarative-transactions)
 
 **少写组装代码**：包里的服务、监听器和 `@Scheduled` 定时任务会自动找到，用 `@Autowired` 连起来，停用时自动清理。→ [依赖注入](https://dev.ultikits.com/zh/guide/advanced/ioc-container) · [定时任务](https://dev.ultikits.com/zh/guide/advanced/scheduled-tasks)
 

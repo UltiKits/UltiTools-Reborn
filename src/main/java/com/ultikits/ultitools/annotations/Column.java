@@ -8,7 +8,7 @@ import java.lang.annotation.Target;
 /**
  * Column annotation.
  *
- * @see <a href="https://dev.ultikits.com/guide/essentials/data-storage#column">@Column</a>
+ * @see <a href="https://dev.ultikits.com/guide/essentials/data/entities#column">@Column</a>
  */
 @Target({ElementType.FIELD})
 @Retention(RetentionPolicy.RUNTIME)

@@ -9,7 +9,7 @@ import java.lang.annotation.*;
  *
  * @author qianmo
  * @version 1.0.0
- * @see <a href="https://dev.ultikits.com/guide/essentials/cmd-executor#basic-usage">Command Executor</a>
+ * @see <a href="https://dev.ultikits.com/guide/essentials/cmd-executor#first-command">Command Executor</a>
  */
 @Documented
 @Target(ElementType.TYPE)

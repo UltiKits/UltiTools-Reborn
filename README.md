@@ -101,7 +101,7 @@ Add `messages/zh.yml` and Chinese players read Chinese.
 
 **[Settings](https://dev.ultikits.com/guide/essentials/config-file).** Annotate a field such as `@Range(min = 1, max = 5) int repeat`. UltiTools writes the YAML file with your comments and checks the values.
 
-**Data you can trust.** `@Transactional` saves several writes together or not at all, on all three storage types. SQLite and JSON data is copied once a day and before an update. → [Data storage](https://dev.ultikits.com/guide/essentials/data-storage) · [Transactions](https://dev.ultikits.com/guide/advanced/transactions)
+**Data you can trust.** `@Transactional` saves several writes together or not at all, on all three storage types. SQLite and JSON data is copied once a day and before an update. → [Data storage](https://dev.ultikits.com/guide/essentials/data-storage#data-snapshots) · [Transactions](https://dev.ultikits.com/guide/advanced/declarative-transactions)
 
 **Less wiring.** Services, listeners and `@Scheduled` tasks in your package are found, connected with `@Autowired` and cleaned up when your code stops. → [Services](https://dev.ultikits.com/guide/advanced/ioc-container) · [Tasks](https://dev.ultikits.com/guide/advanced/scheduled-tasks)
 
