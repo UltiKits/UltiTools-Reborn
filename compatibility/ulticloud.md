@@ -75,8 +75,12 @@ stable extension points although their package carries `@ApiStatus.Internal`.
 A `PanelResponderRegistry` responder may answer any JSON value: an object, an array, a primitive, or no
 content. A future that completes with `null` or `JsonNull` is a success with no content, sent as `ok` with
 `data: null`. A responder that returns no future, throws, or completes its future
-exceptionally still fails the request (`module_error`). The `module_error` message is value-free by design: when a
-responder's result cannot be serialised as JSON, the message does not name the offending field.
+exceptionally still fails the request (`module_error`).
+
+When a result cannot be written as strict JSON, for example because it holds `NaN`, the `module_error` message
+is a fixed text that does not name the offending field. Every other `module_error` carries the message of the
+innermost exception to the panel, cut to 500 characters, or its class name if it has no message. Do not put
+secrets or player data in exception messages.
 
 - `registerResponder(String, Function<JsonObject, ? extends CompletableFuture<? extends JsonElement>>, String)`
   and the four-argument overload. A lambda or a `Function<JsonObject, CompletableFuture<JsonObject>>`
