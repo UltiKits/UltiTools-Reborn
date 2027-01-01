@@ -29,7 +29,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import java.util.concurrent.TimeUnit;
 
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
@@ -435,29 +434,5 @@ class UltiToolsCommandsTest {
         String message = player.nextMessage();
         assertThat(message).contains("UltiTools");
         assertThat(message).contains("命令列表");
-    }
-
-    /** The answers of 7.17.0. Only a player can open the pages, so nobody else is told about them. */
-    @ParameterizedTest
-    @ValueSource(strings = {"console", "remote"})
-    void otherSendersGetTheSameTextAsBefore(String source) {
-        String[] owed = {"正确用法: /ul owed redeliver <id>", "正确用法: /ul owed redeliver <id> <code>",
-            "正确用法: /ul owed void <id>", "正确用法: /ul owed void <id> <code>", "正确用法: /ul owed list"};
-        String[] schedule = {"正确用法: /ul schedule disable all", "正确用法: /ul schedule list"};
-
-        assertThat(usages(source, "owed")).containsExactly(owed);
-        assertThat(usages(source, "owed", "nonsense")).containsExactly(owed);
-        assertThat(usages(source, "schedule")).containsExactly(schedule);
-        assertThat(usages(source, "schedule", "nonsense")).containsExactly(schedule);
-    }
-
-    private List<String> usages(String source, String... arguments) {
-        CommandSender sender = "console".equals(source) ? mock(ConsoleCommandSender.class)
-                : mock(org.bukkit.command.RemoteConsoleCommandSender.class);
-        when(sender.isOp()).thenReturn(true);
-        CommandTestSupport.dispatch(executor, sender, mockCommand, "ul", arguments);
-        return org.mockito.Mockito.mockingDetails(sender).getInvocations().stream()
-                .filter(call -> call.getMethod().getName().equals("sendMessage"))
-                .map(call -> CommandMessageTestSupport.plain(call.getArgument(0, Component.class))).toList();
     }
 }

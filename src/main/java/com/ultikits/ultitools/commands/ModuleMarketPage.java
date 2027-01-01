@@ -60,7 +60,12 @@ final class ModuleMarketPage {
     record Details(Query from, ModuleListings.Details module, Text introduction, LocalModule local, String version,
                    List<Integer> starts) implements View {
         Details version(String value) { return new Details(from, module, introduction, local, value, starts); }
-        Details reading(List<Integer> value) { return new Details(from, module, introduction, local, version, value); }
+        Details more(int start) {
+            var next = new ArrayList<>(starts);
+            next.add(start);
+            return new Details(from, module, introduction, local, version, List.copyOf(next));
+        }
+        Details earlier() { return new Details(from, module, introduction, local, version, starts.subList(0, starts.size() - 1)); }
     }
     record Versions(Details of, int page) implements View { }
     record Result(Details of, PendingResult result) implements View { }
@@ -126,7 +131,7 @@ final class ModuleMarketPage {
                 module.latestVersion(), module.downloads(), module.category());
     }
 
-    static String oneLine(String text) {
+    private static String oneLine(String text) {
         return text.replaceAll("\\s+", " ").strip();
     }
 

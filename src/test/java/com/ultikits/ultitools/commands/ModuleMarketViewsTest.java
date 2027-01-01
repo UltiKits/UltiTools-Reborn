@@ -71,9 +71,7 @@ class ModuleMarketViewsTest {
                 ModuleMarketViews.readable(""), local, version, List.of(0));
     }
 
-    private BuildScope scope(Locale locale) { return scope(text, locale); }
-
-    private static BuildScope scope(CommandMessageTestSupport text, Locale locale) {
+    private BuildScope scope(Locale locale) {
         return BuildScope.of(Theme.DARK, 288, locale, LayoutFonts.INSTANCE, value -> text.messages().render(value, locale));
     }
 
@@ -93,8 +91,8 @@ class ModuleMarketViewsTest {
     }
 
     /** Compiles as for a player with the pack. Every size above 160 KiB is a warning, and above 256 KiB a failure. */
-    static <A> List<String> sizeWarnings(CommandMessageTestSupport text, Layout<A> page, Locale locale) {
-        var scope = scope(text, locale);
+    private <A> List<String> sizeWarnings(Layout<A> page, Locale locale) {
+        var scope = scope(locale);
         var drawing = Drawing.layout(page.toBuilder().theme(Theme.DARK).build(), locale, LayoutFonts.INSTANCE, scope.resolve());
         var warnings = new ArrayList<String>();
         new LayoutRenderer(LayoutFonts.INSTANCE, LayoutSprites.INSTANCE).compile(page, drawing,
@@ -108,7 +106,7 @@ class ModuleMarketViewsTest {
         var versions = IntStream.range(0, 40).mapToObj(i -> LONG_VERSION + (char) ('a' + i % 26) + i % 10).toArray(String[]::new);
         for (int page : new int[]{1, 2, 4}) {
             var view = new Versions(details(new LocalModule(null, null), versions[0], versions), page);
-            assertThat(sizeWarnings(text, (Layout<?>) ModuleMarketViews.draw(view), Locale.of(language))).isEmpty();
+            assertThat(sizeWarnings((Layout<?>) ModuleMarketViews.draw(view), Locale.of(language))).isEmpty();
         }
     }
 
@@ -124,8 +122,8 @@ class ModuleMarketViewsTest {
         }
         var listing = new Listing(new Query("搜索W".repeat(25), Sort.UPDATED, 2),
                 new ModuleListings.Page(modules, Integer.MAX_VALUE), local, false);
-        assertThat(sizeWarnings(text, (Layout<?>) ModuleMarketViews.draw(listing), Locale.of(language))).isEmpty();
-        assertThat(sizeWarnings(text, (Layout<?>) ModuleMarketViews.draw(listing.sorting(true)), Locale.of(language))).isEmpty();
+        assertThat(sizeWarnings((Layout<?>) ModuleMarketViews.draw(listing), Locale.of(language))).isEmpty();
+        assertThat(sizeWarnings((Layout<?>) ModuleMarketViews.draw(listing.sorting(true)), Locale.of(language))).isEmpty();
     }
 
     @Test void aModuleWithoutADescriptionSaysSo() {

@@ -44,7 +44,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.function.Function;
 import java.util.function.IntFunction;
 import java.util.function.ToIntFunction;
 import net.kyori.adventure.text.Component;
@@ -222,8 +221,7 @@ final class ModuleMarketViews {
                     Arg.number("level", level), Arg.number("floor", ModuleApiLevels.MIN_INSTALLABLE_API_LEVEL),
                     Arg.number("max", level))).size(FontSize.SMALL));
         }
-        body.add(reader(view.introduction(), view.starts(), view.version() == null ? 64 : other ? 78 : 88,
-                starts -> new Show(view.reading(starts))));
+        body.add(reader(view, view.version() == null ? 64 : other ? 78 : 88));
         var buttons = new ArrayList<Node<Action>>();
         buttons.add(Node.fill(Controls.button(BACK, new Load(view.from()))));
         if (view.module().versions().size() > 1) {
@@ -236,34 +234,29 @@ final class ModuleMarketViews {
         return AdminPages.frame(Text.plain(module.name()), Node.column(4, body), Node.row(4, buttons), null);
     }
 
-    /**
-     * A long text, divided into pages only if it does not fit.
-     *
-     * @param starts the offsets of the pages read so far, with the present one last
-     */
-    static <A> Node<A> reader(Text source, List<Integer> starts, int height, Function<List<Integer>, A> turn) {
-        int start = starts.getLast();
-        UiComponent<A> body = scope -> {
+    /** The description, divided into pages only if it does not fit. */
+    private static Node<Action> reader(Details view, int height) {
+        Text source = view.introduction();
+        int start = view.starts().getLast();
+        UiComponent<Action> body = scope -> {
             int width = scope.width() - 10;
-            var whole = PagedBody.<A>of(scope.withSize(width, height), source, start);
-            if (starts.size() == 1 && whole.nextStart().isEmpty()) {
+            var whole = PagedBody.<Action>of(scope.withSize(width, height), source, start);
+            if (view.starts().size() == 1 && whole.nextStart().isEmpty()) {
                 return panel(scope.width(), 0, scope.theme(), whole);
             }
-            var part = PagedBody.<A>of(scope.withSize(width, height - 18), source, start);
+            var part = PagedBody.<Action>of(scope.withSize(width, height - 18), source, start);
             var next = part.nextStart();
-            var further = new ArrayList<>(starts);
-            next.ifPresent(further::add);
             return panel(scope.width(), height + 8, scope.theme(), Node.column(4,
                     Node.box(Style.builder().height(height - 18).build(), part), Node.row(4,
-                            Node.fill(starts.size() == 1 ? Node.space(0, 0) : Controls.button(Text.of(MarketKeys.EARLIER),
-                                    turn.apply(starts.subList(0, starts.size() - 1)))),
+                            Node.fill(view.starts().size() == 1 ? Node.space(0, 0)
+                                    : Controls.button(Text.of(MarketKeys.EARLIER), new Show(view.earlier()))),
                             Node.fill(next.isEmpty() ? Node.space(0, 0)
-                                    : Controls.button(Text.of(MarketKeys.MORE), turn.apply(List.copyOf(further)))))));
+                                    : Controls.button(Text.of(MarketKeys.MORE), new Show(view.more(next.getAsInt())))))));
         };
         return body;
     }
 
-    static <A> Node<A> panel(int width, int height, Theme theme, Node<A> content) {
+    private static Node<Action> panel(int width, int height, Theme theme, Node<Action> content) {
         return Node.box(Style.builder().width(width).height(height).padding(4).paddingLeft(5).paddingRight(5)
                 .radius(3).fill(theme.surface()).build(), content);
     }
@@ -292,7 +285,7 @@ final class ModuleMarketViews {
                 plain.option(new Show(view.of()), BACK).build());
     }
 
-    static <A> void addPages(Choice.Builder<A> plain, int page, int pages, IntFunction<A> action) {
+    private static void addPages(Choice.Builder<Action> plain, int page, int pages, IntFunction<Action> action) {
         if (page > 1) {
             plain.option(action.apply(page - 1), Text.of(MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ui.previous_page")));
         }
@@ -329,8 +322,8 @@ final class ModuleMarketViews {
 
     // ------------------------------------------------------------------ pieces
 
-    static <A> Node<A> small(Text value, ToIntFunction<Theme> color) {
-        UiComponent<A> label = scope -> Node.<A>text(value).size(FontSize.SMALL)
+    private static Node<Action> small(Text value, ToIntFunction<Theme> color) {
+        UiComponent<Action> label = scope -> Node.<Action>text(value).size(FontSize.SMALL)
                 .color(color.applyAsInt(scope.theme())).overflow(Node.Overflow.ELLIPSIS);
         return label;
     }
