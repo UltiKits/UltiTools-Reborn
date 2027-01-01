@@ -132,6 +132,11 @@ class ServerOnlyLifecycleStepsTest {
 
     private static boolean withFramework(Path root, boolean testBoot, java.util.function.Consumer<UltiTools> whileEnabled)
             throws Exception {
+        return withFramework(root, testBoot, "ultipanel:\n  capabilities:\n    logs: true\n", whileEnabled);
+    }
+
+    static boolean withFramework(Path root, boolean testBoot, String config, java.util.function.Consumer<UltiTools> whileEnabled)
+            throws Exception {
         var previousLedger = ModuleContentLedgers.current();
         Logger julRoot = Logger.getLogger("");
         // Emulate Paper's forwarder so a stray mirror install cannot be masked by MockBukkit lacking it.
@@ -148,7 +153,7 @@ class ServerOnlyLifecycleStepsTest {
                     description = new PluginDescriptionFile(input);
                 }
                 Path data = Files.createDirectory(plugins.resolve(description.getName() + "-" + description.getVersion()));
-                Files.writeString(data.resolve("config.yml"), "ultipanel:\n  capabilities:\n    logs: true\n");
+                Files.writeString(data.resolve("config.yml"), config);
                 Path metrics = Files.createDirectory(plugins.resolve("bStats"));
                 // The scheduler starts immediately, but its first network submission is minutes away.
                 Files.writeString(metrics.resolve("config.yml"), "enabled: true\nserverUuid: 00000000-0000-4000-8000-000000000001\n");

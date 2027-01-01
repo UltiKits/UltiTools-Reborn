@@ -103,6 +103,8 @@ class ExternalPluginJarInProcessTest {
             var source = root.resolve(directory ? "classes" : "external.jar");
             var sourceUrl = source.toUri().toURL();
             assertThat(ExternalFixturePlugin.class.getProtectionDomain().getCodeSource().getLocation()).isEqualTo(sourceUrl);
+            assertThat(ExternalFixturePlugin.PreviousEntry.class.getProtectionDomain().getCodeSource().getLocation())
+                    .isEqualTo(sourceUrl);
 
             var packageResource = plugin.getClass().getClassLoader().getResource("fixture/external");
             assertThat(packageResource).isNotNull();
@@ -143,7 +145,8 @@ class ExternalPluginJarInProcessTest {
             // The package itself must be a JAR resource, not the directory later on the classpath.
             out.putNextEntry(new JarEntry("fixture/external/"));
             out.closeEntry();
-            var types = new java.util.ArrayList<>(List.of(ExternalFixturePlugin.class, AuthorPluginBase.class,
+            var types = new java.util.ArrayList<>(List.of(ExternalFixturePlugin.class,
+                    ExternalFixturePlugin.PreviousEntry.class, AuthorPluginBase.class,
                     ExternalCommand.class, ExternalEntry.class, AssemblyProbe.class, AssemblyProbe.Operations.class,
                     AssemblyProbe.MarkerListener.class));
             if (setup != Setup.NO_HANDLERS_JAR && setup != Setup.NO_HANDLERS_DIRECTORY) {

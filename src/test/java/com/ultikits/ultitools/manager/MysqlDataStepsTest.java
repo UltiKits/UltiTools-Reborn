@@ -2,6 +2,7 @@ package com.ultikits.ultitools.manager;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -149,7 +150,10 @@ class MysqlDataStepsTest {
                     (old, next) -> {
                         next.receipt = old.getId();
                         if (visits.incrementAndGet() == 2) {
-                            pool.evictConnection(borrowed.get());
+                            // Hikari eviction queues the physical close. Abort the locked session inline instead.
+                            var session = borrowed.get();
+                            assertDoesNotThrow(() -> session.abort(Runnable::run));
+                            assertThat(assertDoesNotThrow(() -> session.isValid(1))).isFalse();
                         }
                         return true;
                     }))).isInstanceOf(IllegalStateException.class);
