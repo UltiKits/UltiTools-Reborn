@@ -19,7 +19,12 @@ public final class OutboundTestAccess {
 
     /** @return a fresh monitor, remembered for {@link #currentTps()} */
     public static ServerMonitorManager newMonitor() {
-        ServerMonitorManager monitor = new ServerMonitorManager(System::currentTimeMillis, () -> false);
+        return newMonitor(System::currentTimeMillis);
+    }
+
+    /** @return a fresh monitor that reads this millisecond clock, remembered for {@link #currentTps()} */
+    public static ServerMonitorManager newMonitor(LongSupplier clock) {
+        ServerMonitorManager monitor = new ServerMonitorManager(clock, () -> false);
         last = monitor;
         return monitor;
     }
