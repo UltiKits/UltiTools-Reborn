@@ -37,6 +37,12 @@ final class LanguageFiles {
     static final int MAX_FILE_BYTES = 4 * 1024 * 1024;
     private static final String SHA1 = "[0-9a-f]{40}";
 
+    private final Path root;
+    private final String version;
+    private final Source source;
+    private final Consumer<String> warn;
+    private @Nullable Map<String, Asset> index;
+
     /** Where the files come from. {@code allowed} is asked about every address before it is opened. */
     record Source(URI manifest, String assets, Predicate<URI> allowed, Duration timeout) {
         private static final Set<String> HOSTS = Set.of("piston-meta.mojang.com", "resources.download.minecraft.net");
@@ -65,12 +71,6 @@ final class LanguageFiles {
     record Loaded(Map<String, String> texts, boolean downloaded) {}
 
     private record Asset(String hash, int size) {}
-
-    private final Path root;
-    private final String version;
-    private final Source source;
-    private final Consumer<String> warn;
-    private @Nullable Map<String, Asset> index;
 
     LanguageFiles(Path root, String version, Source source, Consumer<String> warn) {
         this.root = root;

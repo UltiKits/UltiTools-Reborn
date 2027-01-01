@@ -23,18 +23,19 @@ import java.util.concurrent.Executors;
 public final class FakeMojang implements AutoCloseable {
     public static final String VERSION = "26.3";
 
-    enum Fault { NONE, CORRUPT, OVERSIZED, TRUNCATED, STALLED, UNAVAILABLE, REDIRECT }
+    enum Fault { NONE, CORRUPT, OVERSIZED, TRUNCATED, STALLED, UNAVAILABLE, REDIRECT, HELD }
 
     final List<String> requests = new CopyOnWriteArrayList<>();
     final List<String> agents = new CopyOnWriteArrayList<>();
     volatile Fault languageFault = Fault.NONE;
     volatile Fault manifestFault = Fault.NONE;
     private final Map<String, byte[]> files = new ConcurrentHashMap<>();
-    private final CountDownLatch closing = new CountDownLatch(1);
+    private final CountDownLatch stall = new CountDownLatch(1);
     private final ExecutorService threads = Executors.newCachedThreadPool();
     private final HttpServer server;
 
     public FakeMojang(Map<String, String> languages) throws Exception {
+        // nosemgrep: java_ssrf_rule-SSRF -- loopback test server.
         server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         server.setExecutor(threads);
         server.createContext("/", this::answer);
@@ -65,6 +66,7 @@ public final class FakeMojang implements AutoCloseable {
     }
 
     static String sha1(byte[] bytes) throws Exception {
+        // nosemgrep: java.lang.security.audit.crypto.use-of-sha1.use-of-sha1, java_crypto_rule-WeakMessageDigest -- Mojang's protocol.
         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-1").digest(bytes));
     }
 
@@ -94,11 +96,15 @@ public final class FakeMojang implements AutoCloseable {
                     exchange.getResponseHeaders().add("Location", base() + "/elsewhere");
                     exchange.sendResponseHeaders(302, -1);
                 }
+                case HELD -> {
+                    stall.await();
+                    send(exchange, body, body.length);
+                }
                 case STALLED -> {
                     exchange.sendResponseHeaders(200, body.length);
                     exchange.getResponseBody().write(body, 0, 1);
                     exchange.getResponseBody().flush();
-                    closing.await();
+                    stall.await();
                 }
                 default -> throw new AssertionError(fault);
             }
@@ -112,8 +118,11 @@ public final class FakeMojang implements AutoCloseable {
         exchange.getResponseBody().write(bytes);
     }
 
+    /** Completes held answers and breaks off stalled ones. */
+    void release() { stall.countDown(); }
+
     @Override public void close() {
-        closing.countDown();
+        release();
         server.stop(0);
         threads.shutdownNow();
     }

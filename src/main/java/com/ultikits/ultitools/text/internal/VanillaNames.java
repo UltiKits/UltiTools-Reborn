@@ -3,6 +3,7 @@ package com.ultikits.ultitools.text.internal;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -18,6 +19,7 @@ import java.util.function.Predicate;
 import java.util.logging.Logger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.TranslatableComponent;
@@ -32,18 +34,21 @@ import org.jetbrains.annotations.Nullable;
 @ApiStatus.Internal
 public final class VanillaNames implements AutoCloseable {
     static final long RETRY_NANOS = Duration.ofMinutes(10).toNanos();
-    private static final Pattern CODE = Pattern.compile("[a-z]{2,8}(_[a-z]{2,8})?");
+    // The excluded words name devices in Windows paths.
+    private static final Pattern CODE = Pattern.compile("(?!(?:con|aux|nul|prn)$)[a-z]{2,8}(_[a-z]{2,8})?");
     private static final Pattern ARGUMENT = Pattern.compile("%(?:(\\d{1,2})\\$)?([s%])");
     private static final int MAX_DEPTH = 32;
     private static final int MAX_LANGUAGES = 512;
     private static final int MAX_WAITING = 256;
-    /** The region for a language written without one, where it is not the language code repeated. */
-    private static final Map<String, String> REGIONS = Map.ofEntries(Map.entry("ar", "sa"), Map.entry("ca", "es"),
-            Map.entry("cs", "cz"), Map.entry("da", "dk"), Map.entry("el", "gr"), Map.entry("en", "us"),
-            Map.entry("et", "ee"), Map.entry("fa", "ir"), Map.entry("he", "il"), Map.entry("hi", "in"),
-            Map.entry("ja", "jp"), Map.entry("ko", "kr"), Map.entry("ms", "my"), Map.entry("nb", "no"),
-            Map.entry("pt", "br"), Map.entry("sl", "si"), Map.entry("sv", "se"), Map.entry("uk", "ua"),
-            Map.entry("vi", "vn"), Map.entry("zh", "cn"));
+    /** Minecraft's file for a language written without a region, where that is not the language code repeated. */
+    private static final Map<String, String> FILES = Arrays.stream((
+            "af_za ar_sa ast_es ba_ru be_by br_fr bs_ba ca_es cbk_zam cs_cz cv_cu cy_gb da_dk el_gr en_us "
+            + "eo_uy et_ee eu_es fa_ir fil_ph fra_de fur_it fy_nl ga_ie gd_gb gl_es go_fr got_de hal_ua "
+            + "haw_us he_il hi_in hn_no hy_am ig_ng io_en ja_jp jbo_en jv_id ka_ge kk_kz kn_in ko_kr kw_gb "
+            + "ky_kg lb_lu lo_la lol_us ms_my nds_de nn_no oc_fr pt_br qcb_es qya_aa ry_ua sah_sah se_no "
+            + "sl_si sq_al sr_sp sv_se ta_in tl_ph tlh_aa tt_ru tzo_mx uk_ua val_es vec_it vi_vn vp_vl "
+            + "yi_de yo_ng zh_cn zlm_arab").split(" "))
+            .collect(Collectors.toUnmodifiableMap(file -> file.substring(0, file.indexOf('_')), file -> file));
 
     private static volatile @Nullable VanillaNames active;
 
@@ -120,10 +125,10 @@ public final class VanillaNames implements AutoCloseable {
             language = "no";
             region = "no";
         }
-        if (region.isEmpty() && language.length() == 2) {
-            region = REGIONS.getOrDefault(language, language);
+        String code = language + "_" + region;
+        if (region.isEmpty()) {
+            code = FILES.getOrDefault(language, language.length() == 2 ? language + "_" + language : language);
         }
-        String code = region.isEmpty() ? language : language + "_" + region;
         return CODE.matcher(code).matches() ? code : null;
     }
 
@@ -142,10 +147,14 @@ public final class VanillaNames implements AutoCloseable {
         // A reload replaces the map, so a load that started before it cannot bring old texts back.
         var target = languages;
         try {
+            // The operator may have switched names off while this language waited for another one.
+            if (!enabled.getAsBoolean()) {
+                return;
+            }
             if (target.size() >= MAX_LANGUAGES) {
                 target.values().removeIf(language -> language.names().isEmpty());
             }
-            target.put(code, read(code));
+            target.put(code, read(code, target));
         } catch (InterruptedException stopped) {
             Thread.currentThread().interrupt();
         } finally {
@@ -153,7 +162,8 @@ public final class VanillaNames implements AutoCloseable {
         }
     }
 
-    private Language read(String code) throws InterruptedException {
+    @SuppressWarnings("PMD.AvoidCatchingGenericException") // Any failure has to wait before the next attempt.
+    private Language read(String code, Map<String, Language> target) throws InterruptedException {
         Long retryAt = downloadRetryAt;
         boolean online = retryAt == null || clock.getAsLong() - retryAt >= 0;
         try {
@@ -170,14 +180,23 @@ public final class VanillaNames implements AutoCloseable {
         } catch (LanguageFiles.BadCustomFile bad) {
             warnOnce(code, bad.getMessage() + ". Item names in this language stay English.");
             return new Language(Map.of(), clock.getAsLong() + RETRY_NANOS);
-        } catch (IOException failure) {
+        } catch (IOException | RuntimeException failure) {
             retryAt = clock.getAsLong() + RETRY_NANOS;
-            downloadRetryAt = retryAt;
-            warnOnce("download", "Cannot download Minecraft's item names, so they stay English for now. "
-                    + failure.getMessage() + ". UltiTools tries again after 10 minutes. To stop this, set"
-                    + " item-names.enabled to false or supply the file in item-names/custom.");
+            downloadFailed(failure, retryAt, target);
             return new Language(Map.of(), retryAt);
         }
+    }
+
+    /** A reload allows a new attempt at once, so a download that started before it must not hold that back. */
+    private synchronized void downloadFailed(Exception failure, long retryAt, Map<String, Language> target) {
+        if (target != languages) {
+            return;
+        }
+        downloadRetryAt = retryAt;
+        String reason = failure instanceof IOException ? failure.getMessage() : failure.toString();
+        warnOnce("download", "Cannot download Minecraft's item names, so they stay English for now. "
+                + reason + ". UltiTools tries again after 10 minutes. To stop this, set"
+                + " item-names.enabled to false or supply the file in item-names/custom.");
     }
 
     /** One name that the panel fonts cannot draw would turn the whole page into a plain dialog. */
@@ -199,7 +218,7 @@ public final class VanillaNames implements AutoCloseable {
     }
 
     /** Forgets what was loaded, so that changed files and settings apply. */
-    public void reload() {
+    public synchronized void reload() {
         reported.clear();
         downloadRetryAt = null;
         languages = new ConcurrentHashMap<>();

@@ -52,8 +52,8 @@ class VanillaNamesTest {
         logger.setUseParentHandlers(false);
         logger.addHandler(new Handler() {
             @Override public void publish(LogRecord line) { warnings.add(line.getMessage()); }
-            @Override public void flush() { }
-            @Override public void close() { }
+            @Override public void flush() { /* Lines are kept in memory. */ }
+            @Override public void close() { /* No resource is held. */ }
         });
         mojang = new FakeMojang(Map.of("zh_cn", CHINESE, "de_de", GERMAN, "ar_sa", ARABIC, "yo_ng", MIXED));
         names = create(Duration.ofSeconds(10));
@@ -124,7 +124,7 @@ class VanillaNamesTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = Fault.class, names = "NONE", mode = EnumSource.Mode.EXCLUDE)
+    @EnumSource(value = Fault.class, names = {"NONE", "HELD"}, mode = EnumSource.Mode.EXCLUDE)
     void aFaultyLanguageFileLeavesEnglishAndIsReplacedAfterTheWait(Fault fault) throws Exception {
         names.close();
         names = create(Duration.ofMillis(fault == Fault.STALLED ? 300 : 10_000));
@@ -168,6 +168,54 @@ class VanillaNamesTest {
         assertThat(root).isEmptyDirectory();
     }
 
+    /** German waits behind a slow download when the operator switches names off. */
+    @Test
+    void aLanguageThatWaitsIsNotDownloadedAfterSwitchingOff() throws Exception {
+        mojang.languageFault = Fault.HELD;
+        names.lookup(Locale.SIMPLIFIED_CHINESE);
+        names.lookup(Locale.GERMANY);
+        awaitRequests(4);
+        enabled.set(false);
+        names.reload();
+        mojang.release();
+        names.awaitIdle();
+
+        assertThat(mojang.requests).hasSize(4);
+        assertThat(cached()).hasSize(1);
+    }
+
+    @Test
+    void aFailureFromBeforeAReloadDoesNotHoldBackTheNextAttempt() throws Exception {
+        mojang.languageFault = Fault.STALLED;
+        names.close();
+        names = create(Duration.ofMillis(500));
+        names.lookup(Locale.SIMPLIFIED_CHINESE);
+        awaitRequests(4);
+        names.reload();
+        names.awaitIdle();
+        mojang.languageFault = Fault.NONE;
+
+        assertThat(settled(Locale.GERMANY)).containsEntry(SWORD, "Diamantschwert");
+        assertThat(settled(Locale.SIMPLIFIED_CHINESE)).containsEntry(SWORD, "钻石剑");
+        assertThat(warnings).isEmpty();
+    }
+
+    @Test
+    void anUnexpectedErrorAlsoWaitsBeforeTheNextAttempt() throws Exception {
+        names.close();
+        names = new VanillaNames(root, FakeMojang.VERSION, mojang.source(Duration.ofSeconds(10)), enabled::get,
+                text -> { throw new IllegalStateException("fonts"); }, clock::get, logger);
+        assertThat(settled(Locale.SIMPLIFIED_CHINESE)).isEmpty();
+        Files.delete(cached().getFirst());
+        assertThat(settled(Locale.SIMPLIFIED_CHINESE)).isEmpty();
+        assertThat(mojang.requests).hasSize(4);
+        assertThat(warnings).singleElement().asString().contains("fonts");
+    }
+
+    private void awaitRequests(int count) throws InterruptedException {
+        while (mojang.requests.size() < count) Thread.sleep(5);
+    }
+
     @Test
     void switchingOffHidesNamesThatWereLoaded() throws Exception {
         assertThat(settled(Locale.SIMPLIFIED_CHINESE)).isNotEmpty();
@@ -198,7 +246,7 @@ class VanillaNamesTest {
 
     @ParameterizedTest
     @CsvSource({"zh,zh_cn", "en,en_us", "pt,pt_br", "de,de_de", "ja,ja_jp", "zh-Hant-TW,zh_tw", "nb-NO,no_no", "lzh,lzh",
-            "de-CH,de_ch", "es-419,"})
+            "de-CH,de_ch", "es-419,", "ka,ka_ge", "sr,sr_sp", "be,be_by", "fil,fil_ph", "fr,fr_fr", "con,", "nul,"})
     void aLocaleMapsToMinecraftsFileName(String tag, String code) {
         assertThat(VanillaNames.code(Locale.forLanguageTag(tag))).isEqualTo(code);
     }
@@ -255,7 +303,7 @@ class VanillaNamesTest {
     void closingInterruptsADownloadAndLeavesNoThread() throws Exception {
         mojang.languageFault = Fault.STALLED;
         names.lookup(Locale.SIMPLIFIED_CHINESE);
-        while (mojang.requests.size() < 4) Thread.sleep(5);
+        awaitRequests(4);
         long started = System.nanoTime();
         names.close();
         assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(2));

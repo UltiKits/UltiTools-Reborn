@@ -25,14 +25,15 @@ import org.jetbrains.annotations.Nullable;
  * }</pre>
  * An item without a name of its own gets Minecraft's name in the page's language, without a rarity color. A name given
  * by a player or a plugin keeps its text, colors and bold. Its italics, other decorations, font and events
- * are dropped, because a component page cannot draw them.
+ * are dropped, because a component page cannot draw them. Its text is never replaced: a given name with characters the page
+ * fonts cannot draw, such as Arabic or a joined emoji, still turns the whole page into a plain dialog.
  * <p>
  * The names are Minecraft's: every enchanted book is "Enchanted Book", and music discs, goat horns, banner patterns
  * and smithing templates do not say which one they are either. A client resource pack that renames items has no effect.
  * <p>
  * The server downloads a language from Mojang the first time it is needed. Neither method waits for it or throws when it
  * fails: the name is English until the language is loaded, when {@code item-names.enabled} is off in UltiTools'
- * {@code config.yml}, and for a name or language that the page fonts cannot draw, such as Arabic or Thai. A page that is
+ * {@code config.yml}, and for one of Minecraft's names or a language that the page fonts cannot draw, such as Arabic or Thai. A page that is
  * already open keeps the names it was built with. Both methods can be called on any thread that may read the item.
  *
  * @since 7.17.0
