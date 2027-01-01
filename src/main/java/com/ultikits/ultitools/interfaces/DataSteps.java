@@ -41,6 +41,18 @@ public interface DataSteps {
     @interface Previous { }
 
     /**
+     * Mark a nullable, non-key {@code @Column} on a {@link Previous} class when a skipped
+     * version may have introduced it. Use a reference type. A missing SQL column is
+     * added empty and reads as null. Existing columns are read normally. Omit fields
+     * the first conversion does not need from its historical source altogether.
+     * @since 7.17.0
+     */
+    @ApiStatus.Experimental
+    @Retention(RetentionPolicy.RUNTIME)
+    @Target(ElementType.FIELD)
+    @interface OptionalColumn { }
+
+    /**
      * Conversions for this module or external plugin.
      * @since 7.17.0
      */
@@ -51,6 +63,8 @@ public interface DataSteps {
          * plain table entities without unique constraints. The next source for this table must
          * be this target. Only the final target omits {@link Previous}.
          * A missing table on a new install counts as completed without creating it.
+         * Use a new column name when changing types. Both mappings must be readable
+         * before the callback runs. See {@link OptionalColumn} for skipped versions.
          * Use boxed types for nullable columns and value equality for custom fields.
          * Use ASCII table identifiers starting with a letter or underscore and containing
          * only letters, digits and underscores. The name ultitools_data_steps is reserved.
@@ -74,9 +88,10 @@ public interface DataSteps {
     interface Step {
         /**
          * Allow completion even when the table has rows but none changes.
+         * @return this step
          * @since 7.17.0
          */
         @ApiStatus.Experimental
-        void mayChangeNothing();
+        Step mayChangeNothing();
     }
 }

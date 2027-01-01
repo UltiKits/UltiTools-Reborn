@@ -166,7 +166,9 @@ class DataStepsTest extends LiveReplacementTestBase {
 
     private void run(DataSteps plan) {
         var host = new ModuleHost(plugins, module(plan), WalletModule.class, WalletModule.class.getClassLoader());
-        var scope = new DataScope("Wallets", folder.toFile(), Set.of(Original.class, Cents.class, Values.class));
+        var scope = new DataScope("Wallets", folder.toFile(), Set.of(Original.class, Cents.class, Values.class,
+                Wallets.Primitive.class, Wallets.Keyword.class, Wallets.WithLevel.class, Wallets.Typo.class,
+                Wallets.AlsoTypo.class));
         DataStepRunner.run(host, scope, store);
     }
 
@@ -256,6 +258,128 @@ class DataStepsTest extends LiveReplacementTestBase {
             statement.execute("CREATE TABLE ultitools_data_steps(id TEXT PRIMARY KEY)");
             assertThatThrownBy(() -> run(s -> { })).hasMessageContaining("Cannot read");
         }
+    }
+
+    @Test
+    void hotRollbackJournalIsRecoveredOnlyForDeclaredSteps() throws Exception {
+        Path live = folder.resolve("live.db");
+        execute(live, "PRAGMA journal_mode=DELETE", "CREATE TABLE wallet(id TEXT PRIMARY KEY, balance DOUBLE, memo TEXT)",
+                "WITH RECURSIVE ids(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM ids WHERE i<500)"
+                        + " INSERT INTO wallet SELECT 'id'||i, i, hex(randomblob(100)) FROM ids");
+        Files.createDirectories(database().getParent());
+        Path journal = Path.of(database() + "-journal");
+        try (var connection = DriverManager.getConnection("jdbc:sqlite:" + live);
+             var statement = connection.createStatement()) {
+            statement.execute("PRAGMA cache_size=5");
+            statement.execute("BEGIN");
+            statement.execute("UPDATE wallet SET balance=-1");
+            Files.copy(live, database());
+            Files.copy(Path.of(live + "-journal"), journal);
+            statement.execute("ROLLBACK");
+        }
+        run(s -> { });
+        assertThat(journal).isNotEmptyFile();
+        run(Wallets::declareBoth);
+        assertThat(query(database(), "SELECT count(*) FROM wallet WHERE balance_cents=100*CAST(substr(id,3) AS INT)"))
+                .containsExactly("500");
+        assertThat(done(database())).hasSize(2);
+    }
+
+    @Test
+    void historyInWalBesideSymlinkTargetBlocksDowngrade() throws Exception {
+        Path real = folder.resolve("real.db");
+        execute(real, "PRAGMA journal_mode=WAL");
+        Files.createDirectories(database().getParent());
+        Files.createSymbolicLink(database(), real);
+        try (var connection = DriverManager.getConnection("jdbc:sqlite:" + real);
+             var statement = connection.createStatement()) {
+            statement.execute("CREATE TABLE ultitools_data_steps(id TEXT PRIMARY KEY)");
+            assertThatThrownBy(() -> run(s -> { })).hasMessageContaining("Cannot read");
+        }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {0, 2})
+    void primitiveZerosAreStoredEvenOnAnAllZeroServer(int balance) throws Exception {
+        execute(database(), "CREATE TABLE wallet(id TEXT PRIMARY KEY, balance DOUBLE)",
+                "INSERT INTO wallet VALUES('a',0),('b'," + balance + ")");
+        run(s -> s.convert("zero", Original.class, Wallets.Primitive.class, (old, next) -> {
+            next.cents = Math.round(old.balance * 100);
+            return true;
+        }));
+        assertThat(query(database(), "SELECT balance_cents FROM wallet ORDER BY id"))
+                .containsExactly("0", Integer.toString(balance * 100));
+    }
+
+    @Test
+    void keywordColumnUsesTheMappedIdentifier() throws Exception {
+        seed(database());
+        run(s -> s.convert("assign", Original.class, Wallets.Keyword.class, (old, next) -> {
+            next.group = "member";
+            return true;
+        }));
+        assertThat(query(database(), "SELECT `group` FROM wallet")).containsExactly("member", "member");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void moduleAndPluginReadTheSameRowsWhenSkippingAnAdditiveVersion(boolean viaIntermediate) throws Exception {
+        var plugin = MockBukkit.loadSimple(WalletPlugin.class);
+        var external = plugin.getDataFolder().toPath().resolve("data.db");
+        for (Path file : List.of(database(), external)) {
+            seed(file);
+            if (viaIntermediate) {
+                execute(file, "ALTER TABLE wallet ADD COLUMN level INT");
+            }
+        }
+        var loader = newLoader(Wallets.class.getPackageName());
+        var type = loader.loadClass(WalletModule.class.getName());
+        var module = (UltiToolsPlugin) type.getConstructor(String.class).newInstance(folder.toString());
+        type.getMethod("useRank").invoke(module);
+        assertThat(plugins.register(module)).isTrue();
+        plugin.plan = Wallets::levelToRank;
+        try {
+            assertThat(plugin.connectAndRead()).isEqualTo("b/starter");
+        } finally {
+            UltiToolsAPI.disconnect(plugin);
+        }
+        for (Path file : List.of(database(), external)) {
+            assertThat(query(file, "SELECT receipt FROM wallet ORDER BY id")).containsExactly("a/starter", "b/starter");
+            assertThat(query(file, "SELECT count(*) FROM wallet WHERE level IS NULL")).containsExactly("2");
+        }
+    }
+
+    @Test
+    void readsRealOptionalValuesAndDoesNotWarnDuringConversion() throws Exception {
+        execute(database(), "CREATE TABLE wallet(id TEXT PRIMARY KEY, balance DOUBLE, level INT)",
+                "INSERT INTO wallet VALUES('a',1,8),('b',2,8)");
+        var logger = Logger.getLogger(com.ultikits.ultitools.interfaces.impl.data.AbstractRelationalDataOperator.class.getName());
+        var capture = mock(Handler.class);
+        logger.addHandler(capture);
+        try {
+            run(Wallets::levelToRank);
+            verify(capture, org.mockito.Mockito.never()).publish(argThat(record -> record.getMessage().contains("Unmapped columns")));
+        } finally {
+            logger.removeHandler(capture);
+        }
+        assertThat(query(database(), "SELECT receipt FROM wallet ORDER BY id")).containsExactly("a/8", "b/8");
+    }
+
+    @Test
+    void sharedTypoRemainsAnErrorBeforeAnyRowIsWritten() throws Exception {
+        seed(database());
+        DataSteps typo = s -> s.convert("typo", Wallets.Typo.class, Wallets.AlsoTypo.class, (old, next) -> true);
+        assertThatThrownBy(() -> run(typo)).hasMessageContaining("wallet.balnce")
+                .hasMessageContaining("OptionalColumn").hasMessageContaining("intermediate");
+        var plugin = MockBukkit.loadSimple(WalletPlugin.class);
+        var external = plugin.getDataFolder().toPath().resolve("data.db");
+        seed(external);
+        plugin.plan = typo;
+        assertThatThrownBy(plugin::connectAndRead).hasMessageContaining("wallet.balnce");
+        assertThat(query(external, "SELECT balance FROM wallet ORDER BY id")).containsExactly("1.23", "4.56");
+        assertThat(done(external)).isEmpty();
+        assertRolledBack();
+        assertThat(query(database(), "SELECT name FROM pragma_table_info('wallet')")).doesNotContain("balnce");
     }
 
     @Test

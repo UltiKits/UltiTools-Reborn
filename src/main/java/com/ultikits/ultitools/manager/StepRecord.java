@@ -6,6 +6,8 @@ import com.ultikits.ultitools.annotations.Table;
 import com.ultikits.ultitools.utils.ResourceHashSidecar;
 import java.nio.charset.StandardCharsets;
 
+// Persisted fields are read reflectively by the ORM.
+@SuppressWarnings("PMD.SingularField")
 @Table(StepRecord.TABLE)
 final class StepRecord extends BaseDataEntity<String> {
     static final String TABLE = "ultitools_data_steps";
