@@ -272,7 +272,8 @@ dialog-panel:
   # 按日志填写全名，保留空格和大小写，例如 ["module:Star Bay"]。合并前先把生成的 assets/uti_… 目录复制到自己的包。
   # 合并来源不占 8 个下载名额，也不计入 16,000,000 字节。按名称区分大小写排序，同名才比较完整键。
   images:
-    disabled: []  # Takes precedence over merged. / 优先于合并。
+    # Takes precedence over merged. / 优先于合并。
+    disabled: []
     merged: []
   # Quote hex colors or YAML treats # as a comment. Example: colors: {panel: "#203040"}
   # 十六进制颜色必须加引号，否则 YAML 会把 # 后的内容当成注释。例如 colors: {panel: "#203040"}。默认值如下。
