@@ -203,7 +203,7 @@ machine-consumed, which is why its version number does not have the same freedom
 Libraries the framework delivers at runtime through its Paper loader (see [Where runtime dependencies come from](#where-runtime-dependencies-come-from))
 are not covered by the framework's version number either. They keep their own versioning, and a
 framework MINOR or PATCH release may move one of them to a new major version; that release's notes
-and its entry in this file name the library's removals. A module that calls such a library directly declares it itself and checks those notes when
+and its page under `compatibility/` name the library's removals. A module that calls such a library directly declares it itself and checks those notes when
 the framework moves it.
 
 ## Declaring the dependency
@@ -275,7 +275,7 @@ Each such change must identify the affected version, explain the risk and tell c
 - Changes in performance, memory footprint, log wording, or exception message text.
 - Security fixes. These may land in a PATCH without prior notice.
 
-[Runtime behavior](compatibility/behavior.md#changes-made-without-a-migration-period) lists such changes from 6.x that still apply.
+[Runtime behavior](compatibility/behavior.md#changes-made-without-a-migration-period) lists such changes since 6.3.0 that still apply, including later 7.x corrections.
 
 ### Behavioral changes that do need one
 
@@ -487,317 +487,516 @@ If you disagree with this policy, or your module or external plugin is affected 
 
 ## Moved sections
 
-These sections used to be in this file. Each entry keeps the old link working.
+These sections used to be in this file. Each heading keeps the old link working and leads to the new place.
 
-### Sections in 7.16
+### [7.16](compatibility/7.16.md)
 
-- <a id="716"></a>[7.16](compatibility/7.16.md#716)
-- <a id="forms-and-confirmations-716"></a>[Forms and confirmations (7.16)](compatibility/7.16.md#forms-and-confirmations-716)
-- <a id="panel-appearance-716"></a>[Panel appearance (7.16)](compatibility/7.16.md#panel-appearance-716)
-- <a id="icons-and-resource-packs-716"></a>[Icons and resource packs (7.16)](compatibility/7.16.md#icons-and-resource-packs-716)
-- <a id="pages-and-actions-716"></a>[Pages and actions (7.16)](compatibility/7.16.md#pages-and-actions-716)
-- <a id="user-interfaces-and-messages-716"></a>[User interfaces and messages (7.16)](compatibility/7.16.md#user-interfaces-and-messages-716)
-- <a id="test-kit-716"></a>[Test kit (7.16)](compatibility/7.16.md#test-kit-716)
+#### [Forms and confirmations (7.16)](compatibility/7.16.md#forms-and-confirmations-716)
 
-### Sections in 7.15
+#### [Panel appearance (7.16)](compatibility/7.16.md#panel-appearance-716)
 
-- <a id="715"></a>[7.15](compatibility/7.15.md#715)
-- <a id="storage-715"></a>[Storage (7.15)](compatibility/7.15.md#storage-715)
-- <a id="user-interfaces-and-messages-715"></a>[User interfaces and messages (7.15)](compatibility/7.15.md#user-interfaces-and-messages-715)
-- <a id="module-loading-and-components-715"></a>[Module loading and components (7.15)](compatibility/7.15.md#module-loading-and-components-715)
+#### [Icons and resource packs (7.16)](compatibility/7.16.md#icons-and-resource-packs-716)
 
-### Sections in 7.14
+#### [Pages and actions (7.16)](compatibility/7.16.md#pages-and-actions-716)
 
-- <a id="714"></a>[7.14](compatibility/7.14.md#714)
-- <a id="additional-changes-in-7141"></a>[Additional changes in 7.14.1](compatibility/7.14.md#additional-changes-in-7141)
-  - <a id="players-7141"></a>[Players (7.14.1)](compatibility/7.14.md#players-7141)
-  - <a id="storage-7141"></a>[Storage (7.14.1)](compatibility/7.14.md#storage-7141)
-  - <a id="configuration-7141"></a>[Configuration (7.14.1)](compatibility/7.14.md#configuration-7141)
-  - <a id="events-and-listeners-7141"></a>[Events and listeners (7.14.1)](compatibility/7.14.md#events-and-listeners-7141)
-  - <a id="commands-and-economy-7141"></a>[Commands and economy (7.14.1)](compatibility/7.14.md#commands-and-economy-7141)
-  - <a id="messages-7141"></a>[Messages (7.14.1)](compatibility/7.14.md#messages-7141)
-  - <a id="module-loading-and-components-7141"></a>[Module loading and components (7.14.1)](compatibility/7.14.md#module-loading-and-components-7141)
-  - <a id="error-reports-and-utilities-7141"></a>[Error reports and utilities (7.14.1)](compatibility/7.14.md#error-reports-and-utilities-7141)
-  - <a id="test-kit-7141"></a>[Test kit (7.14.1)](compatibility/7.14.md#test-kit-7141)
-- <a id="placeholders-714"></a>[Placeholders (7.14)](compatibility/7.14.md#placeholders-714)
-- <a id="players-714"></a>[Players (7.14)](compatibility/7.14.md#players-714)
-- <a id="storage-714"></a>[Storage (7.14)](compatibility/7.14.md#storage-714)
-  - <a id="data-snapshots-714"></a>[Data snapshots (7.14)](compatibility/7.14.md#data-snapshots-714)
-- <a id="test-kit-714"></a>[Test kit (7.14)](compatibility/7.14.md#test-kit-714)
+#### [User interfaces and messages (7.16)](compatibility/7.16.md#user-interfaces-and-messages-716)
 
-### Sections in 7.13
+#### [Test kit (7.16)](compatibility/7.16.md#test-kit-716)
 
-- <a id="713"></a>[7.13](compatibility/7.13.md#713)
-- <a id="additional-changes-in-7131"></a>[Additional changes in 7.13.1](compatibility/7.13.md#additional-changes-in-7131)
-  - <a id="commands-7131"></a>[Commands (7.13.1)](compatibility/7.13.md#commands-7131)
-  - <a id="user-interfaces-and-messages-7131"></a>[User interfaces and messages (7.13.1)](compatibility/7.13.md#user-interfaces-and-messages-7131)
-  - <a id="recipes-7131"></a>[Recipes (7.13.1)](compatibility/7.13.md#recipes-7131)
-  - <a id="placeholders-7131"></a>[Placeholders (7.13.1)](compatibility/7.13.md#placeholders-7131)
-  - <a id="ulticloud-and-mail-7131"></a>[UltiCloud and mail (7.13.1)](compatibility/7.13.md#ulticloud-and-mail-7131)
-- <a id="commands-713"></a>[Commands (7.13)](compatibility/7.13.md#commands-713)
-  - <a id="ul-list-also-shows-what-did-not-start-713"></a>[`/ul list` also shows what did not start (7.13)](compatibility/7.13.md#ul-list-also-shows-what-did-not-start-713)
-- <a id="user-interfaces-and-messages-713"></a>[User interfaces and messages (7.13)](compatibility/7.13.md#user-interfaces-and-messages-713)
-- <a id="configuration-713"></a>[Configuration (7.13)](compatibility/7.13.md#configuration-713)
-- <a id="scheduling-713"></a>[Scheduling (7.13)](compatibility/7.13.md#scheduling-713)
-- <a id="module-loading-and-components-713"></a>[Module loading and components (7.13)](compatibility/7.13.md#module-loading-and-components-713)
+### [7.15](compatibility/7.15.md)
 
-### Sections in 7.12
+#### [Storage (7.15)](compatibility/7.15.md#storage-715)
 
-- <a id="712"></a>[7.12](compatibility/7.12.md#712)
-- <a id="additional-changes-in-7122"></a>[Additional changes in 7.12.2](compatibility/7.12.md#additional-changes-in-7122)
-  - <a id="commands-7122"></a>[Commands (7.12.2)](compatibility/7.12.md#commands-7122)
-  - <a id="module-loading-7122"></a>[Module loading (7.12.2)](compatibility/7.12.md#module-loading-7122)
-  - <a id="configuration-7122"></a>[Configuration (7.12.2)](compatibility/7.12.md#configuration-7122)
-  - <a id="user-interfaces-7122"></a>[User interfaces (7.12.2)](compatibility/7.12.md#user-interfaces-7122)
-- <a id="additional-changes-in-7121"></a>[Additional changes in 7.12.1](compatibility/7.12.md#additional-changes-in-7121)
-  - <a id="data-and-storage-7121"></a>[Data and storage (7.12.1)](compatibility/7.12.md#data-and-storage-7121)
-  - <a id="commands-7121"></a>[Commands (7.12.1)](compatibility/7.12.md#commands-7121)
-  - <a id="module-loading-7121"></a>[Module loading (7.12.1)](compatibility/7.12.md#module-loading-7121)
-  - <a id="start-up-7121"></a>[Start-up (7.12.1)](compatibility/7.12.md#start-up-7121)
-  - <a id="events-and-panel-7121"></a>[Events and panel (7.12.1)](compatibility/7.12.md#events-and-panel-7121)
-  - <a id="services-and-helpers-7121"></a>[Services and helpers (7.12.1)](compatibility/7.12.md#services-and-helpers-7121)
-- <a id="commands-712"></a>[Commands (7.12)](compatibility/7.12.md#commands-712)
-  - <a id="ul-schedule-712"></a>[`/ul schedule` (7.12)](compatibility/7.12.md#ul-schedule-712)
-- <a id="scheduling-712"></a>[Scheduling (7.12)](compatibility/7.12.md#scheduling-712)
-  - <a id="tasks-the-server-runs-on-a-schedule-712"></a>[Tasks the server runs on a schedule (7.12)](compatibility/7.12.md#tasks-the-server-runs-on-a-schedule-712)
-  - <a id="managing-the-scheduled-tasks-from-the-panel-712"></a>[Managing the scheduled tasks from the panel (7.12)](compatibility/7.12.md#managing-the-scheduled-tasks-from-the-panel-712)
-- <a id="events-and-panel-712"></a>[Events and panel (7.12)](compatibility/7.12.md#events-and-panel-712)
-  - <a id="entities-and-block-entities-by-chunk-712"></a>[Entities and block entities by chunk (7.12)](compatibility/7.12.md#entities-and-block-entities-by-chunk-712)
-  - <a id="command-output-with-colours-712"></a>[Command output with colours (7.12)](compatibility/7.12.md#command-output-with-colours-712)
-  - <a id="sensitive-commands-the-output-is-redacted-too-712"></a>[Sensitive commands: the output is redacted too (7.12)](compatibility/7.12.md#sensitive-commands-the-output-is-redacted-too-712)
-  - <a id="new-reserved-panel-message-names-712"></a>[New reserved panel message names (7.12)](compatibility/7.12.md#new-reserved-panel-message-names-712)
-  - <a id="transferring-files-with-the-panel-712"></a>[Transferring files with the panel (7.12)](compatibility/7.12.md#transferring-files-with-the-panel-712)
-  - <a id="new-capability-constant-and-the-limit-on-capability-names-712"></a>[New `Capability` constant and the limit on capability names (7.12)](compatibility/7.12.md#new-capability-constant-and-the-limit-on-capability-names-712)
-- <a id="module-loading-and-components-712"></a>[Module loading and components (7.12)](compatibility/7.12.md#module-loading-and-components-712)
+#### [User interfaces and messages (7.15)](compatibility/7.15.md#user-interfaces-and-messages-715)
 
-### Sections in 7.11
+#### [Module loading and components (7.15)](compatibility/7.15.md#module-loading-and-components-715)
 
-- <a id="711"></a>[7.11](compatibility/7.11.md#711)
-- <a id="data-and-storage-711"></a>[Data and storage (7.11)](compatibility/7.11.md#data-and-storage-711)
-- <a id="events-and-panel-711"></a>[Events and panel (7.11)](compatibility/7.11.md#events-and-panel-711)
-  - <a id="new-reserved-panel-message-names-711"></a>[New reserved panel message names (7.11)](compatibility/7.11.md#new-reserved-panel-message-names-711)
+### [7.14](compatibility/7.14.md)
 
-### Sections in 7.10
+#### [Additional changes in 7.14.1](compatibility/7.14.md#additional-changes-in-7141)
 
-- <a id="710"></a>[7.10](compatibility/7.10.md#710)
-- <a id="additional-changes-in-7101"></a>[Additional changes in 7.10.1](compatibility/7.10.md#additional-changes-in-7101)
-  - <a id="data-and-storage-7101"></a>[Data and storage (7.10.1)](compatibility/7.10.md#data-and-storage-7101)
-  - <a id="commands-7101"></a>[Commands (7.10.1)](compatibility/7.10.md#commands-7101)
-  - <a id="user-interfaces-7101"></a>[User interfaces (7.10.1)](compatibility/7.10.md#user-interfaces-7101)
-  - <a id="configuration-7101"></a>[Configuration (7.10.1)](compatibility/7.10.md#configuration-7101)
-  - <a id="module-loading-7101"></a>[Module loading (7.10.1)](compatibility/7.10.md#module-loading-7101)
-  - <a id="start-up-7101"></a>[Start-up (7.10.1)](compatibility/7.10.md#start-up-7101)
-  - <a id="services-and-helpers-7101"></a>[Services and helpers (7.10.1)](compatibility/7.10.md#services-and-helpers-7101)
-  - <a id="test-kit-7101"></a>[Test kit (7.10.1)](compatibility/7.10.md#test-kit-7101)
-- <a id="data-and-storage-710"></a>[Data and storage (7.10)](compatibility/7.10.md#data-and-storage-710)
-- <a id="commands-710"></a>[Commands (7.10)](compatibility/7.10.md#commands-710)
-- <a id="user-interfaces-710"></a>[User interfaces (7.10)](compatibility/7.10.md#user-interfaces-710)
-- <a id="configuration-710"></a>[Configuration (7.10)](compatibility/7.10.md#configuration-710)
-- <a id="scheduling-710"></a>[Scheduling (7.10)](compatibility/7.10.md#scheduling-710)
-- <a id="events-and-panel-710"></a>[Events and panel (7.10)](compatibility/7.10.md#events-and-panel-710)
-- <a id="module-loading-and-components-710"></a>[Module loading and components (7.10)](compatibility/7.10.md#module-loading-and-components-710)
-- <a id="services-and-helpers-710"></a>[Services and helpers (7.10)](compatibility/7.10.md#services-and-helpers-710)
-- <a id="test-kit-710"></a>[Test kit (7.10)](compatibility/7.10.md#test-kit-710)
+##### [Players (7.14.1)](compatibility/7.14.md#players-7141)
 
-### Sections in 7.9
+##### [Storage (7.14.1)](compatibility/7.14.md#storage-7141)
 
-- <a id="79"></a>[7.9](compatibility/7.9.md#79)
-- <a id="data-and-storage-79"></a>[Data and storage (7.9)](compatibility/7.9.md#data-and-storage-79)
-- <a id="commands-79"></a>[Commands (7.9)](compatibility/7.9.md#commands-79)
-- <a id="user-interfaces-and-shutdown-messages-79"></a>[User interfaces and shutdown messages (7.9)](compatibility/7.9.md#user-interfaces-and-shutdown-messages-79)
-- <a id="events-and-panel-79"></a>[Events and panel (7.9)](compatibility/7.9.md#events-and-panel-79)
-- <a id="module-loading-79"></a>[Module loading (7.9)](compatibility/7.9.md#module-loading-79)
-- <a id="security-and-logging-79"></a>[Security and logging (7.9)](compatibility/7.9.md#security-and-logging-79)
+##### [Configuration (7.14.1)](compatibility/7.14.md#configuration-7141)
 
-### Sections in 7.8
+##### [Events and listeners (7.14.1)](compatibility/7.14.md#events-and-listeners-7141)
 
-- <a id="78"></a>[7.8](compatibility/7.8.md#78)
-- <a id="data-and-storage-78"></a>[Data and storage (7.8)](compatibility/7.8.md#data-and-storage-78)
-- <a id="commands-78"></a>[Commands (7.8)](compatibility/7.8.md#commands-78)
-- <a id="user-interfaces-and-messages-78"></a>[User interfaces and messages (7.8)](compatibility/7.8.md#user-interfaces-and-messages-78)
-- <a id="configuration-78"></a>[Configuration (7.8)](compatibility/7.8.md#configuration-78)
-- <a id="events-and-panel-78"></a>[Events and panel (7.8)](compatibility/7.8.md#events-and-panel-78)
-- <a id="module-loading-78"></a>[Module loading (7.8)](compatibility/7.8.md#module-loading-78)
+##### [Commands and economy (7.14.1)](compatibility/7.14.md#commands-and-economy-7141)
 
-### Sections in 7.7
+##### [Messages (7.14.1)](compatibility/7.14.md#messages-7141)
 
-- <a id="77"></a>[7.7](compatibility/7.7.md#77)
-- <a id="additional-changes-in-772"></a>[Additional changes in 7.7.2](compatibility/7.7.md#additional-changes-in-772)
-- <a id="sqlite-and-mysql-string-ids-1441"></a>[SQLite and MySQL string IDs (#1441)](compatibility/7.7.md#sqlite-and-mysql-string-ids-1441)
-- <a id="json-conditions-and-row-identity"></a>[JSON conditions and row identity](compatibility/7.7.md#json-conditions-and-row-identity)
-- <a id="relational-existence-checks"></a>[Relational existence checks](compatibility/7.7.md#relational-existence-checks)
-- <a id="stored-nulls-in-mapped-entities-1456"></a>[Stored nulls in mapped entities (#1456)](compatibility/7.7.md#stored-nulls-in-mapped-entities-1456)
-- <a id="declarative-gui-render-nodes-experimental"></a>[Declarative GUI render nodes (experimental)](compatibility/7.7.md#declarative-gui-render-nodes-experimental)
-- <a id="concurrent-data-operator-lookups"></a>[Concurrent data operator lookups](compatibility/7.7.md#concurrent-data-operator-lookups)
-- <a id="adding-mapped-sql-columns-1447"></a>[Adding mapped SQL columns (#1447)](compatibility/7.7.md#adding-mapped-sql-columns-1447)
-- <a id="storage-returns-and-item-delivery"></a>[Storage returns and item delivery](compatibility/7.7.md#storage-returns-and-item-delivery)
-- <a id="configuration-maps-and-directory-registration"></a>[Configuration maps and directory registration](compatibility/7.7.md#configuration-maps-and-directory-registration)
-- <a id="scanned-components"></a>[Scanned components](compatibility/7.7.md#scanned-components)
-- <a id="gson-tree-fields-in-sql-text-columns-1602"></a>[Gson tree fields in SQL text columns (#1602)](compatibility/7.7.md#gson-tree-fields-in-sql-text-columns-1602)
-- <a id="bean-registry-lifetime-and-instantiation-extensions"></a>[Bean registry lifetime and instantiation extensions](compatibility/7.7.md#bean-registry-lifetime-and-instantiation-extensions)
-- <a id="render-node-ownership-experimental"></a>[Render node ownership (experimental)](compatibility/7.7.md#render-node-ownership-experimental)
-- <a id="framework-diagnostics"></a>[Framework diagnostics](compatibility/7.7.md#framework-diagnostics)
-- <a id="module-activation-and-listener-ownership"></a>[Module activation and listener ownership](compatibility/7.7.md#module-activation-and-listener-ownership)
-- <a id="live-module-registration"></a>[Live module registration](compatibility/7.7.md#live-module-registration)
-- <a id="command-alias-completion"></a>[Command alias completion](compatibility/7.7.md#command-alias-completion)
-- <a id="embedded-data-packs"></a>[Embedded data packs](compatibility/7.7.md#embedded-data-packs)
-- <a id="pending-module-changes"></a>[Pending module changes](compatibility/7.7.md#pending-module-changes)
-- <a id="selection-and-ui-lifecycle"></a>[Selection and UI lifecycle](compatibility/7.7.md#selection-and-ui-lifecycle)
-- <a id="panel-runtime"></a>[Panel runtime](compatibility/7.7.md#panel-runtime)
-- <a id="player-link-completion-delivery"></a>[Player-link completion delivery](compatibility/7.7.md#player-link-completion-delivery)
-- <a id="real-server-test-kit-experimental"></a>[Real-server test kit (experimental)](compatibility/7.7.md#real-server-test-kit-experimental)
-- <a id="in-process-test-kit-diagnostics"></a>[In-process test kit diagnostics](compatibility/7.7.md#in-process-test-kit-diagnostics)
+##### [Module loading and components (7.14.1)](compatibility/7.14.md#module-loading-and-components-7141)
 
-### Sections in 7.6
+##### [Error reports and utilities (7.14.1)](compatibility/7.14.md#error-reports-and-utilities-7141)
 
-- <a id="76"></a>[7.6](compatibility/7.6.md#76)
-- <a id="public-bean-registry"></a>[Public bean registry](compatibility/7.6.md#public-bean-registry)
-- <a id="selection-api-experimental"></a>[Selection API (experimental)](compatibility/7.6.md#selection-api-experimental)
-- <a id="player-link-completion-delivery-1"></a>[Player-link completion delivery](compatibility/7.6.md#player-link-completion-delivery)
-- <a id="chest-ui-storage-container-gestures"></a>[Chest UI: storage container gestures](compatibility/7.6.md#chest-ui-storage-container-gestures)
-- <a id="framework-diagnostics-1"></a>[Framework diagnostics](compatibility/7.6.md#framework-diagnostics)
-- <a id="bean-creation-and-lifecycle-ownership"></a>[Bean creation and lifecycle ownership](compatibility/7.6.md#bean-creation-and-lifecycle-ownership)
+##### [Test kit (7.14.1)](compatibility/7.14.md#test-kit-7141)
 
-### Sections in 7.5
+#### [Placeholders (7.14)](compatibility/7.14.md#placeholders-714)
 
-- <a id="75"></a>[7.5](compatibility/7.5.md#75)
-- <a id="shutdown-errors"></a>[Shutdown errors](compatibility/7.5.md#shutdown-errors)
-- <a id="bean-instantiation-extensions"></a>[Bean instantiation extensions](compatibility/7.5.md#bean-instantiation-extensions)
-- <a id="ancestor-owned-singleton-aliases"></a>[Ancestor-owned singleton aliases](compatibility/7.5.md#ancestor-owned-singleton-aliases)
+#### [Players (7.14)](compatibility/7.14.md#players-714)
 
-### Sections in 7.4
+#### [Storage (7.14)](compatibility/7.14.md#storage-714)
 
-- <a id="74"></a>[7.4](compatibility/7.4.md#74)
-- <a id="chest-ui-repeated-clicks"></a>[Chest UI: repeated clicks](compatibility/7.4.md#chest-ui-repeated-clicks)
-- <a id="chest-ui-storage-container-gestures-1"></a>[Chest UI: storage container gestures](compatibility/7.4.md#chest-ui-storage-container-gestures)
-- <a id="commands-verbatim-arguments-and-permission-diagnosis"></a>[Commands: verbatim arguments and permission diagnosis](compatibility/7.4.md#commands-verbatim-arguments-and-permission-diagnosis)
-- <a id="commands-error-handling-and-failure-reports"></a>[Commands: error handling and failure reports](compatibility/7.4.md#commands-error-handling-and-failure-reports)
-- <a id="error-reports-notifications-and-message-references"></a>[Error reports, notifications and message references](compatibility/7.4.md#error-reports-notifications-and-message-references)
-- <a id="player-link-event-handlers"></a>[Player-link event handlers](compatibility/7.4.md#player-link-event-handlers)
-- <a id="container-re-registration"></a>[Container re-registration](compatibility/7.4.md#container-re-registration)
-- <a id="documentation-only-notes"></a>[Documentation-only notes](compatibility/7.4.md#documentation-only-notes)
+##### [Data snapshots (7.14)](compatibility/7.14.md#data-snapshots-714)
 
-### Sections in 7.3
+#### [Test kit (7.14)](compatibility/7.14.md#test-kit-714)
 
-- <a id="73"></a>[7.3](compatibility/7.3.md#73)
-- <a id="scheduling"></a>[Scheduling](compatibility/7.3.md#scheduling)
-- <a id="external-plugin-connections"></a>[External plugin connections](compatibility/7.3.md#external-plugin-connections)
-- <a id="configuration"></a>[Configuration](compatibility/7.3.md#configuration)
-- <a id="chest-ui-and-items"></a>[Chest UI and items](compatibility/7.3.md#chest-ui-and-items)
-- <a id="lifecycle-and-services"></a>[Lifecycle and services](compatibility/7.3.md#lifecycle-and-services)
-- <a id="diagnostics-and-error-pages"></a>[Diagnostics and error pages](compatibility/7.3.md#diagnostics-and-error-pages)
-- <a id="documentation-only-notes-1"></a>[Documentation-only notes](compatibility/7.3.md#documentation-only-notes)
-- <a id="commands"></a>[Commands](compatibility/7.3.md#commands)
-- <a id="module-uninstall"></a>[Module uninstall](compatibility/7.3.md#module-uninstall)
-- <a id="player-link-expiry"></a>[Player-link expiry](compatibility/7.3.md#player-link-expiry)
+### [7.13](compatibility/7.13.md)
 
-### Sections in 7.2
+#### [Additional changes in 7.13.1](compatibility/7.13.md#additional-changes-in-7131)
 
-- <a id="72"></a>[7.2](compatibility/7.2.md#72)
-- <a id="demo-module"></a>[Demo module](compatibility/7.2.md#demo-module)
-- <a id="build-verification"></a>[Build verification](compatibility/7.2.md#build-verification)
-- <a id="scheduled-task-registration"></a>[Scheduled task registration](compatibility/7.2.md#scheduled-task-registration)
-- <a id="configuration-ownership"></a>[Configuration ownership](compatibility/7.2.md#configuration-ownership)
-- <a id="external-plugin-reloads"></a>[External plugin reloads](compatibility/7.2.md#external-plugin-reloads)
-- <a id="external-plugin-player-links"></a>[External plugin player links](compatibility/7.2.md#external-plugin-player-links)
-- <a id="module-and-external-plugin-loading"></a>[Module and external plugin loading](compatibility/7.2.md#module-and-external-plugin-loading)
-- <a id="container-assembly-diagnostics"></a>[Container assembly diagnostics](compatibility/7.2.md#container-assembly-diagnostics)
-- <a id="automatic-discovery-stays-inside-the-plugins-own-code-source"></a>[Automatic discovery stays inside the plugin's own code source](compatibility/7.2.md#automatic-discovery-stays-inside-the-plugins-own-code-source)
-- <a id="ulticloud-capability-declarations"></a>[UltiCloud capability declarations](compatibility/7.2.md#ulticloud-capability-declarations)
-- <a id="release-metadata"></a>[Release metadata](compatibility/7.2.md#release-metadata)
+##### [Commands (7.13.1)](compatibility/7.13.md#commands-7131)
 
-### Sections in 7.1
+##### [User interfaces and messages (7.13.1)](compatibility/7.13.md#user-interfaces-and-messages-7131)
 
-- <a id="71"></a>[7.1](compatibility/7.1.md#71)
+##### [Recipes (7.13.1)](compatibility/7.13.md#recipes-7131)
 
-### Sections in 7.0
+##### [Placeholders (7.13.1)](compatibility/7.13.md#placeholders-7131)
 
-- <a id="70"></a>[7.0](compatibility/7.0.md#70)
-- <a id="chest-backend-known-limitations-as-of-700"></a>[Chest backend known limitations (as of 7.0.0)](compatibility/7.0.md#chest-backend-known-limitations-as-of-700)
-- <a id="paper-and-java-baseline-as-of-700"></a>[Paper and Java baseline (as of 7.0.0)](compatibility/7.0.md#paper-and-java-baseline-as-of-700)
-- <a id="module-api-floor-700-and-plain-module-loading-as-of-700"></a>[Module API floor 700 and plain module loading (as of 7.0.0)](compatibility/7.0.md#module-api-floor-700-and-plain-module-loading-as-of-700)
-- <a id="command-engine-as-of-700"></a>[Command engine (as of 7.0.0)](compatibility/7.0.md#command-engine-as-of-700)
-  - <a id="source-and-binary-migration"></a>[Source and binary migration](compatibility/7.0.md#source-and-binary-migration)
-  - <a id="argument-mapping"></a>[Argument mapping](compatibility/7.0.md#argument-mapping)
-  - <a id="replies-ownership-and-lifecycle"></a>[Replies, ownership and lifecycle](compatibility/7.0.md#replies-ownership-and-lifecycle)
-  - <a id="command-feedback-and-asynchronous-unload-as-of-700"></a>[Command feedback and asynchronous unload (as of 7.0.0)](compatibility/7.0.md#command-feedback-and-asynchronous-unload-as-of-700)
-- <a id="legacy-text-system-removed-as-of-700"></a>[Legacy text system removed (as of 7.0.0)](compatibility/7.0.md#legacy-text-system-removed-as-of-700)
-- <a id="legacy-chest-pages-and-confirmation-widgets-removed-as-of-700"></a>[Legacy chest pages and confirmation widgets removed (as of 7.0.0)](compatibility/7.0.md#legacy-chest-pages-and-confirmation-widgets-removed-as-of-700)
-  - <a id="module-owned-clickable-chat-prompts"></a>[Module-owned clickable chat prompts](compatibility/7.0.md#module-owned-clickable-chat-prompts)
-- <a id="native-item-and-sound-apis-as-of-700"></a>[Native item and sound APIs (as of 7.0.0)](compatibility/7.0.md#native-item-and-sound-apis-as-of-700)
-- <a id="item-descriptions-and-storage-as-of-700"></a>[Item descriptions and storage (as of 7.0.0)](compatibility/7.0.md#item-descriptions-and-storage-as-of-700)
-  - <a id="item-construction-migration"></a>[Item construction migration](compatibility/7.0.md#item-construction-migration)
-  - <a id="item-text-styles"></a>[Item text styles](compatibility/7.0.md#item-text-styles)
-  - <a id="stored-item-arrays"></a>[Stored item arrays](compatibility/7.0.md#stored-item-arrays)
-    - <a id="stored-item-limitations-and-backups"></a>[Stored-item limitations and backups](compatibility/7.0.md#stored-item-limitations-and-backups)
-- <a id="removed-data-store-overloads-as-of-650"></a>[Removed data-store overloads (as of 6.5.0)](compatibility/7.0.md#removed-data-store-overloads-as-of-650)
-- <a id="class-name-filter-audit-and-no-op-securitypolicy-methods-removed-as-of-700"></a>[Class-name filter audit and no-op SecurityPolicy methods removed (as of 7.0.0)](compatibility/7.0.md#class-name-filter-audit-and-no-op-securitypolicy-methods-removed-as-of-700)
-- <a id="message-catalogues-and-automatic-fallback-as-of-700"></a>[Message catalogues and automatic fallback (as of 7.0.0)](compatibility/7.0.md#message-catalogues-and-automatic-fallback-as-of-700)
-  - <a id="external-plugin-messages-as-of-700"></a>[External plugin messages (as of 7.0.0)](compatibility/7.0.md#external-plugin-messages-as-of-700)
-- <a id="two-stage-paper-startup-and-known-limitations-as-of-700"></a>[Two-stage Paper startup and known limitations (as of 7.0.0)](compatibility/7.0.md#two-stage-paper-startup-and-known-limitations-as-of-700)
-- <a id="module-bootstrap-content-channels-as-of-700"></a>[Module bootstrap content channels (as of 7.0.0)](compatibility/7.0.md#module-bootstrap-content-channels-as-of-700)
-- <a id="module-changes-wait-for-a-restart-as-of-700"></a>[Module changes wait for a restart (as of 7.0.0)](compatibility/7.0.md#module-changes-wait-for-a-restart-as-of-700)
-- <a id="ui-storage-waits-at-shutdown-as-of-700"></a>[UI storage waits at shutdown (as of 7.0.0)](compatibility/7.0.md#ui-storage-waits-at-shutdown-as-of-700)
-  - <a id="live-unload-waits-and-paper-watchdog-warnings"></a>[Live-unload waits and Paper watchdog warnings](compatibility/7.0.md#live-unload-waits-and-paper-watchdog-warnings)
-- <a id="game-interrupted-screens-as-of-700"></a>[Game-interrupted screens (as of 7.0.0)](compatibility/7.0.md#game-interrupted-screens-as-of-700)
-- <a id="declarative-screens-use-the-ui-service-as-of-700"></a>[Declarative screens use the UI service (as of 7.0.0)](compatibility/7.0.md#declarative-screens-use-the-ui-service-as-of-700)
-- <a id="adventure-chat-confirmation-callbacks-as-of-700"></a>[Adventure chat confirmation callbacks (as of 7.0.0)](compatibility/7.0.md#adventure-chat-confirmation-callbacks-as-of-700)
-- <a id="notifications-toasts-and-holograms-as-of-700"></a>[Notifications, toasts and holograms (as of 7.0.0)](compatibility/7.0.md#notifications-toasts-and-holograms-as-of-700)
-  - <a id="notification-service-migration"></a>[Notification service migration](compatibility/7.0.md#notification-service-migration)
+##### [UltiCloud and mail (7.13.1)](compatibility/7.13.md#ulticloud-and-mail-7131)
 
-### Sections in Configuration files
+#### [Commands (7.13)](compatibility/7.13.md#commands-713)
 
-- <a id="config-layer-630"></a>[Config layer (6.3.0)](compatibility/configuration.md#config-layer-630)
-  - <a id="the-write-contract-read-this-first"></a>[The write contract (read this first)](compatibility/configuration.md#the-write-contract-read-this-first)
-  - <a id="rendering-and-save-fallback"></a>[Rendering and save fallback](compatibility/configuration.md#rendering-and-save-fallback)
-    - <a id="layouts-the-write-gate-cannot-keep"></a>[Layouts the write gate cannot keep](compatibility/configuration.md#layouts-the-write-gate-cannot-keep)
-    - <a id="known-limitations-shared-directories-and-reserved-map-keys"></a>[Known limitations: shared directories and reserved map keys](compatibility/configuration.md#known-limitations-shared-directories-and-reserved-map-keys)
-    - <a id="layouts-the-reader-cannot-read"></a>[Layouts the reader cannot read](compatibility/configuration.md#layouts-the-reader-cannot-read)
-  - <a id="declared-types-whole-map-keys-and-persistence"></a>[Declared types, whole map keys and persistence](compatibility/configuration.md#declared-types-whole-map-keys-and-persistence)
-  - <a id="removed-mutable-configuration-accessor"></a>[Removed mutable configuration accessor](compatibility/configuration.md#removed-mutable-configuration-accessor)
-  - <a id="registration-batches"></a>[Registration batches](compatibility/configuration.md#registration-batches)
-  - <a id="superseded-copy-configuration-ordering"></a>[Superseded-copy configuration ordering](compatibility/configuration.md#superseded-copy-configuration-ordering)
-  - <a id="configuration-registry-server-thread-confinement"></a>[Configuration registry server-thread confinement](compatibility/configuration.md#configuration-registry-server-thread-confinement)
-  - <a id="configuration-release-nothing-written-at-stop"></a>[Configuration release; nothing written at stop](compatibility/configuration.md#configuration-release-nothing-written-at-stop)
-  - <a id="configuration-init-and-reload-thread-contract"></a>[Configuration init and reload thread contract](compatibility/configuration.md#configuration-init-and-reload-thread-contract)
-  - <a id="reload-merge-rule"></a>[Reload merge rule](compatibility/configuration.md#reload-merge-rule)
-  - <a id="panel-edits-inside-map-entries"></a>[Panel edits inside map entries](compatibility/configuration.md#panel-edits-inside-map-entries)
-  - <a id="multi-file-panel-persistence"></a>[Multi-file panel persistence](compatibility/configuration.md#multi-file-panel-persistence)
-  - <a id="writing-operator-files-a-module-manages"></a>[Writing operator files a module manages](compatibility/configuration.md#writing-operator-files-a-module-manages)
-  - <a id="strict-single-file-module-yaml-publication-640-opt-in"></a>[Strict single-file module YAML publication (6.4.0, opt-in)](compatibility/configuration.md#strict-single-file-module-yaml-publication-640-opt-in)
-  - <a id="migrating-legacy-parsers-to-converters"></a>[Migrating legacy parsers to converters](compatibility/configuration.md#migrating-legacy-parsers-to-converters)
-  - <a id="shutdown-and-known-limits"></a>[Shutdown and known limits](compatibility/configuration.md#shutdown-and-known-limits)
-- <a id="default-keys-after-yaml-block-scalars-as-of-650"></a>[Default keys after YAML block scalars (as of 6.5.0)](compatibility/configuration.md#default-keys-after-yaml-block-scalars-as-of-650)
+##### [`/ul list` also shows what did not start (7.13)](compatibility/7.13.md#ul-list-also-shows-what-did-not-start-713)
 
-### Sections in UltiCloud and the panel
+#### [User interfaces and messages (7.13)](compatibility/7.13.md#user-interfaces-and-messages-713)
 
-- <a id="ulticloud-re-pair-with-a-code-as-of-640"></a>[UltiCloud: re-pair with a code (as of 6.4.0)](compatibility/ulticloud.md#ulticloud-re-pair-with-a-code-as-of-640)
-- <a id="ulticloud-v2-on-70"></a>[UltiCloud v2 on 7.0](compatibility/ulticloud.md#ulticloud-v2-on-70)
-  - <a id="cut-over-the-protocol-v1-cloud-stops"></a>[Cut-over: the protocol v1 cloud stops](compatibility/ulticloud.md#cut-over-the-protocol-v1-cloud-stops)
-  - <a id="new-public-api"></a>[New public API](compatibility/ulticloud.md#new-public-api)
-  - <a id="module-responders-result-shapes-and-two-source-level-changes"></a>[Module responders: result shapes and two source-level changes](compatibility/ulticloud.md#module-responders-result-shapes-and-two-source-level-changes)
-  - <a id="module-identifiers-and-the-modulerequest-key-convention"></a>[Module identifiers and the `module.request` key convention](compatibility/ulticloud.md#module-identifiers-and-the-modulerequest-key-convention)
-  - <a id="new-configuration-keys"></a>[New configuration keys](compatibility/ulticloud.md#new-configuration-keys)
-  - <a id="message-classes-the-framework-supports"></a>[Message classes the framework supports](compatibility/ulticloud.md#message-classes-the-framework-supports)
-  - <a id="connection-outcomes-an-operator-sees"></a>[Connection outcomes an operator sees](compatibility/ulticloud.md#connection-outcomes-an-operator-sees)
-  - <a id="module-downloads"></a>[Module downloads](compatibility/ulticloud.md#module-downloads)
-  - <a id="remote-action-log-under-protocol-210"></a>[Remote action log under protocol 2.1.0](compatibility/ulticloud.md#remote-action-log-under-protocol-210)
-  - <a id="sensitive-commands-in-the-remote-consoles-local-records-as-of-640"></a>[Sensitive commands in the remote console's local records (as of 6.4.0)](compatibility/ulticloud.md#sensitive-commands-in-the-remote-consoles-local-records-as-of-640)
-  - <a id="shutdown-window"></a>[Shutdown window](compatibility/ulticloud.md#shutdown-window)
-  - <a id="smaller-ulticloud-client-changes-as-of-650"></a>[Smaller UltiCloud client changes (as of 6.5.0)](compatibility/ulticloud.md#smaller-ulticloud-client-changes-as-of-650)
-  - <a id="known-limitations-631"></a>[Known limitations (6.3.1)](compatibility/ulticloud.md#known-limitations-631)
-- <a id="ulticloud-client-replies-and-panel-command-boundaries-as-of-650"></a>[UltiCloud client replies and panel-command boundaries (as of 6.5.0)](compatibility/ulticloud.md#ulticloud-client-replies-and-panel-command-boundaries-as-of-650)
-  - <a id="remote-command-defaults-as-of-650"></a>[Remote command defaults (as of 6.5.0)](compatibility/ulticloud.md#remote-command-defaults-as-of-650)
-  - <a id="known-limitations-of-panel-command-hardening"></a>[Known limitations of panel command hardening](compatibility/ulticloud.md#known-limitations-of-panel-command-hardening)
+#### [Configuration (7.13)](compatibility/7.13.md#configuration-713)
 
-### Sections in Runtime behavior
+#### [Scheduling (7.13)](compatibility/7.13.md#scheduling-713)
 
-- <a id="declarative-gui-known-limitations-and-author-guidance"></a>[Declarative GUI known limitations and author guidance](compatibility/behavior.md#declarative-gui-known-limitations-and-author-guidance)
-- <a id="other-command-and-task-runtime-changes-630-that-need-no-migration-period"></a>[Other command and task runtime changes (6.3.0) that need no migration period](compatibility/behavior.md#other-command-and-task-runtime-changes-630-that-need-no-migration-period)
-- <a id="panel-log-stream-and-panel-reply-changes-630-that-need-no-migration-period"></a>[Panel log stream and panel reply changes (6.3.0) that need no migration period](compatibility/behavior.md#panel-log-stream-and-panel-reply-changes-630-that-need-no-migration-period)
-- <a id="json-transactions-630--staged-atomic-and-durable"></a>[JSON transactions (6.3.0) — staged, atomic and durable](compatibility/behavior.md#json-transactions-630--staged-atomic-and-durable)
-- <a id="a-failing-joined-transactional-method-rolls-back-the-whole-transaction-630--changed-without-a-migration-period"></a>[A failing joined `@Transactional` method rolls back the whole transaction (6.3.0) — changed without a migration period](compatibility/behavior.md#a-failing-joined-transactional-method-rolls-back-the-whole-transaction-630--changed-without-a-migration-period)
-- <a id="a-failed-nested-dataoperatortransaction-marks-the-whole-transaction-rollback-only-630"></a>[A failed nested `DataOperator#transaction(...)` marks the whole transaction rollback-only (6.3.0)](compatibility/behavior.md#a-failed-nested-dataoperatortransaction-marks-the-whole-transaction-rollback-only-630)
-- <a id="error-report-ownership-and-text-bounds-as-of-650"></a>[Error-report ownership and text bounds (as of 6.5.0)](compatibility/behavior.md#error-report-ownership-and-text-bounds-as-of-650)
-- <a id="player-cache-save-declarations-as-of-650"></a>[Player cache save declarations (as of 6.5.0)](compatibility/behavior.md#player-cache-save-declarations-as-of-650)
-- <a id="sqlite-lock-waits-under-native-profiling-planned-for-632"></a>[SQLite lock waits under native profiling (planned for 6.3.2)](compatibility/behavior.md#sqlite-lock-waits-under-native-profiling-planned-for-632)
+#### [Module loading and components (7.13)](compatibility/7.13.md#module-loading-and-components-713)
+
+### [7.12](compatibility/7.12.md)
+
+#### [Additional changes in 7.12.2](compatibility/7.12.md#additional-changes-in-7122)
+
+##### [Commands (7.12.2)](compatibility/7.12.md#commands-7122)
+
+##### [Module loading (7.12.2)](compatibility/7.12.md#module-loading-7122)
+
+##### [Configuration (7.12.2)](compatibility/7.12.md#configuration-7122)
+
+##### [User interfaces (7.12.2)](compatibility/7.12.md#user-interfaces-7122)
+
+#### [Additional changes in 7.12.1](compatibility/7.12.md#additional-changes-in-7121)
+
+##### [Data and storage (7.12.1)](compatibility/7.12.md#data-and-storage-7121)
+
+##### [Commands (7.12.1)](compatibility/7.12.md#commands-7121)
+
+##### [Module loading (7.12.1)](compatibility/7.12.md#module-loading-7121)
+
+##### [Start-up (7.12.1)](compatibility/7.12.md#start-up-7121)
+
+##### [Events and panel (7.12.1)](compatibility/7.12.md#events-and-panel-7121)
+
+##### [Services and helpers (7.12.1)](compatibility/7.12.md#services-and-helpers-7121)
+
+#### [Commands (7.12)](compatibility/7.12.md#commands-712)
+
+##### [`/ul schedule` (7.12)](compatibility/7.12.md#ul-schedule-712)
+
+#### [Scheduling (7.12)](compatibility/7.12.md#scheduling-712)
+
+##### [Tasks the server runs on a schedule (7.12)](compatibility/7.12.md#tasks-the-server-runs-on-a-schedule-712)
+
+##### [Managing the scheduled tasks from the panel (7.12)](compatibility/7.12.md#managing-the-scheduled-tasks-from-the-panel-712)
+
+#### [Events and panel (7.12)](compatibility/7.12.md#events-and-panel-712)
+
+##### [Entities and block entities by chunk (7.12)](compatibility/7.12.md#entities-and-block-entities-by-chunk-712)
+
+##### [Command output with colours (7.12)](compatibility/7.12.md#command-output-with-colours-712)
+
+##### [Sensitive commands: the output is redacted too (7.12)](compatibility/7.12.md#sensitive-commands-the-output-is-redacted-too-712)
+
+##### [New reserved panel message names (7.12)](compatibility/7.12.md#new-reserved-panel-message-names-712)
+
+##### [Transferring files with the panel (7.12)](compatibility/7.12.md#transferring-files-with-the-panel-712)
+
+##### [New `Capability` constant and the limit on capability names (7.12)](compatibility/7.12.md#new-capability-constant-and-the-limit-on-capability-names-712)
+
+#### [Module loading and components (7.12)](compatibility/7.12.md#module-loading-and-components-712)
+
+### [7.11](compatibility/7.11.md)
+
+#### [Data and storage (7.11)](compatibility/7.11.md#data-and-storage-711)
+
+#### [Events and panel (7.11)](compatibility/7.11.md#events-and-panel-711)
+
+##### [New reserved panel message names (7.11)](compatibility/7.11.md#new-reserved-panel-message-names-711)
+
+### [7.10](compatibility/7.10.md)
+
+#### [Additional changes in 7.10.1](compatibility/7.10.md#additional-changes-in-7101)
+
+##### [Data and storage (7.10.1)](compatibility/7.10.md#data-and-storage-7101)
+
+##### [Commands (7.10.1)](compatibility/7.10.md#commands-7101)
+
+##### [User interfaces (7.10.1)](compatibility/7.10.md#user-interfaces-7101)
+
+##### [Configuration (7.10.1)](compatibility/7.10.md#configuration-7101)
+
+##### [Module loading (7.10.1)](compatibility/7.10.md#module-loading-7101)
+
+##### [Start-up (7.10.1)](compatibility/7.10.md#start-up-7101)
+
+##### [Services and helpers (7.10.1)](compatibility/7.10.md#services-and-helpers-7101)
+
+##### [Test kit (7.10.1)](compatibility/7.10.md#test-kit-7101)
+
+#### [Data and storage (7.10)](compatibility/7.10.md#data-and-storage-710)
+
+#### [Commands (7.10)](compatibility/7.10.md#commands-710)
+
+#### [User interfaces (7.10)](compatibility/7.10.md#user-interfaces-710)
+
+#### [Configuration (7.10)](compatibility/7.10.md#configuration-710)
+
+#### [Scheduling (7.10)](compatibility/7.10.md#scheduling-710)
+
+#### [Events and panel (7.10)](compatibility/7.10.md#events-and-panel-710)
+
+#### [Module loading and components (7.10)](compatibility/7.10.md#module-loading-and-components-710)
+
+#### [Services and helpers (7.10)](compatibility/7.10.md#services-and-helpers-710)
+
+#### [Test kit (7.10)](compatibility/7.10.md#test-kit-710)
+
+### [7.9](compatibility/7.9.md)
+
+#### [Data and storage (7.9)](compatibility/7.9.md#data-and-storage-79)
+
+#### [Commands (7.9)](compatibility/7.9.md#commands-79)
+
+#### [User interfaces and shutdown messages (7.9)](compatibility/7.9.md#user-interfaces-and-shutdown-messages-79)
+
+#### [Events and panel (7.9)](compatibility/7.9.md#events-and-panel-79)
+
+#### [Module loading (7.9)](compatibility/7.9.md#module-loading-79)
+
+#### [Security and logging (7.9)](compatibility/7.9.md#security-and-logging-79)
+
+### [7.8](compatibility/7.8.md)
+
+#### [Data and storage (7.8)](compatibility/7.8.md#data-and-storage-78)
+
+#### [Commands (7.8)](compatibility/7.8.md#commands-78)
+
+#### [User interfaces and messages (7.8)](compatibility/7.8.md#user-interfaces-and-messages-78)
+
+#### [Configuration (7.8)](compatibility/7.8.md#configuration-78)
+
+#### [Events and panel (7.8)](compatibility/7.8.md#events-and-panel-78)
+
+#### [Module loading (7.8)](compatibility/7.8.md#module-loading-78)
+
+### [7.7](compatibility/7.7.md)
+
+#### [Additional changes in 7.7.2](compatibility/7.7.md#additional-changes-in-772)
+
+#### [SQLite and MySQL string IDs (#1441)](compatibility/7.7.md#sqlite-and-mysql-string-ids-1441)
+
+#### [JSON conditions and row identity](compatibility/7.7.md#json-conditions-and-row-identity)
+
+#### [Relational existence checks](compatibility/7.7.md#relational-existence-checks)
+
+#### [Stored nulls in mapped entities (#1456)](compatibility/7.7.md#stored-nulls-in-mapped-entities-1456)
+
+#### [Declarative GUI render nodes (experimental)](compatibility/7.7.md#declarative-gui-render-nodes-experimental)
+
+#### [Concurrent data operator lookups](compatibility/7.7.md#concurrent-data-operator-lookups)
+
+#### [Adding mapped SQL columns (#1447)](compatibility/7.7.md#adding-mapped-sql-columns-1447)
+
+#### [Storage returns and item delivery](compatibility/7.7.md#storage-returns-and-item-delivery)
+
+#### [Configuration maps and directory registration](compatibility/7.7.md#configuration-maps-and-directory-registration)
+
+#### [Scanned components](compatibility/7.7.md#scanned-components)
+
+#### [Gson tree fields in SQL text columns (#1602)](compatibility/7.7.md#gson-tree-fields-in-sql-text-columns-1602)
+
+#### [Bean registry lifetime and instantiation extensions](compatibility/7.7.md#bean-registry-lifetime-and-instantiation-extensions)
+
+#### [Render node ownership (experimental)](compatibility/7.7.md#render-node-ownership-experimental)
+
+#### [Framework diagnostics](compatibility/7.7.md#framework-diagnostics)
+
+#### [Module activation and listener ownership](compatibility/7.7.md#module-activation-and-listener-ownership)
+
+#### [Live module registration](compatibility/7.7.md#live-module-registration)
+
+#### [Command alias completion](compatibility/7.7.md#command-alias-completion)
+
+#### [Embedded data packs](compatibility/7.7.md#embedded-data-packs)
+
+#### [Pending module changes](compatibility/7.7.md#pending-module-changes)
+
+#### [Selection and UI lifecycle](compatibility/7.7.md#selection-and-ui-lifecycle)
+
+#### [Panel runtime](compatibility/7.7.md#panel-runtime)
+
+#### [Player-link completion delivery](compatibility/7.7.md#player-link-completion-delivery)
+
+#### [Real-server test kit (experimental)](compatibility/7.7.md#real-server-test-kit-experimental)
+
+#### [In-process test kit diagnostics](compatibility/7.7.md#in-process-test-kit-diagnostics)
+
+### [7.6](compatibility/7.6.md)
+
+#### [Public bean registry](compatibility/7.6.md#public-bean-registry)
+
+#### [Selection API (experimental)](compatibility/7.6.md#selection-api-experimental)
+
+#### [Player-link completion delivery](compatibility/7.6.md#player-link-completion-delivery)
+
+#### [Chest UI: storage container gestures](compatibility/7.6.md#chest-ui-storage-container-gestures)
+
+#### [Framework diagnostics](compatibility/7.6.md#framework-diagnostics)
+
+#### [Bean creation and lifecycle ownership](compatibility/7.6.md#bean-creation-and-lifecycle-ownership)
+
+### [7.5](compatibility/7.5.md)
+
+#### [Shutdown errors](compatibility/7.5.md#shutdown-errors)
+
+#### [Bean instantiation extensions](compatibility/7.5.md#bean-instantiation-extensions)
+
+#### [Ancestor-owned singleton aliases](compatibility/7.5.md#ancestor-owned-singleton-aliases)
+
+### [7.4](compatibility/7.4.md)
+
+#### [Chest UI: repeated clicks](compatibility/7.4.md#chest-ui-repeated-clicks)
+
+#### [Chest UI: storage container gestures](compatibility/7.4.md#chest-ui-storage-container-gestures)
+
+#### [Commands: verbatim arguments and permission diagnosis](compatibility/7.4.md#commands-verbatim-arguments-and-permission-diagnosis)
+
+#### [Commands: error handling and failure reports](compatibility/7.4.md#commands-error-handling-and-failure-reports)
+
+#### [Error reports, notifications and message references](compatibility/7.4.md#error-reports-notifications-and-message-references)
+
+#### [Player-link event handlers](compatibility/7.4.md#player-link-event-handlers)
+
+#### [Container re-registration](compatibility/7.4.md#container-re-registration)
+
+#### [Documentation-only notes](compatibility/7.4.md#documentation-only-notes)
+
+### [7.3](compatibility/7.3.md)
+
+#### [Scheduling](compatibility/7.3.md#scheduling)
+
+#### [External plugin connections](compatibility/7.3.md#external-plugin-connections)
+
+#### [Configuration](compatibility/7.3.md#configuration)
+
+#### [Chest UI and items](compatibility/7.3.md#chest-ui-and-items)
+
+#### [Lifecycle and services](compatibility/7.3.md#lifecycle-and-services)
+
+#### [Diagnostics and error pages](compatibility/7.3.md#diagnostics-and-error-pages)
+
+#### [Documentation-only notes](compatibility/7.3.md#documentation-only-notes)
+
+#### [Commands](compatibility/7.3.md#commands)
+
+#### [Module uninstall](compatibility/7.3.md#module-uninstall)
+
+#### [Player-link expiry](compatibility/7.3.md#player-link-expiry)
+
+### [7.2](compatibility/7.2.md)
+
+#### [Demo module](compatibility/7.2.md#demo-module)
+
+#### [Build verification](compatibility/7.2.md#build-verification)
+
+#### [Scheduled task registration](compatibility/7.2.md#scheduled-task-registration)
+
+#### [Configuration ownership](compatibility/7.2.md#configuration-ownership)
+
+#### [External plugin reloads](compatibility/7.2.md#external-plugin-reloads)
+
+#### [External plugin player links](compatibility/7.2.md#external-plugin-player-links)
+
+#### [Module and external plugin loading](compatibility/7.2.md#module-and-external-plugin-loading)
+
+#### [Container assembly diagnostics](compatibility/7.2.md#container-assembly-diagnostics)
+
+#### [Automatic discovery stays inside the plugin's own code source](compatibility/7.2.md#automatic-discovery-stays-inside-the-plugins-own-code-source)
+
+#### [UltiCloud capability declarations](compatibility/7.2.md#ulticloud-capability-declarations)
+
+#### [Release metadata](compatibility/7.2.md#release-metadata)
+
+### [7.1](compatibility/7.1.md)
+
+### [7.0](compatibility/7.0.md)
+
+#### [Chest backend known limitations (as of 7.0.0)](compatibility/7.0.md#chest-backend-known-limitations-as-of-700)
+
+#### [Paper and Java baseline (as of 7.0.0)](compatibility/7.0.md#paper-and-java-baseline-as-of-700)
+
+#### [Module API floor 700 and plain module loading (as of 7.0.0)](compatibility/7.0.md#module-api-floor-700-and-plain-module-loading-as-of-700)
+
+#### [Command engine (as of 7.0.0)](compatibility/7.0.md#command-engine-as-of-700)
+
+##### [Source and binary migration](compatibility/7.0.md#source-and-binary-migration)
+
+##### [Argument mapping](compatibility/7.0.md#argument-mapping)
+
+##### [Replies, ownership and lifecycle](compatibility/7.0.md#replies-ownership-and-lifecycle)
+
+##### [Command feedback and asynchronous unload (as of 7.0.0)](compatibility/7.0.md#command-feedback-and-asynchronous-unload-as-of-700)
+
+#### [Legacy text system removed (as of 7.0.0)](compatibility/7.0.md#legacy-text-system-removed-as-of-700)
+
+#### [Legacy chest pages and confirmation widgets removed (as of 7.0.0)](compatibility/7.0.md#legacy-chest-pages-and-confirmation-widgets-removed-as-of-700)
+
+##### [Module-owned clickable chat prompts](compatibility/7.0.md#module-owned-clickable-chat-prompts)
+
+#### [Native item and sound APIs (as of 7.0.0)](compatibility/7.0.md#native-item-and-sound-apis-as-of-700)
+
+#### [Item descriptions and storage (as of 7.0.0)](compatibility/7.0.md#item-descriptions-and-storage-as-of-700)
+
+##### [Item construction migration](compatibility/7.0.md#item-construction-migration)
+
+##### [Item text styles](compatibility/7.0.md#item-text-styles)
+
+##### [Stored item arrays](compatibility/7.0.md#stored-item-arrays)
+
+###### [Stored-item limitations and backups](compatibility/7.0.md#stored-item-limitations-and-backups)
+
+#### [Removed data-store overloads (as of 6.5.0)](compatibility/7.0.md#removed-data-store-overloads-as-of-650)
+
+#### [Class-name filter audit and no-op SecurityPolicy methods removed (as of 7.0.0)](compatibility/7.0.md#class-name-filter-audit-and-no-op-securitypolicy-methods-removed-as-of-700)
+
+#### [Message catalogues and automatic fallback (as of 7.0.0)](compatibility/7.0.md#message-catalogues-and-automatic-fallback-as-of-700)
+
+##### [External plugin messages (as of 7.0.0)](compatibility/7.0.md#external-plugin-messages-as-of-700)
+
+#### [Two-stage Paper startup and known limitations (as of 7.0.0)](compatibility/7.0.md#two-stage-paper-startup-and-known-limitations-as-of-700)
+
+#### [Module bootstrap content channels (as of 7.0.0)](compatibility/7.0.md#module-bootstrap-content-channels-as-of-700)
+
+#### [Module changes wait for a restart (as of 7.0.0)](compatibility/7.0.md#module-changes-wait-for-a-restart-as-of-700)
+
+#### [UI storage waits at shutdown (as of 7.0.0)](compatibility/7.0.md#ui-storage-waits-at-shutdown-as-of-700)
+
+##### [Live-unload waits and Paper watchdog warnings](compatibility/7.0.md#live-unload-waits-and-paper-watchdog-warnings)
+
+#### [Game-interrupted screens (as of 7.0.0)](compatibility/7.0.md#game-interrupted-screens-as-of-700)
+
+#### [Declarative screens use the UI service (as of 7.0.0)](compatibility/7.0.md#declarative-screens-use-the-ui-service-as-of-700)
+
+#### [Adventure chat confirmation callbacks (as of 7.0.0)](compatibility/7.0.md#adventure-chat-confirmation-callbacks-as-of-700)
+
+#### [Notifications, toasts and holograms (as of 7.0.0)](compatibility/7.0.md#notifications-toasts-and-holograms-as-of-700)
+
+##### [Notification service migration](compatibility/7.0.md#notification-service-migration)
+
+### [Configuration files](compatibility/configuration.md)
+
+#### [Config layer (6.3.0)](compatibility/configuration.md#config-layer-630)
+
+##### [The write contract (read this first)](compatibility/configuration.md#the-write-contract-read-this-first)
+
+##### [Rendering and save fallback](compatibility/configuration.md#rendering-and-save-fallback)
+
+###### [Layouts the write gate cannot keep](compatibility/configuration.md#layouts-the-write-gate-cannot-keep)
+
+###### [Known limitations: shared directories and reserved map keys](compatibility/configuration.md#known-limitations-shared-directories-and-reserved-map-keys)
+
+###### [Layouts the reader cannot read](compatibility/configuration.md#layouts-the-reader-cannot-read)
+
+##### [Declared types, whole map keys and persistence](compatibility/configuration.md#declared-types-whole-map-keys-and-persistence)
+
+##### [Removed mutable configuration accessor](compatibility/configuration.md#removed-mutable-configuration-accessor)
+
+##### [Registration batches](compatibility/configuration.md#registration-batches)
+
+##### [Superseded-copy configuration ordering](compatibility/configuration.md#superseded-copy-configuration-ordering)
+
+##### [Configuration registry server-thread confinement](compatibility/configuration.md#configuration-registry-server-thread-confinement)
+
+##### [Configuration release; nothing written at stop](compatibility/configuration.md#configuration-release-nothing-written-at-stop)
+
+##### [Configuration init and reload thread contract](compatibility/configuration.md#configuration-init-and-reload-thread-contract)
+
+##### [Reload merge rule](compatibility/configuration.md#reload-merge-rule)
+
+##### [Panel edits inside map entries](compatibility/configuration.md#panel-edits-inside-map-entries)
+
+##### [Multi-file panel persistence](compatibility/configuration.md#multi-file-panel-persistence)
+
+##### [Writing operator files a module manages](compatibility/configuration.md#writing-operator-files-a-module-manages)
+
+##### [Strict single-file module YAML publication (6.4.0, opt-in)](compatibility/configuration.md#strict-single-file-module-yaml-publication-640-opt-in)
+
+##### [Migrating legacy parsers to converters](compatibility/configuration.md#migrating-legacy-parsers-to-converters)
+
+##### [Shutdown and known limits](compatibility/configuration.md#shutdown-and-known-limits)
+
+#### [Default keys after YAML block scalars (as of 6.5.0)](compatibility/configuration.md#default-keys-after-yaml-block-scalars-as-of-650)
+
+### [UltiCloud and the panel](compatibility/ulticloud.md)
+
+#### [UltiCloud: re-pair with a code (as of 6.4.0)](compatibility/ulticloud.md#ulticloud-re-pair-with-a-code-as-of-640)
+
+#### [UltiCloud v2 on 7.0](compatibility/ulticloud.md#ulticloud-v2-on-70)
+
+##### [Cut-over: the protocol v1 cloud stops](compatibility/ulticloud.md#cut-over-the-protocol-v1-cloud-stops)
+
+##### [New public API](compatibility/ulticloud.md#new-public-api)
+
+##### [Module responders: result shapes and two source-level changes](compatibility/ulticloud.md#module-responders-result-shapes-and-two-source-level-changes)
+
+##### [Module identifiers and the `module.request` key convention](compatibility/ulticloud.md#module-identifiers-and-the-modulerequest-key-convention)
+
+##### [New configuration keys](compatibility/ulticloud.md#new-configuration-keys)
+
+##### [Message classes the framework supports](compatibility/ulticloud.md#message-classes-the-framework-supports)
+
+##### [Connection outcomes an operator sees](compatibility/ulticloud.md#connection-outcomes-an-operator-sees)
+
+##### [Module downloads](compatibility/ulticloud.md#module-downloads)
+
+##### [Remote action log under protocol 2.1.0](compatibility/ulticloud.md#remote-action-log-under-protocol-210)
+
+##### [Sensitive commands in the remote console's local records (as of 6.4.0)](compatibility/ulticloud.md#sensitive-commands-in-the-remote-consoles-local-records-as-of-640)
+
+##### [Shutdown window](compatibility/ulticloud.md#shutdown-window)
+
+##### [Smaller UltiCloud client changes (as of 6.5.0)](compatibility/ulticloud.md#smaller-ulticloud-client-changes-as-of-650)
+
+##### [Known limitations (6.3.1)](compatibility/ulticloud.md#known-limitations-631)
+
+#### [UltiCloud client replies and panel-command boundaries (as of 6.5.0)](compatibility/ulticloud.md#ulticloud-client-replies-and-panel-command-boundaries-as-of-650)
+
+##### [Remote command defaults (as of 6.5.0)](compatibility/ulticloud.md#remote-command-defaults-as-of-650)
+
+##### [Known limitations of panel command hardening](compatibility/ulticloud.md#known-limitations-of-panel-command-hardening)
+
+### [Runtime behavior](compatibility/behavior.md)
+
+#### [Declarative GUI known limitations and author guidance](compatibility/behavior.md#declarative-gui-known-limitations-and-author-guidance)
+
+#### [Other command and task runtime changes (6.3.0) that need no migration period](compatibility/behavior.md#other-command-and-task-runtime-changes-630-that-need-no-migration-period)
+
+#### [Panel log stream and panel reply changes (6.3.0) that need no migration period](compatibility/behavior.md#panel-log-stream-and-panel-reply-changes-630-that-need-no-migration-period)
+
+#### [JSON transactions (6.3.0) — staged, atomic and durable](compatibility/behavior.md#json-transactions-630--staged-atomic-and-durable)
+
+#### [A failing joined `@Transactional` method rolls back the whole transaction (6.3.0) — changed without a migration period](compatibility/behavior.md#a-failing-joined-transactional-method-rolls-back-the-whole-transaction-630--changed-without-a-migration-period)
+
+#### [A failed nested `DataOperator#transaction(...)` marks the whole transaction rollback-only (6.3.0)](compatibility/behavior.md#a-failed-nested-dataoperatortransaction-marks-the-whole-transaction-rollback-only-630)
+
+#### [Error-report ownership and text bounds (as of 6.5.0)](compatibility/behavior.md#error-report-ownership-and-text-bounds-as-of-650)
+
+#### [Player cache save declarations (as of 6.5.0)](compatibility/behavior.md#player-cache-save-declarations-as-of-650)
+
+#### [SQLite lock waits under native profiling (planned for 6.3.2)](compatibility/behavior.md#sqlite-lock-waits-under-native-profiling-planned-for-632)

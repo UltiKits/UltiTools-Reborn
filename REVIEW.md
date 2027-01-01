@@ -136,7 +136,7 @@ behaviour described. Links to `COMPATIBILITY.md` and `compatibility/` point to t
 [C11]: compatibility/behavior.md#declarative-gui-known-limitations-and-author-guidance
 [C12]: compatibility/ulticloud.md#known-limitations-of-panel-command-hardening
 [C13]: compatibility/7.0.md#live-unload-waits-and-paper-watchdog-warnings
-[C14]: COMPATIBILITY.md#behavioral-changes-that-need-no-migration-period
+[C14]: compatibility/behavior.md#changes-made-without-a-migration-period
 [C15]: compatibility/7.7.md#pending-module-changes
 [C16]: compatibility/7.0.md#message-catalogues-and-automatic-fallback-as-of-700
 [C17]: compatibility/7.0.md#paper-and-java-baseline-as-of-700
