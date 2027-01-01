@@ -255,7 +255,7 @@ class PanelDeliveryTest {
                 verify(logger, never()).info(anyString());
                 panels.serverLoaded(mock(ServerLoadEvent.class));
                 verify(logger).info(argThat((String line) -> line.contains("ultitools-dialog-panel-3.zip")
-                        && line.contains("assets/ultitools") && line.contains("7.16")
+                        && line.contains("assets/ultitools") && !line.matches(".*\\d+\\.\\d+.*")
                         && line.contains(language.equals("en") ? "unreadable" : "无法辨认")));
                 panels.markUsed();
                 panels.join(new PlayerJoinEvent(player(), Component.empty()));

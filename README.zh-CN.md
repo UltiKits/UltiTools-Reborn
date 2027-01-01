@@ -4,7 +4,7 @@
 <p align="center"><strong>写 Paper 插件用的 Java 框架</strong><br>你只写功能。注册命令、存数据、按玩家的语言发消息，都交给 UltiTools。</p>
 
 <p align="center"><strong><a href="#写一个模块">写一个模块</a> &nbsp;·&nbsp; <a href="#在已有插件里用">在已有插件里用</a></strong><br>
-<a href="https://central.sonatype.com/artifact/com.ultikits/UltiTools-API/7.16.0">Maven Central</a> · Paper 26.3 · Java 25 · MIT · <a href="https://dev.ultikits.com/zh/guide/introduction">文档</a> · <a href="README.md">English</a></p>
+<a href="https://central.sonatype.com/artifact/com.ultikits/UltiTools-API/7.17.0">Maven Central</a> · Paper 26.3 · Java 25 · MIT · <a href="https://dev.ultikits.com/zh/guide/introduction">文档</a> · <a href="README.md">English</a></p>
 
 ## 从头到尾写一个举报功能
 
@@ -107,7 +107,7 @@ report:
 
 **玩家功能**：开小游戏时先收起玩家的背包，结束后原样归还，中途崩服也不丢。各种开关集中在一个 `/settings` 页面。一个注解就能提供 PlaceholderAPI 变量。→ [背包保管](https://dev.ultikits.com/zh/guide/advanced/player-holds) · [玩家开关](https://dev.ultikits.com/zh/guide/advanced/player-toggles) · [占位符](https://dev.ultikits.com/zh/guide/advanced/placeholders)
 
-**[测试](https://dev.ultikits.com/zh/guide/advanced/testing)**：`@UltiToolsTest` 在 JUnit 里启动框架，测试可以直接执行 `/report` 并检查回复，不用开服务器。测试包 `com.ultikits:ultitools-testkit:7.16.0` 还是实验功能。
+**[测试](https://dev.ultikits.com/zh/guide/advanced/testing)**：`@UltiToolsTest` 在 JUnit 里启动框架，测试可以直接执行 `/report` 并检查回复，不用开服务器。测试包 `com.ultikits:ultitools-testkit:7.17.0` 还是实验功能。
 
 ## 玩家能点的界面
 
@@ -143,7 +143,7 @@ report:
 <dependencies>
     <dependency>
         <groupId>com.ultikits</groupId><artifactId>UltiTools-API</artifactId>
-        <version>7.16.0</version><scope>provided</scope>
+        <version>7.17.0</version><scope>provided</scope>
     </dependency>
     <dependency>
         <groupId>io.papermc.paper</groupId><artifactId>paper-api</artifactId>
@@ -196,7 +196,7 @@ report:
 ## 服主安装
 
 1. 使用 **Paper 26.3 build 258** 和 **Java 25**。不支持 Spigot 和其他版本的 Paper。
-2. 把 [`UltiTools-API-7.16.0.jar`](https://github.com/UltiKits/UltiTools-Reborn/releases/tag/v7.16.0) 放进 `plugins/`，启动服务器。第一次启动要联网下载运行库。
+2. 把 [`UltiTools-API-7.17.0.jar`](https://github.com/UltiKits/UltiTools-Reborn/releases/tag/v7.17.0) 放进 `plugins/`，启动服务器。第一次启动要联网下载运行库。
 3. 模块放进 `plugins/UltiTools/plugins/`，然后重启。`/ul list` 会列出已加载的模块，以及没加载的原因。
 
 更换 JAR 后一定要重启，`/ul reload` 只重新读取配置和文字。→ [浏览模块](https://doc.ultikits.com/module/)
@@ -209,7 +209,7 @@ report:
 
 ## 兼容性
 
-公开接口删除前，至少提前一个次版本标记弃用。实验接口有单独标记，可能更早改动。→ [兼容政策](COMPATIBILITY.md) · [从 6.x 升级](https://dev.ultikits.com/zh/guide/advanced/upgrading-to-7) · [发布说明](https://dev.ultikits.com/zh/guide/release-notes/7.16.0)
+公开接口删除前，至少提前一个次版本标记弃用。实验接口有单独标记，可能更早改动。→ [兼容政策](COMPATIBILITY.md) · [从 6.x 升级](https://dev.ultikits.com/zh/guide/advanced/upgrading-to-7) · [发布说明](https://dev.ultikits.com/zh/guide/release-notes/7.17.0)
 
 ## 社区
 
