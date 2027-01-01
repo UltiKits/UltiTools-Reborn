@@ -71,8 +71,12 @@ public interface DataSteps {
          * Use a new column name when changing types. Both mappings must be readable
          * before the callback runs. See {@link OptionalColumn} for skipped versions.
          * JSON stores a field under its Java name or Gson's {@code @SerializedName}, not under
-         * its {@code @Column} name. Keep that name in the historical class as well. If no row
-         * of a JSON table has a required source field, the step stops before changing any row.
+         * its {@code @Column} name. Keep that name in every historical class and the current one.
+         * The step stops and changes no row if no JSON row has a required source field, or if a
+         * row holds a column under a name that only an earlier class of the chain reads. A column
+         * that no class of the chain declares cannot be checked, so declare it before you rename
+         * its Java field. Do not reuse a JSON name for another column. Fields of the target class
+         * that a JSON row lacks are stored with their initial value, even if the row is skipped.
          * Use boxed types for nullable columns and value equality for custom fields.
          * Use ASCII table identifiers starting with a letter or underscore and containing
          * only letters, digits and underscores. The name ultitools_data_steps is reserved.

@@ -94,11 +94,16 @@ record MysqlDataSteps(DataStepRunner plan, DataSource pool) {
     /** Checks every pending step, so that none runs if a later one would repeat another owner's conversion. */
     private void refuseOtherOwner(Connection db, int position) throws SQLException {
         for (var step : plan.steps().subList(position - 1, plan.steps().size())) {
+            if (!exists(db, step.table)) {
+                continue; // Nothing to overwrite.
+            }
             try (var query = db.prepareStatement("SELECT owner FROM " + StepRecord.TABLE + " WHERE table_name = ?"
-                    + " AND step_id = ? AND CAST(owner AS BINARY) <> CAST(? AS BINARY) LIMIT 1")) {
+                    + " AND step_id = ? AND CAST(owner AS BINARY) <> CAST(? AS BINARY)"
+                    + " AND (@@lower_case_table_names <> 0 OR CAST(table_name AS BINARY) = CAST(? AS BINARY)) LIMIT 1")) {
                 query.setString(1, step.table);
                 query.setString(2, step.id);
                 query.setString(3, plan.owner());
+                query.setString(4, step.table);
                 try (var row = query.executeQuery()) {
                     if (row.next()) {
                         throw new IllegalStateException("Data step " + step.id + " on table '" + step.table
@@ -135,7 +140,10 @@ record MysqlDataSteps(DataStepRunner plan, DataSource pool) {
             Connection db, DataConversion<O, N> step, int position) throws Exception {
         var pinned = MysqlDataOperator.pinnedSession(pool, db);
         // MySQL implicitly commits DDL. Finish schema work before starting the row transaction.
+        // Two hosts that create this table at once can deadlock, and they can hold different conversion locks.
+        lock(db.prepareStatement("SELECT GET_LOCK(" + KEY + ", 10)"), StepRecord.TABLE, true);
         var records = view(pinned, StepRecord.class);
+        lock(db.prepareStatement("SELECT RELEASE_LOCK(" + KEY + ")"), StepRecord.TABLE, false);
         requireInnoDB(db, StepRecord.TABLE);
         boolean present = exists(db, step.table);
         if (present) {

@@ -233,12 +233,10 @@ record DataStepRunner(String owner, DataScope scope, List<DataConversion<?, ?>> 
         for (int index = done; index < steps.size(); index++) {
             int position = index + 1;
             var step = steps.get(index);
-            // Within one start the same class wrote and reads these fields. They can be absent if every row was skipped.
-            boolean known = steps.subList(done, index).stream().anyMatch(earlier -> earlier.to == step.from);
             try {
                 var counts = records.writeTransaction(() -> store instanceof SQLiteDataStore sqlite
                         ? commit(sqlite, records, step, position)
-                        : commitJson(store, records, step, position, root.resolve(step.table), known));
+                        : commitJson(store, records, step, position, root.resolve(step.table)));
                 LOG.info(owner + " completed data step " + step.id + " " + counts);
             } catch (Exception error) {
                 throw new IllegalStateException(owner + " stopped at step " + position + " (" + step.id
@@ -248,7 +246,7 @@ record DataStepRunner(String owner, DataScope scope, List<DataConversion<?, ?>> 
     }
 
     private <O extends BaseDataEntity<String>, N extends BaseDataEntity<String>> DataConversion.Counts commitJson(
-            DataStore store, DataOperator<StepRecord> records, DataConversion<O, N> step, int position, Path path, boolean known) {
+            DataStore store, DataOperator<StepRecord> records, DataConversion<O, N> step, int position, Path path) {
         if (jsonPrefix(records) != position - 1) {
             throw new IllegalStateException("Data step history changed");
         }
@@ -262,9 +260,7 @@ record DataStepRunner(String owner, DataScope scope, List<DataConversion<?, ?>> 
             readable(from);
             readable(to);
             var rows = from.getAll();
-            if (!known) {
-                checkSource((SimpleJsonDataOperator<O>) from, step, rows);
-            }
+            checkSource((SimpleJsonDataOperator<O>) from, step, rows);
             counts = step.apply(from, to, rows.size(), null);
         }
         records.insert(new StepRecord(owner, position, step));

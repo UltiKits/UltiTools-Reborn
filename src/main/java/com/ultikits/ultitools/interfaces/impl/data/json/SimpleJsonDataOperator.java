@@ -363,8 +363,8 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     @org.jetbrains.annotations.ApiStatus.Experimental
     public boolean missingForStep(Object key, Field field) {
         var row = Objects.requireNonNull(current(key));
-        var value = GSON.fromJson(table.text(row), JsonObject.class).get(EntityJsonReader.jsonName(field));
-        return value == null || value.isJsonNull();
+        var members = GSON.fromJson(table.text(row), JsonObject.class);
+        return EntityJsonReader.jsonNames(field).stream().allMatch(name -> !members.has(name) || members.get(name).isJsonNull());
     }
 
     /** Whether the stored row lacks the member, unlike an explicit null. Unknown for a type with its own adapter.
@@ -376,6 +376,23 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         var row = GSON.fromJson(table.text(Objects.requireNonNull(current(key))), JsonObject.class);
         return !type.isAnnotationPresent(com.google.gson.annotations.JsonAdapter.class)
                 && EntityJsonReader.jsonNames(field).stream().noneMatch(row::has);
+    }
+
+    /** Stores a field that the row lacks, with the value that this class reads for it.
+     * @since 7.17.0
+     */
+    @org.jetbrains.annotations.ApiStatus.Internal
+    @org.jetbrains.annotations.ApiStatus.Experimental
+    public void completeForStep(Object key, Field field) {
+        if (absentForStep(key, field)) {
+            write(transaction -> {
+                var stored = current(key);
+                T row = Objects.requireNonNull(view(key, stored));
+                T copy = entityReader.read(STORED, TREES.toJsonTree(row).getAsJsonObject());
+                store(key, copy, stored, row, EntityJsonReader.jsonName(field));
+                return null;
+            });
+        }
     }
 
     private File fileOf(Object key) {

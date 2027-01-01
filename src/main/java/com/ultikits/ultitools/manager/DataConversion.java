@@ -4,6 +4,7 @@ import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.DataSteps;
+import com.ultikits.ultitools.interfaces.impl.data.EntityJsonReader;
 import com.ultikits.ultitools.interfaces.impl.data.json.SimpleJsonDataOperator;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 import java.lang.reflect.Field;
@@ -21,15 +22,17 @@ final class DataConversion<O extends BaseDataEntity<String>, N extends BaseDataE
     final Class<N> to;
     private final BiPredicate<O, N> change;
     private final List<Field> fields;
+    private final List<Field> history;
     private boolean allowNoChange;
     private boolean frozen;
 
-    DataConversion(String id, String table, Class<O> from, Class<N> to, BiPredicate<O, N> change) {
+    DataConversion(String id, String table, Class<O> from, Class<N> to, BiPredicate<O, N> change, List<Field> history) {
         this.id = id;
         this.table = table;
         this.from = from;
         this.to = to;
         this.change = change;
+        this.history = history;
         this.fields = Arrays.stream(ReflectionUtil.getFields(to)).filter(f -> f.isAnnotationPresent(Column.class))
                 .filter(f -> !"id".equalsIgnoreCase(f.getAnnotation(Column.class).value())).toList();
     }
@@ -60,7 +63,7 @@ final class DataConversion<O extends BaseDataEntity<String>, N extends BaseDataE
                 try {
                     counts[convert(row, target, db) ? 0 : 1]++;
                 } catch (SQLException | RuntimeException failure) {
-                    throw new IllegalStateException("Conversion failed for " + table + " id " + row.getId(), failure);
+                    throw new IllegalStateException("Conversion failed for " + table + " id " + row.getId() + ". " + failure.getMessage(), failure);
                 }
             }
             return true;
@@ -74,38 +77,54 @@ final class DataConversion<O extends BaseDataEntity<String>, N extends BaseDataE
 
     private boolean convert(O row, DataOperator<N> target, Connection db) throws SQLException {
         String key = Objects.requireNonNull(row.getId());
+        var json = target instanceof SimpleJsonDataOperator<?> operator ? operator : null;
+        if (json != null) {
+            history.stream().filter(field -> field.getDeclaringClass().isAssignableFrom(from))
+                    .forEach(field -> refuseOtherName(json, key, field));
+        }
         N next = Objects.requireNonNull(target.getById(key));
         boolean write = change.test(row, next);
         if (!key.equals(row.getId()) || !key.equals(next.getId())) {
             throw new IllegalStateException("A data step cannot change ids");
         }
-        if (!write) {
+        if (!write && json == null) {
             return false;
         }
         N original = Objects.requireNonNull(target.getById(key));
         boolean changed = false;
         for (Field field : fields) {
-            Object value = ReflectionUtil.getFieldValue(next, field);
+            Object value = ReflectionUtil.getFieldValue(write ? next : original, field);
             String name = field.getAnnotation(Column.class).value();
             String column = db == null ? name : "`" + name.replace("`", "``") + "`";
-            if (!Objects.deepEquals(value, ReflectionUtil.getFieldValue(original, field))
-                    || field.getType().isPrimitive() && (target instanceof SimpleJsonDataOperator<?> json
+            boolean same = Objects.deepEquals(value, ReflectionUtil.getFieldValue(original, field));
+            if (same && json != null) {
+                refuseOtherName(json, key, field);
+            }
+            if (!same || write && field.getType().isPrimitive() && (json != null
                     ? json.missingForStep(key, field) : storedNull(db, column, key))) {
                 if (target.updateCounted(column, value, key) != 1) {
                     throw new IllegalStateException("Expected one update for " + name);
                 }
                 changed = true;
-            }
-        }
-        if (changed && target instanceof SimpleJsonDataOperator<?> json) {
-            // As with a new SQL column, later steps can tell an empty field from one that was never stored.
-            for (Field field : fields) {
-                if (ReflectionUtil.getFieldValue(next, field) == null && json.absentForStep(key, field)) {
-                    target.updateCounted(field.getAnnotation(Column.class).value(), null, key);
-                }
+            } else if (json != null) {
+                // Like a new SQL column, in skipped rows too, so that a later step finds every field of its source.
+                json.completeForStep(key, field);
             }
         }
         return changed;
+    }
+
+    /** SQL reads such a value through the column. JSON would read nothing, and completing the row would hide that. */
+    private void refuseOtherName(SimpleJsonDataOperator<?> json, String key, Field field) {
+        String column = field.getAnnotation(Column.class).value();
+        for (Field known : history) {
+            if (column.equalsIgnoreCase(known.getAnnotation(Column.class).value())
+                    && json.absentForStep(key, field) && !json.missingForStep(key, known)) {
+                throw new IllegalStateException("JSON stores column " + table + "." + column + " under " + EntityJsonReader.jsonNames(known)
+                        + ", but " + field.getDeclaringClass().getName() + " reads " + EntityJsonReader.jsonNames(field)
+                        + ". Authors: keep the stored name with @SerializedName.");
+            }
+        }
     }
 
     // Primitive defaults (0, false, ...) do not distinguish an actual value from SQL NULL.

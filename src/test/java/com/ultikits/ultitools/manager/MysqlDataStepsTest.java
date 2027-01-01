@@ -32,6 +32,7 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.io.TempDir;
@@ -58,7 +59,8 @@ class MysqlDataStepsTest {
         module.plan = plan;
         org.mockito.Mockito.doCallRealMethod().when(module).declare(any());
         var scope = new DataScope(owner.substring(owner.indexOf(':') + 1), folder.toFile(), Set.of(Original.class,
-                Wallets.Cents.class, Values.class, Wallets.Primitive.class, Wallets.OldLedger.class, Wallets.Ledger.class));
+                Wallets.Cents.class, Values.class, Wallets.Primitive.class, Wallets.OldLedger.class, Wallets.Ledger.class,
+                Wallets.OldUpperCase.class, Wallets.UpperCase.class));
         var steps = new MysqlDataSteps(new DataStepRunner(owner, scope, DataStepPlan.read(module, scope)), pool);
         steps.apply(steps.probe());
     }
@@ -224,10 +226,7 @@ class MysqlDataStepsTest {
         @ValueSource(strings = {"module:WalletsPlus", "module:wallets", "plugin:Wallets"})
         void anotherHostNameCannotRepeatAStepOverCurrentRows(String renamed) throws SQLException {
             seed();
-            DataSteps toCents = s -> s.convert("to-cents", Original.class, Wallets.Primitive.class, (old, next) -> {
-                next.cents = Math.round(old.balance * 100);
-                return true;
-            });
+            DataSteps toCents = Wallets::toCents;
             run(pool, toCents);
             execute("UPDATE wallet SET balance_cents=99999");
             execute("CREATE TABLE ledger(id varchar(32) primary key,balance double) ENGINE=InnoDB");
@@ -257,6 +256,66 @@ class MysqlDataStepsTest {
             runAs("module:Ledgers", pool, Wallets::ledger);
             assertThat(read("SELECT balance_cents FROM ledger")).isEqualTo("789");
             assertThat(read("SELECT count(*) FROM ultitools_data_steps WHERE step_id='to-cents'")).isEqualTo("2");
+        }
+
+        /** The server decides whether two spellings are one table. */
+        @Test
+        void recordOfATableWithOtherLetterCaseFollowsTheServerSetting() throws SQLException {
+            execute("DROP TABLE IF EXISTS Wallet");
+            seed();
+            run(pool, Wallets::toCents);
+            boolean sameTable = !"0".equals(read("SELECT @@lower_case_table_names"));
+            if (!sameTable) {
+                execute("CREATE TABLE Wallet(id varchar(32) primary key,balance double) ENGINE=InnoDB");
+                execute("INSERT INTO Wallet VALUES ('x',7.89)");
+            }
+            try {
+                if (sameTable) {
+                    assertThatThrownBy(() -> runAs("module:Banks", pool, Wallets::upperCase)).hasMessageContaining("module:Wallets");
+                } else {
+                    runAs("module:Banks", pool, Wallets::upperCase);
+                    assertThat(read("SELECT balance_cents FROM Wallet")).isEqualTo("789");
+                }
+            } finally {
+                execute("DROP TABLE IF EXISTS Wallet");
+            }
+        }
+
+        @Test
+        void recordOfARemovedTableDoesNotRefuseAnotherHost() throws SQLException {
+            seed();
+            run(pool, Wallets::toCents);
+            execute("DROP TABLE wallet");
+            runAs("module:WalletsPlus", pool, Wallets::toCents);
+            assertThat(read("SELECT count(*) FROM ultitools_data_steps WHERE owner='module:WalletsPlus'")).isEqualTo("1");
+            assertThat(read("SELECT count(*) FROM information_schema.tables WHERE table_schema=DATABASE() "
+                    + "AND table_name='wallet'")).isEqualTo("0");
+        }
+
+        /** Two unrelated hosts hold different conversion locks while both create the record table. */
+        @RepeatedTest(5)
+        void hostsOnDifferentTablesCanCreateTheRecordTableAtTheSameTime() throws Exception {
+            seed();
+            execute("CREATE TABLE ledger(id varchar(32) primary key,balance double) ENGINE=InnoDB");
+            execute("INSERT INTO ledger VALUES ('x',7.89)");
+            var ready = new java.util.concurrent.CyclicBarrier(2);
+            try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+                var first = workers.submit(() -> {
+                    ready.await(8, TimeUnit.SECONDS);
+                    run(pool, Wallets::toCents);
+                    return null;
+                });
+                var second = workers.submit(() -> {
+                    ready.await(8, TimeUnit.SECONDS);
+                    runAs("module:Ledgers", pool, Wallets::ledger);
+                    return null;
+                });
+                first.get(20, TimeUnit.SECONDS);
+                second.get(20, TimeUnit.SECONDS);
+            }
+            assertThat(read("SELECT group_concat(balance_cents ORDER BY id) FROM wallet")).isEqualTo("123,456");
+            assertThat(read("SELECT balance_cents FROM ledger")).isEqualTo("789");
+            assertThat(read("SELECT count(*) FROM ultitools_data_steps")).isEqualTo("2");
         }
 
         @Test
