@@ -36,6 +36,56 @@ class DataStepsTest extends LiveReplacementTestBase {
         when(framework.getDataStore()).thenReturn(store);
     }
 
+    @Test
+    void mandatoryCopyBeforeAnyDdlEvenWithDailySnapshotsDisabled() throws Exception {
+        seed(database());
+        run(Wallets::declareBoth);
+        var copies = folder.resolve("step-backups");
+        assertThat(copies).isDirectory();
+        try (var files = Files.walk(copies)) {
+            var snapshot = files.filter(f -> f.endsWith("data.db")).toList();
+            assertThat(snapshot).hasSize(1);
+            assertThat(query(snapshot.getFirst(), "SELECT name FROM sqlite_schema WHERE type='table'"))
+                    .containsExactly("wallet");
+            assertThat(query(snapshot.getFirst(), "SELECT receipt FROM wallet")).containsExactly("same", "same");
+        }
+    }
+
+    @Test
+    void noWritableBackupLocationMeansNoNewColumnOrHistoryTable() throws Exception {
+        seed(database());
+        Files.writeString(folder.resolve("step-backups"), "unrelated");
+        assertThatThrownBy(() -> run(Wallets::declareBoth)).hasMessageContaining("backup");
+        assertThat(query(database(), "SELECT name FROM sqlite_schema WHERE type='table'")).containsExactly("wallet");
+        assertThat(query(database(), "SELECT name FROM pragma_table_info('wallet')"))
+                .containsExactly("id", "balance", "receipt");
+    }
+
+    @org.junit.jupiter.api.BeforeEach
+    void snapshots() {
+        var setup = new DataSnapshots.Setup(folder, folder, "7.17", () -> false, () -> store,
+                data -> false, java.time.Clock.systemUTC(), path -> Long.MAX_VALUE, framework.getLogger());
+        when(framework.getDataSnapshots()).thenReturn(new DataSnapshots(setup,
+                new com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteSnapshot()));
+    }
+
+    @Test
+    void retryCopiesChangesMadeByTheOlderVersion() throws Exception {
+        seed(database());
+        assertThatThrownBy(() -> run(Wallets::broken)).hasRootCauseMessage("broken");
+        restart();
+        execute(database(), "UPDATE wallet SET balance=500", "INSERT INTO wallet(id,balance) VALUES ('c',9)");
+        run(Wallets::defaults);
+        assertThat(query(database(), "SELECT count(*) FROM wallet WHERE balance_cents=0 AND visits=0 AND rate=0 AND enabled=0"))
+                .containsExactly("3");
+        try (var files = Files.walk(folder.resolve("step-backups"))) {
+            var copies = files.filter(p -> p.endsWith("data.db")).toList();
+            assertThat(copies).hasSize(2);
+            assertThat(copies).anySatisfy(p -> assertThat(query(p, "SELECT count(*) FROM wallet WHERE balance IN (500,9)"))
+                    .containsExactly("3"));
+        }
+    }
+
     private Path database() {
         return folder.resolve("sqliteDB/Wallets.db");
     }

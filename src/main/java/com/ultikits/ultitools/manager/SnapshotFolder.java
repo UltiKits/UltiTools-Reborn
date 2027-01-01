@@ -132,7 +132,7 @@ final class SnapshotFolder {
         }
     }
 
-    private static void write(Path file, String text) throws IOException {
+    static void write(Path file, String text) throws IOException {
         Files.writeString(file, text);
         try (var channel = FileChannel.open(file, StandardOpenOption.WRITE)) {
             channel.force(true);
@@ -140,7 +140,7 @@ final class SnapshotFolder {
     }
 
     /** Best effort: Windows cannot open a directory, and the snapshot is complete either way. */
-    private static void forceDirectory(Path directory) {
+    static void forceDirectory(Path directory) {
         try (var channel = FileChannel.open(directory, StandardOpenOption.READ)) {
             channel.force(true);
         } catch (IOException ignored) {

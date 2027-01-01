@@ -365,6 +365,20 @@ public class JsonStore implements DataStore {
                 key -> new JsonTransactionManager(JsonIdentity.atRoot(key, root)));
     }
 
+    /**
+     * Resolves the existing data and replays any committed journal before probing step history.
+     * @since 7.17.0
+     */
+    @ApiStatus.Internal
+    @ApiStatus.Experimental
+    public StoredData dataForSteps(DataScope scope, boolean recover) {
+        Location location = locationFor(scope);
+        if (recover) {
+            transactionManagerFor(location.identity(), location.root()).journalIdentity().recoverOnce();
+        }
+        return location.data();
+    }
+
     /** The data that this store has opened since the server started, or tried to open. No other folder is its own. */
     @ApiStatus.Internal
     public List<StoredData> usedFiles() {

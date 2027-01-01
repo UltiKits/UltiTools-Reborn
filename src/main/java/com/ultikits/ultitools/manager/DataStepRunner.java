@@ -1,6 +1,11 @@
 package com.ultikits.ultitools.manager;
 
+import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.interfaces.impl.data.StoredData;
+import com.ultikits.ultitools.interfaces.impl.data.json.JsonStore;
+import com.ultikits.ultitools.interfaces.impl.data.mysql.MysqlDataStore;
+import java.util.Comparator;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.api.ExternalPluginAdapter;
@@ -29,20 +34,83 @@ record DataStepRunner(String owner, DataScope scope, List<DataConversion<?, ?>> 
         Object token = host.ownerToken();
         Object entry = token instanceof ExternalPluginAdapter adapter ? adapter.getJavaPlugin() : token;
         var plan = DataStepPlan.read(entry, scope);
-        if (!(store instanceof SQLiteDataStore sqlite)) {
-            if (!plan.isEmpty()) {
-                throw new IllegalStateException("Data steps require SQLite for " + host.name());
+        String owner = (token instanceof ExternalPluginAdapter ? "plugin:" : "module:") + scope.getPluginName();
+        var runner = new DataStepRunner(owner, scope, plan);
+        if (store instanceof MysqlDataStore mysql) {
+            var session = new MysqlDataSteps(runner, mysql.getDataSource(scope));
+            int completed = session.probe();
+            if (completed < plan.size()) {
+                runner.requireRestartIfReplacing(host, entry);
+                session.apply(completed);
             }
             return;
         }
-        String owner = (token instanceof ExternalPluginAdapter ? "plugin:" : "module:") + scope.getPluginName();
-        var runner = new DataStepRunner(owner, scope, plan);
-        int done = runner.probe();
-        if (done < plan.size()) {
-            if (entry instanceof UltiToolsPlugin module && replacing(host, module)) {
-                throw new IllegalStateException("Restart to apply pending data steps for " + owner);
+        int done;
+        StoredData data;
+        if (store instanceof SQLiteDataStore) {
+            done = runner.probe();
+            data = new StoredData(scope.getPluginName(), scope.getVersion(), !(token instanceof ExternalPluginAdapter),
+                    SQLiteDataStore.databaseFile(scope).toPath().toAbsolutePath().normalize());
+        } else if (store instanceof JsonStore json) {
+            data = json.dataForSteps(scope, false);
+            done = runner.probeJson(json, data.path());
+        } else {
+            if (!plan.isEmpty()) {
+                throw new IllegalStateException("Unsupported store for data steps for " + host.name());
             }
-            runner.apply(sqlite, done);
+            return;
+        }
+        if (done < plan.size()) {
+            runner.requireRestartIfReplacing(host, entry);
+            var backup = UltiTools.getInstance().getDataSnapshots().beforeSteps(data, plan.stream().map(s -> s.id).toList(), done);
+            runner.apply(store, done, data.path());
+            try {
+                backup.finish();
+            } catch (IOException e) {
+                throw new IllegalStateException("Cannot mark data step backup complete for " + owner, e);
+            }
+        }
+    }
+
+    private void requireRestartIfReplacing(PluginHost host, Object entry) {
+        if (entry instanceof UltiToolsPlugin module && replacing(host, module)) {
+            throw new IllegalStateException("Restart to apply pending data steps for " + owner);
+        }
+    }
+
+    private int probeJson(JsonStore store, Path root) {
+        Path history = root.resolve(StepRecord.TABLE);
+        try {
+            store.dataForSteps(scope, true);
+            if (!Files.exists(history) && !Files.notExists(history)) {
+                throw new IOException("Cannot inspect " + history);
+            }
+        } catch (IOException | com.ultikits.ultitools.exceptions.DataAccessException e) {
+            if (!steps.isEmpty() || Files.exists(history)) {
+                throw new IllegalStateException("Cannot read data steps for " + owner, e);
+            }
+            LOG.warning("Could not check for data step history for " + owner + ": " + e.getMessage());
+            return 0;
+        }
+        if (Files.notExists(history) && store.usedFiles().stream().noneMatch(data -> root.equals(data.path()))) {
+            return 0;
+        }
+        return jsonPrefix(records(store));
+    }
+
+    private int jsonPrefix(DataOperator<StepRecord> records) {
+        readable(records);
+        var rows = records.getAll().stream().sorted(Comparator.comparingInt(StepRecord::ordinal)).toList();
+        for (int i = 0; i < rows.size(); i++) {
+            rows.get(i).check(this, i + 1);
+        }
+        return rows.size();
+    }
+
+    private static void readable(DataOperator<?> table) {
+        var ids = table.unreadableIds();
+        if (!ids.isEmpty()) {
+            throw new IllegalStateException("Found unreadable JSON rows " + ids);
         }
     }
 
@@ -101,10 +169,24 @@ record DataStepRunner(String owner, DataScope scope, List<DataConversion<?, ?>> 
 
     // SQLite has one database per host. A different owner here indicates a mismatched file.
     private int prefix(Connection db) throws SQLException {
+        return prefix(db, false);
+    }
+
+    int prefix(Connection db, boolean shared) throws SQLException {
+        String filter = shared ? " WHERE CAST(owner AS BINARY) = CAST(? AS BINARY) OR id LIKE ?" : "";
+        try (var query = db.prepareStatement("SELECT id,format,owner,ordinal_no,step_id FROM "
+                + StepRecord.TABLE + filter + " ORDER BY ordinal_no")) {
+            if (shared) {
+                query.setString(1, owner);
+                query.setString(2, StepRecord.key(owner, 1).substring(0, 65) + "%");
+            }
+            return readPrefix(query);
+        }
+    }
+
+    private int readPrefix(java.sql.PreparedStatement query) throws SQLException {
         int index = 0;
-        try (var query = db.createStatement();
-             var rows = query.executeQuery("SELECT id,format,owner,ordinal_no,step_id FROM "
-                     + StepRecord.TABLE + " ORDER BY ordinal_no")) {
+        try (var rows = query.executeQuery()) {
             while (rows.next()) {
                 int position = index + 1;
                 if (index >= steps.size() || !steps.get(index).id.equals(rows.getString(5))
@@ -120,21 +202,50 @@ record DataStepRunner(String owner, DataScope scope, List<DataConversion<?, ?>> 
         return index;
     }
 
-    private void apply(SQLiteDataStore store, int done) {
+    private DataOperator<StepRecord> records(DataStore store) {
         var internal = new DataScope(scope.getPluginName(), scope.getDataFolder(), Set.of(StepRecord.class),
                 null, scope.getVersion());
-        var records = store.getOperator(internal, StepRecord.class);
+        return store.getOperator(internal, StepRecord.class);
+    }
+
+    private void apply(DataStore store, int done, Path root) {
+        var records = records(store);
         for (int index = done; index < steps.size(); index++) {
             int position = index + 1;
             var step = steps.get(index);
             try {
-                var counts = records.writeTransaction(() -> commit(store, records, step, position));
+                var counts = records.writeTransaction(() -> store instanceof SQLiteDataStore sqlite
+                        ? commit(sqlite, records, step, position)
+                        : commitJson(store, records, step, position, root.resolve(step.table)));
                 LOG.info(owner + " completed data step " + step.id + " " + counts);
             } catch (Exception error) {
                 throw new IllegalStateException(owner + " stopped at step " + position + " (" + step.id
                         + "). Fix the cause and restart or restore matching code and data. " + error.getMessage(), error);
             }
         }
+    }
+
+    private <O extends BaseDataEntity<String>, N extends BaseDataEntity<String>> DataConversion.Counts commitJson(
+            DataStore store, DataOperator<StepRecord> records, DataConversion<O, N> step, int position, Path path) {
+        if (jsonPrefix(records) != position - 1) {
+            throw new IllegalStateException("Data step history changed");
+        }
+        var counts = new DataConversion.Counts(0, 0);
+        if (!Files.notExists(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            if (!Files.isDirectory(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                throw new IllegalStateException("Expected a JSON table at " + path);
+            }
+            var from = store.getOperator(scope, step.from);
+            var to = store.getOperator(scope, step.to);
+            readable(from);
+            readable(to);
+            counts = step.apply(from, to, from.getAll().size(), null);
+        }
+        records.insert(new StepRecord(owner, position, step.id));
+        if (jsonPrefix(records) != position) {
+            throw new IllegalStateException("Missing completion record");
+        }
+        return counts;
     }
 
     private <O extends BaseDataEntity<String>, N extends BaseDataEntity<String>> DataConversion.Counts commit(
@@ -164,14 +275,13 @@ record DataStepRunner(String owner, DataScope scope, List<DataConversion<?, ?>> 
         return ScopedValue.where(DataScope.STEP_VIEW, type).call(() -> store.getOperator(scope, type));
     }
 
-    private static long checkSource(Connection db, DataConversion<?, ?> step) throws SQLException {
+    static long checkSource(Connection db, DataConversion<?, ?> step) throws SQLException {
         var columns = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-        try (var query = db.prepareStatement("SELECT name FROM pragma_table_info(?)")) {
-            query.setString(1, step.table);
-            try (var rows = query.executeQuery()) {
-                while (rows.next()) {
-                    columns.add(rows.getString(1));
-                }
+        try (var query = db.createStatement();
+             var rows = query.executeQuery("SELECT * FROM `" + step.table + "` WHERE 1 = 0")) {
+            var metadata = rows.getMetaData();
+            for (int column = 1; column <= metadata.getColumnCount(); column++) {
+                columns.add(metadata.getColumnName(column));
             }
         }
         for (var field : ReflectionUtil.getFields(step.from)) {

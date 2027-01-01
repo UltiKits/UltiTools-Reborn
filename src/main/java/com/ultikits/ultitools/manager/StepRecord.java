@@ -17,9 +17,24 @@ final class StepRecord extends BaseDataEntity<String> {
     @Column("owner")
     private String owner;
     @Column(value = "ordinal_no", type = "INT")
+    @com.google.gson.annotations.SerializedName("ordinal_no")
     private int ordinal;
     @Column(value = "step_id", type = "VARCHAR(96)")
+    @com.google.gson.annotations.SerializedName("step_id")
     private String stepId;
+
+    StepRecord() { }
+
+    int ordinal() {
+        return ordinal;
+    }
+
+    void check(DataStepRunner plan, int position) {
+        if (format != 1 || !plan.owner().equals(owner) || ordinal != position || !key(owner, ordinal).equals(getId())
+                || position > plan.steps().size() || !plan.steps().get(position - 1).id.equals(stepId)) {
+            throw new IllegalStateException("Unknown or invalid data step " + stepId + " at " + position);
+        }
+    }
 
     StepRecord(String owner, int ordinal, String stepId) {
         setId(key(owner, ordinal));

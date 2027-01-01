@@ -184,6 +184,16 @@ public class UltiTools extends JavaPlugin {
      */
     private ModuleFileTransactions moduleFileTransactions;
 
+    /**
+     * @return the active snapshot service for mandatory data step backups
+     * @since 7.17.0
+     */
+    @ApiStatus.Internal
+    @ApiStatus.Experimental
+    public DataSnapshots getDataSnapshots() {
+        return dataSnapshots;
+    }
+
     /** @return the journal that also recorded the decisions of this start */
     @ApiStatus.Internal
     public ModuleFileTransactions getModuleFileTransactions() {
@@ -586,8 +596,8 @@ public class UltiTools extends JavaPlugin {
             getServer().getPluginManager().disablePlugin(this);
             return;
         }
+        dataSnapshots = DataSnapshots.start(this);
         if (!isTestBoot()) {
-            dataSnapshots = DataSnapshots.start(this);
             itemNames = VanillaNames.start(getDataFolder().toPath().resolve("item-names"), Bukkit.getMinecraftVersion(),
                     () -> VanillaNames.enabled(getConfig()), LayoutFonts::drawable, getLogger());
         }

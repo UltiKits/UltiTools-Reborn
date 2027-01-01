@@ -31,6 +31,22 @@ public final class Wallets {
     public static class Primitive extends BaseDataEntity<String> {
         @Column(value = "balance_cents", type = "BIGINT")
         public long cents;
+        @Column(value = "visits", type = "INT")
+        public int visits;
+        @Column(value = "rate", type = "DOUBLE")
+        public double rate;
+        @Column(value = "enabled", type = "BOOLEAN")
+        public boolean enabled;
+    }
+
+    public static void defaults(DataSteps.Steps steps) {
+        steps.convert("defaults", Original.class, Primitive.class, (old, next) -> true);
+    }
+
+    public static void broken(DataSteps.Steps steps) {
+        steps.convert("defaults", Original.class, Primitive.class, (old, next) -> {
+            throw new IllegalStateException("broken");
+        });
     }
 
     @Table("wallet")

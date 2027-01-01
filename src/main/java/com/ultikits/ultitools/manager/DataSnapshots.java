@@ -146,6 +146,9 @@ public final class DataSnapshots implements AutoCloseable {
                 data, framework, () -> plugin.getConfig().getBoolean("snapshots.enabled", true), plugin::getDataStore,
                 used -> isRunning(plugin, used),
                 Clock.systemDefaultZone(), at -> Files.getFileStore(at).getUsableSpace(), plugin.getLogger()), new SQLiteSnapshot());
+        if (plugin.isTestBoot()) {
+            return snapshots; // Keep mandatory step backups without installing daily or version checks.
+        }
         snapshots.deleteUnfinished();
         if (plugin.getDataStore() instanceof SQLiteDataStore store) {
             store.beforeOpening(snapshots::saveBeforeUpgrade);
@@ -556,6 +559,31 @@ public final class DataSnapshots implements AutoCloseable {
         // Another Windows drive has no relative path.
         Path place = root.getRoot() != null && root.getRoot().equals(path.getRoot()) ? root.relativize(path) : path;
         return place.toString().replace(File.separatorChar, '/');
+    }
+
+    StepBackup beforeSteps(StoredData data, List<String> steps, int done) {
+        saving.lock();
+        try {
+            Source source = source(data);
+            Path root = setup.dataFolder().resolve("step-backups");
+            return StepBackup.save(root, source, storage(), steps, done, target -> {
+                if (stopped || setup.space().at(root) < Math.multiplyExact(2L, sizeOf(source))) {
+                    throw new IOException("Snapshot service stopped or insufficient space for " + source.name());
+                }
+                if (setup.store().get() instanceof JsonStore json) {
+                    var bad = json.snapshot(data, target, () -> stopped).unreadable();
+                    if (!bad.isEmpty()) {
+                        throw new IOException("Found unreadable JSON files " + bad);
+                    }
+                } else {
+                    sqlite.copy(source.path(), target, false);
+                }
+            });
+        } catch (IOException | SQLException | java.io.UncheckedIOException e) {
+            throw new IllegalStateException("Cannot save data step backup for " + data.plugin() + ": " + e.getMessage(), e);
+        } finally {
+            saving.unlock();
+        }
     }
 
     /** The size of what a copy of this data reads; 0 if there is none. */
