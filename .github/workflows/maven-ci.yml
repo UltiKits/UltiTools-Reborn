@@ -311,6 +311,9 @@ jobs:
     - name: Check UAT checklist tables
       run: python3 -I .github/scripts/check-uat-checklist.py
 
+    - name: Check documentation links and compatibility anchors
+      run: python3 -I .github/scripts/tests/test_compatibility_pages.py
+
     - name: Plain-documentation fast path
       if: steps.changes.outputs.build != 'true'
       run: echo 'Only plain documentation changed; the required test check passes without a Maven build.'

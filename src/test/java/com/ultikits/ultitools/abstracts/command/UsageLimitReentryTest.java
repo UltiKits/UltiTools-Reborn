@@ -36,7 +36,7 @@ import com.ultikits.ultitools.annotations.command.UsageLimit;
  * <p>
  * Command bodies run at dispatch on the primary thread, so a body that dispatches its own
  * command runs the nested dispatch while its own lock is still held. Measured behaviour, pinned
- * here and stated in {@link UsageLimit}'s javadoc and {@code COMPATIBILITY.md}: the nested
+ * here and stated in {@link UsageLimit}'s javadoc and {@code compatibility/7.0.md}: the nested
  * dispatch is refused with the ordinary "wait for the previous command" message -- the lock is a
  * non-blocking check, so nothing waits and nothing deadlocks -- and the outer body's lock is
  * released when the outer body returns, normally or by throwing.

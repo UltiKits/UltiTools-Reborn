@@ -19,7 +19,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * Pinning tests for the existing refused layouts documented in {@code COMPATIBILITY.md} "Layouts the write gate
+ * Pinning tests for the existing refused layouts documented in {@code compatibility/configuration.md} "Layouts the write gate
  * cannot keep". A refusal names the offending line when layout comparison can locate it, or gives the parse-back
  * reason without a line number. The control cases are layouts the gate keeps byte for byte, so a write to another
  * key goes through.

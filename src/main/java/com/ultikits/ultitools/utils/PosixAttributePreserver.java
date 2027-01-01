@@ -50,7 +50,7 @@ import org.jetbrains.annotations.ApiStatus;
  * {@code public} only so {@code UltiToolsPlugin} (a different package) and {@link
  * ResourceHashSidecar} can share it -- internal framework plumbing, not a documented capability
  * (same rationale as {@link ResourceHashSidecar}'s own class javadoc): it appears nowhere in
- * {@code FEATURES.md} as its own row, and this milestone's own D-09 decision rejects shipping new
+ * {@code maintainers/features} as its own row, and this milestone's own D-09 decision rejects shipping new
  * public surface in 6.3.0 for exactly this reason.
  *
  * @since 6.3.0

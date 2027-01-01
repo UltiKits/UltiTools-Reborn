@@ -8,7 +8,7 @@
  * extension point.
  * <p>
  * <b>Stable extension points.</b> Three classes of this package are public, stable API for
- * modules, as their own javadoc and {@code COMPATIBILITY.md} state:
+ * modules, as their own javadoc and {@code compatibility/ulticloud.md} state:
  * <ul>
  *   <li>{@link PanelResponderRegistry}: the single-owner registry a module uses to claim a
  *       request/response responder for a type the framework does not own (as of 6.3.0, WIRE-16;
@@ -21,7 +21,7 @@
  * </ul>
  * The package carries {@code @ApiStatus.Internal} for everything else in it. The JetBrains
  * annotations cannot mark one class stable inside an internal package, so an IDE's unstable-API
- * inspection flags these three as well; their javadoc and {@code COMPATIBILITY.md} are the
+ * inspection flags these three as well; their javadoc and {@code compatibility/ulticloud.md} are the
  * contract.
  * <p>
  * As of 6.3.1 the live dispatch path is the UltiCloud protocol v2 agent connection in

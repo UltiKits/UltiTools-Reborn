@@ -39,11 +39,11 @@ Declare commands, data, and services instead of wiring them by hand.
 | Localize messages | Set up Adventure translations and fallback | [`Messages`](https://dev.ultikits.com/guide/essentials/messages) for MiniMessage catalogs, fallback, and operator overrides | ✓ | ✓⁸ |
 | Show values on scoreboards and in chat formats | Write a PlaceholderAPI expansion | [`@Placeholder`](https://dev.ultikits.com/guide/advanced/placeholders) methods provide PlaceholderAPI placeholders without a dependency on that plugin | ✓ | ✓ |
 | Let players switch features on and off | Store every choice and build a settings menu | [`PlayerToggles`](https://dev.ultikits.com/guide/advanced/player-toggles) store the choices and show all switches on one `/settings` page | ✓ | ✓ |
-| Build a full page from components | Arrange dialog controls by hand | [`Layout`](COMPATIBILITY.md#user-interfaces-and-messages-715) (Experimental) uses optional resource packs and falls back to a plain dialog without the panel pack | ✓ | ✓ |
-| Keep sensitive fields blank on redraw | Clear previous input on every retry | [`TextInput.Builder.sensitive()`](COMPATIBILITY.md#forms-and-confirmations-716) (Experimental) omits previous input on redraw but leaves typing visible | ✓ | ✓ |
-| Show confirmations and notices | Build a panel for each message | [`Confirm` and `Notice`](COMPATIBILITY.md#panel-appearance-716) use the panel pack when available and page long messages | ✓ | ✓ |
-| Show full-size item icons | Supply custom artwork | [`Node.icon16`](COMPATIBILITY.md#icons-and-resource-packs-716) (Experimental) displays item icons in 16 px panel slots | ✓ | ✓ |
-| Page long text | Estimate line breaks by hand | [`PagedBody`](COMPATIBILITY.md#pages-and-actions-716) (Experimental) measures a page and returns the next text offset | ✓ | ✓ |
+| Build a full page from components | Arrange dialog controls by hand | [`Layout`](compatibility/7.15.md#user-interfaces-and-messages-715) (Experimental) uses optional resource packs and falls back to a plain dialog without the panel pack | ✓ | ✓ |
+| Keep sensitive fields blank on redraw | Clear previous input on every retry | [`TextInput.Builder.sensitive()`](compatibility/7.16.md#forms-and-confirmations-716) (Experimental) omits previous input on redraw but leaves typing visible | ✓ | ✓ |
+| Show confirmations and notices | Build a panel for each message | [`Confirm` and `Notice`](compatibility/7.16.md#panel-appearance-716) use the panel pack when available and page long messages | ✓ | ✓ |
+| Show full-size item icons | Supply custom artwork | [`Node.icon16`](compatibility/7.16.md#icons-and-resource-packs-716) (Experimental) displays item icons in 16 px panel slots | ✓ | ✓ |
+| Page long text | Estimate line breaks by hand | [`PagedBody`](compatibility/7.16.md#pages-and-actions-716) (Experimental) measures a page and returns the next text offset | ✓ | ✓ |
 | Keep a player's inventory safe during a game | Save, clear and restore it by hand | [`PlayerHolds`](https://dev.ultikits.com/guide/advanced/player-holds) keep inventory and experience and give them back, also after a crash | ✓ | ✓ |
 | Keep copies of stored data | Write backup code | [Data snapshots](https://dev.ultikits.com/guide/essentials/data-storage#data-snapshots) of SQLite and JSON data, daily and before an update, without code of your own | ✓ | ✓ |
 
@@ -51,7 +51,7 @@ Declare commands, data, and services instead of wiring them by hand.
 
 **Module**: a JAR loaded by UltiTools. **Plugin**: your own Paper plugin with `depend: [UltiTools]` that calls `UltiToolsAPI.connect(this)`. ✓ supported · ◐ partly supported (see note) · — not available.
 
-¹ Both support permissions, sender restrictions, cooldowns, and completion. Connected plugins can [bind `@CmdCD`](COMPATIBILITY.md#configuration-ownership) to their own registered settings.
+¹ Both support permissions, sender restrictions, cooldowns, and completion. Connected plugins can [bind `@CmdCD`](compatibility/7.2.md#configuration-ownership) to their own registered settings.
 Command executors with `manualRegister = true` are unavailable to external plugins. New roots or changed trees connected after startup need `/minecraft:reload` or a restart.
 
 ² The operator selects the backend server-wide; switching does not migrate data, and authors must avoid MySQL table-name collisions.
@@ -66,7 +66,7 @@ Before cleanup, back up the database and check the backup for a condition that m
 ³ Only operations joining the same module’s or plugin’s transaction on the same thread commit or roll back together; messages and other side effects are excluded, and concurrent read-modify-write still needs conditional updates or locks.
 
 ⁴ Connected plugins discover top-level `@ConfigEntity` classes under their main class’s package in their own JAR or class directory.
-Components can inject those settings, and files live in the plugin’s data folder. See [configuration ownership](COMPATIBILITY.md#configuration-ownership).
+Components can inject those settings, and files live in the plugin’s data folder. See [configuration ownership](compatibility/7.2.md#configuration-ownership).
 If settings fail constraint validation, the module cannot load or the plugin cannot connect. UltiTools reports the reasons for each affected field. UltiTools fills missing keys only when safe.
 
 ⁵ At `connect`, invalid typed settings or configuration bindings (see ¹, ⁴ and ⁷), duplicate command paths or unknown completion providers stop the connection. External plugins have no module API level to check. Root command label conflicts are logged and reject that command, but the connection still succeeds.
@@ -74,7 +74,7 @@ If settings fail constraint validation, the module cannot load or the plugin can
 ⁶ Plugins scan only the main class’s package and subpackages and keep the `JavaPlugin` lifecycle instead of module hooks.
 
 ⁷ Modules and connected plugins can set literal delays and periods or use `delayKey` and `periodKey` to bind them to their own registered settings. The framework validates those bindings.
-On a full `/ul reload`, valid timing changes reschedule bound tasks that still have work to run, and valid cooldown changes apply to new command invocations. A one-shot task that has already run stays finished. See [reload behavior](COMPATIBILITY.md#external-plugin-reloads).
+On a full `/ul reload`, valid timing changes reschedule bound tasks that still have work to run, and valid cooldown changes apply to new command invocations. A one-shot task that has already run stays finished. See [reload behavior](compatibility/7.2.md#external-plugin-reloads).
 
 ⁸ With `language: auto`, messages follow the player’s client locale. External plugins need a bundled catalog.
 A full `/ul reload` refreshes a connected plugin’s overrides after its configuration reloads successfully. If a configuration fails validation, it keeps its previous values and any configurations already reloaded keep their new values. The plugin skips its message refresh for that run.
@@ -300,7 +300,7 @@ The [public API policy](COMPATIBILITY.md#what-the-version-number-means) gives a 
 
 Migrating a module from 6.x? Follow [Upgrading from 6.x to 7.0](https://dev.ultikits.com/guide/advanced/upgrading-to-7) and rebuild against the new API. Changing the descriptor alone does not make a 6.x JAR compatible. For an external plugin, follow the [standalone Paper plugin migration steps](https://dev.ultikits.com/guide/advanced/upgrading-to-7#external-paper-plugins).
 
-See the [support matrix](COMPATIBILITY.md#support-matrix), [startup limitations](COMPATIBILITY.md#two-stage-paper-startup-and-known-limitations-as-of-700), and [7.16.0 release notes](https://dev.ultikits.com/guide/release-notes/7.16.0).
+See the [support matrix](COMPATIBILITY.md#support-matrix), [startup limitations](compatibility/7.0.md#two-stage-paper-startup-and-known-limitations-as-of-700), and [7.16.0 release notes](https://dev.ultikits.com/guide/release-notes/7.16.0).
 
 ## Community
 
