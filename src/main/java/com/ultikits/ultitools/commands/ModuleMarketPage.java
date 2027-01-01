@@ -21,14 +21,12 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executor;
 import java.util.function.BiConsumer;
-import java.util.function.Supplier;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 
 /** Lets an operator search the module catalogue, read about a module and queue its installation. */
 final class ModuleMarketPage {
     static final int PAGE_SIZE = 5;
-    private static final Waiting LOADING = new Waiting(Text.of(MarketKeys.TITLE), Text.of(MarketKeys.LOADING));
 
     private final Executor worker;
     private final BiConsumer<CommandSender, PendingResult> chat;
@@ -52,9 +50,11 @@ final class ModuleMarketPage {
 
     /** One screen. */
     sealed interface View { }
-    record Listing(Query query, ModuleListings.Page page, Map<String, LocalModule> local, boolean sorting) implements View {
+    /** {@code updates} and {@code pending} count what the other pages would show. */
+    record Listing(Query query, ModuleListings.Page page, Map<String, LocalModule> local, int updates, int pending,
+                   boolean sorting) implements View {
         int pages() { return Math.max(1, Math.ceilDiv(page.total(), PAGE_SIZE)); }
-        Listing sorting(boolean open) { return new Listing(query, page, local, open); }
+        Listing sorting(boolean open) { return new Listing(query, page, local, updates, pending, open); }
     }
     record Search(Listing from) implements View { }
     /** {@code version} is the chosen one, or null if none can be installed; {@code starts} are the offsets of the text pages read. */
@@ -72,37 +72,60 @@ final class ModuleMarketPage {
     sealed interface Action { }
     record Show(View view) implements Action { }
     record Load(Query query) implements Action { }
-    record Open(Query from, String identifier) implements Action { }
+    record Open(Query from, String identifier, String name) implements Action { }
     record Install(Details details) implements Action { }
+    /** Goes to another page, which leads back to {@code from}. */
+    record Leave(ModuleChangesPage.Action to, Action from) implements Action { }
 
     void open(Player player) {
-        var retry = new Load(Query.FIRST);
-        AdminPages.open(player, LOADING, () -> load(Query.FIRST), missing(Problem.UNREACHABLE, retry, null),
-                missing(Problem.BUSY, retry, null), first -> page(player, first));
+        var first = new Load(Query.FIRST);
+        AdminPages.open(player, waiting(first), () -> answer(first), missing(Problem.UNREACHABLE, first),
+                missing(Problem.BUSY, first), view -> page(player, view));
+    }
+
+    /** Opens one of the pages that belong to the market. */
+    void open(Player player, ModuleChangesPage.Action first) {
+        new ModuleChangesPage(player, worker, this, new Load(Query.FIRST)).open(first);
+    }
+
+    /** Comes back from another page. */
+    <T> CompletionStage<Optional<T>> turn(Player player, Action action, UiPage.Context context) {
+        return AdminPages.turn(player, context, waiting(action), read(action), view -> page(player, view));
     }
 
     private UiPage<View, Action> page(Player player, View first) {
-        return AdminPages.<View, Action>guarded(player, UiPage.of(first).view(ModuleMarketViews::draw),
+        return AdminPages.<View, Action>guarded(player, first, ModuleMarketViews::draw,
                 (view, action, context) -> act(player, action, context));
     }
 
     private CompletionStage<Optional<View>> act(Player player, Action action, UiPage.Context context) {
         return switch (action) {
             case Show show -> CompletableFuture.completedFuture(UiPage.next(show.view()));
-            case Load load -> read(player, context, () -> load(load.query()), load, null);
-            case Open open -> read(player, context, () -> details(open), open, open.from());
+            case Load _, Open _ -> AdminPages.next(player, context, waiting(action), read(action), view -> page(player, view), null);
             case Install install -> install(player, install.details(), context);
+            case Leave leave -> new ModuleChangesPage(player, worker, this, leave.from()).turn(leave.to(), context);
         };
     }
 
-    private CompletionStage<Optional<View>> read(Player player, UiPage.Context context, Supplier<View> work,
-                                                 Action retry, Query back) {
-        return AdminPages.next(player, context, LOADING, AdminPages.read(work, missing(Problem.UNREACHABLE, retry, back),
-                missing(Problem.BUSY, retry, back)), view -> page(player, view), null);
+    /** The title of the page that an action leads to: the name of its module, if it is about one. */
+    static Text title(Action action) {
+        return action instanceof Open open ? Text.plain(open.name()) : Text.of(MarketKeys.TITLE);
     }
 
-    private static View missing(Problem problem, Action retry, Query back) {
-        return new Failure(problem, 0, retry, back);
+    private static Waiting waiting(Action action) {
+        return new Waiting(title(action), Text.of(MarketKeys.LOADING));
+    }
+
+    private static CompletableFuture<View> read(Action action) {
+        return AdminPages.read(() -> answer(action), missing(Problem.UNREACHABLE, action), missing(Problem.BUSY, action));
+    }
+
+    private static View answer(Action action) {
+        return action instanceof Open open ? details(open) : load(((Load) action).query());
+    }
+
+    private static View missing(Problem problem, Action retry) {
+        return new Failure(problem, 0, retry, retry instanceof Open open ? open.from() : null);
     }
 
     static View load(Query query) {
@@ -118,7 +141,8 @@ final class ModuleMarketPage {
         Map<String, LocalModule> local = new LinkedHashMap<>();
         page.modules().forEach(module -> local.put(module.identifier(), LocalModule.of(module)));
         return new Listing(query, new ModuleListings.Page(page.modules().stream().map(ModuleMarketPage::tidy).toList(),
-                page.total()), Map.copyOf(local), false);
+                page.total()), Map.copyOf(local), ModuleChangesPage.updateCount(),
+                PluginInstallUtils.pendingChanges().snapshot().total(), false);
     }
 
     /** Every module text but the introduction is shown on one line. */

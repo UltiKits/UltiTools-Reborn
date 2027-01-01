@@ -1,7 +1,9 @@
 package com.ultikits.ultitools.listeners;
 
 import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
+import com.ultikits.ultitools.commands.PageLinks;
 import com.ultikits.ultitools.manager.ManagerKeys;
 
 import org.bukkit.event.EventHandler;
@@ -44,7 +46,8 @@ public class UpdateJoinListener implements Listener {
             count++;
         }
 
-        FrameworkMessages.messages().send(event.getPlayer(), ManagerKeys.UPDATE_JOIN_NOTICE, Arg.number("count", count));
+        PageLinks.send(FrameworkMessages.messages(), event.getPlayer(), PageLinks.Target.UPDATES,
+                Text.of(ManagerKeys.UPDATE_JOIN_NOTICE, Arg.number("count", count)));
         updateManager.markPlayerNotified(event.getPlayer().getUniqueId());
     }
 }

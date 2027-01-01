@@ -9,6 +9,7 @@ import com.ultikits.ultitools.commands.ModuleMarketPage.Action;
 import com.ultikits.ultitools.commands.ModuleMarketPage.Details;
 import com.ultikits.ultitools.commands.ModuleMarketPage.Failure;
 import com.ultikits.ultitools.commands.ModuleMarketPage.Install;
+import com.ultikits.ultitools.commands.ModuleMarketPage.Leave;
 import com.ultikits.ultitools.commands.ModuleMarketPage.Listing;
 import com.ultikits.ultitools.commands.ModuleMarketPage.Load;
 import com.ultikits.ultitools.commands.ModuleMarketPage.Open;
@@ -28,6 +29,7 @@ import com.ultikits.ultitools.ui.TextInput;
 import com.ultikits.ultitools.ui.Tone;
 import com.ultikits.ultitools.ui.UiIcon;
 import com.ultikits.ultitools.ui.UiIntent;
+import com.ultikits.ultitools.ui.layout.BuildScope;
 import com.ultikits.ultitools.ui.layout.Controls;
 import com.ultikits.ultitools.ui.layout.EmptyState;
 import com.ultikits.ultitools.ui.layout.FontSize;
@@ -40,12 +42,14 @@ import com.ultikits.ultitools.ui.layout.Theme;
 import com.ultikits.ultitools.ui.layout.UiComponent;
 import com.ultikits.ultitools.utils.ModuleListings;
 import com.ultikits.ultitools.utils.ModuleListings.Sort;
+import com.ultikits.ultitools.utils.PluginInstallUtils.PendingReply;
 import com.ultikits.ultitools.utils.UpmKeys;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.JoinConfiguration;
 import net.kyori.adventure.text.TextReplacementConfig;
 import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Material;
@@ -104,9 +108,21 @@ final class ModuleMarketViews {
         if (view.pages() > 1) {
             body = Node.box(Style.builder().height(ModuleMarketPage.PAGE_SIZE * (AdminPages.ROW + AdminPages.GAP) - AdminPages.GAP).build(), body);
         }
-        return AdminPages.frame(TITLE, Node.column(3, Node.row(4, header), body),
-                view.pages() == 1 ? null : Controls.pages(query.page(), view.pages(), page -> new Load(query.page(page))),
-                plainListing(view)).toBuilder().noTitle().build();
+        var footer = new ArrayList<Node<Action>>();
+        footer.add(Controls.button(ModuleChangesViews.updatesLabel(view.updates()), toUpdates(view)));
+        footer.add(Controls.button(ModuleChangesViews.pendingLabel(view.pending()), toPending(view)));
+        if (view.pages() > 1) {
+            footer.add(Node.fill(Controls.pages(query.page(), view.pages(), page -> new Load(query.page(page)))));
+        }
+        return AdminPages.frame(TITLE, Node.column(3, Node.row(4, header), body), Node.row(4, footer), plainListing(view)).toBuilder().noTitle().build();
+    }
+
+    private static Action toUpdates(Listing view) {
+        return new Leave(new ModuleChangesPage.OpenUpdates(1), new Load(view.query()));
+    }
+
+    private static Action toPending(Listing view) {
+        return new Leave(new ModuleChangesPage.OpenPending(1), new Load(view.query()));
     }
 
     private static Text summary(Listing view) {
@@ -143,7 +159,7 @@ final class ModuleMarketViews {
         }
         Node<Action> lines = Node.column(1, Node.row(6, top),
                 Node.row(6, Node.fill(small(introduction(module), module.summary().isBlank() ? Theme::muted : Theme::text)), small(downloads(module), Theme::muted)));
-        return AdminPages.card(name, new Open(view.query(), module.identifier()), Node.row(5, Node.icon16(icon(module)), Node.fill(lines)));
+        return AdminPages.card(name, new Open(view.query(), module.identifier(), module.name()), Node.row(5, Node.icon16(icon(module)), Node.fill(lines)));
     }
 
     /** The plain dialog starts with the module buttons. What a module does is in the hover text and on its page. */
@@ -161,7 +177,7 @@ final class ModuleMarketViews {
             Text name = Text.plain(module.name());
             Arg[] facts = {Arg.text("summary", introduction(module)), Arg.text("downloads", downloads(module)),
                 Arg.text("status", local.status() == null ? Text.plain("") : local.status())};
-            choice.option(ChoiceOption.<Action>builder(new Open(query, module.identifier()), local.brief() == null ? name
+            choice.option(ChoiceOption.<Action>builder(new Open(query, module.identifier(), module.name()), local.brief() == null ? name
                     : Text.of(MarketKeys.OPTION_STATUS, Arg.text("name", name), Arg.text("status", local.brief())))
                     .tooltip(Text.of(local.status() == null ? MarketKeys.PLAIN_ROW : MarketKeys.PLAIN_ROW_STATUS, facts)).build());
         }
@@ -171,8 +187,9 @@ final class ModuleMarketViews {
             choice.option(new Load(query.search("")), Text.of(MarketKeys.CLEAR));
         }
         var next = Sort.values()[(query.sort().ordinal() + 1) % Sort.values().length];
-        return choice.option(new Load(query.sort(next)),
-                Text.of(MarketKeys.SORT_BY, Arg.text("sort", sortName(query.sort())))).build();
+        return choice.option(new Load(query.sort(next)), Text.of(MarketKeys.SORT_BY, Arg.text("sort", sortName(query.sort()))))
+                .option(toUpdates(view), ModuleChangesViews.updatesLabel(view.updates()))
+                .option(toPending(view), ModuleChangesViews.pendingLabel(view.pending())).build();
     }
 
     private static Text introduction(ModuleListings.Module module) {
@@ -219,6 +236,11 @@ final class ModuleMarketViews {
                 starts -> new Show(view.starts(starts))));
         var buttons = new ArrayList<Node<Action>>();
         buttons.add(Node.fill(Controls.button(BACK, new Load(view.from()))));
+        if (view.local().removable()) {
+            buttons.add(Node.fill(Controls.button(Text.of(ChangesKeys.UNINSTALL),
+                    new Leave(new ModuleChangesPage.OpenUninstall(view.local().argument()),
+                            new Open(view.from(), module.identifier(), module.name())))));
+        }
         if (view.module().versions().size() > 1) {
             buttons.add(Node.fill(Controls.button(Text.of(MarketKeys.OTHER_VERSIONS), new Show(new Versions(view, 1)))));
         }
@@ -226,7 +248,7 @@ final class ModuleMarketViews {
             buttons.add(Node.fill(Controls.button(Text.of(MarketKeys.INSTALL, version(view.version())),
                     new Install(view), Tone.PRIMARY)));
         }
-        return AdminPages.frame(Text.plain(module.name()), Node.column(4, body), Node.row(4, buttons), null);
+        return AdminPages.frame(Text.plain(module.name()), Node.column(4, body), AdminPages.buttons(buttons), null);
     }
 
     private static Layout<Action> versions(Versions view) {
@@ -255,12 +277,10 @@ final class ModuleMarketViews {
 
     private static Layout<Action> result(Result view) {
         boolean queued = view.result().queued();
-        UiComponent<Action> body = scope -> panel(scope.width(), 0, scope.theme(), Node.column(4,
-                PluginInstallCommands.lines(view.result()).stream().map(line -> Node.<Action>text(Text.literal(
-                        scope.resolve().apply(Text.of(line.key(), line.args())).replaceText(WHOLE_COMMAND)))).toList()));
         Node<Action> back = Controls.button(Text.of(MarketKeys.BACK_TO_LIST), new Load(view.of().from()),
                 queued ? Tone.PRIMARY : Tone.DEFAULT);
-        return AdminPages.frame(Text.of(queued ? MarketKeys.RESULT_QUEUED : MarketKeys.RESULT_UNCHANGED), body,
+        return AdminPages.frame(Text.of(queued ? MarketKeys.RESULT_QUEUED : MarketKeys.RESULT_UNCHANGED),
+                replies(PluginInstallCommands.lines(view.result()), 0),
                 queued ? back : Node.row(4, Node.fill(back), Node.fill(
                         Controls.button(Text.of(MarketKeys.RETRY), new Install(view.of()), Tone.PRIMARY))), null);
     }
@@ -276,10 +296,39 @@ final class ModuleMarketViews {
         Node<Action> body = EmptyState.<Action>builder(Text.of(MarketKeys.PROBLEM_TITLE))
                 .icon(Node.icon16(UiIcon.item(Material.BARRIER))).description(detail)
                 .action(Text.of(MarketKeys.RETRY), view.retry()).build();
-        return AdminPages.frame(TITLE, body, view.back() == null ? null : Controls.button(BACK, new Load(view.back())), null);
+        return AdminPages.frame(ModuleMarketPage.title(view.retry()), body, view.back() == null ? null : Controls.button(BACK, new Load(view.back())), null);
     }
 
     // ------------------------------------------------------------------ pieces
+
+    /** Shows the lines that a command would answer, in at most so many rows, or in all that fit if this is 0. */
+    static <A> Node<A> replies(List<PendingReply> lines, int rows) {
+        var texts = lines.stream().map(line -> Text.of(line.key(), line.args())).toList();
+        return new UiComponent<>() {
+            @Override public Node<A> build(BuildScope scope) {
+                return panel(scope.width(), 0, scope.theme(), joined(texts, Component.newline(), FontSize.BODY,
+                        rows == 0 ? (scope.height() - 8) / FontSize.BODY.pixels() : rows));
+            }
+            @Override public Node<A> buildPlain(BuildScope scope) {
+                return Node.column(4, texts.stream().map(line -> Node.<A>text(whole(scope, line))).toList());
+            }
+        };
+    }
+
+    private static Text whole(BuildScope scope, Text line) {
+        return Text.literal(scope.resolve().apply(line).replaceText(WHOLE_COMMAND));
+    }
+
+    static <A> Node<A> joined(List<Text> parts, Component between, FontSize size, int rows) {
+        UiComponent<A> label = scope -> clipped(Text.literal(Component.join(JoinConfiguration.separator(between),
+                parts.stream().map(part -> scope.resolve().apply(whole(scope, part))).toList())), size, rows);
+        return label;
+    }
+
+    /** A text of at most so many rows. If it is longer, the whole text is in the hover text. */
+    static <A> Node<A> clipped(Text value, FontSize size, int rows) {
+        return Node.box(Style.builder().maxLines(rows).build(), Node.<A>text(value).size(size));
+    }
 
     private static Node<Action> status(LocalModule local) {
         return small(local.status(), local.tone() == Tone.SUCCESS ? Theme::success : Theme::warning);

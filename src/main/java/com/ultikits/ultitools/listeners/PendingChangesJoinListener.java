@@ -17,8 +17,10 @@ import org.bukkit.event.player.PlayerJoinEvent;
 import org.jetbrains.annotations.ApiStatus;
 
 import com.ultikits.ultitools.abstracts.command.CommandRuntime;
+import com.ultikits.ultitools.commands.PageLinks;
 import com.ultikits.ultitools.text.Arg;
-import com.ultikits.ultitools.text.Messages;
+import com.ultikits.ultitools.text.MessageKey;
+import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.utils.ModuleFileTransactions;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.StartOutcome;
 import com.ultikits.ultitools.utils.PendingChanges;
@@ -93,21 +95,24 @@ public final class PendingChangesJoinListener implements Listener {
     }
 
     private static void sendNotice(Player player, int pendingCount, List<StartOutcome> outcomes) {
-        var messages = CommandRuntime.messages();
         if (pendingCount != 0) {
-            messages.send(player, UpmKeys.PENDING_NOTICE_WAITING, Arg.number("count", pendingCount));
+            send(player, PageLinks.Target.PENDING, UpmKeys.PENDING_NOTICE_WAITING, pendingCount);
         }
         if (!outcomes.isEmpty()) {
-            sendStartSummary(player, messages, outcomes);
+            sendStartSummary(player, outcomes);
         }
     }
 
-    private static void sendStartSummary(Player player, Messages messages, List<StartOutcome> outcomes) {
+    private static void sendStartSummary(Player player, List<StartOutcome> outcomes) {
         long problems = outcomes.stream().filter(outcome -> outcome.result() != StartOutcome.Result.APPLIED).count();
         if (problems != 0) {
-            messages.send(player, UpmKeys.PENDING_NOTICE_LAST_START_PROBLEMS, Arg.number("count", problems));
+            send(player, PageLinks.Target.LAST_START, UpmKeys.PENDING_NOTICE_LAST_START_PROBLEMS, problems);
         } else {
-            messages.send(player, UpmKeys.PENDING_NOTICE_LAST_START_OK, Arg.number("count", outcomes.size()));
+            send(player, PageLinks.Target.LAST_START, UpmKeys.PENDING_NOTICE_LAST_START_OK, outcomes.size());
         }
+    }
+
+    private static void send(Player player, PageLinks.Target target, MessageKey notice, long count) {
+        PageLinks.send(CommandRuntime.messages(), player, target, Text.of(notice, Arg.number("count", count)));
     }
 }

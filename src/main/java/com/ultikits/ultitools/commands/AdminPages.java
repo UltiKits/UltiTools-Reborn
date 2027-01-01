@@ -135,11 +135,14 @@ final class AdminPages {
      * A page that checks operator status again on every click, because it can have been open for a long time. It
      * shows a {@link Question} again if the answer comes too early. That second is counted in ticks: a click that
      * waited while the server was held up is still early.
+     *
+     * @param first the first screen, which can be a question too
      */
-    static <S, A> UiPage<S, A> guarded(Player player, UiPage.Actions<S, A> views,
+    static <S, A> UiPage<S, A> guarded(Player player, S first, Function<S, UiIntent<? extends A>> draw,
                                        UiPage.AsyncAction<S, A, Optional<S>> action) {
         var readable = new AtomicReference<S>(); // The question that was open long enough.
-        return views.onAsyncWithContext((state, answer, context) -> {
+        letRead(player, first, readable);
+        return UiPage.of(first).<A>view(draw).onAsyncWithContext((state, answer, context) -> {
             if (!player.isOp()) {
                 throw Refusal.of(Text.of(CommandKeys.OP_REQUIRED));
             }
@@ -147,10 +150,15 @@ final class AdminPages {
                 return CompletableFuture.completedFuture(UiPage.next(state));
             }
             var result = action.apply(state, answer, context);
-            result.thenAccept(next -> next.filter(Question.class::isInstance).ifPresent(question -> CommandRuntime.scheduler()
-                    .entity(player).runLater(READ_QUESTION, () -> readable.set(question))));
+            result.thenAccept(next -> next.ifPresent(shown -> letRead(player, shown, readable)));
             return result;
         }).labels(UiPage.Labels.DEFAULT.withCancel(UiPage.Labels.DEFAULT.leave()));
+    }
+
+    private static <S> void letRead(Player player, S shown, AtomicReference<S> readable) {
+        if (shown instanceof Question) {
+            CommandRuntime.scheduler().entity(player).runLater(READ_QUESTION, () -> readable.set(shown));
+        }
     }
 
     /** Shows the waiting screen, then the page for what {@code first} answers unless the player has left. */
@@ -181,6 +189,14 @@ final class AdminPages {
         viewer.runLater(SHOW_WAITING, () -> step.showWaiting(waiting));
         // A page whose outcome must not get lost is shown by display, which learns whether it appeared.
         return background == null ? work.thenApply(UiPage::next) : step.answer();
+    }
+
+    /** Replaces a page with one of another kind. An answer that comes after the player has left is dropped. */
+    static <S, T> CompletionStage<Optional<T>> turn(Player player, UiPage.Context context, Waiting waiting,
+                                                    CompletableFuture<S> work, Function<S, UiPage<S, ?>> page) {
+        // The new page ends the old one, so the old one never gets another state.
+        return next(player, context, waiting, work, page, new Background<>(UiPage.Labels.DEFAULT.pending(),
+                (recipient, state) -> { })).thenApply(never -> Optional.empty());
     }
 
     /** One wait between two pages. {@code screen} holds the waiting screen once it is shown. */
@@ -291,6 +307,14 @@ final class AdminPages {
             report(background, player, state, null);
             CommandRuntime.messages().send(player, Text.of(CommandKeys.OP_REQUIRED));
         }
+    }
+
+    /** One row of buttons, the main one last. The plain dialog starts with the main one. */
+    static <A> Node<A> buttons(List<Node<A>> row) {
+        return new UiComponent<>() {
+            @Override public Node<A> build(BuildScope scope) { return Node.row(4, row); }
+            @Override public Node<A> buildPlain(BuildScope scope) { return Node.row(4, row.reversed()); }
+        };
     }
 
     /** The common look. The plain dialog is derived from the nodes unless {@code plain} replaces it. */

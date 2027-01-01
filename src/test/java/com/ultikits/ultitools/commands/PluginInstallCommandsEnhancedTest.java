@@ -323,8 +323,8 @@ class PluginInstallCommandsEnhancedTest {
         List<String> commands = new ArrayList<>();
         lines.forEach(line -> collectRunCommands(line, commands));
         assertThat(commands)
-                .as("uninstall uses the loaded runtime name; install uses the catalogue identifier")
-                .containsExactly("/upm uninstall UltiTools-Economy", "/upm install com.ultikits.mail");
+                .as("uninstall opens a page instead of running a command; install uses the catalogue identifier")
+                .containsExactly("/upm install com.ultikits.mail");
     }
 
     @Test

@@ -9,6 +9,7 @@ import com.ultikits.ultitools.manager.UpdateManager;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.manager.ManagerKeys;
+import com.ultikits.ultitools.stub.ClickCallbacks;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.internal.ConfiguredLocaleResolver;
 import com.ultikits.ultitools.text.internal.TextEngine;
@@ -20,6 +21,7 @@ import java.util.UUID;
 import java.util.logging.Logger;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.ComponentIteratorType;
+import net.kyori.adventure.text.event.ClickCallback;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.entity.Player;
 import org.bukkit.event.player.PlayerJoinEvent;
@@ -56,6 +58,7 @@ class UpdateJoinMessagesTest {
             assertThat(CommandMessageTestSupport.plain(captor.getValue())).isEqualTo(expected);
             assertThat(LegacyComponentSerializer.legacySection().serialize(captor.getValue()))
                     .isEqualTo("§a[UltiTools] §e" + expected.substring("[UltiTools] ".length()));
+            assertThat(ClickCallbacks.options(captor.getValue()).uses()).isEqualTo(ClickCallback.UNLIMITED_USES);
             verify(updates).markPlayerNotified(player.getUniqueId());
         }
     }

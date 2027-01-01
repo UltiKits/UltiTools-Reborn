@@ -12,6 +12,7 @@ import com.ultikits.ultitools.commands.ServerStatusPage.Listing;
 import com.ultikits.ultitools.commands.ServerStatusPage.Load;
 import com.ultikits.ultitools.commands.ServerStatusPage.OpenCloud;
 import com.ultikits.ultitools.commands.ServerStatusPage.OpenMarket;
+import com.ultikits.ultitools.commands.ServerStatusPage.OpenPending;
 import com.ultikits.ultitools.commands.ServerStatusPage.Problem;
 import com.ultikits.ultitools.commands.ServerStatusPage.Reconnect;
 import com.ultikits.ultitools.commands.ServerStatusPage.Reload;
@@ -141,8 +142,13 @@ final class ServerStatusViews {
         Node<Action> body = Node.column(4, Node.row(5, Node.icon16(icon(entry)), Node.fill(Node.column(2, facts)), status(entry)),
                 reader(entry.lines(), view.starts(), 88, starts -> new Details(entry, view.page(), starts)));
         Node<Action> back = Controls.button(BACK, new Load(view.page()));
-        return AdminPages.frame(Text.plain(entry.name()), body, !entry.runs() ? back : Node.row(4, Node.fill(back), Node.fill(
-                Controls.button(Text.of(StatusKeys.RELOAD), new Reload(entry, view.page()), Tone.PRIMARY))), null);
+        Node<Action> next = switch (entry.kind()) {
+            case MODULE, PLUGIN -> Controls.button(Text.of(StatusKeys.RELOAD), new Reload(entry, view.page()), Tone.PRIMARY);
+            case CHANGE -> Controls.button(Text.of(ChangesKeys.PENDING_TITLE), new OpenPending());
+            case FAILED, UNCONNECTED -> null;
+        };
+        return AdminPages.frame(Text.plain(entry.name()), body, next == null ? back
+                : Node.row(4, Node.fill(back), Node.fill(next)), null);
     }
 
     private static Layout<Action> confirm(Listing from) {

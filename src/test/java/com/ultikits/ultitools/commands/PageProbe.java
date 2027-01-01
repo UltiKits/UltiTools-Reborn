@@ -14,6 +14,8 @@ import com.ultikits.ultitools.abstracts.command.CommandTestExtension;
 import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.scheduling.TaskContext;
+import com.ultikits.ultitools.scheduling.internal.PaperBackend;
+import com.ultikits.ultitools.scheduling.internal.PaperSchedulerEngine;
 import com.ultikits.ultitools.ui.FrameworkRuntimeFixture;
 import com.ultikits.ultitools.ui.dialog.ButtonRole;
 import com.ultikits.ultitools.ui.dialog.ClockedDialogs;
@@ -23,10 +25,14 @@ import com.ultikits.ultitools.ui.dialog.DialogTicket;
 import io.papermc.paper.dialog.DialogResponseView;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import net.kyori.adventure.text.Component;
 import org.bukkit.entity.Player;
+import org.bukkit.plugin.IllegalPluginAccessException;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
 /** Runs pages in the real session runtime and answers the dialogs a player without the resource pack gets. */
@@ -122,6 +128,25 @@ final class PageProbe implements DialogPresenter, AutoCloseable {
         });
         when(CommandRuntime.scheduler().async()).thenReturn(async);
         return held;
+    }
+
+    /** Disables UltiTools as a stopping server does, after which Paper refuses every task of the plugin. */
+    List<LogRecord> disable() {
+        var log = new CopyOnWriteArrayList<LogRecord>();
+        var logger = Logger.getAnonymousLogger();
+        logger.setUseParentHandlers(false);
+        logger.addHandler(new Handler() {
+            @Override public void publish(LogRecord entry) { log.add(entry); }
+            @Override public void flush() { /* Kept in memory. */ }
+            @Override public void close() { /* No resources. */ }
+        });
+        PaperBackend refusing = mock(PaperBackend.class, call -> {
+            throw new IllegalPluginAccessException("Plugin attempted to register task while disabled");
+        });
+        var viewer = new PaperSchedulerEngine(logger, refusing, Thread::start).newOwner("UltiTools").entity(player);
+        when(CommandRuntime.scheduler().entity(player)).thenReturn(viewer);
+        when(UltiTools.getInstance().isEnabled()).thenReturn(false);
+        return log;
     }
 
     static String plain(Component value) { return CommandMessageTestSupport.plain(value); }

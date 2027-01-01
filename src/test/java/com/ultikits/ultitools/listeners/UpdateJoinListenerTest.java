@@ -41,6 +41,7 @@ class UpdateJoinListenerTest {
     @DisplayName("Should notify OP player when updates available")
     void shouldNotifyOpPlayer() {
         Player player = mock(Player.class);
+        when(player.locale()).thenReturn(Locale.ENGLISH);
         when(player.isOp()).thenReturn(true);
         when(player.getUniqueId()).thenReturn(UUID.randomUUID());
 
@@ -68,6 +69,7 @@ class UpdateJoinListenerTest {
     @DisplayName("Should not notify non-OP player")
     void shouldNotNotifyNonOpPlayer() {
         Player player = mock(Player.class);
+        when(player.locale()).thenReturn(Locale.ENGLISH);
         when(player.isOp()).thenReturn(false);
 
         PlayerJoinEvent event = new PlayerJoinEvent(player, "player joined");
@@ -80,6 +82,7 @@ class UpdateJoinListenerTest {
     @DisplayName("Should not notify same player twice")
     void shouldNotNotifySamePlayerTwice() {
         Player player = mock(Player.class);
+        when(player.locale()).thenReturn(Locale.ENGLISH);
         UUID uuid = UUID.randomUUID();
         when(player.isOp()).thenReturn(true);
         when(player.getUniqueId()).thenReturn(uuid);
@@ -98,6 +101,7 @@ class UpdateJoinListenerTest {
     @DisplayName("Should not notify when no updates, however many times the player joins (Behavior 3, #431)")
     void shouldNotNotifyWhenNoUpdates() {
         Player player = mock(Player.class);
+        when(player.locale()).thenReturn(Locale.ENGLISH);
         when(player.isOp()).thenReturn(true);
         when(player.getUniqueId()).thenReturn(UUID.randomUUID());
 
@@ -118,6 +122,7 @@ class UpdateJoinListenerTest {
     @DisplayName("Should not notify when check not complete")
     void shouldNotNotifyWhenCheckNotComplete() {
         Player player = mock(Player.class);
+        when(player.locale()).thenReturn(Locale.ENGLISH);
         when(player.isOp()).thenReturn(true);
         when(player.getUniqueId()).thenReturn(UUID.randomUUID());
 
@@ -133,6 +138,7 @@ class UpdateJoinListenerTest {
     @DisplayName("Should include framework update in count")
     void shouldIncludeFrameworkUpdateInCount() {
         Player player = mock(Player.class);
+        when(player.locale()).thenReturn(Locale.ENGLISH);
         when(player.isOp()).thenReturn(true);
         when(player.getUniqueId()).thenReturn(UUID.randomUUID());
 
@@ -199,6 +205,7 @@ class UpdateJoinListenerTest {
         void joinNotifyQuitRejoinDoesNotRenotify() {
             UpdateJoinListener realListener = new UpdateJoinListener(realUpdateManager);
             Player player = mock(Player.class);
+        when(player.locale()).thenReturn(Locale.ENGLISH);
             UUID uuid = UUID.randomUUID();
             when(player.isOp()).thenReturn(true);
             when(player.getUniqueId()).thenReturn(uuid);

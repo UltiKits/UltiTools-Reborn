@@ -71,14 +71,17 @@ class ModuleMarketViewsTest {
                 ModuleMarketViews.readable(""), local, version, List.of(0));
     }
 
-    private BuildScope scope(Locale locale) { return scope(text, locale); }
-
-    private static BuildScope scope(CommandMessageTestSupport text, Locale locale) {
+    static BuildScope scope(CommandMessageTestSupport text, Locale locale) {
         return BuildScope.of(Theme.DARK, 288, locale, LayoutFonts.INSTANCE, value -> text.messages().render(value, locale));
     }
 
     private Choice<?> plain(View view) {
-        return (Choice<?>) LayoutFallback.pages((Layout<?>) ModuleMarketViews.draw(view), scope(Locale.ENGLISH)).getFirst();
+        return plain(text, (Layout<?>) ModuleMarketViews.draw(view)).getFirst();
+    }
+
+    /** What a player without the pack gets, page by page. */
+    static List<Choice<?>> plain(CommandMessageTestSupport text, Layout<?> page) {
+        return LayoutFallback.pages(page, scope(text, Locale.ENGLISH)).stream().<Choice<?>>map(part -> (Choice<?>) part).toList();
     }
 
     private String words(View view) {
@@ -107,7 +110,7 @@ class ModuleMarketViewsTest {
     void theLargestVersionPageStaysFarBelowTheSizeLimit(String language) {
         var versions = IntStream.range(0, 40).mapToObj(i -> LONG_VERSION + (char) ('a' + i % 26) + i % 10).toArray(String[]::new);
         for (int page : new int[]{1, 2, 4}) {
-            var view = new Versions(details(new LocalModule(null, null), versions[0], versions), page);
+            var view = new Versions(details(new LocalModule(null, null, null), versions[0], versions), page);
             assertThat(sizeWarnings(text, (Layout<?>) ModuleMarketViews.draw(view), Locale.of(language))).isEmpty();
         }
     }
@@ -120,27 +123,27 @@ class ModuleMarketViewsTest {
         for (int i = 0; i < ModuleMarketPage.PAGE_SIZE; i++) {
             var module = new ModuleListings.Module("a.b" + i, "模块W".repeat(42), "简介说明Wm".repeat(33), LONG_VERSION, Long.MAX_VALUE, i);
             modules.add(module);
-            local.put(module.identifier(), new LocalModule(null, change(Kind.INSTALL, State.PENDING, LONG_VERSION)));
+            local.put(module.identifier(), new LocalModule(null, null, change(Kind.INSTALL, State.PENDING, LONG_VERSION)));
         }
         var listing = new Listing(new Query("搜索W".repeat(25), Sort.UPDATED, 2),
-                new ModuleListings.Page(modules, Integer.MAX_VALUE), local, false);
+                new ModuleListings.Page(modules, Integer.MAX_VALUE), local, 999, 999, false);
         assertThat(sizeWarnings(text, (Layout<?>) ModuleMarketViews.draw(listing), Locale.of(language))).isEmpty();
         assertThat(sizeWarnings(text, (Layout<?>) ModuleMarketViews.draw(listing.sorting(true)), Locale.of(language))).isEmpty();
     }
 
     @Test void aModuleWithoutADescriptionSaysSo() {
-        assertThat(words(details(new LocalModule(null, null), "1.1.0", "1.1.0"))).contains("No introduction");
+        assertThat(words(details(new LocalModule(null, null, null), "1.1.0", "1.1.0"))).contains("No introduction");
     }
 
     @Test void onlyAVersionOtherThanTheLatestIsNamedAsChosen() {
-        var latest = details(new LocalModule(null, null), "1.1.0", "1.1.0", "1.0.0");
+        var latest = details(new LocalModule(null, null, null), "1.1.0", "1.1.0", "1.0.0");
 
         assertThat(words(latest)).doesNotContain("Chosen version");
         assertThat(words(latest.version("1.0.0"))).contains("Chosen version: 1.0.0");
     }
 
     @Test void theVersionThatRunsAfterTheRestartCannotBeQueuedAgainButOthersCan() {
-        var view = details(new LocalModule("1.0.0", change(Kind.UPDATE, State.PENDING, "1.1.0")), "1.1.0", "1.1.0", "1.0.0");
+        var view = details(new LocalModule("1.0.0", "a.b", change(Kind.UPDATE, State.PENDING, "1.1.0")), "1.1.0", "1.1.0", "1.0.0");
 
         assertThat(offersInstall(view)).isFalse();
         assertThat(words(view)).contains("1.1.0 after restart");
@@ -150,18 +153,18 @@ class ModuleMarketViewsTest {
     @ParameterizedTest
     @EnumSource(value = State.class, names = {"FAILED", "NEEDS_OPERATOR"})
     void aChangeThatFailedCanBeQueuedAgain(State state) {
-        assertThat(offersInstall(details(new LocalModule(null, change(Kind.INSTALL, state, "1.1.0")), "1.1.0", "1.1.0"))).isTrue();
+        assertThat(offersInstall(details(new LocalModule(null, null, change(Kind.INSTALL, state, "1.1.0")), "1.1.0", "1.1.0"))).isTrue();
     }
 
     @Test void theRunningVersionCanOnlyBeInstalledIfItsRemovalIsQueued() {
-        assertThat(offersInstall(details(new LocalModule("1.1.0", null), "1.1.0", "1.1.0"))).isFalse();
-        assertThat(offersInstall(details(new LocalModule("1.1.0", change(Kind.UNINSTALL, State.PENDING, null)), "1.1.0", "1.1.0"))).isTrue();
+        assertThat(offersInstall(details(new LocalModule("1.1.0", "a.b", null), "1.1.0", "1.1.0"))).isFalse();
+        assertThat(offersInstall(details(new LocalModule("1.1.0", "a.b", change(Kind.UNINSTALL, State.PENDING, null)), "1.1.0", "1.1.0"))).isTrue();
     }
 
     @Test void noButtonOrLineEndsWithASeparator() {
         var module = new ModuleListings.Module("a.b", "B", "", null, 1, 0);
         var listing = new Listing(QUERY, new ModuleListings.Page(List.of(module), 1),
-                Map.of("a.b", new LocalModule("1.0.0", null)), false);
+                Map.of("a.b", new LocalModule("1.0.0", "a.b", null)), 0, 0, false);
 
         assertThat(plain(listing).options()).allSatisfy(option -> assertThat(option.detail()).isNull());
         assertThat(words(listing)).doesNotContain("·");
