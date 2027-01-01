@@ -73,6 +73,7 @@ import com.ultikits.ultitools.utils.ModuleIds;
 import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 import com.ultikits.ultitools.utils.PluginYmlReader;
 import com.ultikits.ultitools.utils.SecurityPolicy;
+import com.ultikits.ultitools.ui.UiService;
 
 import lombok.Getter;
 import lombok.SneakyThrows;
@@ -154,7 +155,7 @@ public class PluginManager {
     final PlayerHoldManager playerHolds = new PlayerHoldManager(this);
     final PlayerToggleManager playerToggles = new PlayerToggleManager(playerData);
     private final PlayerSettingsCommand playerSettings = new PlayerSettingsCommand(playerToggles,
-            new PlayerSettingsPage(playerToggles, () -> uiManager.serviceFor(playerToggles, "UltiTools")));
+            new PlayerSettingsPage(playerToggles, this::frameworkUi));
     @Getter
     PlayerCacheManager playerCacheManager;
 
@@ -208,6 +209,12 @@ public class PluginManager {
             new LinkedHashSet<>(Collections.<Class<?>>singletonList(PlayerCacheManager.class)));
 
     record EntityClaim(String pluginName, int scopes) {}
+
+    /** The service that shows the framework's own pages. */
+    @ApiStatus.Internal
+    public UiService frameworkUi() {
+        return uiManager.serviceFor(playerToggles, "UltiTools");
+    }
 
     /**
      * Whether an unmodified reload summary's indexed line is a per-host detail already logged

@@ -328,7 +328,7 @@ class PluginInstallCommandsEnhancedTest {
     }
 
     @Test
-    @DisplayName("Player list - should handle default page (page 1)")
+    @DisplayName("Player list - should list page 1")
     void testPlayerListDefaultPage() {
         player.setLocale(Locale.SIMPLIFIED_CHINESE);
         if (!mockingAvailable) return;
@@ -339,7 +339,7 @@ class PluginInstallCommandsEnhancedTest {
         mockedUtils.when(() -> PluginInstallUtils.getPluginList(1, 10))
                 .thenReturn(Collections.singletonList(entity));
         
-        executor.listPlugins(player);
+        executor.listPlugins(player, "1");
         
         waitForAsync();
         

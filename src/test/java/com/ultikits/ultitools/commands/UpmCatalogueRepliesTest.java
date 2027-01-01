@@ -115,7 +115,7 @@ class UpmCatalogueRepliesTest {
     void playerListSendsOneLineAtATimeAndPreservesBothButtons(String language) {
         try (var fixture = new Fixture(language, true); var catalogue = mockStatic(PluginInstallUtils.class)) {
             stubCatalogue(fixture, catalogue);
-            fixture.commands.listPlugins(fixture.sender);
+            fixture.commands.listPlugins(fixture.sender, "1");
 
             assertThat(fixture.lines()).containsExactlyElementsOf(en(language) ? PLAYER_LIST_EN : PLAYER_LIST_ZH);
             assertButton(fixture.replies.get(3), 0xff0000, "/upm uninstall UltiTools-Demo",
