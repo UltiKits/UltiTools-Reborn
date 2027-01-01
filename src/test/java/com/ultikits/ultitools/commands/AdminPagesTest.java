@@ -322,6 +322,17 @@ class AdminPagesTest {
         assertThat(clicks).isOne();
     }
 
+    /** An action that is not named here must be a {@link AdminPages.Decision}. */
+    @ParameterizedTest
+    @ValueSource(classes = {ModuleMarketPage.Action.class, ModuleChangesPage.Action.class, ServerStatusPage.Action.class,
+        SchedulePage.Action.class, OwedPage.Action.class})
+    void everyActionThatDoesMoreThanShowAPageIsADecision(Class<?> actions) {
+        assertThat(actions.getPermittedSubclasses()).isNotEmpty()
+                .filteredOn(action -> !AdminPages.Decision.class.isAssignableFrom(action)).extracting(Class::getSimpleName)
+                .isSubsetOf("Show", "Load", "Open", "Leave", "OpenUpdates", "OpenPending", "OpenUninstall", "ToMarket",
+                        "OpenCloud", "OpenMarket");
+    }
+
     @Test void stalledReadsAreLimitedAndEndWithTheLateAnswer() throws Exception {
         var gate = new CountDownLatch(1);
         var stalled = new ArrayList<CompletableFuture<String>>();

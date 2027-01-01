@@ -40,6 +40,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickCallback;
@@ -64,7 +65,7 @@ class ModuleChangesPageTest {
     private static final String DEMO = MODULES + "/" + StubCatalogue.MODULE;
     private static final String UPDATE_DEMO = "Update Demo to 1.1.0";
     private static final String UNDO_DEMO = "Undo: Demo";
-    /** After so many ticks a question takes an answer. */
+    /** After so many ticks a page takes a click that changes something. */
     private static final int READ_QUESTION = 20;
     @TempDir private Path server;
     private final UpdateManager check = mock(UpdateManager.class);
@@ -131,6 +132,7 @@ class ModuleChangesPageTest {
 
     private void loaded() throws InterruptedException {
         probe.until(() -> probe.open() && !probe.screen().contains("Reading") && !probe.screen().contains("Loading"));
+        probe.read();
     }
 
     private Component notice(PageLinks.Target target) {
@@ -141,7 +143,6 @@ class ModuleChangesPageTest {
     private void askUninstall(String name) throws InterruptedException {
         ClickCallbacks.click(PageLinks.uninstall(player, name), player);
         loaded();
-        probe.ticks(READ_QUESTION);
     }
 
     private static List<String> console() {
@@ -411,6 +412,61 @@ class ModuleChangesPageTest {
         assertThat(probe.screen()).doesNotContain("The state changed");
     }
 
+    private void queueRemoval(String name) throws IOException {
+        load(name, name.toLowerCase(Locale.ROOT));
+        assertThat(PluginInstallUtils.requestUninstall(name, null).queued()).isTrue();
+    }
+
+    /** The next change moves up to the place of the one that was undone, with its button under the pointer. */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aDoubleClickUndoesOneOfTwoChanges(boolean slow) throws Exception {
+        queueRemoval("One");
+        queueRemoval("Two");
+        openPage(PageLinks.Target.PENDING);
+        assertThat(probe.buttons()).startsWith("Undo: One", "Undo: Two");
+        var work = probe.holdWork();
+        probe.click("Undo: One");
+        probe.ticks(slow ? 15 : 1);
+        assertThat(probe.buttons().contains("Leave")).as("the waiting screen is open").isEqualTo(slow);
+        work.removeFirst().run();
+        probe.untilShows("[Undo: Two]");
+        probe.until(() -> !probe.buttons().contains("Undo: One"));
+        assertThat(probe.buttons()).startsWith("Undo: Two");
+
+        probe.clickAgain("Undo: Two");
+        assertThat(work).isEmpty();
+        assertThat(pending.list()).singleElement().matches(change -> "Two".equals(change.module()));
+        assertThat(probe.buttons()).startsWith("Undo: Two");
+
+        probe.read();
+        probe.click("Undo: Two");
+        work.removeFirst().run();
+        probe.untilShows("No change is waiting for a restart");
+        assertThat(pending.list()).isEmpty();
+    }
+
+    @Test void aDoubleClickOnTheLinkInChatUndoesNothing() throws Exception {
+        queueDemo();
+        ClickCallbacks.click(notice(PageLinks.Target.PENDING), player);
+        probe.untilShows("[" + UNDO_DEMO + "]");
+        probe.clickAgain(UNDO_DEMO);
+
+        assertThat(pending.list()).hasSize(1);
+    }
+
+    @Test void aDoubleClickOnBackUpdatesNothing() throws Exception {
+        demoHasAnUpdate();
+        updates.put("Gone", info("Gone", "gone", "1.0.0", "2.0.0"));
+        openPage(PageLinks.Target.UPDATES);
+        probe.click("Update all (2)");
+        probe.click("Back");
+        probe.clickAgain(UPDATE_DEMO);
+
+        assertThat(pending.list()).isEmpty();
+        assertThat(probe.buttons()).contains(UPDATE_DEMO);
+    }
+
     @Test void aListThatCannotBeReadEndsWithAnError() throws Exception {
         doThrow(new IllegalStateException("unreadable")).when(transactions).startOutcomes();
         ClickCallbacks.click(notice(PageLinks.Target.PENDING), player);
@@ -434,6 +490,7 @@ class ModuleChangesPageTest {
         assertThat(pending.list()).singleElement().matches(change -> change.kind() == Kind.UNINSTALL);
         probe.click("Pending changes");
         probe.untilShows("[Undo: ");
+        probe.read();
         probe.click("Undo: " + pending.list().getFirst().module());
         probe.until(() -> pending.list().isEmpty());
     }

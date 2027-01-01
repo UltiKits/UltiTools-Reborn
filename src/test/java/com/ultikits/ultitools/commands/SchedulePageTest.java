@@ -208,6 +208,11 @@ class SchedulePageTest {
         assertThat(probe.screen()).contains("not disabled for good", "enabled again after the next restart");
 
         when(tasks.disableAll()).thenReturn(CompletableFuture.completedFuture(0));
+        probe.ticks(5);
+        probe.click("Try again");
+        probe.ticks(5);
+        assertThat(probe.screen()).as("a double click does not try again").contains("not disabled for good");
+        probe.read();
         probe.click("Try again");
         probe.ticks(2);
         assertThat(probe.screen()).contains("Tasks disabled");
