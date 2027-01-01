@@ -93,6 +93,7 @@ class OwedPageTest {
         probe.click("Alice");
         probe.click(decision);
         assertThat(probe.buttons()).containsExactly(decision, "Back");
+        probe.ticks(20);
     }
 
     private int diamonds() {
@@ -101,8 +102,10 @@ class OwedPageTest {
     }
 
     /** Gives a second delivery every chance to happen. */
-    private void settle() throws InterruptedException {
-        for (int i = 0; i < 20; i++) {
+    private void settle() throws InterruptedException { settle(20); }
+
+    private void settle(int ticks) throws InterruptedException {
+        for (int i = 0; i < ticks; i++) {
             owed.manager.unfinished().toCompletableFuture().join();
             probe.ticks(1);
             Thread.sleep(2);
@@ -161,6 +164,28 @@ class OwedPageTest {
         assertThat(diamonds()).isEqualTo(5);
         probe.click("Back to the list");
         probe.untilShows("Nothing to decide");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Write off", "Deliver again"})
+    void aDoubleClickDoesNotAnswerTheQuestionItOpens(String decision) throws Exception {
+        String id = crash(5, "prize");
+        open();
+        probe.click("Alice");
+        probe.click(decision);
+        probe.ticks(5);
+        probe.click(decision);
+        probe.ticks(5);
+        probe.click(decision);
+        settle(5);
+
+        assertThat(owed.state(id)).isEqualTo("DELIVERING");
+        assertThat(probe.buttons()).containsExactly(decision, "Back");
+        assertThat(probe.chat()).isNull();
+
+        probe.ticks(20);
+        probe.click(decision);
+        probe.untilShows("Decision saved");
     }
 
     @Test void itemsThatAreWrittenOffAreNotDelivered() throws Exception {
@@ -293,6 +318,7 @@ class OwedPageTest {
         open();
         probe.click(probe.buttons().getFirst());
         probe.click("Write off");
+        probe.ticks(20);
         probe.click("Write off");
         probe.untilShows("Back to the list");
 

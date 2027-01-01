@@ -59,9 +59,17 @@ final class AdminPages {
     /** The framework shows its own notice after one second, which cannot say what the player waits for. */
     private static final Duration SHOW_WAITING = Duration.ofMillis(700);
     private static final Duration CLOSE_WAITING = Duration.ofSeconds(10);
+    /** A double click takes up to half a second. Its second half must not answer the question that the first half opened. */
+    private static final Duration READ_QUESTION = Duration.ofSeconds(1);
 
     private AdminPages() {
     }
+
+    /** A view drawn by {@link #confirm}. A {@link Decision} counts only after the question was open for a second. */
+    interface Question { }
+
+    /** The action of a {@link Question} that does what was asked. */
+    interface Decision { }
 
     /** The screen shown while the player waits. */
     record Waiting(Text title, Text message) {
@@ -107,14 +115,25 @@ final class AdminPages {
                 .completeOnTimeout(late, limit.toMillis(), TimeUnit.MILLISECONDS);
     }
 
-    /** A page that checks operator status again on every click, because it can have been open for a long time. */
+    /**
+     * A page that checks operator status again on every click, because it can have been open for a long time. It
+     * shows a {@link Question} again if the answer comes too early. That second is counted in ticks: a click that
+     * waited while the server was held up is still early.
+     */
     static <S, A> UiPage<S, A> guarded(Player player, UiPage.Actions<S, A> views,
                                        UiPage.AsyncAction<S, A, Optional<S>> action) {
+        var readable = new AtomicReference<S>(); // The question that was open long enough.
         return views.onAsyncWithContext((state, answer, context) -> {
             if (!player.isOp()) {
                 throw Refusal.of(Text.of(CommandKeys.OP_REQUIRED));
             }
-            return action.apply(state, answer, context);
+            if (state instanceof Question && answer instanceof Decision && readable.get() != state) { // NOPMD - this very question
+                return CompletableFuture.completedFuture(UiPage.next(state));
+            }
+            var result = action.apply(state, answer, context);
+            result.thenAccept(next -> next.filter(Question.class::isInstance).ifPresent(question -> CommandRuntime.scheduler()
+                    .entity(player).runLater(READ_QUESTION, () -> readable.set(question))));
+            return result;
         }).labels(UiPage.Labels.DEFAULT.withCancel(UiPage.Labels.DEFAULT.leave()));
     }
 
@@ -307,7 +326,10 @@ final class AdminPages {
                 : Node.column(3, ModuleMarketViews.small(notice, Theme::warning), state.build()), null, null);
     }
 
-    /** Asks before something that cannot be undone or affects much. Both looks mark the action as dangerous. */
+    /**
+     * Asks before something that cannot be undone or affects much. Both looks mark the action as dangerous. The
+     * view must be a {@link Question} and {@code action} a {@link Decision}, so that a double click does not answer it.
+     */
     static <A> Layout<A> confirm(Text title, List<Text> body, A back, Text label, A action) {
         Text goBack = Text.of(MarketKeys.BACK);
         var plain = Choice.<A>builder(title).body(body).option(ChoiceOption.<A>builder(action, label).tone(Tone.DANGER).build())

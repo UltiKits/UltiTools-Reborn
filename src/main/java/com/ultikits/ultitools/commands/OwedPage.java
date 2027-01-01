@@ -56,7 +56,7 @@ final class OwedPage {
     /** {@code changed} is the delivery that could not be decided because it was not the same any more, or null. */
     record Listing(List<Item> items, int page, int pages, int total, @Nullable Item changed) implements View { }
     record Details(Item item, int from, List<Integer> starts) implements View { }
-    record Confirm(Details from, boolean redeliver) implements View { }
+    record Confirm(Details from, boolean redeliver) implements View, AdminPages.Question { }
     /** {@code chat} is what the command answers in the same case. */
     record Result(Item item, MessageKey title, MessageKey message, MessageKey chat) implements View { }
     record Failure(MessageKey problem, int page) implements View { }
@@ -65,7 +65,7 @@ final class OwedPage {
     sealed interface Action { }
     record Show(View view) implements Action { }
     record Load(int page) implements Action { }
-    record Decide(Item item, boolean redeliver) implements Action { }
+    record Decide(Item item, boolean redeliver) implements Action, AdminPages.Decision { }
 
     void open(Player player) {
         AdminPages.open(player, new Waiting(TITLE, Text.of(OwedKeys.LOADING)), () -> load(1, null),

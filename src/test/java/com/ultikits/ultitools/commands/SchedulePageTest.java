@@ -83,6 +83,7 @@ class SchedulePageTest {
         hold(3, task("Nightly", true, null), task("Cleanup", true, null), task("Old", false, null));
         open();
         probe.click("Disable all");
+        probe.ticks(20);
     }
 
     private static List<String> console() {
@@ -137,6 +138,27 @@ class SchedulePageTest {
         probe.click("Back to the list");
         assertThat(probe.buttons()).containsExactly("Nightly (disabled)");
         assertThat(probe.chat()).isNull();
+    }
+
+    @Test void aDoubleClickDoesNotAnswerTheQuestionItOpens() {
+        hold(3, task("Nightly", true, null));
+        open();
+        probe.click("Disable all");
+        probe.ticks(5);
+        probe.click("Disable all");
+        probe.ticks(5);
+        probe.click("Disable all");
+        verify(tasks, never()).disableAll();
+        assertThat(probe.screen()).contains("Disable all scheduled tasks?");
+
+        probe.click("Back");
+        assertThat(probe.screen()).contains("[Nightly]");
+        probe.click("Disable all");
+        probe.click("Disable all");
+        verify(tasks, never()).disableAll();
+        probe.ticks(20);
+        probe.click("Disable all");
+        verify(tasks).disableAll();
     }
 
     @Test void tasksThatWereChangedMeanwhileAreShownAgainInsteadOfDisabled() {
