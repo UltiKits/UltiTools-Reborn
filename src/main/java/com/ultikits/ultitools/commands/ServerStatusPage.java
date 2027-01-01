@@ -41,6 +41,7 @@ final class ServerStatusPage {
     private static final Waiting RELOADING = new Waiting(Text.of(StatusKeys.TITLE), Text.of(StatusKeys.RELOADING));
     private static final Waiting CONNECTING = new Waiting(Text.of(StatusKeys.CLOUD_TITLE), Text.of(StatusKeys.LOADING));
     private static final List<Integer> TOP = List.of(0);
+    private static final int LABEL = 80;
 
     private final Consumer<Player> market;
 
@@ -172,11 +173,12 @@ final class ServerStatusPage {
             UltiTools.getInstance().getPluginManager().getStartProblems().forEach(problem -> entries.add(failed(problem)));
             UltiToolsCommands.unappliedChanges().forEach(outcome -> {
                 Text line = PluginInstallCommands.describe(outcome);
-                entries.add(new Entry(Kind.CHANGE, oneLine(outcome.module()), null, line,
+                entries.add(new Entry(Kind.CHANGE, label(outcome.module()), null, line,
                         List.of(line, Text.of(StatusKeys.CHANGE_HINT)), null));
             });
             entries.addAll(running);
-            return new Listing(List.copyOf(entries), CloudAuthManager.status(), page);
+            // Two equal lines say nothing more than one, and a dialog refuses two equal choices.
+            return new Listing(entries.stream().distinct().toList(), CloudAuthManager.status(), page);
         }, new Load(page));
     }
 
@@ -187,7 +189,7 @@ final class ServerStatusPage {
         }
         lines.add(Text.of(CoreCommandKeys.UL_LIST_FAILED_REASON, Arg.string("reason", problem.getReason())));
         lines.add(UltiToolsCommands.howToFix(problem));
-        return new Entry(problem.isExternal() ? Kind.UNCONNECTED : Kind.FAILED, oneLine(problem.getName()), version(problem.getVersion()),
+        return new Entry(problem.isExternal() ? Kind.UNCONNECTED : Kind.FAILED, label(problem.getName()), version(problem.getVersion()),
                 Text.plain(oneLine(problem.getReason())), List.copyOf(lines), null);
     }
 
@@ -201,12 +203,18 @@ final class ServerStatusPage {
     }
 
     private static Entry running(Kind kind, String name, String version, Object host) {
-        return new Entry(kind, oneLine(String.valueOf(name)), version(version), kind.what,
+        return new Entry(kind, label(String.valueOf(name)), version(version), kind.what,
                 List.of(Text.of(StatusKeys.RELOAD_HINT)), new WeakReference<>(host));
     }
 
     private static @Nullable String version(@Nullable String value) {
-        return value == null || value.isBlank() ? null : oneLine(value);
+        return value == null || value.isBlank() ? null : label(value);
+    }
+
+    /** A name or version that a stranger chose, short enough for a row that repeats it for every place to click. */
+    private static String label(String value) {
+        String line = oneLine(value);
+        return line.codePointCount(0, line.length()) <= LABEL ? line : line.substring(0, line.offsetByCodePoints(0, LABEL)) + "…";
     }
 
     // ------------------------------------------------------------------ reloading
@@ -229,9 +237,13 @@ final class ServerStatusPage {
         if (host == null || running().stream().noneMatch(current -> current.host().refersTo(host))) {
             return changed(StatusKeys.CHANGED_ONE, Arg.string("name", entry.name()));
         }
-        var answer = host instanceof UltiToolsPlugin module
-                ? ReloadReplies.run(entry.name(), entry.name(), module::reloadWithReport, false)
-                : ReloadReplies.run(entry.name(), entry.name(), () -> UltiToolsAPI.reload((JavaPlugin) host), true);
+        ReloadReplies.Answer answer;
+        if (host instanceof UltiToolsPlugin module) {
+            answer = ReloadReplies.run(module.getPluginName(), module.getPluginName(), module::reloadWithReport, false);
+        } else {
+            var plugin = (JavaPlugin) host;
+            answer = ReloadReplies.run(plugin.getName(), plugin.getName(), () -> UltiToolsAPI.reload(plugin), true);
+        }
         return new Result(Text.of(switch (answer.outcome()) {
             case DONE -> StatusKeys.RESULT_DONE;
             case PARTIAL -> StatusKeys.RESULT_PARTIAL;
