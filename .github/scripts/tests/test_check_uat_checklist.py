@@ -107,6 +107,40 @@ class CheckUatChecklistTest(unittest.TestCase):
                     f"line 3: invalid 'Owned by' value {owner!r}",
                 )
 
+    def test_directory_checks_every_listed_page_and_counts_rows_across_them(self):
+        header = ("| ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |\n"
+                  "|---|---|---|---|---|---|---|---|---|\n")
+        row = "| {} | Test | gate | run | n/a | n/a | admin | none | Example#run |\n"
+        index = "1. [One](one.md): first\n2. [Two](two.md): second\n"
+        good = {"uat/README.md": index, "uat/one.md": HEADER + "| a | Run | codex |\n",
+                "uat/two.md": HEADER + "| b | Run | com.example.FooTest#bar |\n",
+                "features/README.md": index, "features/one.md": header + row.format("a"),
+                "features/two.md": header + row.format("b")}
+        for change, error in (
+            ({}, None),
+            ({"uat/three.md": HEADER}, "uat/README.md must list every page once; check ['three.md']"),
+            ({"uat/README.md": index + "3. [Three](three.md): gone\n"}, "check ['three.md']"),
+            ({"uat/README.md": index + "3. [Two](two.md): again\n"}, "uat/README.md must list every page once"),
+            ({"uat/two.md": "# Two\n"}, "two.md: no checklist tables found"),
+            ({"uat/two.md": HEADER + "| b | Run |\n"}, "two.md: line 3: expected 3 cells, got 2"),
+            ({"features/two.md": header + row.format("a")}, "two.md: line 3: missing or duplicate feature ID 'a'"),
+        ):
+            with self.subTest(error=error), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                for name, text in {**good, **change}.items():
+                    (root / name).parent.mkdir(exist_ok=True)
+                    (root / name).write_text(text, encoding="utf-8")
+                result = subprocess.run(
+                    [sys.executable, str(CHECKER), str(root / "uat"), "--features", str(root / "features")],
+                    capture_output=True, text=True, check=False,
+                )
+                self.assertEqual(result.returncode, int(error is not None), result.stdout + result.stderr)
+                if error:
+                    self.assertIn(error, result.stderr)
+                else:
+                    self.assertIn("features: 2 tables, 2 unique feature IDs.", result.stdout)
+                    self.assertIn("uat: 2 tables, 2 rows; owners: 1 codex, 1 automated", result.stdout)
+
     def test_inventory_rejects_split_tables_wrong_headers_and_duplicate_ids(self):
         header = ("| ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |\n"
                   "|---|---|---|---|---|---|---|---|---|\n")
@@ -114,7 +148,7 @@ class CheckUatChecklistTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             checklist = Path(directory) / "checklist.md"
             checklist.write_text(HEADER + "| example | Run test | codex |\n", encoding="utf-8")
-            features = checklist.with_name("FEATURES.md")
+            features = checklist.with_name("features.md")
             for text, error in (
                 (header + row, None),
                 (header + row + "\n" + row, "line 5: expected feature inventory header"),

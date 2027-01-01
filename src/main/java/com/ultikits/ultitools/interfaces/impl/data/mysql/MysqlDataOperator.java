@@ -56,7 +56,8 @@ public class MysqlDataOperator<T extends BaseDataEntity<String>> extends Abstrac
                     if (collation != null && !collation.startsWith("utf8mb4_") && WARNED_TABLES.add(table)) {
                         LOGGER.warning("MySQL table " + table + " uses " + collation
                                 + ". Four-byte Unicode may fail. Back up the table and check index limits "
-                                + "before manually converting to utf8mb4. See COMPATIBILITY.md (#1450).");
+                                + "before manually converting to utf8mb4. See "
+                                + "https://github.com/UltiKits/UltiTools-Reborn/blob/main/compatibility/behavior.md (#1450).");
                     }
                 }
                 return null;

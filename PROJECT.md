@@ -71,7 +71,7 @@ All commands run from the repository root.
   them.
 - JaCoCo runs automatically during `mvn test` → `target/site/jacoco/index.html`. Local `mvn test` and
   `mvn verify` do not enforce a coverage floor. CI runs `mvn -B jacoco:check@check` on the combined
-  execution data and requires at least 70% line coverage. See [Build verification](COMPATIBILITY.md#build-verification)
+  execution data and requires at least 70% line coverage. See [Build verification](compatibility/7.2.md#build-verification)
   in the 7.2 compatibility notes for how to run the same check locally.
 - `mvn package` does **not** run `ultitools-maven-plugin`: its POM declaration has no bound executions.
   To request a local server copy, invoke the goal explicitly:
@@ -197,7 +197,7 @@ committing; never publish its contents.
   `<your-server-id>`-style placeholders.
 - CI credentials come from `${{ secrets.* }}` only, and must never be echoed into job logs.
 - **Line endings vary by file:** `README.md`, `.gitignore` and `pom.xml` use CRLF, while this card and
-  `COMPATIBILITY.md` use LF. Check each file and preserve its convention; disable newline translation
+  `COMPATIBILITY.md` and `compatibility/` use LF. Check each file and preserve its convention; disable newline translation
   in scripted edits to avoid turning a small correction into a whole-file rewrite.
 
 ## Pitfalls

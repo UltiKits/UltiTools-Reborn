@@ -17,7 +17,7 @@ import org.jetbrains.annotations.ApiStatus;
  *
  * <p>Declarations made through the context take effect only if this method returns normally;
  * if it throws, none of them are written. Removing a module that added custom content has
- * permanent effects on worlds; see COMPATIBILITY.md.
+ * permanent effects on worlds; see compatibility/7.0.md.
  *
  * @since 7.0.0
  */
