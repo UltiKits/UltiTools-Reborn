@@ -24,6 +24,7 @@ Links to sections that moved still work: they lead to the matching entry under [
 
 | Page | Covers |
 |---|---|
+| [7.18](compatibility/7.18.md) | Changes in 7.18 |
 | [7.17](compatibility/7.17.md) | Changes in 7.17 |
 | [7.16](compatibility/7.16.md) | Changes in 7.16 |
 | [7.15](compatibility/7.15.md) | Changes in 7.15 and its patches |
@@ -80,7 +81,7 @@ As of `7.15.1`, `mvn -B clean verify` compares against `7.15.0` from Maven Centr
 As of `7.15.2`, `mvn -B clean verify` compares against `7.15.1` from Maven Central.
 As of `7.16.0`, `mvn -B clean verify` compares against `7.15.2` from Maven Central.
 As of `7.17.0`, `mvn -B clean verify` compares against `7.16.0` from Maven Central.
-As of `7.17.1-SNAPSHOT`, `mvn -B clean verify` compares against `7.17.0` from Maven Central.
+As of `7.18.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.17.0` from Maven Central.
 Default build tests and the registry generator reject later versions with comparison disabled or a
 baseline older than 7.0.0. Subsequent releases compare against the previous released baseline.
 
