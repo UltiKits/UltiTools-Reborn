@@ -70,6 +70,10 @@ public class PluginInstallCommands extends BaseCommandExecutor {
     private final AtomicBoolean refreshingSuggestions = new AtomicBoolean();
     private volatile List<String> suggestions = List.of();
 
+    public PluginInstallCommands() {
+        PageLinks.use(market);
+    }
+
     @Override
     protected void executeCommand(CommandContext context, Method method, Object[] params,
                                   ValidatorChain.ChainValidationResult validationResult) {
@@ -136,23 +140,14 @@ public class PluginInstallCommands extends BaseCommandExecutor {
     private static void sendPlayerEntry(CommandSender sender, PluginEntity plugin, String runtimeName) {
         if (runtimeName == null) {
             send(sender, UpmKeys.LIST_ENTRY_STATUS_NOT_INSTALLED);
-            sendListButton(sender, UpmKeys.LIST_ENTRY_INSTALL_BUTTON, UpmKeys.LIST_ENTRY_INSTALL_HOVER,
-                    "/upm install " + plugin.getIdentifyString());
+            replyOnServerThread(() -> sender.sendMessage(PageLinks.text(CommandRuntime.messages(), sender,
+                    Text.of(UpmKeys.LIST_ENTRY_INSTALL_BUTTON), UpmKeys.LIST_ENTRY_INSTALL_HOVER,
+                    ClickEvent.runCommand("/upm install " + plugin.getIdentifyString()))));
         } else {
             send(sender, UpmKeys.LIST_ENTRY_STATUS_INSTALLED);
             // Uninstall matches the loaded module's runtime name, not the catalogue display name.
-            sendListButton(sender, UpmKeys.LIST_ENTRY_UNINSTALL_BUTTON, UpmKeys.LIST_ENTRY_UNINSTALL_HOVER,
-                    "/upm uninstall " + runtimeName);
+            replyOnServerThread(() -> sender.sendMessage(PageLinks.uninstall(sender, runtimeName)));
         }
-    }
-
-    private static void sendListButton(CommandSender sender, MessageKey label, MessageKey hover, String command) {
-        replyOnServerThread(() -> {
-            var messages = CommandRuntime.messages();
-            Component button = messages.render(label, sender).hoverEvent(messages.render(hover, sender))
-                    .clickEvent(ClickEvent.runCommand(command));
-            sender.sendMessage(button);
-        });
     }
 
     private static void replyOnServerThread(Runnable reply) {
@@ -288,7 +283,7 @@ public class PluginInstallCommands extends BaseCommandExecutor {
         var revoke = PluginInstallUtils.pendingChanges().prepareRevoke(module);
         CommandRuntime.scheduler().async().run(() -> {
             var result = revoke.get();
-            replyOnServerThread(() -> sendRevokeResult(recipient, module, result));
+            replyOnServerThread(() -> send(recipient, revokeLine(module, result)));
         });
         // RCON closes its reply when dispatch returns.
         if (remote) {
@@ -296,15 +291,15 @@ public class PluginInstallCommands extends BaseCommandExecutor {
         }
     }
 
-    private static void sendRevokeResult(CommandSender sender, String module, PendingChanges.RevokeResult result) {
-        switch (result.outcome()) {
-            case REVOKED -> sendRevoked(sender, result.before());
-            case NOT_REVOCABLE -> sendNotRevocable(sender, result.before());
-            case NOT_FOUND -> send(sender, UpmKeys.REVOKE_NOT_FOUND, string("module", module));
-            case CHANGED -> send(sender, UpmKeys.REVOKE_CHANGED, string("module", module));
-            case FAILED -> send(sender, UpmKeys.REVOKE_FAILED, string("module", module), revokeError(result.error()));
-            default -> throw new IllegalStateException("Unhandled revoke outcome: " + result.outcome());
-        }
+    /** The line that reports the attempt to undo a change, in chat and on a page. */
+    static PluginInstallUtils.PendingReply revokeLine(String module, PendingChanges.RevokeResult result) {
+        return switch (result.outcome()) {
+            case REVOKED -> revoked(result.before());
+            case NOT_REVOCABLE -> notRevocable(result.before());
+            case NOT_FOUND -> line(UpmKeys.REVOKE_NOT_FOUND, string("module", module));
+            case CHANGED -> line(UpmKeys.REVOKE_CHANGED, string("module", module));
+            case FAILED -> line(UpmKeys.REVOKE_FAILED, string("module", module), revokeError(result.error()));
+        };
     }
 
     private static Arg revokeError(String error) {
@@ -316,15 +311,15 @@ public class PluginInstallCommands extends BaseCommandExecutor {
         return arg("error", error);
     }
 
-    private static void sendNotRevocable(CommandSender sender, PendingChange item) {
+    private static PluginInstallUtils.PendingReply notRevocable(PendingChange item) {
         Arg module = string("module", item.module());
-        switch (item.state()) {
-            case FAILED -> send(sender, UpmKeys.REVOKE_NOT_REVOCABLE_FAILED, module, arg("failure", item.failure()));
-            case NEEDS_OPERATOR -> send(sender, UpmKeys.REVOKE_NOT_REVOCABLE_NEEDS_OPERATOR, module,
+        return switch (item.state()) {
+            case FAILED -> line(UpmKeys.REVOKE_NOT_REVOCABLE_FAILED, module, arg("failure", item.failure()));
+            case NEEDS_OPERATOR -> line(UpmKeys.REVOKE_NOT_REVOCABLE_NEEDS_OPERATOR, module,
                     arg("failure", item.failure()), recordFile(item));
-            case IN_PROGRESS -> send(sender, UpmKeys.REVOKE_NOT_REVOCABLE_IN_PROGRESS, module);
+            case IN_PROGRESS -> line(UpmKeys.REVOKE_NOT_REVOCABLE_IN_PROGRESS, module);
             default -> throw new IllegalStateException("Unhandled non-revocable state: " + item.state());
-        }
+        };
     }
 
     public List<String> revocableModules() {
@@ -347,7 +342,7 @@ public class PluginInstallCommands extends BaseCommandExecutor {
 
     private static boolean sendResult(CommandSender sender, PluginInstallUtils.PendingResult result) {
         for (var line : lines(result)) {
-            send(sender, line.key(), line.args().toArray(Arg[]::new));
+            send(sender, line);
         }
         return result.queued();
     }
@@ -381,7 +376,7 @@ public class PluginInstallCommands extends BaseCommandExecutor {
         return lines;
     }
 
-    private static PluginInstallUtils.PendingReply line(MessageKey key, Arg... args) {
+    static PluginInstallUtils.PendingReply line(MessageKey key, Arg... args) {
         return new PluginInstallUtils.PendingReply(key, List.of(args));
     }
 
@@ -390,10 +385,10 @@ public class PluginInstallCommands extends BaseCommandExecutor {
     }
 
     private static void sendWarnings(CommandSender sender, String name, ModuleContent content) {
-        warnings(name, content).forEach(line -> send(sender, line.key(), line.args().toArray(Arg[]::new)));
+        warnings(name, content).forEach(line -> send(sender, line));
     }
 
-    private static List<PluginInstallUtils.PendingReply> warnings(String name, ModuleContent content) {
+    static List<PluginInstallUtils.PendingReply> warnings(String name, ModuleContent content) {
         Arg module = string("module", name);
         return content.kinds().stream().map(contentKind -> switch (contentKind.kind()) {
             case "enchantment" -> line(UpmKeys.PENDING_WARNING_ENCHANTMENT, module);
@@ -417,9 +412,7 @@ public class PluginInstallCommands extends BaseCommandExecutor {
             default -> throw new IllegalStateException("Unhandled pending change kind: " + item.kind());
         }
         if (item.requestedAt() != null) {
-            String time = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.ROOT).withZone(ZoneId.systemDefault())
-                    .format(Instant.ofEpochMilli(item.requestedAt()));
-            send(sender, UpmKeys.PENDING_ENTRY_REQUESTED, Arg.text("who", requesterText(item.requestedBy())), string("time", time));
+            send(sender, UpmKeys.PENDING_ENTRY_REQUESTED, Arg.text("who", requesterText(item.requestedBy())), requestTime(item));
         }
         switch (item.state()) {
             case DOWNLOADING -> send(sender, UpmKeys.PENDING_STATE_DOWNLOADING);
@@ -433,7 +426,12 @@ public class PluginInstallCommands extends BaseCommandExecutor {
         sendWarnings(sender, item.module(), item.content());
     }
 
-    private static Text requesterText(PendingChanges.Requester requester) {
+    static Arg requestTime(PendingChange item) {
+        return string("time", DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.ROOT).withZone(ZoneId.systemDefault())
+                .format(Instant.ofEpochMilli(item.requestedAt())));
+    }
+
+    static Text requesterText(PendingChanges.Requester requester) {
         String kind = requester == null ? "" : requester.kind();
         return switch (kind == null ? "" : kind) {
             case "console" -> Text.of(UpmKeys.PENDING_REQUESTER_CONSOLE);
@@ -444,6 +442,10 @@ public class PluginInstallCommands extends BaseCommandExecutor {
     }
 
     static void sendStartOutcome(CommandSender sender, StartOutcome outcome) {
+        send(sender, startOutcome(outcome));
+    }
+
+    static PluginInstallUtils.PendingReply startOutcome(StartOutcome outcome) {
         MessageKey key = switch (outcome.result()) {
             case APPLIED -> switch (outcome.kind()) {
                 case INSTALL -> UpmKeys.PENDING_LAST_START_APPLIED_INSTALL;
@@ -455,30 +457,32 @@ public class PluginInstallCommands extends BaseCommandExecutor {
             case NOT_APPLIED -> UpmKeys.PENDING_LAST_START_NOT_APPLIED;
             case NEEDS_OPERATOR -> UpmKeys.PENDING_LAST_START_NEEDS_OPERATOR;
         };
-        send(sender, key, string("module", outcome.module()), arg("from", outcome.fromVersion()), arg("to", outcome.toVersion()));
+        return line(key, string("module", outcome.module()), arg("from", outcome.fromVersion()), arg("to", outcome.toVersion()));
     }
 
-    private static void sendRevoked(CommandSender sender, PendingChange before) {
+    private static PluginInstallUtils.PendingReply revoked(PendingChange before) {
         Arg module = string("module", before.module());
         if (before.state() == PendingChanges.State.DOWNLOADING) {
-            send(sender, UpmKeys.REVOKE_DONE_DOWNLOADING, module);
-        } else {
-            switch (before.kind()) {
-                case INSTALL -> send(sender, UpmKeys.REVOKE_DONE_INSTALL, module, arg("to", before.toVersion()));
-                case UPDATE -> send(sender, UpmKeys.REVOKE_DONE_UPDATE, module, arg("from", before.fromVersion()),
-                        arg("to", before.toVersion()));
-                case UNINSTALL -> send(sender, UpmKeys.REVOKE_DONE_UNINSTALL, module);
-                default -> throw new IllegalStateException("Unhandled revoked change kind: " + before.kind());
-            }
+            return line(UpmKeys.REVOKE_DONE_DOWNLOADING, module);
         }
+        return switch (before.kind()) {
+            case INSTALL -> line(UpmKeys.REVOKE_DONE_INSTALL, module, arg("to", before.toVersion()));
+            case UPDATE -> line(UpmKeys.REVOKE_DONE_UPDATE, module, arg("from", before.fromVersion()),
+                    arg("to", before.toVersion()));
+            case UNINSTALL -> line(UpmKeys.REVOKE_DONE_UNINSTALL, module);
+        };
     }
 
-    private static Arg recordFile(PendingChange item) {
+    static Arg recordFile(PendingChange item) {
         return arg("file", item.recordFile() == null ? null : item.recordFile().getAbsolutePath());
     }
 
-    private static Arg arg(String tag, String value) {
+    static Arg arg(String tag, String value) {
         return string(tag, value == null ? "?" : value);
+    }
+
+    static void send(CommandSender sender, PluginInstallUtils.PendingReply line) {
+        send(sender, line.key(), line.args().toArray(Arg[]::new));
     }
 
     private static void send(CommandSender sender, MessageKey key, Arg... args) {

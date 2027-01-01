@@ -21,12 +21,14 @@ import com.ultikits.ultitools.manager.UpdateManager;
 import com.ultikits.ultitools.utils.ModuleContent;
 import com.ultikits.ultitools.utils.PluginInstallUtils;
 import com.ultikits.ultitools.utils.UpmKeys;
+import com.ultikits.ultitools.stub.ClickCallbacks;
 import com.ultikits.ultitools.utils.VersionLookup;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickCallback;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.event.HoverEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -118,8 +120,11 @@ class UpmCatalogueRepliesTest {
             fixture.commands.listPlugins(fixture.sender, "1");
 
             assertThat(fixture.lines()).containsExactlyElementsOf(en(language) ? PLAYER_LIST_EN : PLAYER_LIST_ZH);
-            assertButton(fixture.replies.get(3), 0xff0000, "/upm uninstall UltiTools-Demo",
-                    en(language) ? "Click to uninstall module" : "点击卸载模块");
+            var uninstall = fixture.replies.get(3);
+            assertThat(uninstall.color()).isEqualTo(TextColor.color(0xff0000));
+            assertThat(uninstall.hoverEvent()).isEqualTo(HoverEvent.showText(Component.text(
+                    en(language) ? "Click to uninstall module" : "点击卸载模块")));
+            assertThat(ClickCallbacks.options(uninstall).uses()).isEqualTo(ClickCallback.UNLIMITED_USES);
             assertButton(fixture.replies.get(8), 0x00ff00, "/upm install other",
                     en(language) ? "Click to install module" : "点击安装模块");
             assertThat(fixture.replies.get(5).color()).isEqualTo(TextColor.color(0x00ffff));

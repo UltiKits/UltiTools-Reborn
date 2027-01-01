@@ -1540,7 +1540,7 @@ class PluginInstallCommandsTest {
     class ListButtonClickDeliveryTests {
 
         @Test
-        @DisplayName("installed entry's Uninstall button runs /upm uninstall <runtime name>; missing entry's Install button runs /upm install <identify string>")
+        @DisplayName("installed entry's Uninstall button runs no command; missing entry's Install button runs /upm install <identify string>")
         void listButtonsCarryRunCommandClickEvents() {
             UltiTools instance = UltiTools.getInstance();
             when(instance.getName()).thenReturn("UltiTools");
@@ -1576,7 +1576,7 @@ class PluginInstallCommandsTest {
             }
             assertThat(commands)
                     .as("each button must carry the command it advertises; without it a click does nothing")
-                    .containsExactly("/upm uninstall UltiTools-Economy", "/upm install com.ultikits.mail");
+                    .containsExactly("/upm install com.ultikits.mail");
             assertThat(componentMessages)
                     .as("the list sends each row as a separate component")
                     .isEqualTo(11);

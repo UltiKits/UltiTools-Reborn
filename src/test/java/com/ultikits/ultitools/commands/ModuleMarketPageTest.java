@@ -8,8 +8,6 @@ import static org.mockito.Mockito.when;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.abstracts.command.CommandTestExtension;
-import com.ultikits.ultitools.scheduling.internal.PaperBackend;
-import com.ultikits.ultitools.scheduling.internal.PaperSchedulerEngine;
 import com.ultikits.ultitools.stub.StubCatalogue;
 import com.ultikits.ultitools.ui.dialog.ButtonRole;
 import com.ultikits.ultitools.utils.ModuleFileTransactions;
@@ -29,11 +27,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.logging.Handler;
-import java.util.logging.LogRecord;
-import java.util.logging.Logger;
 import org.bukkit.Bukkit;
-import org.bukkit.plugin.IllegalPluginAccessException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -114,6 +108,8 @@ class ModuleMarketPageTest {
                 [Next]
                 [Search]
                 [Sort: Popular]
+                [Module updates]
+                [Pending changes]
                 """);
         assertThat(PageProbe.plain(probe.button("One").tooltip())).contains("Does one thing.", "7");
         assertThat(PageProbe.plain(probe.button("Two").tooltip())).contains("No introduction");
@@ -169,12 +165,13 @@ class ModuleMarketPageTest {
         probe.click(moduleButton());
         probe.untilShows("429");
 
+        assertThat(probe.screen()).startsWith("Demo\n");
         assertThat(probe.buttons()).contains("Try again");
     }
 
     @Test void anOldPageInstallsTheVersionItShows() throws Exception {
         openModule();
-        assertThat(probe.buttons()).contains("Install " + StubCatalogue.VERSION);
+        assertThat(probe.buttons()).startsWith("Install " + StubCatalogue.VERSION).endsWith("Back");
         catalogue.serveVendored(DEMO + "/versions", 200, StubCatalogue.versionsPageOf(
                 StubCatalogue.versionSample("1.9.0", "https://files.example/demo.jar")));
         probe.click("Install " + StubCatalogue.VERSION);
@@ -215,7 +212,7 @@ class ModuleMarketPageTest {
         var work = probe.holdWork();
         probe.click("Install " + StubCatalogue.VERSION);
         probe.ticks(15);
-        assertThat(probe.screen()).contains("Downloading Demo " + StubCatalogue.VERSION);
+        assertThat(probe.screen()).startsWith("Demo\n").contains("Downloading Demo " + StubCatalogue.VERSION);
 
         probe.ticks(200);
         assertThat(probe.open()).isFalse();
@@ -304,25 +301,6 @@ class ModuleMarketPageTest {
         assertThat(pending.snapshot().entries()).hasSize(1);
     }
 
-    /** Disables UltiTools as a stopping server does, after which Paper refuses every task of the plugin. */
-    private List<LogRecord> disable() {
-        var log = new CopyOnWriteArrayList<LogRecord>();
-        var logger = Logger.getAnonymousLogger();
-        logger.setUseParentHandlers(false);
-        logger.addHandler(new Handler() {
-            @Override public void publish(LogRecord entry) { log.add(entry); }
-            @Override public void flush() { /* Kept in memory. */ }
-            @Override public void close() { /* No resources. */ }
-        });
-        PaperBackend refusing = mock(PaperBackend.class, call -> {
-            throw new IllegalPluginAccessException("Plugin attempted to register task while disabled");
-        });
-        var viewer = new PaperSchedulerEngine(logger, refusing, Thread::start).newOwner("UltiTools").entity(player);
-        when(CommandRuntime.scheduler().entity(player)).thenReturn(viewer);
-        when(UltiTools.getInstance().isEnabled()).thenReturn(false);
-        return log;
-    }
-
     /** Runs the work on a worker thread and checks that the console alone has the result, once. */
     private void endsAfterTheStop(Runnable work) throws InterruptedException {
         var thrown = new AtomicReference<Throwable>();
@@ -348,14 +326,14 @@ class ModuleMarketPageTest {
         probe.click("Install " + StubCatalogue.VERSION);
         probe.ticks(15);
         assertThat(probe.screen()).contains("Downloading");
-        var log = disable();
+        var log = probe.disable();
 
         endsAfterTheStop(work.getFirst());
         assertThat(log).isEmpty();
     }
 
     @Test void anInstallationFromTheCommandThatEndsAfterTheStopIsReportedToTheConsole() throws Exception {
-        disable();
+        probe.disable();
 
         endsAfterTheStop(() -> new PluginInstallCommands().installPlugin(player, StubCatalogue.MODULE));
         assertThat(Bukkit.getScheduler().getPendingTasks()).isEmpty();

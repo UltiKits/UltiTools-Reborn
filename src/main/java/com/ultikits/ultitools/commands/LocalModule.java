@@ -12,18 +12,31 @@ import com.ultikits.ultitools.utils.PendingChanges.PendingChange;
 import com.ultikits.ultitools.utils.PendingChanges.State;
 import com.ultikits.ultitools.utils.PluginInstallUtils;
 
-/** What this server has of one catalogue module: the running version and the change waiting for a restart. */
-record LocalModule(String installed, PendingChange pending) {
+/**
+ * What this server has of one catalogue module.
+ *
+ * @param installed the running version, or {@code null}
+ * @param argument  what names the running module in a command, or {@code null}
+ * @param pending   the change waiting for a restart, or {@code null}
+ */
+record LocalModule(String installed, String argument, PendingChange pending) {
 
     /** Reads the pending record from disk, so call it off the server thread. */
     static LocalModule of(ModuleListings.Module module) {
         var entry = new PluginEntity();
         entry.setIdentifyString(module.identifier());
         entry.setName(module.name());
-        String installed = UltiTools.getInstance().getPluginManager().getPluginList().stream()
-                .filter(loaded -> PluginInstallCommands.isSameModule(loaded, entry))
-                .map(UltiToolsPlugin::getVersion).findFirst().orElse(null);
-        return new LocalModule(installed, PluginInstallUtils.pendingChanges().findByModule(module.identifier()));
+        var running = UltiTools.getInstance().getPluginManager().getPluginList().stream()
+                .filter(loaded -> PluginInstallCommands.isSameModule(loaded, entry)).findFirst();
+        return new LocalModule(running.map(UltiToolsPlugin::getVersion).orElse(null),
+                running.map(loaded -> loaded.getIdentifyString() == null || loaded.getIdentifyString().isBlank()
+                        ? loaded.getPluginName() : loaded.getIdentifyString()).orElse(null),
+                PluginInstallUtils.pendingChanges().findByModule(module.identifier()));
+    }
+
+    /** Whether the module runs and no change of it waits for the restart. */
+    boolean removable() {
+        return argument != null && (pending == null || pending.state() == State.FAILED);
     }
 
     /** @return the state in a few words, or {@code null} for a module this server does not have */

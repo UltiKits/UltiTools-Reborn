@@ -408,7 +408,11 @@ class FrameworkCatalogueParityTest {
                         "ulticloud.login.code",         // The device code must be copied verbatim.
                         "upm.pending.requester.player", // A player name is an identifier.
                         "upm.check.framework",          // Only the product name and version numbers appear.
-                        "upm.check.module");            // Only the module name and version numbers appear.
+                        "upm.check.module",             // Only the module name and version numbers appear.
+                        "changes.updates.framework",    // Only the product name and version numbers appear.
+                        "changes.updates.all_entry",    // Only the module name and version numbers appear.
+                        "changes.pending.files",        // Only file names appear.
+                        "changes.updates.step");        // Only version numbers appear.
     }
 
     private static Map<String, String> templates(String yaml) {
