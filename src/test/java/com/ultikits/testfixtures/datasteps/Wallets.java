@@ -99,6 +99,67 @@ public final class Wallets {
     @Table("wallet")
     public static class CurrentNoted extends Noted { }
 
+    /** The balance column under another Java name, and so another JSON name. */
+    @Table("wallet")
+    @DataSteps.Previous
+    public static class Money extends BaseDataEntity<String> {
+        @Column(value = "balance", type = "DOUBLE")
+        public double money;
+    }
+
+    @Table("wallet")
+    public static class CurrentMoney extends Money { }
+
+    @Table("wallet")
+    public static class BoxedMoney extends BaseDataEntity<String> {
+        @Column(value = "balance", type = "DOUBLE")
+        public Double money = 0.0;
+    }
+
+    /** The same column after a second rename. */
+    @Table("wallet")
+    public static class Gold extends BaseDataEntity<String> {
+        @Column(value = "balance", type = "DOUBLE")
+        public double gold;
+    }
+
+    @Table("wallet")
+    @DataSteps.Previous
+    public static class OldPass extends BaseDataEntity<String> {
+        @Column(value = "expires", type = "BIGINT")
+        public long expires;
+    }
+
+    @Table("wallet")
+    public static class Pass extends BaseDataEntity<String> {
+        @Column(value = "expires", type = "BIGINT")
+        public long until = Long.MAX_VALUE;
+    }
+
+    /** Gives the value in the old row and the new row to one of several ways to carry it over. */
+    public static DataSteps.Step renameBalance(DataSteps.Steps steps, String how) {
+        return steps.convert("rename", Original.class, CurrentMoney.class, (old, next) -> {
+            switch (how) {
+                case "copies" -> next.money = old.balance;
+                case "copies unless zero" -> {
+                    if (old.balance != 0) {
+                        next.money = old.balance;
+                    }
+                }
+                case "skips zero" -> {
+                    next.money = old.balance;
+                    return old.balance != 0;
+                }
+                case "clears debts" -> next.money = Math.max(0, old.balance);
+                case "skips every row" -> {
+                    return false;
+                }
+                default -> { }
+            }
+            return true;
+        });
+    }
+
     @Table("ledger")
     @DataSteps.Previous
     public static class OldLedger extends BaseDataEntity<String> {

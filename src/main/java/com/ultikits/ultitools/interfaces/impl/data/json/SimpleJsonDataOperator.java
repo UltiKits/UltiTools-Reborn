@@ -51,6 +51,7 @@ import com.google.gson.JsonDeserializer;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
 import com.google.gson.JsonPrimitive;
 import com.google.gson.JsonSerializer;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
@@ -376,6 +377,40 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         var row = GSON.fromJson(table.text(Objects.requireNonNull(current(key))), JsonObject.class);
         return !type.isAnnotationPresent(com.google.gson.annotations.JsonAdapter.class)
                 && EntityJsonReader.jsonNames(field).stream().noneMatch(row::has);
+    }
+
+    /** Whether the row stores, for an earlier mapping of the same column, exactly the value that this class reads for the
+     * absent field. Completing the field then loses nothing.
+     * @since 7.18.0
+     */
+    @org.jetbrains.annotations.ApiStatus.Internal
+    @org.jetbrains.annotations.ApiStatus.Experimental
+    public boolean sameForStep(Object key, Field earlier, Field field) {
+        var stored = Objects.requireNonNull(current(key));
+        T row = Objects.requireNonNull(view(key, stored));
+        String name = EntityJsonReader.jsonName(field);
+        JsonElement own = TREES.toJsonTree(row).getAsJsonObject().get(name);
+        var members = GSON.fromJson(table.text(stored), JsonObject.class);
+        for (String other : EntityJsonReader.jsonNames(earlier)) {
+            JsonElement value = members.get(other);
+            if (value == null || value.isJsonNull()) {
+                continue;
+            }
+            if (!value.equals(own)) {
+                return false;
+            }
+            // Trees compare some different large numbers as equal.
+            members.add(name, value);
+            try {
+                if (!Objects.deepEquals(ReflectionUtil.getFieldValue(entityReader.read(STORED, members), field),
+                        ReflectionUtil.getFieldValue(row, field))) {
+                    return false;
+                }
+            } catch (JsonParseException outOfRange) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Stores a field that the row lacks, with the value that this class reads for it.

@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.text.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.ultikits.ultitools.text.internal.FakeMojang.Fault;
 import com.ultikits.ultitools.ui.dialog.layout.LayoutFonts;
@@ -319,6 +320,18 @@ class VanillaNamesTest {
             "https://piston-meta.mojang.com.evil.example/a,false", "file:///etc/passwd,false"})
     void onlyMojangsHttpsAddressesAreAllowed(String address, boolean allowed) {
         assertThat(LanguageFiles.Source.official(URI.create(address))).isEqualTo(allowed);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"/manifest.json, 0", "/26.3.json, 1", "/index.json, 2", "/assets/, 3"})
+    void anAddressThatIsNotAllowedIsNeverOpened(String refused, int requestsBefore) {
+        var open = mojang.source(Duration.ofSeconds(10));
+        var limited = new LanguageFiles.Source(open.manifest(), open.assets(),
+                address -> !address.getPath().startsWith(refused), open.timeout());
+        var files = new LanguageFiles(root, FakeMojang.VERSION, limited, warnings::add);
+        assertThatThrownBy(() -> files.read("zh_cn", true)).isInstanceOf(java.io.IOException.class)
+                .hasMessageStartingWith("Refused the address ").hasMessageContaining(refused);
+        assertThat(mojang.requests).hasSize(requestsBefore).noneMatch(path -> path.startsWith(refused));
     }
 
     @Test

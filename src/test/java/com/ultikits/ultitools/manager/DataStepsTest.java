@@ -89,10 +89,40 @@ class DataStepsTest extends LiveReplacementTestBase {
 
     @org.junit.jupiter.api.BeforeEach
     void snapshots() {
+        snapshots(Long.MAX_VALUE);
+    }
+
+    private void snapshots(long freeSpace) {
         var setup = new DataSnapshots.Setup(folder, folder, "7.17", () -> false, () -> store,
-                data -> false, java.time.Clock.systemUTC(), path -> Long.MAX_VALUE, framework.getLogger());
+                data -> false, java.time.Clock.systemUTC(), path -> freeSpace, framework.getLogger());
         when(framework.getDataSnapshots()).thenReturn(new DataSnapshots(setup,
                 new com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteSnapshot()));
+    }
+
+    @Test
+    void lessFreeSpaceThanTwiceTheDataStopsBeforeAnyChange() throws Exception {
+        seed(database());
+        long size = Files.size(database());
+        snapshots(2 * size - 1);
+        assertThatThrownBy(() -> run(Wallets::declareBoth)).hasMessageContainingAll("backup", "insufficient space");
+        assertThat(query(database(), "SELECT name FROM sqlite_schema WHERE type='table'")).containsExactly("wallet");
+        assertThat(query(database(), "SELECT name FROM pragma_table_info('wallet')"))
+                .containsExactly("id", "balance", "receipt");
+        try (var files = Files.walk(folder.resolve("step-backups"))) {
+            assertThat(files).noneMatch(file -> file.endsWith("data.db"));
+        }
+        snapshots(2 * size);
+        run(Wallets::declareBoth);
+        assertThat(done(database())).hasSize(2);
+    }
+
+    @Test
+    void recordOfTheSameStepOnAnotherTableIsRefused() throws Exception {
+        seed(database());
+        run(Wallets::toCents);
+        run(Wallets::toCents);
+        execute(database(), "UPDATE ultitools_data_steps SET table_name='ledger'");
+        assertThatThrownBy(() -> run(Wallets::toCents)).hasMessageContaining("invalid data step to-cents at 1");
     }
 
     @Test
@@ -245,7 +275,7 @@ class DataStepsTest extends LiveReplacementTestBase {
         var host = new ModuleHost(plugins, module(plan), WalletModule.class, WalletModule.class.getClassLoader());
         var scope = new DataScope("Wallets", folder.toFile(), Set.of(Original.class, Cents.class, Values.class,
                 Wallets.Primitive.class, Wallets.Keyword.class, Wallets.WithLevel.class, Wallets.Typo.class,
-                Wallets.AlsoTypo.class));
+                Wallets.AlsoTypo.class, Wallets.CurrentMoney.class));
         DataStepRunner.run(host, scope, store);
     }
 
@@ -386,6 +416,17 @@ class DataStepsTest extends LiveReplacementTestBase {
         }));
         assertThat(query(database(), "SELECT balance_cents FROM wallet ORDER BY id"))
                 .containsExactly("0", Integer.toString(balance * 100));
+    }
+
+    /** SQL keeps a value in its column, so a renamed Java field holds it with or without a copy. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"copies", "never copies", "skips every row"})
+    void renamedJavaFieldKeepsEveryValueOfItsColumn(String how) throws Exception {
+        execute(database(), "CREATE TABLE wallet(id TEXT PRIMARY KEY, balance DOUBLE)",
+                "INSERT INTO wallet VALUES('a',1.23),('b',0),('c',-5)");
+        run(s -> Wallets.renameBalance(s, how).mayChangeNothing());
+        assertThat(query(database(), "SELECT balance FROM wallet ORDER BY id")).containsExactly("1.23", "0.0", "-5.0");
+        assertThat(done(database())).containsExactly("1/rename@wallet");
     }
 
     @Test
