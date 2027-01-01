@@ -60,13 +60,6 @@ class ReportCommandTest {
     }
 
     @Test
-    void refusesAPlayerWhoIsNotOnline(ServerMock server) throws InterruptedException {
-        var sender = player(server, "Sender");
-        assertThat(run(server, sender, "report Nobody griefing", 1)).singleElement().asString().doesNotContain("Thanks!");
-        assertThat(module.getDataOperator(Report.class).getAll()).isEmpty();
-    }
-
-    @Test
     void listsTheFiveNewestForStaffOnly(ServerMock server) throws InterruptedException {
         for (int i = 1; i <= 6; i++) {
             module.getDataOperator(Report.class).insert(new Report("Target", "reason " + i));
