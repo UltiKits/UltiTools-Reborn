@@ -2600,6 +2600,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         if (ID_COLUMN.equals(column)) {
             return value.toString();
         }
+        ConditionValues.requireConvertible(type, column, readColumns.get(columnKey(column)).field(), value);
         Class<?> fieldType = columnTypes.get(column);
         if (fieldType == String.class && !(value instanceof JsonElement)) {
             return characterText(ConditionValues.forStringField(

@@ -38,6 +38,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.logging.Logger;
 
+import net.bytebuddy.ByteBuddy;
+import net.bytebuddy.description.annotation.AnnotationDescription;
 import org.bukkit.Bukkit;
 import org.bukkit.NamespacedKey;
 import org.bukkit.OfflinePlayer;
@@ -60,7 +62,11 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import com.google.gson.TypeAdapter;
+import com.google.gson.annotations.JsonAdapter;
 import com.google.gson.annotations.SerializedName;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonWriter;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
@@ -236,6 +242,53 @@ class ConditionValueParityTest {
         }
     }
 
+    public static class FixedId extends TypeAdapter<Object> {
+        static final UUID ID = new UUID(21, 0);
+
+        @Override
+        public void write(JsonWriter out, Object value) throws IOException {
+            out.value(ID.toString());
+        }
+
+        @Override
+        public Object read(JsonReader in) {
+            throw new UnsupportedOperationException();
+        }
+    }
+
+    public static class HolderRow extends BaseDataEntity<String> {
+        @Column("holder")
+        private OfflinePlayer holder;
+
+        @Column("anything")
+        private Object anything;
+
+        @Column("owner_id")
+        private UUID owner = new UUID(21, 1);
+    }
+
+    /** Operators written outside the framework expose the entity type only through their rows. */
+    @Test
+    @SuppressWarnings("unchecked")
+    void queriesOverACustomOperatorCompareFieldsThatHoldPlayersAndRefuseOthers() {
+        OfflinePlayer one = mock(OfflinePlayer.class);
+        OfflinePlayer two = mock(OfflinePlayer.class);
+        HolderRow row = new HolderRow();
+        row.holder = one;
+        row.anything = one;
+        DataOperator<HolderRow> custom = mock(DataOperator.class);
+        when(custom.getAll()).thenReturn(List.of(row));
+        for (String column : List.of("holder", "anything")) {
+            assertThat(new QueryImpl<>(custom).where(column).ne(one).list()).isEmpty();
+            assertThat(new QueryImpl<>(custom).where(column).ne(two).list()).containsExactly(row);
+            assertThat(new QueryImpl<>(custom).where(column).in(List.of(one)).list()).containsExactly(row);
+        }
+        assertThatThrownBy(() -> new QueryImpl<>(custom).where("owner_id").ne(one).list())
+                .isInstanceOf(DataAccessException.class).hasMessageContaining("getUniqueId()");
+        assertThatThrownBy(() -> new QueryImpl<>(custom).where("owner_id").in(List.of(one)).list())
+                .isInstanceOf(DataAccessException.class).hasMessageContaining("getUniqueId()");
+    }
+
     /** The contract every lane runs. */
     abstract class Contract {
 
@@ -326,8 +379,12 @@ class ConditionValueParityTest {
         }
 
         void assertPlayerRefused(Object given, ThrowingCallable call) {
-            assertThatThrownBy(call).isInstanceOf(DataAccessException.class)
-                    .hasMessageContainingAll("'note'", given.getClass().getName(), "getUniqueId()")
+            assertPlayerRefused("note", given, call);
+        }
+
+        void assertPlayerRefused(String field, Object given, ThrowingCallable call) {
+            assertThatThrownBy(call).as(field).isInstanceOf(DataAccessException.class)
+                    .hasMessageContainingAll("'" + field + "'", given.getClass().getName(), "getUniqueId()")
                     .hasMessageNotContaining("private-name")
                     .extracting(thrown -> ((DataAccessException) thrown).getErrorCode())
                     .isEqualTo(ErrorCode.DATA_ENTITY_INVALID);
@@ -349,6 +406,50 @@ class ConditionValueParityTest {
                     assertPlayerRefused(given, () -> operator().del(where));
                     assertPlayerRefused(given, () -> operator().updateIf(row, where));
                 }
+            }
+            assertThat(labels()).containsExactly("before");
+        }
+
+        /** A UUID never equals a player, so this filter matched every row and deleted them all. */
+        @Test
+        void deletingRowsOfOtherPlayersCannotEmptyTheTable() {
+            Player given = mock(Player.class, "private-name");
+            for (String label : List.of("one", "two")) {
+                ValueRow row = new ValueRow();
+                row.owner = UUID.randomUUID();
+                row.setLabel(label);
+                operator().insert(row);
+            }
+
+            Throwable refused = catchThrowable(() -> operator().query().where("owner_id").ne(given).delete());
+
+            assertThat(labels()).containsExactly("one", "two");
+            assertPlayerRefused("owner", given, () -> {
+                if (refused != null) throw refused;
+            });
+        }
+
+        @Test
+        void playersAndEntitiesAreRefusedForEveryOtherField() {
+            Map<String, String> columns = Map.ofEntries(Map.entry("owner_id", "owner"), Map.entry("event_time", "at"),
+                    Map.entry("mode", "mode"), Map.entry("score", "score"), Map.entry("grade", "grade"),
+                    Map.entry("initial", "initial"), Map.entry("ratio", "ratio"), Map.entry("readings", "readings"),
+                    Map.entry("extra", "extra"), Map.entry("attributes", "attributes"), Map.entry("exact", "exact"),
+                    Map.entry("anyNumber", "anyNumber"));
+            ValueRow row = insert("before", 1.0, null);
+            for (Object given : List.of(mock(Player.class, "private-name"), mock(Entity.class, "private-name"))) {
+                columns.forEach((column, field) -> {
+                    assertPlayerRefused(field, given, () -> operator().update(column, given, row.getId()));
+                    for (Comparison comparison : Comparison.values()) {
+                        WhereCondition where = condition(column, comparison, given);
+                        assertPlayerRefused(field, given, () -> operator().getAll(where));
+                        assertPlayerRefused(field, given, () -> operator().del(where));
+                        assertPlayerRefused(field, given, () -> operator().updateIf(row, where));
+                    }
+                    assertPlayerRefused(field, given, () -> operator().query().where(column).eq(given).delete());
+                    assertPlayerRefused(field, given, () -> operator().query().where(column).gt(given).delete());
+                    assertPlayerRefused(field, given, () -> operator().query().where(column).in(List.of(given)).delete());
+                });
             }
             assertThat(labels()).containsExactly("before");
         }
@@ -1051,6 +1152,29 @@ class ConditionValueParityTest {
 
     abstract class RelationalContract extends Contract {
         HikariDataSource pool;
+
+        /** Control for #2100: a class that names its own JSON adapter is written as that adapter says. */
+        @Test
+        void aPlayerTypeWithItsOwnAdapterIsStillStored() throws Exception {
+            Object given = new ByteBuddy().subclass(Object.class).implement(OfflinePlayer.class)
+                    .annotateType(AnnotationDescription.Builder.ofType(JsonAdapter.class)
+                            .define("value", FixedId.class).build())
+                    .make().load(getClass().getClassLoader()).getLoaded().getDeclaredConstructor().newInstance();
+            ValueRow row = insert("before", 1.0, null);
+
+            operator().update("owner_id", given, row.getId());
+
+            assertThat(operator().getById(row.getId()).owner).isEqualTo(FixedId.ID);
+            assertThat(operator().getAll(WhereCondition.eq("owner_id", given))).hasSize(1);
+            assertPlayerRefusedByFilter(given);
+        }
+
+        /** Filters in memory compare the object itself and never use the adapter. */
+        void assertPlayerRefusedByFilter(Object given) {
+            assertThatThrownBy(() -> operator().query().where("owner_id").ne(given).delete())
+                    .isInstanceOf(DataAccessException.class);
+            assertThat(labels()).containsExactly("before");
+        }
 
         @Test
         void excludedFieldsCannotOverwriteBoundMembers() throws Exception {
@@ -1862,7 +1986,7 @@ class ConditionValueParityTest {
                     .hasMessageContaining("not serializable");
             assertThatThrownBy(() -> operator().getAll(WhereCondition.eq("label", key)))
                     .hasMessageContaining("not serializable");
-            assertThatThrownBy(() -> operator().getAll(WhereCondition.eq("owner_id", mock(Player.class))))
+            assertThatThrownBy(() -> operator().getAll(WhereCondition.eq("id", mock(Player.class))))
                     .hasMessageContaining("not serializable");
         }
 

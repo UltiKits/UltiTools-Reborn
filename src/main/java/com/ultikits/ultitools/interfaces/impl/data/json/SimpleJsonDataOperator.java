@@ -1062,7 +1062,9 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
 
     private void requireNoPlayer(WhereCondition condition) {
         String path = resolveColumn(condition.getColumn());
-        ConditionValues.requireNoPlayer(path == null ? null : ReflectionUtil.getField(type, path), condition.getValue());
+        if (path != null && !isIdPath(path)) {
+            ConditionValues.requireConvertible(type, path, ReflectionUtil.getField(type, path), condition.getValue());
+        }
     }
 
     private List<Map.Entry<Object, T>> getAllRaw(int limit, WhereCondition... whereConditions) {
@@ -1439,7 +1441,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         if (ConditionValues.isUnstorable(value, mapped == null ? null : mapped.getType())) {
             throw ConditionValues.notFinite(path, id, tableName());
         }
-        ConditionValues.requireNoPlayer(mapped, value);
+        ConditionValues.requireConvertible(type, path, mapped, value);
         if (value != null && !Serializable.class.isAssignableFrom(value.getClass())) {
             // GATE-05 group two (08-21): routed to the typed data-access hierarchy. Unlike the
             // two WhereCondition checks above, this validates the value being written by

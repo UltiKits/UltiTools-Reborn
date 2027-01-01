@@ -13,11 +13,13 @@ import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Entity;
 import org.jetbrains.annotations.ApiStatus;
 
+import com.google.common.reflect.TypeToken;
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import com.google.gson.annotations.JsonAdapter;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.exceptions.DataAccessException;
@@ -60,7 +62,6 @@ public final class ConditionValues {
      */
     @ApiStatus.Internal
     public static Object forStringField(Field field, Object value, Gson gson) {
-        requireNoPlayer(field, value);
         if (value instanceof UUID uuid) {
             return uuid.toString();
         }
@@ -76,19 +77,41 @@ public final class ConditionValues {
     }
 
     /**
-     * Refuses a player or another entity for a Java String field. Its text is not an identity, so a stored row
-     * would not be found again (#2100). Other types keep their conversion, and other fields are not checked.
+     * Refuses a player or another entity as the value of a column (#2100). Its text is not an identity, and no
+     * stored UUID equals it, so a write would store nonsense and a filter would match the wrong rows. A field whose
+     * declared type can hold the object keeps its behavior.
      *
-     * @param field the mapped field, or {@code null} if it is not known
+     * @param entity the entity type, which resolves a generic field
+     * @param column the column or JSON path, named if {@code field} is {@code null}
+     * @param field  the mapped field, or {@code null} if the column has none
      * @throws DataAccessException ({@link ErrorCode#DATA_ENTITY_INVALID}) naming the field and the given type
      */
-    public static void requireNoPlayer(Field field, Object value) {
-        if (field != null && field.getType() == String.class
-                && (value instanceof OfflinePlayer || value instanceof Entity)) {
-            throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID, "Field '" + field.getName()
-                    + "' holds text, but the given value is a " + value.getClass().getName()
-                    + ". Pass its getUniqueId() instead.");
+    public static void requireNoPlayer(Class<?> entity, String column, Field field, Object value) {
+        if (!isPlayer(value) || holds(entity, field, value)) {
+            return;
         }
+        throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID, "Field '"
+                + (field == null ? column : field.getName()) + "' cannot take a " + value.getClass().getName()
+                + ". A player or entity object is not a stored value. Pass its getUniqueId() instead.");
+    }
+
+    /**
+     * The same refusal where the value is converted with Gson. A class that names its own adapter is written as that
+     * adapter says, except to a String field, whose values are not converted that way.
+     */
+    public static void requireConvertible(Class<?> entity, String column, Field field, Object value) {
+        boolean adapted = isPlayer(value) && value.getClass().isAnnotationPresent(JsonAdapter.class);
+        if (!adapted || field != null && field.getType() == String.class) {
+            requireNoPlayer(entity, column, field, value);
+        }
+    }
+
+    static boolean isPlayer(Object value) {
+        return value instanceof OfflinePlayer || value instanceof Entity;
+    }
+
+    private static boolean holds(Class<?> entity, Field field, Object value) {
+        return field != null && TypeToken.of(entity).resolveType(field.getGenericType()).getRawType().isInstance(value);
     }
 
     private static Object numericText(Object value) {

@@ -105,10 +105,9 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
         return operator instanceof AbstractRelationalDataOperator<?> relational ? relational.type : null;
     }
 
-    private void requireNoPlayer(String column, Object value) {
-        Class<?> type = entityType();
-        if (type != null && !"id".equalsIgnoreCase(column)) {
-            ConditionValues.requireNoPlayer(resolveField(type, column, true), value);
+    private void requireNoPlayer(Class<?> type, String column, Object value) {
+        if (type != null && ConditionValues.isPlayer(value) && !"id".equalsIgnoreCase(column)) {
+            ConditionValues.requireNoPlayer(type, column, resolveField(type, column, true), value);
         }
     }
 
@@ -181,7 +180,7 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
     public Query<T> in(Collection<?> values) {
         Membership membership = new Membership(takeColumn(values), values);
         for (Object value : values.toArray()) {
-            requireNoPlayer(membership.column, value);
+            requireNoPlayer(entityType(), membership.column, value);
         }
         inConditions.add(membership);
         filters.add(membership);
@@ -211,6 +210,7 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
         private final Set<String> converted = new HashSet<>();
         private boolean onlyConverted;
         private boolean prepared;
+        private boolean checked;
 
         private Membership(String column, Collection<?> values) {
             this.column = column;
@@ -221,6 +221,7 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
         private void reset() {
             converted.clear();
             prepared = false;
+            checked = false;
         }
 
         private void prepare(T entity) {
@@ -238,6 +239,12 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
 
         @Override
         public boolean test(T entity) {
+            if (!checked) {
+                for (Object value : values.toArray()) {
+                    requireNoPlayer(entity.getClass(), column, value);
+                }
+                checked = true;
+            }
             Object fieldValue = getFieldValue(entity, column);
             if (fieldValue == null) {
                 return false;
@@ -560,7 +567,7 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
 
     private Query<T> compare(Object value, BiPredicate<Object, Object> matches) {
         final String col = takeColumn(value);
-        requireNoPlayer(col, value);
+        requireNoPlayer(entityType(), col, value);
         hasNonFiniteOperand |= ConditionValues.isNonFinite(value);
         // JSON and custom operators expose the mapped type only through the row. Convert once
         // on the first String field so an enum adapter never runs for a typed enum comparison.
@@ -569,6 +576,7 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
 
             @Override
             public boolean test(T entity) {
+                requireNoPlayer(entity.getClass(), col, value);
                 Object field = getFieldValue(entity, col);
                 if (field instanceof String && !(value instanceof String) && stringField(entity, col)) {
                     if (text == null) {
