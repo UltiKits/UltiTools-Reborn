@@ -488,6 +488,21 @@ public final class ConfigDocument {
     }
 
     /**
+     * Adds a key with nothing after its colon. {@link #set} would write {@code null} there, and entries that somebody
+     * then writes below the key would make the file invalid.
+     *
+     * @param path the key path of a key that does not exist
+     */
+    @ApiStatus.Internal
+    public void addWithoutValue(List<String> path) {
+        set(path, null);
+        MappingNode parent = findMapping(path.subList(0, path.size() - 1));
+        int index = indexOf(parent, path.get(path.size() - 1));
+        parent.getValue().set(index, new NodeTuple(parent.getValue().get(index).getKeyNode(),
+                new ScalarNode(Tag.NULL, "", null, null, DumperOptions.ScalarStyle.PLAIN)));
+    }
+
+    /**
      * Removes the key at {@code path} together with its own comment lines.
      *
      * @param path the key path

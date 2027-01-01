@@ -30,7 +30,7 @@ language: "auto"
 # Only automatic/blank/missing language uses time zone: Chinese IDs/aliases choose zh, all others en.
 # 只有 language 也为自动、空白或缺失时才按时区：中国 ID/旧别名选 zh，其余 en，不按 UTC 偏移。
 # Resolved at startup and on full /ul reload. Explicit locales bypass time-zone detection.
-# 仅在启动和完整 /ul reload 时解析；具体语言不探测时区。已有配置文件绝不改写。
+# 仅在启动和完整 /ul reload 时解析；具体语言不探测时区。已写好的设置绝不改写。
 # Cloud hosts/containers often use UTC and therefore English in automatic mode. Set zh here for Chinese.
 # 云主机和容器常用 UTC，自动模式下默认英文；想要中文请在这里写 zh。
 fallback-language: "auto"
@@ -81,9 +81,11 @@ player-settings:
   command: settings
   # Sets a toggle for all players who may use it; they cannot change it. If a toggle needs a permission, it stays
   # off for players without that permission, also when it is set to on here. The server log lists the IDs at
-  # start-up. Write one line for each toggle directly below fixed, like the example.
+  # start-up. Write one line for each toggle directly below fixed, indented by four spaces,
+  # for example "module:MyTree/fell-tree: off" without the quotes.
   # 替所有有权限用它的玩家固定某一项，玩家改不了。需要权限的项，没有权限的玩家仍然是关，这里写 on 也一样。
-  # 编号在启动日志里。紧接在 fixed 下面，每项写一行，写法照例子。
+  # 编号在启动日志里。紧接在 fixed 下面，每项写一行，前面空四格，
+  # 例如“module:MyTree/fell-tree: off”，不带引号。
   fixed:
   #   module:MyTree/fell-tree: off
 
