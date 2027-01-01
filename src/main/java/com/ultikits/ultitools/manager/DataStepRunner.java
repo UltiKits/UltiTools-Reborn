@@ -1,0 +1,196 @@
+package com.ultikits.ultitools.manager;
+
+import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
+import com.ultikits.ultitools.annotations.Column;
+import com.ultikits.ultitools.api.ExternalPluginAdapter;
+import com.ultikits.ultitools.interfaces.DataOperator;
+import com.ultikits.ultitools.interfaces.DataSteps;
+import com.ultikits.ultitools.interfaces.DataStore;
+import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataStore;
+import com.ultikits.ultitools.utils.ReflectionUtil;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.logging.Logger;
+import org.sqlite.SQLiteConfig;
+import org.sqlite.SQLiteOpenMode;
+import org.sqlite.jdbc4.JDBC4Connection;
+
+record DataStepRunner(String owner, DataScope scope, List<DataConversion<?, ?>> steps) {
+    private static final Logger LOG = Logger.getLogger(DataStepRunner.class.getName());
+
+    static void run(PluginHost host, DataScope scope, DataStore store) {
+        Object token = host.ownerToken();
+        Object entry = token instanceof ExternalPluginAdapter adapter ? adapter.getJavaPlugin() : token;
+        var plan = DataStepPlan.read(entry, scope);
+        if (!(store instanceof SQLiteDataStore sqlite)) {
+            if (!plan.isEmpty()) {
+                throw new IllegalStateException("Data steps require SQLite for " + host.name());
+            }
+            return;
+        }
+        String owner = (token instanceof ExternalPluginAdapter ? "plugin:" : "module:") + scope.getPluginName();
+        var runner = new DataStepRunner(owner, scope, plan);
+        int done = runner.probe();
+        if (done < plan.size()) {
+            if (entry instanceof UltiToolsPlugin module && replacing(host, module)) {
+                throw new IllegalStateException("Restart to apply pending data steps for " + owner);
+            }
+            runner.apply(sqlite, done);
+        }
+    }
+
+    private static boolean replacing(PluginHost host, UltiToolsPlugin module) {
+        String main = ModuleRegistration.registrationMainClass(module);
+        return host.manager().getPluginList().stream().anyMatch(old -> old.getPluginName().equalsIgnoreCase(host.name())
+                || main.equals(ModuleRegistration.registrationMainClass(old)));
+    }
+
+    int probe() {
+        var file = SQLiteDataStore.databaseFile(scope).toPath();
+        if (Files.notExists(file)) {
+            return 0;
+        }
+        boolean found = false;
+        try (var db = open(file.toRealPath())) {
+            found = exists(db, StepRecord.TABLE);
+            return found ? prefix(db) : 0;
+        } catch (IOException | SQLException error) {
+            if (found || !steps.isEmpty()) {
+                throw new IllegalStateException("Cannot read data steps for " + owner, error);
+            }
+            LOG.warning("Could not check for data step history for " + owner + ": " + error.getMessage());
+            return 0;
+        }
+    }
+
+    private Connection open(Path file) throws SQLException {
+        var config = new SQLiteConfig();
+        config.resetOpenMode(SQLiteOpenMode.CREATE);
+        // Recovery of a hot rollback journal needs a writer. Never create a missing database.
+        boolean journal = !Files.notExists(file.resolveSibling(file.getFileName() + "-journal"));
+        if (!journal || steps.isEmpty()) {
+            config.setReadOnly(true);
+        }
+        // Read-only WAL connections can create sidecars. Immutable mode would miss an existing WAL.
+        boolean clean = !journal && Files.notExists(file.resolveSibling(file.getFileName() + "-wal"));
+        String url = file.toUri().toASCIIString() + (clean ? "?immutable=1" : "");
+        return new JDBC4Connection("jdbc:sqlite:" + url, url, config.toProperties());
+    }
+
+    private static boolean exists(Connection db, String table) throws SQLException {
+        try (var query = db.prepareStatement("SELECT type FROM sqlite_schema WHERE name = ? COLLATE NOCASE")) {
+            query.setString(1, table);
+            try (var row = query.executeQuery()) {
+                if (!row.next()) {
+                    return false;
+                }
+                if (!"table".equals(row.getString(1))) {
+                    throw new IllegalStateException("Expected a table at " + table);
+                }
+                return true;
+            }
+        }
+    }
+
+    // SQLite has one database per host. A different owner here indicates a mismatched file.
+    private int prefix(Connection db) throws SQLException {
+        int index = 0;
+        try (var query = db.createStatement();
+             var rows = query.executeQuery("SELECT id,format,owner,ordinal_no,step_id FROM "
+                     + StepRecord.TABLE + " ORDER BY ordinal_no")) {
+            while (rows.next()) {
+                int position = index + 1;
+                if (index >= steps.size() || !steps.get(index).id.equals(rows.getString(5))
+                        || !"1".equals(rows.getString(2)) || !owner.equals(rows.getString(3))
+                        || !Integer.toString(position).equals(rows.getString(4))
+                        || !StepRecord.key(owner, position).equals(rows.getString(1))) {
+                    throw new IllegalStateException("Unknown or invalid data step " + rows.getString(5)
+                            + " at " + position + " for " + owner + ". Restore matching code and data.");
+                }
+                index++;
+            }
+        }
+        return index;
+    }
+
+    private void apply(SQLiteDataStore store, int done) {
+        var internal = new DataScope(scope.getPluginName(), scope.getDataFolder(), Set.of(StepRecord.class),
+                null, scope.getVersion());
+        var records = store.getOperator(internal, StepRecord.class);
+        for (int index = done; index < steps.size(); index++) {
+            int position = index + 1;
+            var step = steps.get(index);
+            try {
+                var counts = records.writeTransaction(() -> commit(store, records, step, position));
+                LOG.info(owner + " completed data step " + step.id + " " + counts);
+            } catch (Exception error) {
+                throw new IllegalStateException(owner + " stopped at step " + position + " (" + step.id
+                        + "). Fix the cause and restart or restore matching code and data. " + error.getMessage(), error);
+            }
+        }
+    }
+
+    private <O extends BaseDataEntity<String>, N extends BaseDataEntity<String>> DataConversion.Counts commit(
+            SQLiteDataStore store, DataOperator<StepRecord> records,
+            DataConversion<O, N> step, int position) throws SQLException {
+        Connection db = store.transactionManagerFor(scope).getConnection();
+        int completed = prefix(db);
+        if (completed >= position) {
+            return new DataConversion.Counts(0, 0);
+        }
+        if (completed != position - 1) {
+            throw new IllegalStateException("Data step history changed");
+        }
+        var counts = new DataConversion.Counts(0, 0);
+        if (exists(db, step.table)) {
+            long expected = checkSource(db, step);
+            counts = step.apply(view(store, step.from), view(store, step.to), expected, db);
+        }
+        records.insert(new StepRecord(owner, position, step.id));
+        if (prefix(db) != position) {
+            throw new IllegalStateException("Missing completion record");
+        }
+        return counts;
+    }
+
+    private <T extends BaseDataEntity<String>> DataOperator<T> view(SQLiteDataStore store, Class<T> type) {
+        return ScopedValue.where(DataScope.STEP_VIEW, type).call(() -> store.getOperator(scope, type));
+    }
+
+    private static long checkSource(Connection db, DataConversion<?, ?> step) throws SQLException {
+        var columns = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        try (var query = db.prepareStatement("SELECT name FROM pragma_table_info(?)")) {
+            query.setString(1, step.table);
+            try (var rows = query.executeQuery()) {
+                while (rows.next()) {
+                    columns.add(rows.getString(1));
+                }
+            }
+        }
+        for (var field : ReflectionUtil.getFields(step.from)) {
+            var column = field.getAnnotation(Column.class);
+            if (column != null && !columns.contains(column.value())
+                    && !field.isAnnotationPresent(DataSteps.OptionalColumn.class)) {
+                throw new IllegalStateException("Missing historical column " + step.table + "." + column.value()
+                        + ". Authors: mark a later addition with @DataSteps.OptionalColumn."
+                        + " Server owners: install the intermediate version first.");
+            }
+        }
+        // Table names are restricted to ASCII identifiers at declaration.
+        try (var query = db.createStatement();
+             var rows = query.executeQuery("SELECT count(*), count(DISTINCT id) FROM `" + step.table + "`")) {
+            long total = rows.next() ? rows.getLong(1) : -1;
+            if (total < 0 || total != rows.getLong(2)) {
+                throw new IllegalStateException("Missing or duplicate id in " + step.table);
+            }
+            return total;
+        }
+    }
+}

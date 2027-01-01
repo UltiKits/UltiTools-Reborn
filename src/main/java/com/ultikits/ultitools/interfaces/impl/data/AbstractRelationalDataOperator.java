@@ -71,10 +71,12 @@ import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.interfaces.DataOperator;
+import com.ultikits.ultitools.interfaces.DataSteps;
 import com.ultikits.ultitools.interfaces.JdbcTransactionManager;
 import com.ultikits.ultitools.interfaces.TransactionManager;
 import com.ultikits.ultitools.interfaces.impl.data.mysql.MysqlDataOperator;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataOperator;
+import com.ultikits.ultitools.manager.DataScope;
 import com.ultikits.ultitools.manager.DataSourceTransactionManager;
 import com.ultikits.ultitools.utils.BasicTypeUtil;
 import com.ultikits.ultitools.utils.ReflectionUtil;
@@ -170,6 +172,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     // Owned by this operator only. Replacing the operator also replaces its fields, adapters and SQL.
     private final List<ColumnMapping> columns;
     private final Map<String, ReadColumn> readColumns;
+    private final String readWriteTable;
     private final String selectSql;
     private final String selectByIdSql;
     private final int idIndex;
@@ -229,7 +232,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         this.storedIds = state.storedIds;
         this.reportedNames = state.reportedNames;
         this.columns = List.copyOf(getColumnMappings());
-        this.selectSql = "SELECT * FROM " + tableName;
+        this.readWriteTable = DataScope.isStepView(type) ? "`" + tableName + "`" : tableName;
+        this.selectSql = "SELECT * FROM " + readWriteTable;
         this.selectByIdSql = selectSql + " WHERE id = ?";
         String names = columns.stream().map(c -> "`" + c.columnName + "`").collect(Collectors.joining(", "));
         this.insertTuple = "(" + String.join(", ", Collections.nCopies(columns.size(), "?")) + ")";
@@ -431,12 +435,17 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                     "Failed to inspect table " + tableName + " for columns " + knownColumns, e);
         }
 
+        List<String> added = new ArrayList<>();
         for (ColumnMapping mapping : columns) {
             String name = mapping.columnName;
             if (existing.containsKey(columnKey(name))) {
                 continue;
             }
             String definition = mapping.field.getAnnotation(Column.class).type();
+            if (DataScope.isStepView(type) && mapping.field.isAnnotationPresent(DataSteps.OptionalColumn.class)) {
+                // A default on a skipped version must not invent historical values.
+                definition = withoutKeys(definition, true);
+            }
             String target = tableName + "." + name;
             // MySQL can silently fill required columns with implicit values on populated tables.
             if (ID_COLUMN.equalsIgnoreCase(name) || !canAddColumn(definition)) {
@@ -446,11 +455,27 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             try {
                 queryRunner.update("ALTER TABLE `" + tableName + "` ADD COLUMN `" + name + "` " + definition);
                 existing.put(columnKey(name), definition);
+                added.add(name);
             } catch (SQLException e) {
                 existing = columnsAfterFailedAddition(name, target, e, required);
             }
         }
+        if (!added.isEmpty() && !DataScope.isStepView(type)) {
+            warnUnmappedColumns(existing, added);
+        }
         return existing;
+    }
+
+    private void warnUnmappedColumns(Map<String, String> existing, List<String> added) {
+        var extra = existing.keySet().stream().filter(key -> !readColumns.containsKey(key)).sorted().toList();
+        try {
+            if (!extra.isEmpty() && queryRunner.query("SELECT 1 FROM `" + tableName + "` LIMIT 1", ResultSet::next)) {
+                LOGGER.warning("Added columns " + added + " to populated table " + tableName
+                        + ". Unmapped columns " + extra + " were retained. Check whether old values need conversion.");
+            }
+        } catch (SQLException unavailable) {
+            LOGGER.log(Level.FINE, "Could not check for existing rows in " + tableName, unavailable);
+        }
     }
 
     /**
@@ -491,6 +516,10 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
 
     /** MODIFY COLUMN keeps the indexes of a column, so repeating UNIQUE would build a second one. */
     static String withoutKeys(String definition) {
+        return withoutKeys(definition, false);
+    }
+
+    private static String withoutKeys(String definition, boolean nullableHistory) {
         StringBuilder kept = new StringBuilder();
         int depth = 0;
         for (int i = 0; i < definition.length();) {
@@ -511,6 +540,9 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                     i++;
                 }
                 String word = definition.substring(start, i).toUpperCase(Locale.ROOT);
+                if (nullableHistory && depth == 0 && ("NOT".equals(word) || "DEFAULT".equals(word))) {
+                    return kept.toString().strip();
+                }
                 if (depth == 0 && Set.of("UNIQUE", "PRIMARY", "KEY").contains(word)) {
                     while (i < definition.length() && Character.isWhitespace(definition.charAt(i))) {
                         i++;
@@ -1885,7 +1917,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 ? treeText(new JsonPrimitive(text))
                 : finite(readColumns.get(columnKey(mappedColumn)).field(), value, id, given -> columnValue(mappedColumn, given));
         requireReadable(readColumns.get(columnKey(mappedColumn)), sqlValue, value, id);
-        String sql = "UPDATE " + tableName + " SET " + column + " = ? WHERE id = ?";
+        String sql = "UPDATE " + readWriteTable + " SET " + column + " = ? WHERE id = ?";
         try {
             return warnIfNoRow(queryRunner.update(sql, sqlValue, columnValue(ID_COLUMN, id)), id);
         } catch (SQLException e) {

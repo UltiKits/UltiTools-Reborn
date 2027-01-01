@@ -274,7 +274,7 @@ final class ModuleRegistration {
 
     // A missing descriptor main is exposed as "unknown", and a connector can supply null.
     // Neither denotes a shared module. Keep the public metadata intact for callers.
-    private static String registrationMainClass(UltiToolsPlugin plugin) {
+    static String registrationMainClass(UltiToolsPlugin plugin) {
         String main = plugin.getMainClass();
         return main == null || "unknown".equals(main) ? plugin.getClass().getName() : main;
     }

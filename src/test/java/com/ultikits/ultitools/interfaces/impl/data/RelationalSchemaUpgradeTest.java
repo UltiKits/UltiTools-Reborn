@@ -74,6 +74,31 @@ class RelationalSchemaUpgradeTest {
     }
 
     @Test
+    void warnsOnceAboutOldValuesOnlyWhenAddingColumnsToRowsWithAnUnmappedColumn(@TempDir File directory)
+            throws SQLException {
+        try (var pool = RelationalTestEngines.realSqlite(directory); var log = new DeclaredIndexTest.Warnings()) {
+            oldTable(pool);
+            new SQLiteDataOperator<>(pool, Row.class);
+            new SQLiteDataOperator<>(pool, Row.class);
+            assertThat(log.messages).singleElement().asString().contains("upgrade_row", "world", "region", "legacy");
+        }
+    }
+
+    @Test
+    void noRenameHintForAnEmptyTableOrAnOrdinaryAddition(@TempDir File directory) throws SQLException {
+        try (var pool = RelationalTestEngines.realSqlite(directory); var log = new DeclaredIndexTest.Warnings()) {
+            var sql = oldTable(pool);
+            sql.update("DELETE FROM upgrade_row");
+            new SQLiteDataOperator<>(pool, Row.class);
+            sql.update("DROP TABLE upgrade_row");
+            sql.update("CREATE TABLE upgrade_row (id TEXT PRIMARY KEY, name TEXT)");
+            sql.update("INSERT INTO upgrade_row VALUES ('old', 'first')");
+            new SQLiteDataOperator<>(pool, Row.class);
+            assertThat(log.messages).isEmpty();
+        }
+    }
+
+    @Test
     void sqliteUpgrade(@TempDir File directory) throws SQLException {
         try (HikariDataSource pool = RelationalTestEngines.realSqlite(directory)) {
             assertThat(upgradeAndReadLegacyValue(pool, () -> new SQLiteDataOperator<>(pool, Row.class)))
@@ -213,7 +238,9 @@ class RelationalSchemaUpgradeTest {
             sql.update("ALTER TABLE upgrade_row DROP COLUMN points");
             // Control: the same entity does warn when its own text column is the one added.
             new MysqlDataOperator<>(pool, NumericRow.class);
-            assertThat(warnings.messages).singleElement().asString().contains("numeric fields stored as text");
+            assertThat(warnings.messages).satisfiesExactly(
+                    hint -> assertThat(hint).contains("Unmapped columns", "legacy"),
+                    index -> assertThat(index).contains("numeric fields stored as text"));
         }
     }
 
@@ -357,7 +384,9 @@ class RelationalSchemaUpgradeTest {
             var retained = anchor.transaction(() -> store.getOperator(scope, Row.class));
             anchor.transaction(() -> retained.getById("old"));
             assertThat(retained.getById("old").region).isEqualTo("spawn");
-            assertThat(warnings.messages).singleElement().asString().contains("upgrade_world", "creation failed");
+            assertThat(warnings.messages).satisfiesExactly(
+                    hint -> assertThat(hint).contains("Unmapped columns", "legacy"),
+                    index -> assertThat(index).contains("upgrade_world", "creation failed"));
         } finally {
             store.destroyAllOperators();
         }
