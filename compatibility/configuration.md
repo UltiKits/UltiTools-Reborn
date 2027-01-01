@@ -98,7 +98,8 @@ from. Otherwise nothing is written, one warning names the file, the keys and the
 defaults run in memory. As of 7.15.0, a missing setting can be inserted alongside hand-aligned lines
 without changing their spacing. A file using anchors, aliases or merge keys is never written automatically and is
 named once per server run. A file the framework creates is created exclusively and never replaces a file that appeared
-meanwhile. The residual window between the gate's last read and the replacement cannot be closed between an editor and the JVM.
+meanwhile. As of 7.18.0, a module's `save()` also logs the changes that it could not write to such a file, as described for
+[protected files](#saving-while-the-file-is-protected). The residual window between the gate's last read and the replacement cannot be closed between an editor and the JVM.
 
 A module's explicit save, an operator change written through `saveOperatorChange`/`saveOperatorMapEntry`, and a panel edit
 go through the same gate, each owning only the settings or map entries it writes (see "Declared types, whole map keys and
@@ -510,6 +511,16 @@ nothing for a later save. No-op comparison includes these comments.
 A panel edit replaces an operator-edited value at exactly the keys it names - the operator's consent - and warns about
 nothing ([#600](https://github.com/UltiKits/UltiTools-Reborn/issues/600)). A save never replaces an operator-edited value (above). Comment/layout-only edits, equal candidate values and
 failed writes report nothing. The check and write run under the same entity monitor.
+
+#### Saving while the file is protected
+
+If a file could not be read, parsed or written when it was last loaded, `save()` leaves it unchanged until a reload
+succeeds and does not throw. As of 7.18.0 it then logs one `ULTI-5012` warning with the file and the changed settings,
+never their values ([#2410](https://github.com/UltiKits/UltiTools-Reborn/issues/2410)). Saving again without another
+change adds no line, so a module may save on a timer. Another change, also of the same setting, logs a new line. A save
+without changes logs nothing. A successful reload starts anew. A file with YAML anchors, aliases or merge keys gets the
+same kind of warning with `ULTI-5021`. To tell the person who made the change, use `changeAndSave` or one of the
+`saveOperator` methods, which throw.
 
 ### Removed mutable configuration accessor
 

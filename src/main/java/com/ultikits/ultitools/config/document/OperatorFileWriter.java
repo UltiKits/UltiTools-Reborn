@@ -228,6 +228,16 @@ public final class OperatorFileWriter {
         }
 
         /**
+         * Whether the file's YAML anchors refused the write. The gate names such a file only once per server run.
+         *
+         * @return whether the file uses anchors, aliases or merge keys
+         */
+        @ApiStatus.Internal
+        public boolean isAnchored() {
+            return ANCHORED.equals(reason);
+        }
+
+        /**
          * Whether the file now holds the edited document.
          *
          * @return whether the outcome is written or unchanged

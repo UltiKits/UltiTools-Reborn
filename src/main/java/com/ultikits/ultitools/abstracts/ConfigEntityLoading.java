@@ -166,6 +166,7 @@ final class ConfigEntityLoading {
         }
         entity.lastLoadUnparseable = false;
         entity.initializationWriteFailed = false;
+        entity.reportedUnsaved = null;
         ConfigDocument next = loaded.state() == ConfigLoadResult.State.LOADED
                 ? loaded.document() : ConfigDocument.empty();
         refuseDuplicateSettings(next);
