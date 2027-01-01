@@ -558,7 +558,7 @@ public final class DataSnapshots implements AutoCloseable {
         return place.toString().replace(File.separatorChar, '/');
     }
 
-    StepBackup beforeSteps(StoredData data, List<String> steps, int done) {
+    StepBackup beforeSteps(StoredData data, List<String> steps, int done, boolean staged) {
         saving.lock();
         try {
             Source source = source(data);
@@ -575,7 +575,7 @@ public final class DataSnapshots implements AutoCloseable {
                 } else {
                     sqlite.copy(source.path(), target, false);
                 }
-            });
+            }, staged);
         } catch (IOException | SQLException | java.io.UncheckedIOException e) {
             throw new IllegalStateException("Cannot save data step backup for " + data.plugin() + ": " + e.getMessage(), e);
         } finally {

@@ -33,6 +33,11 @@ record DataStepRunner(String owner, DataScope scope, List<DataConversion<?, ?>> 
     static void run(PluginHost host, DataScope scope, DataStore store) {
         Object token = host.ownerToken();
         Object entry = token instanceof ExternalPluginAdapter adapter ? adapter.getJavaPlugin() : token;
+        var framework = UltiTools.getInstance();
+        var changes = framework == null ? null : framework.getModuleFileTransactions();
+        if (token instanceof UltiToolsPlugin && changes != null) {
+            changes.requireDataReady(scope.getPluginName());
+        }
         var plan = DataStepPlan.read(entry, scope);
         String owner = (token instanceof ExternalPluginAdapter ? "plugin:" : "module:") + scope.getPluginName();
         var runner = new DataStepRunner(owner, scope, plan);
@@ -62,12 +67,16 @@ record DataStepRunner(String owner, DataScope scope, List<DataConversion<?, ?>> 
         }
         if (done < plan.size()) {
             runner.requireRestartIfReplacing(host, entry);
-            var backup = UltiTools.getInstance().getDataSnapshots().beforeSteps(data, plan.stream().map(s -> s.id).toList(), done);
+            var binding = token instanceof UltiToolsPlugin module && changes != null
+                    ? changes.dataStepBinding(module) : null;
+            var backup = framework.getDataSnapshots().beforeSteps(data, plan.stream().map(s -> s.id).toList(),
+                    done, binding != null);
+            if (binding != null) {
+                binding.accept(backup.directory().getFileName().toString().substring("saved-".length()));
+            }
             runner.apply(store, done, data.path());
-            try {
+            if (binding == null) {
                 backup.finish();
-            } catch (IOException e) {
-                throw new IllegalStateException("Cannot mark data step backup complete for " + owner, e);
             }
         }
     }

@@ -40,6 +40,7 @@ import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.text.internal.MessageRenderer;
+import com.ultikits.ultitools.manager.StepRestore;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.CrashPoints;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.FailureMessage;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.HeldFile;
@@ -168,6 +169,9 @@ final class ModuleTransactionStartup {
     private void applyGuarded(Record record) {
         String entryState = record.state;
         try {
+            if (record.stepBackup != null && !Record.COMMITTING.equals(entryState) && !record.dataRestored) {
+                transactions.awaitingRestore.add(record.moduleName);
+            }
             journal.purgeSuperseded(record);
             applyRecord(record);
         } catch (NeedsOperator held) {
@@ -867,6 +871,7 @@ final class ModuleTransactionStartup {
         // to must still be the staged one at the new JAR's name (Codex round 19, foreign-file rule).
         requireRecorded(record, may(journal.backupOf(record), record.oldSha256), may(journal.stagedOf(record), record.stagedSha256),
                 must(confined(transactions.modulesFolder, record.targetName), record.stagedSha256));
+        releaseData(record);
         transactions.outcome(record, StartOutcome.Result.APPLIED);
         if (!journal.deleteTree(journal.workFolder(record)) || !journal.deleteQuietly(journal.recordFileOf(record))) {
             // Kept as COMMITTING: the next start finishes it. The module is updated either way.
@@ -898,6 +903,10 @@ final class ModuleTransactionStartup {
         // back beside a file it cannot identify (Codex round 19, foreign-file rule).
         requireRecorded(record, may(target, record.stagedSha256), may(backup, record.oldSha256),
                 may(old, record.oldSha256), may(journal.stagedOf(record), record.stagedSha256));
+        if (record.stepBackup != null && !record.dataRestored) {
+            transactions.awaitingRestore.add(record.moduleName);
+            requireRecorded(record, must(backup, record.oldSha256));
+        }
         if (!present(backup)) {
             // Nothing is kept to put back. Either an earlier attempt already put it back (then the
             // new JAR is gone too, and only the record is left to clean up), or the kept JAR went
@@ -922,6 +931,7 @@ final class ModuleTransactionStartup {
                 throw new FileAlreadyExistsException(old.getAbsolutePath(), null,
                         "the previous JAR's name is taken, so it cannot be put back");
             }
+            restoreData(record, phase);
             transactions.ops.move(backup.toPath(), old.toPath());
             if (journal.deleteQuietly(journal.recordFileOf(record)) || phase != RollbackPhase.NOT_RECORDED) {
                 journal.deleteTree(journal.workFolder(record));
@@ -957,6 +967,33 @@ final class ModuleTransactionStartup {
                     string("module", String.valueOf(record.moduleName)),
                     string("old_version", String.valueOf(record.oldVersion)),
                     string("loaded", String.valueOf(record.oldVersion)));
+        }
+    }
+
+    private void restoreData(Record record, RollbackPhase phase) throws IOException {
+        if (record.stepBackup == null) {
+            return;
+        }
+        if (phase == RollbackPhase.AFTER_LOAD) {
+            // Checkpoint workers or pooled connections can still write to the converted data.
+            throw new IOException("Restart to restore the matching data before loading the previous JAR");
+        }
+        if (!record.dataRestored) {
+            StepRestore.restore(transactions.modulesFolder.getParentFile().toPath(), record.moduleName,
+                    record.stepBackup, () -> transactions.crashPoints.reached(CrashPoints.AFTER_DATA_ISOLATION));
+            record.dataRestored = true;
+            if (!journal.persist(record)) {
+                throw new IOException("Cannot record data restoration");
+            }
+            transactions.crashPoints.reached(CrashPoints.AFTER_DATA_RESTORED);
+        }
+        transactions.awaitingRestore.remove(record.moduleName);
+        releaseData(record);
+    }
+
+    private void releaseData(Record record) {
+        if (record.stepBackup != null) {
+            StepRestore.release(transactions.modulesFolder.getParentFile().toPath(), record.moduleName, record.stepBackup);
         }
     }
 

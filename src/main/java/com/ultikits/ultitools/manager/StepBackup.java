@@ -31,6 +31,11 @@ record StepBackup(Path directory, Manifest manifest) {
 
     static StepBackup save(Path root, DataSnapshots.Source source, String store, List<String> steps, int done,
                            Copy copy) throws IOException, SQLException {
+        return save(root, source, store, steps, done, copy, false);
+    }
+
+    static StepBackup save(Path root, DataSnapshots.Source source, String store, List<String> steps, int done,
+                           Copy copy, boolean staged) throws IOException, SQLException {
         Path home = root.resolve(sha256(source.owner().getBytes(StandardCharsets.UTF_8)));
         if (Files.isSymbolicLink(root) || Files.isSymbolicLink(home) || Files.isSymbolicLink(source.path())) {
             throw new IOException("Unexpected link for " + source.owner());
@@ -49,7 +54,7 @@ record StepBackup(Path directory, Manifest manifest) {
         String path = source.path().toString();
         for (var backup : previous.reversed()) {
             var old = backup.manifest;
-            if (old.source().equals(path) && old.store().equals(store) && old.steps().equals(steps)
+            if (!staged && old.source().equals(path) && old.store().equals(store) && old.steps().equals(steps)
                     && old.done() <= done && backup.directory.getFileName().toString().startsWith("pending-")) {
                 return backup;
             }
@@ -67,7 +72,8 @@ record StepBackup(Path directory, Manifest manifest) {
                     absent ? -1 : Files.size(file), absent ? "" : sha256(file.toFile()));
             SnapshotFolder.write(temp.resolve(LIST), JSON.toJson(manifest));
             SnapshotFolder.forceDirectory(temp);
-            Path result = home.resolve("pending-" + sha256(temp.resolve(LIST).toFile()));
+            // A staged update must never pick up an earlier failed attempt's pre-upgrade data.
+            Path result = home.resolve((staged ? "saved-" : "pending-") + sha256(temp.resolve(LIST).toFile()));
             Files.move(temp, result, ATOMIC_MOVE);
             SnapshotFolder.forceDirectory(home);
             StepBackup saved = read(result, source.owner());
@@ -112,10 +118,14 @@ record StepBackup(Path directory, Manifest manifest) {
         }
     }
 
-    void finish() throws IOException {
+    void finish() {
         String name = directory.getFileName().toString().replace("pending-", "saved-");
-        Files.move(directory, directory.resolveSibling(name), ATOMIC_MOVE);
-        SnapshotFolder.forceDirectory(directory.getParent());
+        try {
+            Files.move(directory, directory.resolveSibling(name), ATOMIC_MOVE);
+            SnapshotFolder.forceDirectory(directory.getParent());
+        } catch (IOException e) {
+            throw new IllegalStateException("Cannot mark data step backup complete for " + manifest.owner(), e);
+        }
     }
 
     private static void prune(List<StepBackup> previous) throws IOException {
