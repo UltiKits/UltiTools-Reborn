@@ -26,7 +26,8 @@ import org.jetbrains.annotations.Nullable;
  * An item without a name of its own gets Minecraft's name in the page's language, without a rarity color. A name given
  * by a player or a plugin keeps its text, colors and bold. Its italics, other decorations, font and events
  * are dropped, because a component page cannot draw them. Its text is never replaced: a given name with characters the page
- * fonts cannot draw, such as Arabic or a joined emoji, still turns the whole page into a plain dialog.
+ * fonts cannot draw, such as Arabic or a joined emoji, still turns the whole page into a plain dialog: the player sees
+ * Minecraft's own dialog and buttons, and only the title keeps its decoration.
  * <p>
  * The names are Minecraft's: every enchanted book is "Enchanted Book", and music discs, goat horns, banner patterns
  * and smithing templates do not say which one they are either. A client resource pack that renames items has no effect.
