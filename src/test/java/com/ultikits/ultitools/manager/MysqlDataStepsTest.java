@@ -45,7 +45,7 @@ class MysqlDataStepsTest {
         module.plan = plan;
         org.mockito.Mockito.doCallRealMethod().when(module).declare(any());
         var host = new ModuleHost(mock(PluginManager.class), module, WalletModule.class, WalletModule.class.getClassLoader());
-        var scope = new DataScope("Wallets", folder.toFile(), Set.of(Original.class, Wallets.Cents.class, Values.class));
+        var scope = new DataScope("Wallets", folder.toFile(), Set.of(Original.class, Wallets.Cents.class, Values.class, Wallets.Primitive.class));
         var store = mock(MysqlDataStore.class);
         when(store.getDataSource(any())).thenReturn(pool);
         DataStepRunner.run(host, scope, store);
@@ -124,6 +124,14 @@ class MysqlDataStepsTest {
         private void seed() throws SQLException {
             execute("CREATE TABLE wallet(id varchar(32) primary key,balance double) ENGINE=InnoDB");
             execute("INSERT INTO wallet VALUES ('a',1.23),('b',4.56)");
+        }
+
+        @Test
+        void storesAllFourPrimitiveDefaults() throws SQLException {
+            seed();
+            run(pool, Wallets::defaults);
+            assertThat(read("SELECT count(*) FROM wallet WHERE balance_cents=0 AND visits=0 AND rate=0 AND enabled=0"))
+                    .isEqualTo("2");
         }
 
         @Test

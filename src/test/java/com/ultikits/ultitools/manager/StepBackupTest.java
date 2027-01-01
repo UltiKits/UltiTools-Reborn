@@ -29,9 +29,13 @@ class StepBackupTest {
     @Test
     void neverReplacesTheFirstCopyWhenRetryingAPartiallyCommittedUpgrade() throws Exception {
         var first = save("second", 0);
-        assertThat(save("second", 1)).isEqualTo(first);
-        first.finish();
-        assertThat(save("second", 0).directory()).isNotEqualTo(first.directory());
+        for (int i = 0; i < 5; i++) {
+            assertThat(save("second", 1).directory()).isNotEqualTo(first.directory());
+        }
+        assertThat(StepBackup.read(first.directory(), "module:sample")).isEqualTo(first);
+        try (var dirs = Files.list(first.directory().getParent())) {
+            assertThat(dirs.filter(Files::isDirectory)).hasSize(3);
+        }
     }
 
     @Test
@@ -72,6 +76,24 @@ class StepBackupTest {
     }
 
     @Test
+    void onlyRemovesOwnedPartialDirectoriesWhenNoCopyIsActive() throws Exception {
+        Path home = save("first", 0).directory().getParent();
+        var temp = Files.createTempDirectory(home, ".partial-");
+        Files.writeString(temp.resolve("data.zip"), "unfinished");
+        var user = Files.createTempDirectory(home, ".partial-");
+        Files.writeString(user.resolve("keep"), "mine");
+        try (var channel = java.nio.channels.FileChannel.open(home.resolve(".copy.lock"),
+                java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.WRITE);
+             var lock = channel.lock()) {
+            assertThatThrownBy(() -> save("other", 0)).isInstanceOf(IOException.class);
+            assertThat(temp).isDirectory();
+        }
+        save("other", 0);
+        assertThat(temp).doesNotExist();
+        assertThat(user.resolve("keep")).hasContent("mine");
+    }
+
+    @Test
     void interruptedCopyPublishesNothing() throws Exception {
         var source = source();
         assertThatThrownBy(() -> StepBackup.save(folder, source, "sqlite", List.of("a"), 0, target -> {
@@ -79,7 +101,7 @@ class StepBackupTest {
             throw new IOException("disk full");
         })).hasMessage("disk full");
         try (var entries = Files.walk(folder)) {
-            assertThat(entries.filter(Files::isRegularFile)).containsExactly(source.path());
+            assertThat(entries.filter(Files::isRegularFile).filter(p -> !p.endsWith(".copy.lock"))).containsExactly(source.path());
         }
     }
 }

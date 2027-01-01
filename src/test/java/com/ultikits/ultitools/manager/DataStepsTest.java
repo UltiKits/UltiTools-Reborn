@@ -65,8 +65,25 @@ class DataStepsTest extends LiveReplacementTestBase {
     void snapshots() {
         var setup = new DataSnapshots.Setup(folder, folder, "7.17", () -> false, () -> store,
                 data -> false, java.time.Clock.systemUTC(), path -> Long.MAX_VALUE, framework.getLogger());
-        org.mockito.Mockito.when(framework.getDataSnapshots()).thenReturn(new DataSnapshots(setup,
+        when(framework.getDataSnapshots()).thenReturn(new DataSnapshots(setup,
                 new com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteSnapshot()));
+    }
+
+    @Test
+    void retryCopiesChangesMadeByTheOlderVersion() throws Exception {
+        seed(database());
+        assertThatThrownBy(() -> run(Wallets::broken)).hasRootCauseMessage("broken");
+        restart();
+        execute(database(), "UPDATE wallet SET balance=500", "INSERT INTO wallet(id,balance) VALUES ('c',9)");
+        run(Wallets::defaults);
+        assertThat(query(database(), "SELECT count(*) FROM wallet WHERE balance_cents=0 AND visits=0 AND rate=0 AND enabled=0"))
+                .containsExactly("3");
+        try (var files = Files.walk(folder.resolve("step-backups"))) {
+            var copies = files.filter(p -> p.endsWith("data.db")).toList();
+            assertThat(copies).hasSize(2);
+            assertThat(copies).anySatisfy(p -> assertThat(query(p, "SELECT count(*) FROM wallet WHERE balance IN (500,9)"))
+                    .containsExactly("3"));
+        }
     }
 
     private Path database() {

@@ -356,6 +356,17 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         return readVisible(transaction -> mergedGet(transaction, key));
     }
 
+    /** Checks the stored member before a conversion can confuse a missing value with a primitive default.
+     * @since 7.17.0
+     */
+    @org.jetbrains.annotations.ApiStatus.Internal
+    @org.jetbrains.annotations.ApiStatus.Experimental
+    public boolean missingForStep(Object key, Field field) {
+        var row = Objects.requireNonNull(current(key));
+        var value = GSON.fromJson(table.text(row), JsonObject.class).get(EntityJsonReader.jsonName(field));
+        return value == null || value.isJsonNull();
+    }
+
     private File fileOf(Object key) {
         return new File(storeLocation, key + JsonFileNames.EXTENSION);
     }
