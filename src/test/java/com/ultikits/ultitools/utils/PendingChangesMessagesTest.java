@@ -70,6 +70,7 @@ class PendingChangesMessagesTest {
                 List.of(jar), List.of(), player, true));
         assertThat(request.queued()).isTrue();
         var framework = mock(UltiTools.class);
+        when(framework.isEnabled()).thenReturn(true);
         when(framework.getModuleFileTransactions()).thenReturn(transactions);
         try (var tools = mockStatic(UltiTools.class); var installs = mockStatic(PluginInstallUtils.class);
              var bukkit = mockStatic(Bukkit.class)) {

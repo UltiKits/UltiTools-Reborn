@@ -94,6 +94,7 @@ class PluginInstallUtilsApiLevelTest {
         assertThat(modules.mkdirs()).isTrue();
 
         UltiTools instance = mock(UltiTools.class);
+        when(instance.isEnabled()).thenReturn(true);
         when(instance.getDataFolder()).thenReturn(dataFolder);
         ultiTools = mockStatic(UltiTools.class);
         ultiTools.when(UltiTools::getInstance).thenReturn(instance);

@@ -74,6 +74,7 @@ class UpmIncompleteCheckTest {
         bukkitMock.when(Bukkit::isPrimaryThread).thenReturn(true);
         ultiMock = mockStatic(UltiTools.class);
         UltiTools instance = mock(UltiTools.class);
+        when(instance.isEnabled()).thenReturn(true);
         ultiMock.when(UltiTools::getInstance).thenReturn(instance);
         updateManager = mock(UpdateManager.class);
         when(updateManager.isCheckComplete()).thenReturn(true);

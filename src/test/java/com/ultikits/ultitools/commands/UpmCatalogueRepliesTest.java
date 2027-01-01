@@ -305,6 +305,7 @@ class UpmCatalogueRepliesTest {
                 bukkit.when(() -> Bukkit.getPlayer(player.getUniqueId())).thenReturn(player);
             }
             ulti.when(UltiTools::getInstance).thenReturn(instance);
+            when(instance.isEnabled()).thenReturn(true);
             runtime.when(CommandRuntime::messages).thenReturn(text.messages());
             when(instance.getUpdateManager()).thenReturn(updates);
             UltiToolsPlugin demo = mock(UltiToolsPlugin.class);
