@@ -7,16 +7,21 @@ import com.ultikits.ultitools.exceptions.Refusal;
 import com.ultikits.ultitools.scheduling.TaskContext;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Choice;
+import com.ultikits.ultitools.ui.ChoiceOption;
 import com.ultikits.ultitools.ui.Layout;
+import com.ultikits.ultitools.ui.Tone;
 import com.ultikits.ultitools.ui.UiIntent;
 import com.ultikits.ultitools.ui.UiPage;
 import com.ultikits.ultitools.ui.UiService;
 import com.ultikits.ultitools.ui.UiSession;
+import com.ultikits.ultitools.ui.layout.Controls;
 import com.ultikits.ultitools.ui.layout.EmptyState;
 import com.ultikits.ultitools.ui.layout.Node;
 import com.ultikits.ultitools.ui.layout.Spinner;
 import com.ultikits.ultitools.ui.layout.Theme;
+import com.ultikits.ultitools.ui.layout.UiComponent;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
@@ -250,5 +255,16 @@ final class AdminPages {
     static <A> Layout<A> frame(Text title, Node<A> body, @Nullable Node<A> footer, @Nullable UiIntent<? extends A> plain) {
         return Layout.<A>builder(title).theme(Theme.serverOr(Theme.DARK)).fadeIn(Duration.ZERO)
                 .root(body).footer(footer).fallback(plain).build();
+    }
+
+    /** Asks before something that cannot be undone or affects much. Both looks mark the action as dangerous. */
+    static <A> Layout<A> confirm(Text title, List<Text> body, A back, Text label, A action) {
+        Text goBack = Text.of(MarketKeys.BACK);
+        var plain = Choice.<A>builder(title).body(body).option(ChoiceOption.<A>builder(action, label).tone(Tone.DANGER).build())
+                .option(back, goBack).build();
+        UiComponent<A> words = scope -> ModuleMarketViews.panel(scope.width(), 0, scope.theme(),
+                Node.column(5, body.stream().map(Node::<A>text).toList()));
+        return frame(title, words, Node.row(4, Node.fill(Controls.button(goBack, back)),
+                Node.fill(Controls.button(label, action, Tone.DANGER))), plain);
     }
 }

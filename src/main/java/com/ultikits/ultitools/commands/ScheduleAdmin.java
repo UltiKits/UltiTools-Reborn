@@ -61,25 +61,27 @@ final class ScheduleAdmin {
         // First: nothing about the reply may delay or prevent the stop.
         CompletableFuture<Integer> stored = UltiTools.getInstance().getScheduledTasks().disableAll();
         CommandSender sender = OwedItemsAdmin.recipient(requester);
-        stored.whenComplete((count, failure) -> {
-            if (failure == null) {
-                send(sender, UL_SCHEDULE_ALL_DISABLED, Arg.number("count", count));
-                return;
-            }
-            Throwable cause = failure.getCause() == null ? failure : failure.getCause();
-            boolean notStored = cause instanceof ScheduledTasks.Refusal refusal && "write_denied".equals(refusal.code());
-            send(sender, notStored ? UL_SCHEDULE_NOT_STORED : UL_SCHEDULE_UNREADABLE);
-        });
+        stored.whenComplete((count, failure) -> CommandRuntime.messages().send(sender, stopped(count, failure)));
     }
 
-    private static Text result(LastRun last) {
+    /** What an operator reads after all tasks were disabled, or why that is not certain to last. */
+    static Text stopped(Integer count, Throwable failure) {
+        if (failure == null) {
+            return Text.of(UL_SCHEDULE_ALL_DISABLED, Arg.number("count", count));
+        }
+        Throwable cause = failure.getCause() == null ? failure : failure.getCause();
+        boolean notStored = cause instanceof ScheduledTasks.Refusal refusal && "write_denied".equals(refusal.code());
+        return Text.of(notStored ? UL_SCHEDULE_NOT_STORED : UL_SCHEDULE_UNREADABLE);
+    }
+
+    static Text result(LastRun last) {
         Arg outcome = Arg.text("outcome", Text.of(WORDS.get(last.outcome())));
         Arg time = Arg.string("time", time(last.at()));
         return last.reason() == null ? Text.of(UL_SCHEDULE_RESULT, outcome, time)
                 : Text.of(UL_SCHEDULE_RESULT_REASON, outcome, Arg.text("reason", Text.of(WORDS.get(last.reason()))), time);
     }
 
-    private static String time(long at) {
+    static String time(long at) {
         return OwedItemsAdmin.TIME.format(Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()));
     }
 
