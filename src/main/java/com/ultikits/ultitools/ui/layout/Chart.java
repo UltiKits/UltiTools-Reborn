@@ -112,7 +112,7 @@ public final class Chart<A> extends DataComponent<A, ChartPart, Chart.Entry, Cha
     public static <A> Chart<A> ring(List<Entry> data) { return new Chart<>(Kind.RING, data); }
 
     /** Returns a line chart with the given stroke in pixels, default 1.
-     * Example: {@code Chart.line(data).lineWidth(3)}.
+     * Example: {@code Chart.<String>line(data).lineWidth(3)}.
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public Chart<A> lineWidth(int pixels) {
@@ -122,7 +122,7 @@ public final class Chart<A> extends DataComponent<A, ChartPart, Chart.Entry, Cha
     }
 
     /** Returns a ring with a fixed hole diameter in pixels, smaller than the styled plot.
-     * The default scales with the plot. Example: {@code Chart.ring(data).innerDiameter(24)}.
+     * The default scales with the plot. Example: {@code Chart.<String>ring(data).innerDiameter(24)}.
      * @since 7.15.0 */
     @ApiStatus.Experimental
     public Chart<A> innerDiameter(int pixels) {

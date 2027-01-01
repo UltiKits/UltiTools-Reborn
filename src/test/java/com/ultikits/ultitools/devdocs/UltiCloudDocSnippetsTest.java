@@ -73,6 +73,8 @@ class UltiCloudDocSnippetsTest {
 
     private static final String PANEL_EN = "docs/src/guide/advanced/panel-integration.md";
     private static final String PANEL_ZH = "docs/src/zh/guide/advanced/panel-integration.md";
+    private static final String SENSITIVE_EN = "docs/src/guide/advanced/panel/sensitive-commands.md";
+    private static final String SENSITIVE_ZH = "docs/src/zh/guide/advanced/panel/sensitive-commands.md";
     private static final String PLAYER_LINK_EN = "docs/src/guide/advanced/player-link.md";
     private static final String PLAYER_LINK_ZH = "docs/src/zh/guide/advanced/player-link.md";
 
@@ -304,10 +306,10 @@ class UltiCloudDocSnippetsTest {
     }
 
     @Test
-    @DisplayName("sensitive commands: both panel-integration pages show the compiled snippet unchanged")
+    @DisplayName("sensitive commands: both sensitive-commands pages show the compiled snippet unchanged")
     void sensitiveCommandsPages() throws IOException {
-        assertPageShows(PANEL_EN, "sensitive-commands");
-        assertPageShows(PANEL_ZH, "sensitive-commands");
+        assertPageShows(SENSITIVE_EN, "sensitive-commands");
+        assertPageShows(SENSITIVE_ZH, "sensitive-commands");
     }
 
     abstract static class ExampleModule extends UltiToolsPlugin {
@@ -386,8 +388,8 @@ class UltiCloudDocSnippetsTest {
 
     @Test
     void externalPluginPlayerLinksPages() throws IOException {
-        assertPageShows(PANEL_EN, "external-plugin-player-links");
-        assertPageShows(PANEL_ZH, "external-plugin-player-links");
+        assertPageShows(PLAYER_LINK_EN, "external-plugin-player-links");
+        assertPageShows(PLAYER_LINK_ZH, "external-plugin-player-links");
     }
 
     // ---------------------------------------------------------------------------------------------

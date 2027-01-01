@@ -19,9 +19,9 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * Item names in the viewer's language, as fixed text that a component page can measure. Modules and plugins
- * connected with {@code UltiToolsAPI.connect(this)} use it the same way:
+ * connected with {@code UltiToolsAPI.connect(this)} use it the same way. {@code Action} is the page's action type:
  * <pre>{@code
- * Node.text(ItemNames.of(item, scope)).overflow(Node.Overflow.ELLIPSIS)
+ * Node.<Action>text(ItemNames.of(item, scope)).overflow(Node.Overflow.ELLIPSIS)
  * }</pre>
  * An item without a name of its own gets Minecraft's name in the page's language, without a rarity color. A name given
  * by a player or a plugin keeps its text, colors and bold. Its italics, other decorations, font and events
