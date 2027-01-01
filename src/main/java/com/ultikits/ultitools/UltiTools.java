@@ -179,6 +179,16 @@ public class UltiTools extends JavaPlugin {
      */
     private ModuleFileTransactions moduleFileTransactions;
 
+    /**
+     * @return the active snapshot service for mandatory data step backups
+     * @since 7.17.0
+     */
+    @ApiStatus.Internal
+    @ApiStatus.Experimental
+    public DataSnapshots getDataSnapshots() {
+        return dataSnapshots;
+    }
+
     /** @return the journal that also recorded the decisions of this start */
     @ApiStatus.Internal
     public ModuleFileTransactions getModuleFileTransactions() {

@@ -1,0 +1,138 @@
+package com.ultikits.ultitools.manager;
+
+import static com.ultikits.ultitools.utils.ResourceHashSidecar.sha256;
+import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
+import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
+
+import com.google.gson.Gson;
+import com.google.gson.JsonParseException;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.logging.Logger;
+
+/** A verified, immutable pre-conversion copy. The directory name authenticates the manifest against accidents. */
+record StepBackup(Path directory, Manifest manifest) {
+    private static final Gson JSON = new Gson();
+    private static final String LIST = "manifest.json";
+    private static final Logger LOG = Logger.getLogger(StepBackup.class.getName());
+
+    record Manifest(int format, String owner, String store, String source, List<String> steps, int done,
+                    long created, long bytes, String hash) { }
+
+    interface Copy {
+        void write(Path target) throws IOException, SQLException;
+    }
+
+    static StepBackup save(Path root, DataSnapshots.Source source, String store, List<String> steps, int done,
+                           Copy copy) throws IOException, SQLException {
+        Path home = root.resolve(sha256(source.owner().getBytes(StandardCharsets.UTF_8)));
+        if (Files.isSymbolicLink(root) || Files.isSymbolicLink(home) || Files.isSymbolicLink(source.path())) {
+            throw new IOException("Unexpected link for " + source.owner());
+        }
+        Files.createDirectories(home);
+        var previous = new ArrayList<StepBackup>();
+        try (var entries = Files.list(home)) {
+            for (Path entry : entries.toList()) {
+                var backup = read(entry, source.owner());
+                if (backup != null) {
+                    previous.add(backup);
+                }
+            }
+        }
+        previous.sort(Comparator.comparingLong(b -> b.manifest.created()));
+        String path = source.path().toString();
+        for (var backup : previous.reversed()) {
+            var old = backup.manifest;
+            if (old.source().equals(path) && old.store().equals(store) && old.steps().equals(steps)
+                    && old.done() <= done && backup.directory.getFileName().toString().startsWith("pending-")) {
+                return backup;
+            }
+        }
+        Path temp = Files.createTempDirectory(home, ".partial-");
+        try {
+            Path file = temp.resolve(filename(store));
+            boolean absent = Files.notExists(source.path(), NOFOLLOW_LINKS);
+            if (!absent) {
+                copy.write(file);
+            }
+            var manifest = new Manifest(1, source.owner(), store, path, steps, done, System.currentTimeMillis(),
+                    absent ? -1 : Files.size(file), absent ? "" : sha256(file.toFile()));
+            SnapshotFolder.write(temp.resolve(LIST), JSON.toJson(manifest));
+            SnapshotFolder.forceDirectory(temp);
+            Path result = home.resolve("pending-" + sha256(temp.resolve(LIST).toFile()));
+            Files.move(temp, result, ATOMIC_MOVE);
+            SnapshotFolder.forceDirectory(home);
+            StepBackup saved = read(result, source.owner());
+            if (saved == null) {
+                throw new IOException("Cannot verify " + result);
+            }
+            prune(previous);
+            LOG.info("Saved data step backup for " + source.owner() + " in " + result);
+            return saved;
+        } finally {
+            if (Files.isDirectory(temp, NOFOLLOW_LINKS)) {
+                SnapshotFolder.deleteTree(temp);
+            }
+        }
+    }
+
+    private static String filename(String store) {
+        return "json".equals(store) ? "data.zip" : "data.db";
+    }
+
+    static StepBackup read(Path dir, String owner) throws IOException {
+        Path list = dir.resolve(LIST);
+        if (!Files.isDirectory(dir, NOFOLLOW_LINKS) || !Files.isRegularFile(list, NOFOLLOW_LINKS)
+                || !dir.getFileName().toString().matches("(pending|saved)-[0-9a-f]{64}")
+                || !dir.getFileName().toString().endsWith(sha256(list.toFile()))) {
+            return null;
+        }
+        try {
+            var data = JSON.fromJson(Files.readString(list), Manifest.class);
+            if (data == null || data.format() != 1 || !owner.equals(data.owner())
+                    || !List.of("sqlite", "json").contains(data.store()) || data.source() == null
+                    || data.steps() == null || data.done() < 0 || data.done() >= data.steps().size()) {
+                return null;
+            }
+            Path file = dir.resolve(filename(data.store()));
+            boolean valid = data.bytes() == -1 ? "".equals(data.hash()) && Files.notExists(file, NOFOLLOW_LINKS)
+                    : Files.isRegularFile(file, NOFOLLOW_LINKS) && data.bytes() == Files.size(file)
+                    && sha256(file.toFile()).equals(data.hash());
+            return valid ? new StepBackup(dir, data) : null;
+        } catch (JsonParseException invalid) {
+            return null;
+        }
+    }
+
+    void finish() throws IOException {
+        String name = directory.getFileName().toString().replace("pending-", "saved-");
+        Files.move(directory, directory.resolveSibling(name), ATOMIC_MOVE);
+        SnapshotFolder.forceDirectory(directory.getParent());
+    }
+
+    private static void prune(List<StepBackup> previous) throws IOException {
+        int remove = previous.size() - 2;
+        for (var backup : previous) {
+            if (remove <= 0) {
+                return;
+            }
+            Path dir = backup.directory;
+            // Extra files (including a pin for an unfinished update) are never ours to remove.
+            try (var files = Files.list(dir)) {
+                if (files.count() != (backup.manifest.bytes() == -1 ? 1 : 2)) {
+                    continue;
+                }
+            }
+            Files.deleteIfExists(dir.resolve(filename(backup.manifest.store())));
+            Files.delete(dir.resolve(LIST));
+            Files.delete(dir);
+            remove--;
+        }
+    }
+}
