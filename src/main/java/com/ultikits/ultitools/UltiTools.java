@@ -849,7 +849,7 @@ public class UltiTools extends JavaPlugin {
     }
 
     /**
-     * Adds the panel and dialog-panel keys the framework's own {@code config.yml} is missing, invoked from
+     * Adds the panel, item-names and dialog-panel keys the framework's own {@code config.yml} is missing, invoked from
      * {@link #onEnable()} after {@link #saveDefaultConfig()} (called in {@link #onLoad()}) and before
      * {@link #initWebSocketManagers()}. Reloads {@link #getConfig()} only when the file was written, so every
      * manager constructed afterward sees the merged file; when the write is refused nothing is reloaded and the
@@ -857,6 +857,7 @@ public class UltiTools extends JavaPlugin {
      */
     private void migrateCapabilitiesConfig() {
         boolean changed = migrateCapabilitiesConfig(configFile(), getLogger());
+        changed |= migrateShippedSection(configFile(), getLogger(), "item-names");
         changed |= migrateShippedSection(configFile(), getLogger(), "dialog-panel");
         if (changed) {
             reloadConfig();

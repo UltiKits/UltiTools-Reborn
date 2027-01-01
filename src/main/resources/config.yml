@@ -237,6 +237,18 @@ ultipanel:
     # 面板是否可以新建、修改、删除和手动运行定时任务。关闭后，已有的任务照常运行。
     schedule: false
 
+# Show Minecraft's item names in each player's language on component pages.
+# The first time a page needs a language, the server downloads it once (about 0.6 MB, plus 1 MB of file lists)
+# from piston-meta.mojang.com and resources.download.minecraft.net and keeps it in plugins/UltiTools/item-names.
+# Nothing is downloaded until a module or plugin uses this. Until then, and if it fails, names are English.
+# To supply a language yourself, save Minecraft's file as plugins/UltiTools/item-names/custom/zh_cn.json (lower case).
+# 在组件页上按每个玩家的语言显示原版物品名。页面第一次用到某种语言时，服务器从上面两个 Mojang 地址下载一次
+# （约 0.6 MB，另有约 1 MB 的文件清单），存到 plugins/UltiTools/item-names。没有模块或插件用到就不下载。
+# 下载完成前或下载失败时显示英文。也可以自己把语言文件存为 plugins/UltiTools/item-names/custom/zh_cn.json（小写）。
+item-names:
+  # Set false to always show English and download nothing. / 设为 false 则一直显示英文，不下载任何文件。
+  enabled: true
+
 # Offer the panel pack on future joins after the first non-form dialog or component page (including FormPage). A standalone Form does not count.
 # 首次打开非表单对话框或组件页（含 FormPage）后，玩家下次进服时可选择下载面板资源包。单独打开 Form 不触发下发。
 dialog-panel:
