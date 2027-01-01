@@ -25,8 +25,8 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /**
- * Checks the gate-3 rows of the UltiCloud protocol v2 client (plan 22-28) in {@code UAT-CHECKLIST.md} and their
- * feature rows in {@code FEATURES.md}, so a row change that breaks the inventory's conventions fails {@code mvn verify}.
+ * Checks the gate-3 rows of the UltiCloud protocol v2 client (plan 22-28) in {@code maintainers/uat} and their
+ * feature rows in {@code maintainers/features}, so a row change that breaks the inventory's conventions fails {@code mvn verify}.
  * <p>
  * For every listed checklist ID, not a sample: the checklist row exists once with seven cells; its ID, Preconditions,
  * Steps, Expected and Layer cells are non-empty (Covers stays blank, as the file's conventions require when no
@@ -44,8 +44,10 @@ import org.junit.jupiter.api.Test;
 class UltiCloudUatRowsTest {
 
     private static final Path ROOT = Paths.get(System.getProperty("basedir", "."));
-    private static final Path FEATURES = ROOT.resolve("FEATURES.md");
-    private static final Path CHECKLIST = ROOT.resolve("UAT-CHECKLIST.md");
+    private static final Path FEATURES = ROOT.resolve("maintainers/features");
+    private static final Path CHECKLIST = ROOT.resolve("maintainers/uat");
+    /** A page in a directory's README, in reading order. Keep in sync with LISTED_PAGE in check-uat-checklist.py. */
+    private static final Pattern LISTED_PAGE = Pattern.compile("(?m)^[0-9]+\\. \\[[^\\]]+]\\(([^)/]+\\.md)\\)");
     private static final Path MAIN_SOURCES = ROOT.resolve("src/main/java");
     // Keep in sync with OWNER in .github/scripts/check-uat-checklist.py.
     private static final Pattern AUTOMATED_OWNER = Pattern.compile(
@@ -568,8 +570,8 @@ class UltiCloudUatRowsTest {
 
     @Test
     void bothDocumentsStayLf() throws IOException {
-        assertThat(read(FEATURES)).as("FEATURES.md line endings").doesNotContain("\r");
-        assertThat(read(CHECKLIST)).as("UAT-CHECKLIST.md line endings").doesNotContain("\r");
+        assertThat(read(FEATURES)).as("feature inventory line endings").doesNotContain("\r");
+        assertThat(read(CHECKLIST)).as("UAT checklist line endings").doesNotContain("\r");
     }
 
     private static void checkChecklistRow(String id, List<Row> found, List<String> problems) {
@@ -607,7 +609,7 @@ class UltiCloudUatRowsTest {
 
     private static void checkFeatureRow(String id, String base, List<Row> found, List<String> problems) {
         if (found == null || found.size() != 1) {
-            problems.add(id + ": expected exactly one FEATURES.md row " + base + ", found "
+            problems.add(id + ": expected exactly one feature inventory row " + base + ", found "
                     + (found == null ? 0 : found.size()));
             return;
         }
@@ -698,7 +700,16 @@ class UltiCloudUatRowsTest {
         return rows;
     }
 
+    /** @return the file, or a directory's README followed by its pages in listed order */
     private static String read(Path path) throws IOException {
+        if (Files.isDirectory(path)) {
+            StringBuilder text = new StringBuilder(read(path.resolve("README.md")));
+            Matcher page = LISTED_PAGE.matcher(text.toString());
+            while (page.find()) {
+                text.append('\n').append(read(path.resolve(page.group(1))));
+            }
+            return text.toString();
+        }
         return new String(Files.readAllBytes(path), StandardCharsets.UTF_8);
     }
 

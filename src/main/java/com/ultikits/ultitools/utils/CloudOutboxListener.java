@@ -53,7 +53,7 @@ import com.ultikits.ultitools.websocket.PanelConnectionLog;
  * shutdown flush still persists everything captured before that point. Whether the CraftBukkit stop
  * sequence disables plugins before it removes players is not verified here: the UAT row
  * {@code ultitools.cloud.outbox.persist-restart} (plan 22-28) observes it on a real server, and the
- * limitation itself belongs on the {@code COMPATIBILITY.md} known-limitations list (plan 22-27).
+ * limitation itself belongs on the {@code compatibility/ulticloud.md} known-limitations list (plan 22-27).
  *
  * @since 6.3.1
  */

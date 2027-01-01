@@ -85,10 +85,13 @@ See [COMPATIBILITY.md](COMPATIBILITY.md) for the compatibility and
 deprecation contract. That commitment does not extend to the modules or
 integrations that use those APIs.
 
-When you add, rename, remove or reorder `###` headings under the current
-`## X.Y` in [COMPATIBILITY.md](COMPATIBILITY.md), update the matching list in
+Write compatibility notes in the page of the current minor version,
+`compatibility/X.Y.md`. When you add, rename, remove or reorder its `##`
+headings, update the matching list in
 [`compatibility/section-order.json`](compatibility/section-order.json) in the
-same commit. CI allows a new `X.Y.0-SNAPSHOT` to start without either entry.
+same commit. A new page also needs a row in the table in
+[COMPATIBILITY.md](COMPATIBILITY.md#notes-by-version-and-topic). CI allows a new
+`X.Y.0-SNAPSHOT` to start without the page and the list.
 
 ## Unmaintained community modules
 
@@ -161,8 +164,9 @@ Do not add entries to `.github/cjk-allowlist.txt`.
 
 External contributors can leave **Maintainer completes before merge**
 unchecked. Maintainers sync changed documented behavior to the `alpha`
-branch of `UltiTools-Dev-Doc` and update `FEATURES.md` and
-`UAT-CHECKLIST.md` for feature changes, as applicable.
+branch of `UltiTools-Dev-Doc` and update the
+[feature inventory](maintainers/features/README.md) and the
+[UAT checklist](maintainers/uat/README.md) for feature changes, as applicable.
 
 ## AI tools and automated accounts
 

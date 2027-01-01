@@ -653,7 +653,7 @@ final class ConfigEntityValidation {
      * Only this class's own fields are read, each by its declared type through {@link ConversionTypes#raw}, and the
      * components of records the framework converts itself (#1852). A constraint annotation on a field of any other value
      * type, a nested class or anything a converter produces is never checked and not reported - the documented limit
-     * (COMPATIBILITY.md); a module validates such fields in its converter.
+     * (compatibility/behavior.md); a module validates such fields in its converter.
      */
     void checkConstraintDeclarations() {
         List<String> errors = new ArrayList<>();
