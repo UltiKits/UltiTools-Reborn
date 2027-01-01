@@ -177,17 +177,18 @@ class DemoServerWorkflowTests(unittest.TestCase):
         imports = 'Check demo imports against public APIs'
         remove = 'Remove UltiKits artifacts before cache save'
         reject = 'Reject restored UltiKits artifacts'
+        origins = 'Clear origin records of restored artifacts'
         install = 'Install this build into the private Maven repository'
         before = 'Check installed JARs before demo verification'
         after = 'Check installed JARs after demo verification'
         for job, names in {
-            'demo-module': ['Cache third-party Maven artifacts', clear, reject, imports, install, before,
+            'demo-module': ['Cache third-party Maven artifacts', clear, reject, origins, imports, install, before,
                             'Verify the demo as a standalone Maven project',
                             'Check the real-server test skipped for lack of EULA consent',
                             'Verify the external plugin as a standalone Maven project', after, remove,
                             'Show recorded Maven download errors'],
             'paper-1': ['Restore third-party Maven artifacts', 'Cache verified Paper distribution', reject,
-                            install, before, 'Run the demo and external plugin server tests',
+                            origins, install, before, 'Run the demo and external plugin server tests',
                             'Check the real-server test passed and print startup/shutdown milliseconds',
                             'Check dialog pack listener order', 'Check test kit server tests ran', after],
         }.items():

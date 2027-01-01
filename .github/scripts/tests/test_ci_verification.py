@@ -176,6 +176,62 @@ class NightlyTests(unittest.TestCase):
 
 
 class CacheTests(unittest.TestCase):
+    CLEAR = "bash .github/scripts/clear-maven-origins.sh "
+
+    def test_every_restored_maven_cache_loses_its_origin_records_before_maven_runs(self):
+        repositories = {"~/.m2/repository": '"$HOME/.m2/repository"', "${{ runner.temp }}/m2/*": '"$RUNNER_TEMP/m2"'}
+        covered = set()
+        for name, job in load_workflow(WORKFLOWS / "maven-ci.yml")["jobs"].items():
+            steps = job.get("steps", [])
+            for index, step in enumerate(steps):
+                options = step.get("with", {})
+                if not step.get("uses", "").startswith("actions/cache") or options.get("lookup-only") == "true":
+                    continue
+                target = repositories.get(options["path"].splitlines()[0])
+                if target is None:
+                    self.assertNotIn("m2", options["path"])
+                    continue
+                with self.subTest(job=name, step=step["name"]):
+                    later = steps[index + 1:]
+                    found = [i for i, s in enumerate(later) if s.get("run") == self.CLEAR + target]
+                    self.assertEqual(len(found), 1)
+                    clear = later[found[0]]
+                    # The unit shards restore in one of two steps, selected by PART.
+                    self.assertEqual(clear.get("if"), step["if"].split(" && env.PART")[0] if "if" in step else None)
+                    self.assertNotIn("continue-on-error", clear)
+                    self.assertFalse(any("mvn" in s.get("run", "") for s in later[:found[0]]))
+                    covered.add(name)
+        self.assertEqual(covered, {"unit-1", "unit-2", "unit-3", "test", "real-mysql", "testkit", "demo-module",
+                                   "paper-1", "paper-2", "tooling-1", "tooling-2"})
+
+    def test_only_ci_builds_clear_origin_records(self):
+        users = {path.name for path in WORKFLOWS.iterdir() if "clear-maven-origins" in path.read_text(encoding="utf-8")}
+        self.assertEqual(users, {"maven-ci.yml"})
+
+    def test_clearing_keeps_artifacts_and_ultikits_origins(self):
+        with tempfile.TemporaryDirectory() as temp:
+            repo = Path(temp) / "local repo"
+
+            def clear():
+                return subprocess.run(["bash", str(SCRIPTS / "clear-maven-origins.sh"), str(repo)],
+                                      check=True, capture_output=True, text=True).stdout
+            self.assertIn("No restored Maven repository", clear())
+            self.assertFalse(repo.exists())
+            kept, removed = [], []
+            for folder, origins in (("org/example/lib/1", removed), ("com/ultikitsother/lib/1", removed),
+                                    ("com/other/com/ultikits/1", removed), ("com/ultikits/UltiTools-API/1", kept)):
+                directory = repo / folder
+                directory.mkdir(parents=True)
+                for name in ("lib-1.jar", "lib-1.pom", "lib-1.pom.sha1", "maven-metadata-papermc.xml"):
+                    (directory / name).write_text(name)
+                    kept.append(directory / name)
+                (directory / "_remote.repositories").write_text("lib-1.jar>papermc=\n")
+                origins.append(directory / "_remote.repositories")
+            before = {path: path.read_bytes() for path in kept}
+            self.assertIn("Cleared 3 origin records", clear())
+            self.assertEqual({path: path.read_bytes() for path in repo.rglob("*") if path.is_file()}, before)
+            self.assertIn("Cleared 0 origin records", clear())
+
     def test_hits_do_no_work_and_misses_fill_each_consumer(self):
         prepare = runpy.run_path(str(SCRIPTS / "ci_cache.py"))["prepare"]
         hits = {key: {"outputs": {"cache-hit": "true"}} for key in ("test", "mysql", "kit", "demo", "paper", "codacy")}
