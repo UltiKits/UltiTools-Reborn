@@ -5,6 +5,9 @@ import com.ultikits.ultitools.text.MessageKey;
 /** Messages of the pages for updates, pending changes and the removal of a module. */
 final class ChangesKeys {
     static final MessageKey LOADING = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "changes.loading");
+    static final MessageKey WAITING_MODULE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "changes.waiting_module");
+    static final MessageKey FAILED_MODULE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "changes.failed_module");
+    static final MessageKey STOPPED_MODULE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "changes.stopped_module");
     static final MessageKey OPEN_PAGE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "changes.open_page");
     static final MessageKey UPDATES_TITLE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "changes.updates.title");
     static final MessageKey UPDATES_BUTTON = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "changes.updates.button");

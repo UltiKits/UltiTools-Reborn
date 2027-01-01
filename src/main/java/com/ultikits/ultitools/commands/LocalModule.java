@@ -7,10 +7,12 @@ import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Tone;
 import com.ultikits.ultitools.utils.ModuleListings;
+import com.ultikits.ultitools.utils.ModuleNames;
 import com.ultikits.ultitools.utils.PendingChanges.Kind;
 import com.ultikits.ultitools.utils.PendingChanges.PendingChange;
 import com.ultikits.ultitools.utils.PendingChanges.State;
 import com.ultikits.ultitools.utils.PluginInstallUtils;
+import java.util.List;
 
 /**
  * What this server has of one catalogue module.
@@ -26,12 +28,18 @@ record LocalModule(String installed, String argument, PendingChange pending) {
         var entry = new PluginEntity();
         entry.setIdentifyString(module.identifier());
         entry.setName(module.name());
-        var running = UltiTools.getInstance().getPluginManager().getPluginList().stream()
+        var modules = UltiTools.getInstance().getPluginManager().getPluginList();
+        var running = modules.stream()
                 .filter(loaded -> PluginInstallCommands.isSameModule(loaded, entry)).findFirst();
         return new LocalModule(running.map(UltiToolsPlugin::getVersion).orElse(null),
-                running.map(loaded -> loaded.getIdentifyString() == null || loaded.getIdentifyString().isBlank()
-                        ? loaded.getPluginName() : loaded.getIdentifyString()).orElse(null),
+                running.map(loaded -> argument(loaded, modules)).orElse(null),
                 PluginInstallUtils.pendingChanges().findByModule(module.identifier()));
+    }
+
+    /** The identifier, or the runtime name if there is no identifier or another module is named like it. */
+    private static String argument(UltiToolsPlugin loaded, List<UltiToolsPlugin> modules) {
+        String identifier = ModuleNames.normalize(loaded.getIdentifyString());
+        return identifier != null && ModuleNames.find(identifier, modules).equals(List.of(loaded)) ? identifier : loaded.getPluginName();
     }
 
     /** Whether the module runs and no change of it waits for the restart. */

@@ -6,6 +6,7 @@ import com.ultikits.ultitools.commands.AdminPages.Waiting;
 import com.ultikits.ultitools.entities.UpdateInfo;
 import com.ultikits.ultitools.manager.UpdateManager;
 import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.UiPage;
 import com.ultikits.ultitools.utils.ModuleContent;
@@ -28,6 +29,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executor;
 import java.util.function.Supplier;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 
@@ -39,6 +42,8 @@ import org.bukkit.entity.Player;
  * @param from   where the market goes on
  */
 record ModuleChangesPage(Player player, Executor worker, ModuleMarketPage market, ModuleMarketPage.Action from) {
+    private static final Logger LOGGER = Logger.getLogger(ModuleChangesPage.class.getName());
+
     /** One module that the start-up check found a newer version for, with the change that waits for the restart. */
     record Update(String module, String identifier, String current, String latest, PendingChange pending) {
         boolean open() { return pending == null || pending.state() == State.FAILED; }
@@ -198,7 +203,7 @@ record ModuleChangesPage(Player player, Executor worker, ModuleMarketPage market
         String identifier = ModuleNames.normalize(module.getIdentifyString());
         var change = PluginInstallUtils.pendingChanges().findByModule(identifier == null ? module.getPluginName() : identifier);
         if (change != null && change.state() != State.FAILED) {
-            return pending(1, changed());
+            return pending(1, PluginInstallCommands.line(ChangesKeys.WAITING_MODULE, Arg.string("module", module.getPluginName())));
         }
         return new Uninstall(argument, module.getPluginName(), module.getVersion(), change,
                 ModuleContentLedgers.contentOf(identifier, module.getPluginName()));
@@ -210,19 +215,30 @@ record ModuleChangesPage(Player player, Executor worker, ModuleMarketPage market
 
     // ------------------------------------------------------------------ changing
 
-    /** Installs the versions on the page, never whatever is newest by now. */
+    /** Installs the versions on the page, never whatever is newest by now. A stopping server starts no further module. */
     private View update(List<Update> updates) {
         var outcomes = new ArrayList<Outcome>();
         for (Update drawn : updates) {
-            boolean same = Objects.equals(drawn.pending(), PluginInstallUtils.pendingChanges().findByModule(drawn.identifier()));
-            if (!same && updates.size() == 1) {
-                return updates(1, changed());
+            try {
+                if (AdminPages.stopped()) {
+                    outcomes.add(skipped(ChangesKeys.STOPPED_MODULE, drawn));
+                } else if (Objects.equals(drawn.pending(), PluginInstallUtils.pendingChanges().findByModule(drawn.identifier()))) {
+                    outcomes.add(Outcome.of(PluginInstallUtils.installReporting(drawn.identifier(), drawn.latest(), player)));
+                } else if (updates.size() == 1) {
+                    return updates(1, changed());
+                } else {
+                    outcomes.add(skipped(ChangesKeys.CHANGED_MODULE, drawn));
+                }
+            } catch (RuntimeException failure) { // NOPMD - the other modules keep their results
+                LOGGER.log(Level.WARNING, failure, () -> "Could not update " + drawn.module());
+                outcomes.add(skipped(ChangesKeys.FAILED_MODULE, drawn));
             }
-            outcomes.add(same ? Outcome.of(PluginInstallUtils.installReporting(drawn.identifier(), drawn.latest(), player))
-                    : new Outcome(false, List.of(PluginInstallCommands.line(ChangesKeys.CHANGED_MODULE,
-                            Arg.string("module", drawn.module())))));
         }
         return new Result(List.copyOf(outcomes), 1);
+    }
+
+    private static Outcome skipped(MessageKey reason, Update drawn) {
+        return new Outcome(false, List.of(PluginInstallCommands.line(reason, Arg.string("module", drawn.module()))));
     }
 
     private static View revoke(Revoke revoke) {

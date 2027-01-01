@@ -1,10 +1,14 @@
 package com.ultikits.ultitools.commands;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
@@ -296,12 +300,54 @@ class ModuleChangesPageTest {
         probe.ticks(15);
         assertThat(probe.screen()).contains("Downloading Demo 1.1.0");
         var log = probe.disable();
+        stopsAfterTheFirstCheck();
         Thread.ofPlatform().start(work.getFirst()).join();
 
         assertThat(pending.list()).hasSize(1);
         assertThat(console()).filteredOn(line -> line.contains("/upm revoke")).hasSize(1);
         assertThat(log).isEmpty();
         assertThat(probe.chat()).isNull();
+    }
+
+    /** As if UltiTools were disabled while the first module is being downloaded. */
+    private static void stopsAfterTheFirstCheck() {
+        when(UltiTools.getInstance().isEnabled()).thenReturn(true, false);
+    }
+
+    private List<Runnable> updateDemoAndGone() throws Exception {
+        demoHasAnUpdate();
+        updates.put("Gone", info("Gone", "gone", "1.0.0", "2.0.0"));
+        openPage(PageLinks.Target.UPDATES);
+        probe.click("Update all (2)");
+        probe.ticks(5);
+        var work = probe.holdWork();
+        probe.click("Update all (2)");
+        return work;
+    }
+
+    @Test void aStopEndsTheUpdateOfAllModulesAfterTheCurrentOneAndReportsEach() throws Exception {
+        var work = updateDemoAndGone();
+        probe.disable();
+        stopsAfterTheFirstCheck();
+        int asked = catalogue.paths().size();
+        Thread.ofPlatform().start(work.getFirst()).join();
+
+        assertThat(pending.list()).hasSize(1);
+        assertThat(catalogue.paths().subList(asked, catalogue.paths().size())).noneMatch(path -> path.contains("gone"));
+        assertThat(console()).as("one line for each module and the total").hasSize(3)
+                .anyMatch(line -> line.contains("/upm revoke")).anyMatch(line -> line.contains("Gone"));
+    }
+
+    @Test void aModuleThatFailsUnexpectedlyDoesNotHideTheResultsOfTheOthers() throws Exception {
+        var work = updateDemoAndGone();
+        try (var utils = mockStatic(PluginInstallUtils.class, CALLS_REAL_METHODS)) {
+            utils.when(() -> PluginInstallUtils.installReporting(eq("gone"), any(), any())).thenThrow(new IllegalStateException("broken"));
+            work.getFirst().run();
+        }
+        probe.untilShows("revoke");
+
+        assertThat(probe.screen()).contains("Gone could not be updated.", "Done: 1 ");
+        assertThat(pending.list()).hasSize(1);
     }
 
     // ------------------------------------------------------------------ pending changes
@@ -397,8 +443,24 @@ class ModuleChangesPageTest {
         probe.untilShows("The state changed in the meantime");
         assertThat(pending.list()).isEqualTo(before).hasSize(1);
 
+        probe.escape();
         askUninstall("Demo");
         assertThat(probe.buttons()).contains(UNDO_DEMO);
+        assertThat(probe.screen()).contains("A change of Demo is already waiting").doesNotContain("The state changed");
+    }
+
+    @Test void theMarketAsksAboutItsOwnModuleIfAnotherOneIsNamedLikeItsIdentifier() throws Exception {
+        var alpha = load("Alpha", "demo");
+        var other = ModuleUpdateFixtures.loadedModule("demo", "9.0.0", "gamma");
+        when(probe.manager.getPluginList()).thenReturn(List.of(alpha, other));
+        new PluginInstallCommands().openMarket(player);
+        probe.untilShows("[Search]");
+        probe.click(probe.buttons().getFirst());
+        probe.untilShows("[Uninstall]");
+        probe.click("Uninstall");
+        probe.untilShows("until the next restart");
+
+        assertThat(probe.screen()).contains("Uninstall Alpha?", "Alpha 1.0.0");
     }
 
     // ------------------------------------------------------------------ operator status

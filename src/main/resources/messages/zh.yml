@@ -396,6 +396,9 @@ changes:
   loading: "正在读取模块变更…"
   changed: "<yellow>状态刚才变了，所以什么都没有做。这一页是现在的状态。"
   changed_module: "<yellow>没有更新 <module>，因为它的状态刚才变了。"
+  stopped_module: "<yellow>没有更新 <module>，因为服务器正在停止。"
+  failed_module: "<red><module> 更新失败，原因见服务器日志。"
+  waiting_module: "<yellow><module> 已有变更在等待重启。要卸载它，先撤销那一项。"
   open_page: "点击打开页面"
   updates:
     title: "模块更新"
