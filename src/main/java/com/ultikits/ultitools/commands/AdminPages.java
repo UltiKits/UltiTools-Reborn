@@ -4,6 +4,7 @@ import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.command.CommandKeys;
 import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.exceptions.Refusal;
+import com.ultikits.ultitools.scheduling.TaskContext;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Choice;
 import com.ultikits.ultitools.ui.Layout;
@@ -117,44 +118,67 @@ final class AdminPages {
                                                  CompletableFuture<S> work, Function<S, UiPage<S, ?>> page,
                                                  @Nullable Background<S> background) {
         var viewer = CommandRuntime.scheduler().entity(player);
-        var screen = new AtomicReference<UiSession<?>>();
-        var step = new CompletableFuture<Optional<S>>();
-        BiConsumer<S, Throwable> deliver = (state, failure) -> viewer.runOrElse(() -> {
-            if (screen.get() != null) {
-                resume(player, screen.get(), state, failure, page, background);
-            } else if (!context.isCurrent()) {
-                report(background, player, state, failure);
-            } else if (failure != null) {
-                step.completeExceptionally(failure);
+        var step = new Step<>(player, context, work, page, background, new AtomicReference<>(), new CompletableFuture<>());
+        if (background != null) {
+            work.whenComplete(step::deliver);
+        }
+        viewer.runLater(SHOW_WAITING, () -> step.showWaiting(waiting));
+        // A page whose outcome must not get lost is shown by display, which learns whether it appeared.
+        return background == null ? work.thenApply(UiPage::next) : step.answer();
+    }
+
+    /** One wait between two pages. {@code screen} holds the waiting screen once it is shown. */
+    private record Step<S>(Player player, UiPage.Context context, CompletableFuture<S> work, Function<S, UiPage<S, ?>> page,
+                           @Nullable Background<S> background, AtomicReference<UiSession<?>> screen,
+                           CompletableFuture<Optional<S>> answer) {
+        private TaskContext viewer() {
+            return CommandRuntime.scheduler().entity(player);
+        }
+
+        /** Takes the outcome from any thread. */
+        void deliver(S state, Throwable failure) {
+            viewer().runOrElse(() -> {
+                if (screen.get() != null) {
+                    resume(player, screen.get(), state, failure, page, background);
+                } else if (context.isCurrent()) {
+                    leavePage(state, failure);
+                } else {
+                    report(background, player, state, failure);
+                }
+            }, left -> report(background, player, state, failure));
+        }
+
+        /** The outcome came before the waiting screen, so the page that was clicked is still open. */
+        private void leavePage(S state, Throwable failure) {
+            if (failure != null) {
+                answer.completeExceptionally(failure);
             } else if (player.isOp()) {
                 display(player, state, page, background);
             } else {
                 report(background, player, state, null);
-                step.completeExceptionally(Refusal.of(Text.of(CommandKeys.OP_REQUIRED)));
+                answer.completeExceptionally(Refusal.of(Text.of(CommandKeys.OP_REQUIRED)));
             }
-        }, left -> report(background, player, state, failure));
-        if (background != null) {
-            work.whenComplete(deliver);
         }
-        viewer.runLater(SHOW_WAITING, () -> {
+
+        void showWaiting(Waiting waiting) {
             if (work.isDone() || !context.isCurrent()) {
                 return;
             }
             var session = show(player, waiting);
             screen.set(session);
             if (background == null) {
-                work.whenComplete(deliver);
+                work.whenComplete(this::deliver);
             }
-            viewer.runLater(CLOSE_WAITING.minus(SHOW_WAITING), () -> {
-                if (session.isOpen()) {
-                    session.close();
-                    CommandRuntime.messages().send(player,
-                            background == null ? UiPage.Labels.DEFAULT.pending() : background.closing());
-                }
-            });
-        });
-        // A page whose outcome must not get lost is shown by display, which learns whether it appeared.
-        return background == null ? work.thenApply(UiPage::next) : step;
+            viewer().runLater(CLOSE_WAITING.minus(SHOW_WAITING), () -> giveUp(session));
+        }
+
+        private void giveUp(UiSession<?> session) {
+            if (session.isOpen()) {
+                session.close();
+                CommandRuntime.messages().send(player,
+                        background == null ? UiPage.Labels.DEFAULT.pending() : background.closing());
+            }
+        }
     }
 
     /** Shows the page for a state and reports the state after all if the page ends before the player saw it. */
