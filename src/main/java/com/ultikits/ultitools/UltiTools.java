@@ -95,6 +95,8 @@ import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.text.internal.ConfiguredLocaleResolver;
 import com.ultikits.ultitools.text.internal.TextEngine;
+import com.ultikits.ultitools.text.internal.VanillaNames;
+import com.ultikits.ultitools.ui.dialog.layout.LayoutFonts;
 import com.ultikits.ultitools.utils.CloudOutboxListener;
 import com.ultikits.ultitools.utils.Metrics;
 import com.ultikits.ultitools.utils.CloudAuthManager;
@@ -175,6 +177,7 @@ public class UltiTools extends JavaPlugin {
     /** The bStats instance started by this enable; shut down on disable so its scheduler thread ends. */
     private @Nullable Metrics metrics;
     private @Nullable DataSnapshots dataSnapshots;
+    private @Nullable VanillaNames itemNames;
     /**
      * The module update and removal transactions of this start (#505): applied before the module
      * class loader is built, decided after the modules load.
@@ -585,6 +588,8 @@ public class UltiTools extends JavaPlugin {
         }
         if (!isTestBoot()) {
             dataSnapshots = DataSnapshots.start(this);
+            itemNames = VanillaNames.start(getDataFolder().toPath().resolve("item-names"), Bukkit.getMinecraftVersion(),
+                    () -> VanillaNames.enabled(getConfig()), LayoutFonts::drawable, getLogger());
         }
         // The panel responder registry must exist before any module loads, because a module
         // may claim a responder while it loads. Created after the dependency check, so an early
@@ -844,7 +849,7 @@ public class UltiTools extends JavaPlugin {
     }
 
     /**
-     * Adds the panel and dialog-panel keys the framework's own {@code config.yml} is missing, invoked from
+     * Adds the panel, item-names and dialog-panel keys the framework's own {@code config.yml} is missing, invoked from
      * {@link #onEnable()} after {@link #saveDefaultConfig()} (called in {@link #onLoad()}) and before
      * {@link #initWebSocketManagers()}. Reloads {@link #getConfig()} only when the file was written, so every
      * manager constructed afterward sees the merged file; when the write is refused nothing is reloaded and the
@@ -852,6 +857,7 @@ public class UltiTools extends JavaPlugin {
      */
     private void migrateCapabilitiesConfig() {
         boolean changed = migrateCapabilitiesConfig(configFile(), getLogger());
+        changed |= migrateShippedSection(configFile(), getLogger(), "item-names");
         changed |= migrateShippedSection(configFile(), getLogger(), "dialog-panel");
         if (changed) {
             reloadConfig();
@@ -1288,6 +1294,10 @@ public class UltiTools extends JavaPlugin {
             steps.run("stop the data snapshots", dataSnapshots::close);
             dataSnapshots = null;
         }
+        if (itemNames != null) {
+            steps.run("stop loading item names", itemNames::close);
+            itemNames = null;
+        }
         shutdownFrameworkServices(steps);
 
         steps.run("stop credential schedulers", PluginInitiationUtils::stopCredentialSchedulers);
@@ -1417,6 +1427,9 @@ public class UltiTools extends JavaPlugin {
         }
         // Refresh the message locale from the new configuration
         initializeTextFallback();
+        if (itemNames != null) {
+            itemNames.reload();
+        }
         DependenceManagers managers = getDependenceManagers();
         if (problem == null && managers != null) { managers.reloadPanels(getConfig()); }
         reloadFrameworkCatalogue(managers != null && managers.getContext() != null

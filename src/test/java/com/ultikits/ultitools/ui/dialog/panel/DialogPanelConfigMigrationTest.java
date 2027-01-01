@@ -60,6 +60,7 @@ class DialogPanelConfigMigrationTest {
         assertThat(after).startsWith(before);
         String current = resource("/config.yml");
         YamlConfiguration shipped = yaml(current);
+        shipped.set("item-names", null); // Added by a step of its own.
         YamlConfiguration server = yaml(after);
         assertThat(server.getKeys(true)).containsExactlyElementsOf(shipped.getKeys(true));
         for (String key : shipped.getKeys(true)) {
@@ -82,6 +83,8 @@ class DialogPanelConfigMigrationTest {
         open(UltiTools.class.getDeclaredMethod("migrateCapabilitiesConfig")).invoke(plugin);
 
         assertThat(yaml(Files.readString(file)).isSet("dialog-panel.self-host")).isTrue();
+        assertThat(yaml(Files.readString(file)).getBoolean("item-names.enabled")).isTrue();
+        assertThat(Files.readString(file)).contains("# Set false to always show English and download nothing.");
         verify(plugin).reloadConfig();
     }
 
@@ -94,7 +97,7 @@ class DialogPanelConfigMigrationTest {
 
         open(UltiTools.class.getDeclaredMethod("migrateCapabilitiesConfig")).invoke(plugin);
 
-        assertThat(Files.readString(file)).contains("dialog-panel: off\n", "    monitoring: true\n");
+        assertThat(Files.readString(file)).contains("dialog-panel: off\n", "    monitoring: true\n", "item-names:\n");
         assertThat(log).isEmpty();
     }
 

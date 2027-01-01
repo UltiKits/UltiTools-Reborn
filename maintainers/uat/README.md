@@ -58,6 +58,11 @@ a page above it in this list. `check-uat-checklist.py` reports a page that is mi
   as `.neg-<slug>` — a negative case still tests the same feature, so the base ID is unchanged.
   The following existing probe IDs also keep their spelling; each maps to the named feature:
   - `ultitools.ui.date-picker.plain` and `ultitools.ui.date-picker.localized` → `ultitools.ui.date-picker`.
+  - `ultitools.ui.item-names.german` → `ultitools.ui.item-names`.
+  - `ultitools.ui.item-names.recovery` → `ultitools.ui.item-names`.
+  - `ultitools.ui.item-names.offline-cached` → `ultitools.ui.item-names`.
+  - `ultitools.ui.item-names.custom-file` → `ultitools.ui.item-names`.
+  - `ultitools.config.config.item-names.upgrade` → `ultitools.config.config.item-names.enabled`.
   - `ultitools.runtime.player-cache-quit.listener-reads-entry` → `ultitools.runtime.player-cache-quit`.
   - `ultitools.runtime.player-cache-quit.entry-added-late` → `ultitools.runtime.player-cache-quit`.
   - `ultitools.storage.backend-select.retry-recovers` → `ultitools.storage.backend-select`.
