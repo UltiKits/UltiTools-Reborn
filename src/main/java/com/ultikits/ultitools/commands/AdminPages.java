@@ -5,6 +5,7 @@ import com.ultikits.ultitools.abstracts.command.CommandKeys;
 import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.exceptions.Refusal;
 import com.ultikits.ultitools.scheduling.TaskContext;
+import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Choice;
 import com.ultikits.ultitools.ui.Layout;
@@ -12,11 +13,18 @@ import com.ultikits.ultitools.ui.UiIntent;
 import com.ultikits.ultitools.ui.UiPage;
 import com.ultikits.ultitools.ui.UiService;
 import com.ultikits.ultitools.ui.UiSession;
+import com.ultikits.ultitools.ui.layout.BuildScope;
+import com.ultikits.ultitools.ui.layout.Controls;
 import com.ultikits.ultitools.ui.layout.EmptyState;
+import com.ultikits.ultitools.ui.layout.FontSize;
 import com.ultikits.ultitools.ui.layout.Node;
+import com.ultikits.ultitools.ui.layout.PagedBody;
 import com.ultikits.ultitools.ui.layout.Spinner;
+import com.ultikits.ultitools.ui.layout.Style;
 import com.ultikits.ultitools.ui.layout.Theme;
+import com.ultikits.ultitools.ui.layout.UiComponent;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
@@ -25,17 +33,20 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
+import java.util.function.IntFunction;
 import java.util.function.Supplier;
+import java.util.function.ToIntFunction;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.stream.Stream;
 import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * What the framework's administration pages share: threads, the operator check, the waiting screen and the
- * frame around a page. Nothing here knows about a particular page.
+ * What the framework's administration pages share: threads, the operator check, the waiting screen, the
+ * frame around a page and the pieces that several pages draw. Nothing here knows about a particular page.
  */
 final class AdminPages {
     private static final Logger LOGGER = Logger.getLogger(AdminPages.class.getName());
@@ -250,5 +261,58 @@ final class AdminPages {
     static <A> Layout<A> frame(Text title, Node<A> body, @Nullable Node<A> footer, @Nullable UiIntent<? extends A> plain) {
         return Layout.<A>builder(title).theme(Theme.serverOr(Theme.DARK)).fadeIn(Duration.ZERO)
                 .root(body).footer(footer).fallback(plain).build();
+    }
+
+    /** Text from a module, a plugin or the catalogue for a place that holds one line. */
+    static String oneLine(String text) {
+        return text.replaceAll("\\s+", " ").strip();
+    }
+
+    static <A> Node<A> small(Text value, ToIntFunction<Theme> color) {
+        UiComponent<A> label = scope -> Node.<A>text(value).size(FontSize.SMALL)
+                .color(color.applyAsInt(scope.theme())).overflow(Node.Overflow.ELLIPSIS);
+        return label;
+    }
+
+    static <A> Node<A> panel(int width, int height, Theme theme, Node<A> content) {
+        return Node.box(Style.builder().width(width).height(height).padding(4).paddingLeft(5).paddingRight(5)
+                .radius(3).fill(theme.surface()).build(), content);
+    }
+
+    /**
+     * A text in a panel, divided into pages only if it does not fit.
+     *
+     * @param starts the offsets of the pages read so far, which is only 0 at first
+     * @param turn   the action that shows the same screen with other offsets
+     */
+    static <A> Node<A> reader(Function<BuildScope, Text> text, List<Integer> starts, int height, Function<List<Integer>, A> turn) {
+        int start = starts.getLast();
+        UiComponent<A> body = scope -> {
+            Text source = text.apply(scope);
+            int width = scope.width() - 10;
+            var whole = PagedBody.<A>of(scope.withSize(width, height), source, start);
+            if (starts.size() == 1 && whole.nextStart().isEmpty()) {
+                return panel(scope.width(), 0, scope.theme(), whole);
+            }
+            var part = PagedBody.<A>of(scope.withSize(width, height - 18), source, start);
+            var next = part.nextStart();
+            return panel(scope.width(), height + 8, scope.theme(), Node.column(4,
+                    Node.box(Style.builder().height(height - 18).build(), part), Node.row(4,
+                            Node.fill(starts.size() == 1 ? Node.space(0, 0) : Controls.button(Text.of(MarketKeys.EARLIER),
+                                    turn.apply(List.copyOf(starts.subList(0, starts.size() - 1))))),
+                            Node.fill(next.isEmpty() ? Node.space(0, 0) : Controls.button(Text.of(MarketKeys.MORE),
+                                    turn.apply(Stream.concat(starts.stream(), Stream.of(next.getAsInt())).toList()))))));
+        };
+        return body;
+    }
+
+    /** Adds the page buttons of a plain dialog. */
+    static <A> void addPages(Choice.Builder<A> plain, int page, int pages, IntFunction<A> action) {
+        if (page > 1) {
+            plain.option(action.apply(page - 1), Text.of(MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ui.previous_page")));
+        }
+        if (page < pages) {
+            plain.option(action.apply(page + 1), Text.of(MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ui.next_page")));
+        }
     }
 }

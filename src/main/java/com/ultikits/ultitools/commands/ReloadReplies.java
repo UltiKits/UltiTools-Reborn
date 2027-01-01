@@ -13,6 +13,7 @@ import com.ultikits.ultitools.abstracts.ReloadReport;
 import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.manager.ManagerKeys;
 import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.Text;
 
 /** Reloads one module or external plugin and tells the sender the outcome, for {@code /ul reload <name>} and its public counterparts. */
 @ApiStatus.Internal
@@ -31,25 +32,34 @@ public final class ReloadReplies {
      */
     public static void reload(CommandSender sender, String displayName, String canonicalName,
             Supplier<ReloadReport> action, boolean external) {
+        Answer answer = run(displayName, canonicalName, action, external);
+        if (answer.outcome() != Outcome.PARTIAL || !isNativeConsole(sender)) {
+            CommandRuntime.messages().send(sender, answer.text());
+        }
+    }
+
+    enum Outcome { DONE, PARTIAL, FAILED }
+
+    record Answer(Outcome outcome, Text text) {
+    }
+
+    /** {@link #reload} without the reply. */
+    static Answer run(String displayName, String canonicalName, Supplier<ReloadReport> action, boolean external) {
         String label = external ? "plugin" : "module";
         Arg target = Arg.string(label, canonicalName);
         ReloadReport report;
         try {
             report = action.get();
         } catch (Exception | Error failure) {
-            CommandRuntime.messages().send(sender, external ? UL_RELOAD_EXTERNAL_FAILED : UL_RELOAD_FAILED,
-                    target, Arg.string("error", describeFailure(failure)));
-            return;
+            return new Answer(Outcome.FAILED, Text.of(external ? UL_RELOAD_EXTERNAL_FAILED : UL_RELOAD_FAILED,
+                    target, Arg.string("error", describeFailure(failure))));
         }
         if (report.isPartial()) {
-            if (!isNativeConsole(sender)) {
-                CommandRuntime.messages().send(sender, external ? UL_RELOAD_EXTERNAL_PARTIAL : ManagerKeys.RELOAD_PARTIAL,
-                        target, Arg.string("reasons", String.join("; ", report.getPartialReasons())));
-            }
-            return;
+            return new Answer(Outcome.PARTIAL, Text.of(external ? UL_RELOAD_EXTERNAL_PARTIAL : ManagerKeys.RELOAD_PARTIAL,
+                    target, Arg.string("reasons", String.join("; ", report.getPartialReasons()))));
         }
-        CommandRuntime.messages().send(sender, external ? UL_RELOAD_EXTERNAL_DONE : UL_RELOAD_DONE,
-                Arg.string(label, displayName));
+        return new Answer(Outcome.DONE, Text.of(external ? UL_RELOAD_EXTERNAL_DONE : UL_RELOAD_DONE,
+                Arg.string(label, displayName)));
     }
 
     /** Only a console sender can be the native console; ordinary feedback needs no server lookup. */
