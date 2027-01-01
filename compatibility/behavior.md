@@ -438,9 +438,10 @@ when a change needs no migration period.
   dropped, and `ConfigManager#saveAll()` is deprecated and writes nothing. A module that relied on the stop
   to persist an in-memory change must call `save()` (or `saveOperatorChange`) when it makes the change; the
   stop warning names any configuration that still holds one.
-- The framework's own `plugins/UltiTools/config.yml` gets its missing panel keys (the capability switches,
-  `ultipanel.commands.blocklist`, `ultipanel.files.editable-roots`, the action-log rotation keys and, as of 7.17.0,
-  the [`item-names`](7.17.md#item-names-717) and [`dialog-panel`](7.17.md#framework-settings-717) sections) through the same write gate, insert only ([#605](https://github.com/UltiKits/UltiTools-Reborn/issues/605)). Every other byte stays; a file the gate cannot write byte-identically (hand
+- The framework's own `plugins/UltiTools/config.yml` gets its missing keys (the capability switches,
+  `ultipanel.commands.blocklist`, `ultipanel.files.editable-roots`, the action-log rotation keys, as of 7.17.0
+  the [`item-names`](7.17.md#item-names-717) and [`dialog-panel`](7.17.md#framework-settings-717) sections, and as of
+  7.18.0 every other setting of the shipped file) through the same write gate, insert only ([#605](https://github.com/UltiKits/UltiTools-Reborn/issues/605)). Every other byte stays; a file the gate cannot write byte-identically (hand
   alignment, anchors) is left as it is with one WARNING naming the keys, and the defaults shipped in the jar's
   `config.yml` (which also lists the blocklist and the editable roots) answer for them. A file that holds one of
   these settings as a flat dotted key (`ultipanel.capabilities.logs: false`) or a dotted section key, where the

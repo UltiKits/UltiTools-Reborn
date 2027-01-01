@@ -53,7 +53,9 @@ class JsonDataStepsTest extends LiveReplacementTestBase {
                 Wallets.OtherField.class, Wallets.StoredField.class, Wallets.WithLevel.class, Wallets.Noted.class, Wallets.CurrentNoted.class,
                 Wallets.FirstMember.class, Wallets.RankedMember.class, Wallets.CurrentRanked.class, Wallets.RenamedMember.class,
                 Wallets.RenamedScore.class, Wallets.BareMember.class, Wallets.AliasedMember.class, Wallets.OptionalRenamed.class,
-                Wallets.LastMember.class, Wallets.KeptName.class, Wallets.RenamedNick.class));
+                Wallets.LastMember.class, Wallets.KeptName.class, Wallets.RenamedNick.class, Wallets.Money.class,
+                Wallets.CurrentMoney.class, Wallets.BoxedMoney.class, Wallets.Gold.class, Wallets.OldPass.class, Wallets.Pass.class,
+                Wallets.OldKit.class, Wallets.Kit.class));
         DataStepRunner.run(host, scope, store);
     }
 
@@ -313,6 +315,121 @@ class JsonDataStepsTest extends LiveReplacementTestBase {
         assertThat(Files.readString(table.resolve("m2.json"))).contains("was null");
     }
 
+    private void wallet(String field, Object... values) throws Exception {
+        var table = Files.createDirectories(root().resolve("wallet"));
+        for (int i = 0; i < values.length; i++) {
+            Files.writeString(table.resolve("w" + i + ".json"), "{\"id\":\"w" + i + "\",\"" + field + "\":" + values[i] + "}");
+        }
+    }
+
+    private com.google.gson.JsonObject walletRow(int index) throws Exception {
+        return com.google.gson.JsonParser.parseString(Files.readString(root().resolve("wallet/w" + index + ".json")))
+                .getAsJsonObject();
+    }
+
+    /** The result of a step that carries the value over does not depend on the values. */
+    @ParameterizedTest
+    @CsvSource({"copies,1.23,2.5", "copies,1.23,0.0", "copies,0.0,1.23", "copies,0.0,0", "copies,1.23,-5",
+            "copies unless zero,1.23,2.5", "copies unless zero,1.23,0.0", "copies unless zero,0.0,0.0",
+            "skips zero,1.23,2.5", "skips zero,1.23,0.0"})
+    void carriedValueConvertsWhateverTheRowsHold(String how, double first, double second) throws Exception {
+        wallet("balance", first, second);
+        run(s -> Wallets.renameBalance(s, how));
+        restart();
+        assertThat(walletRow(0).get("money").getAsDouble()).isEqualTo(first);
+        assertThat(walletRow(1).get("money").getAsDouble()).isEqualTo(second);
+        assertThat(root().resolve(StepRecord.TABLE)).isNotEmptyDirectory();
+    }
+
+    /** Storing the value under the new name is a write, also for a field that is not primitive. */
+    @Test
+    void zerosUnderANewNameCountAsWritten() throws Exception {
+        wallet("balance", 0.0, 0);
+        run(s -> s.convert("rename", Original.class, Wallets.BoxedMoney.class, (old, next) -> {
+            next.money = old.balance;
+            return true;
+        }));
+        restart();
+        assertThat(walletRow(0).get("money").getAsDouble()).isZero();
+        assertThat(walletRow(1).get("money").getAsDouble()).isZero();
+    }
+
+    /** A value that the new name does not hold stops the step, wherever its row is. */
+    @ParameterizedTest
+    @CsvSource({"never copies,1.23,2.5", "never copies,0.0,2.5", "never copies,2.5,0.0",
+            "skips every row,0.0,2.5", "skips every row,2.5,0.0", "clears debts,1.23,-5.0"})
+    void valueLeftBehindStopsTheStepWithoutChangingARow(String how, double first, double second) throws Exception {
+        wallet("balance", first, second);
+        assertThatThrownBy(() -> run(s -> Wallets.renameBalance(s, how).mayChangeNothing()))
+                .hasMessageContainingAll("wallet.balance under [balance]", "reads [money]", "@SerializedName");
+        restart();
+        assertThat(walletRow(0)).hasToString("{\"id\":\"w0\",\"balance\":" + first + "}");
+        assertThat(walletRow(1)).hasToString("{\"id\":\"w1\",\"balance\":" + second + "}");
+        assertThat(root().resolve(StepRecord.TABLE)).doesNotExist();
+    }
+
+    /** A row keeps the member of the first release, which is out of date once the second release changed the value. */
+    @Test
+    void secondRenameComparesWithTheValueOfTheFirst() throws Exception {
+        wallet("balance", 1.23, 5);
+        run(s -> Wallets.renameBalance(s, "copies"));
+        restart();
+        Files.writeString(root().resolve("wallet/w1.json"), "{\"id\":\"w1\",\"balance\":5,\"money\":0.0}");
+        run(s -> {
+            s.convert("rename", Original.class, Wallets.Money.class, (old, next) -> true);
+            s.convert("again", Wallets.Money.class, Wallets.Gold.class, (old, next) -> {
+                next.gold = old.money;
+                return true;
+            });
+        });
+        restart();
+        assertThat(walletRow(0).get("gold").getAsDouble()).isEqualTo(1.23);
+        assertThat(walletRow(1).get("gold").getAsDouble()).isZero();
+    }
+
+    private void kit(int index, String values) throws Exception {
+        Files.writeString(Files.createDirectories(root().resolve("wallet")).resolve("w" + index + ".json"),
+                "{\"id\":\"w" + index + "\"," + values + "}");
+    }
+
+    /** The file holds the text 0.2, which is not the number that a float with that value widens to. */
+    @Test
+    void initialValuesOfEveryNumberTypeConvert() throws Exception {
+        kit(0, "\"walk\":0.5,\"fly\":0.5,\"place\":{\"pitch\":0.5},\"steps\":[0.5],\"amount\":5.10,\"owed\":5");
+        kit(1, "\"walk\":0.2,\"fly\":0.1,\"place\":{\"pitch\":0.1},\"steps\":[0.2,0.6],\"amount\":0.00,\"owed\":-0.0");
+        run(Wallets::renameKit);
+        restart();
+        assertThat(walletRow(0).toString()).endsWith("\"walkSpeed\":0.5,\"flySpeed\":0.5,\"spot\":{\"pitch\":0.5},"
+                + "\"stepSizes\":[0.5],\"total\":5.10,\"debt\":5.0}");
+        assertThat(walletRow(1).toString()).endsWith("\"walkSpeed\":0.2,\"flySpeed\":0.1,\"spot\":{\"pitch\":0.1},"
+                + "\"stepSizes\":[0.2,0.6],\"total\":0,\"debt\":0.0}");
+    }
+
+    /** Values that differ from the initial one only slightly, or only inside an object or an array. */
+    @ParameterizedTest
+    @ValueSource(strings = {"\"walk\":0.20000002", "\"fly\":0.2", "\"place\":{\"pitch\":0.10000001}",
+            "\"place\":{\"pitch\":0.1,\"yaw\":1}", "\"steps\":[0.2]", "\"steps\":[0.6,0.2]", "\"amount\":1e-30", "\"owed\":1e-300"})
+    void slightlyDifferentNumberLeftBehindStopsTheStep(String value) throws Exception {
+        var initial = com.google.gson.JsonParser.parseString("{\"id\":\"w0\",\"walk\":0.2,\"fly\":0.1,\"place\":{\"pitch\":0.1},"
+                + "\"steps\":[0.2,0.6],\"amount\":0,\"owed\":0}").getAsJsonObject();
+        com.google.gson.JsonParser.parseString("{" + value + "}").getAsJsonObject().entrySet()
+                .forEach(member -> initial.add(member.getKey(), member.getValue()));
+        var row = Files.createDirectories(root().resolve("wallet")).resolve("w0.json");
+        Files.writeString(row, initial.toString());
+        assertThatThrownBy(() -> run(s -> s.convert("rename", Wallets.OldKit.class, Wallets.Kit.class, (old, next) -> true)))
+                .hasMessageContaining("JSON stores column wallet." + value.substring(1, value.indexOf('"', 1)) + " under");
+        restart();
+        assertThat(Files.readString(row)).isEqualTo(initial.toString());
+    }
+
+    /** As numbers of type double, these two are equal. */
+    @Test
+    void largeNumberNextToTheInitialValueIsNotMistakenForIt() throws Exception {
+        wallet("expires", 9223372036854775800L);
+        assertThatThrownBy(() -> run(s -> s.convert("rename", Wallets.OldPass.class, Wallets.Pass.class, (old, next) -> true)))
+                .hasMessageContaining("reads [until]");
+    }
+
     /** Whatever the first step wrote or skipped, the second one can read its class, at once, after a failure or later. */
     @ParameterizedTest
     @CsvSource({"all,same start", "some,same start", "none,same start", "all,after a failure", "some,after a failure",
@@ -359,6 +476,23 @@ class JsonDataStepsTest extends LiveReplacementTestBase {
         assertThatThrownBy(() -> run(Wallets::declareBoth)).hasMessageContaining("unreadable").hasMessageContaining("b");
         restart();
         assertThat(Files.readString(root().resolve("wallet/a.json"))).doesNotContain("cents");
+        assertThat(root().resolve(StepRecord.TABLE)).doesNotExist();
+    }
+
+    /** The backup covers every table, so a file that it cannot vouch for stops the step as well. */
+    @Test
+    void unreadableFileInATableWithoutStepsStopsBeforeTheCallback() throws Exception {
+        seed(root(), 4.56);
+        Files.writeString(Files.createDirectories(root().resolve("other")).resolve("bad.json"), "{");
+        var calls = new AtomicInteger();
+        assertThatThrownBy(() -> run(s -> s.convert("fix", Original.class, Values.class, (old, next) -> {
+            calls.incrementAndGet();
+            next.receipt = old.getId();
+            return true;
+        }))).hasMessageContainingAll("backup", "unreadable JSON files", "other/bad.json");
+        assertThat(calls).hasValue(0);
+        restart();
+        assertThat(Files.readString(root().resolve("wallet/a.json"))).doesNotContain("receipt");
         assertThat(root().resolve(StepRecord.TABLE)).doesNotExist();
     }
 

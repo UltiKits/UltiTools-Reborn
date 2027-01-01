@@ -119,6 +119,11 @@ void aConfirmedGuildSurvivesACrash(RealServer server) {
   `start()` keeps the server directory as it is; the test can read or change files while the server is stopped.
 - Call `stop()` and then `assertNoErrors()` to find exceptions from `onDisable` or `onUnregister`. Nothing checks
   the log after the automatic stop at the end of the class.
+- As of 7.15.0, `assertNoErrors()` ignores one Paper error that can appear in `console.log` while the server stops:
+  `Thread failed main thread check: Accessing poi chunk off-main`, and the `Error executing task on Server` that
+  it causes. It does so only between `Stopping server` and the end of that shutdown, and only if every frame of the
+  stack trace belongs to a server or JDK class the test kit recognizes. An error with a frame from a plugin is
+  still reported.
 - On a normal stop, plugins receive no `PlayerQuitEvent` for players who are still online.
 - To crash at an exact line, call `Runtime.getRuntime().halt(1)` in a test-only command, then `start()`.
   As in a real crash, processes your plugin started itself keep running; end them in the test.

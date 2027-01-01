@@ -192,22 +192,48 @@ public final class LayoutFallback<A> {
     public static <A> void show(DialogBackend backend, UiSession<?> session, Layout<A> layout,
                          AtomicReference<Runnable> exit, Consumer<? super A> answer, BackendCallbacks<?> callbacks,
                          DialogMapper.Retry retry, BuildScope scope, UiPage.Labels labels) {
-        new LayoutFallback<>(layout, scope, labels).display(0, backend, session, exit, answer, callbacks, labels);
+        var plain = of(layout, scope, labels);
+        plain.show(backend, session, exit, answer, callbacks, labels, plain.preflight(backend, session, labels));
+    }
+
+    /** @since 7.18.0 */
+    public static <A> LayoutFallback<A> of(Layout<A> layout, BuildScope scope, UiPage.Labels labels) {
+        return new LayoutFallback<>(layout, scope, labels);
+    }
+
+    /** Renders and checks the first page.
+     * @since 7.18.0 */
+    public DialogModel preflight(DialogBackend backend, UiSession<?> session, UiPage.Labels labels) {
+        return preflight(0, backend, session, labels);
+    }
+
+    /** Shows the first page that {@link #preflight(DialogBackend, UiSession, UiPage.Labels)} returned.
+     * @since 7.18.0 */
+    public void show(DialogBackend backend, UiSession<?> session, AtomicReference<Runnable> exit, Consumer<? super A> answer,
+              BackendCallbacks<?> callbacks, UiPage.Labels labels, DialogModel first) {
+        display(0, backend, session, exit, answer, callbacks, labels, first);
+    }
+
+    private DialogModel preflight(int index, DialogBackend backend, UiSession<?> session, UiPage.Labels labels) {
+        return backend.preflight(session, pages.get(index), null, labels,
+                declaredTheme == null ? backend.defaultTheme() : declaredTheme);
     }
 
     private void display(int index, DialogBackend backend, UiSession<?> session, AtomicReference<Runnable> exit,
-                         Consumer<? super A> answer, BackendCallbacks<?> callbacks, UiPage.Labels labels) {
-        backend.page(session, pages.get(index), exit, selected -> {
+                         Consumer<? super A> answer, BackendCallbacks<?> callbacks, UiPage.Labels labels,
+                         DialogModel model) {
+        backend.showPage(session, pages.get(index), exit, selected -> {
             switch (selected.index()) {
                 case PREVIOUS, NEXT -> {
-                    Runnable render = () -> display(index + (selected.index() == NEXT ? 1 : -1),
-                            backend, session, exit, answer, callbacks, labels);
+                    int target = index + (selected.index() == NEXT ? 1 : -1);
+                    Runnable render = () -> display(target, backend, session, exit, answer, callbacks, labels,
+                            preflight(target, backend, session, labels));
                     if (session instanceof Navigation navigation) { navigation.navigate(render); }
                     else { render.run(); }
                 }
                 case CLOSE -> callbacks.closed(CloseReason.PLAYER);
                 default -> answer.accept(selected.action());
             }
-        }, callbacks, null, labels, declaredTheme == null ? backend.defaultTheme() : declaredTheme);
+        }, callbacks, null, labels, model);
     }
 }

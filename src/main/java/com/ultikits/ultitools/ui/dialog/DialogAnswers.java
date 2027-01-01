@@ -75,7 +75,9 @@ public final class DialogAnswers {
     private static Throwable diagnostic(Throwable failure, java.util.Set<Throwable> seen) {
         // Bound both depth and fan-out. An exception may also be reachable through a cycle.
         seen.add(failure);
-        var diagnostic = new IllegalStateException(failure.getClass().getName());
+        // The framework byte limit has a fixed message without dialog content. Any other message may carry input.
+        String type = failure.getClass().getName();
+        var diagnostic = new IllegalStateException(failure instanceof DialogTextLimit ? type + ": " + failure.getMessage() : type);
         diagnostic.setStackTrace(failure.getStackTrace());
         var cause = failure.getCause();
         if (cause != null && seen.size() < 32 && !seen.contains(cause)) diagnostic.initCause(diagnostic(cause, seen));

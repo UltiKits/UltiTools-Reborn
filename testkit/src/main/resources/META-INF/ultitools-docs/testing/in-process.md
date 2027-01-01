@@ -383,6 +383,8 @@ The extension collects the static callbacks once per annotated test class. Comma
 
 The test owns the stand-in: the framework does not inject into it, proxy it, invoke lifecycle callbacks, or register it as a command, listener or scheduled task. Other modules keep their own bindings. Ordinary plugins listed in `externalPlugins` can use the test kit but not this module-only hook. The target must be listed in `@UltiToolsTest` ([error 022](../errors/ULTI-TEST-INPROC-022.md)).
 
+If the stand-in replaces a `@Configuration` class, the framework still calls its `@Bean` methods, except for a bean type you replace separately. Its `@Autowired` fields are `null` at that time. Set up everything those methods need in the test, for example through the constructor of the stand-in.
+
 ## Override a module setting
 
 Set `config` on `@UltiToolsTest` to override individual settings before the module

@@ -148,7 +148,7 @@ class SensitiveInputTest implements DialogPresenter.Capture {
         press(0, response(SAMPLE));
         checkFrame(2, SAMPLE);
         var retry = org.mockito.ArgumentCaptor.forClass(DialogMapper.Retry.class);
-        verify(backend, times(2)).page(any(), any(), any(), any(), any(), retry.capture(), any(), any());
+        verify(backend, times(2)).showPage(any(), any(), any(), any(), any(), retry.capture(), any(), any());
         assertThat(retry.getValue().values().get(field)).isEmpty();
         assertThat(retry.getValue().values().get(note)).isEqualTo(SAMPLE);
         assertThat(session.isOpen()).isTrue();
@@ -265,6 +265,25 @@ class SensitiveInputTest implements DialogPresenter.Capture {
         assertThat(logged.getValue().getCause()).hasMessage(IllegalArgumentException.class.getName());
         assertThat(logged.getValue().getSuppressed()).singleElement()
                 .satisfies(other -> assertThat(other).hasMessage(UnsupportedOperationException.class.getName()));
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {true, false})
+    void unusablePageAfterSubmissionLogsOnlyTheByteCount(boolean tooLong) {
+        var body = Text.plain("body");
+        var session = UiPage.of("").view(value -> value.isEmpty() ? form : Notice.builder(title).addBody(body).build())
+                .on((_, answer) -> UiPage.next(((FormResponse) answer).get(field))).show(service(false), viewer);
+        if (tooLong) when(messages.render(eq(body), any(Audience.class))).thenReturn(Component.text(SAMPLE.repeat(8_192)));
+        else when(messages.render(eq(body), any(Audience.class))).thenThrow(new IllegalStateException(SAMPLE));
+        fixture.advanceTicks(2);
+        press(0, response("ok"));
+        assertThat(session.result().toCompletableFuture())
+                .isCompletedWithValue(new UiResult.Closed<>(CloseReason.INTERRUPTED));
+        assertThat(fixture.warnings()).singleElement().satisfies(entry -> {
+            assertThat(entry.getMessage()).contains("Editor").doesNotContain(SAMPLE);
+            assertThat(org.assertj.core.util.Throwables.getStackTrace(entry.getThrown())).doesNotContain(SAMPLE);
+            if (tooLong) assertThat(entry.getThrown()).hasMessageContaining("65536 modified UTF-8 bytes");
+            else assertThat(entry.getThrown()).hasMessage(IllegalStateException.class.getName());
+        });
     }
 
     @Test void submissionFailure() {

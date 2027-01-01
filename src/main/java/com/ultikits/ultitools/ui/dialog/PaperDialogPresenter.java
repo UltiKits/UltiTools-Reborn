@@ -104,12 +104,13 @@ public final class PaperDialogPresenter implements DialogPresenter {
 
     /** Present an already measured page. Selection and fallback belong to the caller. */
     public void showPanel(Player viewer, PanelLayout.Page page, DialogTicket ticket) {
+        DialogTextLimit.check(page);
         showPanel(viewer, page, ticket, null, 0, Duration.ZERO, 0);
     }
 
+    /** The caller has checked the text. */
     void showPanel(Player viewer, PanelLayout.Page page, DialogTicket ticket, @Nullable PanelMotion motion,
                    int rows, Duration fade, int background) {
-        DialogTextLimit.check(page);
         List<DialogBody> body = new ArrayList<>();
         if (page.body() != null) body.add(DialogBody.plainMessage(page.body(), page.width()));
         boolean veil = motion != null && rows > 0 && rows <= 18;

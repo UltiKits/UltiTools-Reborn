@@ -12,6 +12,7 @@ import com.ultikits.ultitools.ui.UiIntent;
 import com.ultikits.ultitools.ui.UiResult;
 import com.ultikits.ultitools.ui.UiSession;
 import com.ultikits.ultitools.ui.dialog.DialogBackend;
+import com.ultikits.ultitools.ui.dialog.DialogModel;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.Optional;
@@ -43,6 +44,8 @@ class RuntimeSession<R> implements UiSession<R> {
     final @Nullable RuntimeGridSession asker;
     private final CompletableFuture<UiResult<R>> completion = new CompletableFuture<>();
     @Nullable UiBackend backend;
+    /** Text rendered before the previous session ended, so that opening does not render it again. */
+    private @Nullable DialogModel prepared;
     private @Nullable TaskHandle timeout;
     private @Nullable UiResult<R> chosen;
     private @Nullable CloseCause cause;
@@ -142,9 +145,9 @@ class RuntimeSession<R> implements UiSession<R> {
     }
 
     /**
-     * No supporting backend leaves the previous session untouched. Once a supporting backend is selected,
-     * replacement is committed before calling open: an open failure leaves the old session REPLACED and
-     * never restores its screen. Backends may select an outcome first (chests use INTERRUPTED for rejected
+     * No supporting backend, or a dialog whose text cannot be rendered or sent, leaves the previous session
+     * untouched. After that, replacement is committed before calling open: an open failure leaves the old session
+     * REPLACED and never restores its screen. Backends may select an outcome first (chests use INTERRUPTED for rejected
      * opens); an otherwise unhandled open exception selects UNSUPPORTED.
      */
     void openTask(ShowOptions options) {
@@ -152,8 +155,13 @@ class RuntimeSession<R> implements UiSession<R> {
         try {
             // Reserve replacement now. The viewer lane resumes this same selection after a pack reply.
             if (backend == null && !activateBackend()) { return; }
-            if (backend instanceof DialogBackend dialogs && deferDialog(dialogs, () -> openTask(options))) return;
-            backend.open(this, callbacks());
+            if (backend instanceof DialogBackend dialogs) {
+                var model = prepared;
+                prepared = null;
+                // Render again after a pack reply: the viewer's language can change while they answer.
+                if (deferDialog(dialogs, () -> openTask(options))) return;
+                dialogs.open(this, callbacks(), model);
+            } else { backend.open(this, callbacks()); }
             if (this instanceof RuntimeGridSession grid) { grid.renderPicture(); }
         } catch (Throwable failure) {
             runtime.warn(service.owner(), "UI open failed", failure);
@@ -188,6 +196,10 @@ class RuntimeSession<R> implements UiSession<R> {
         UiBackend selected = runtime.select(this);
         if (!isOpen()) { return false; }
         if (selected == null) { requestClose(CloseReason.UNSUPPORTED); return false; }
+        if (selected instanceof DialogBackend dialogs) {
+            prepared = dialogs.preflight(this);
+            if (!isOpen()) { return false; }
+        }
         takeBindings();
         runtime.replacePrevious(this);
         return runtime.activate(this, selected);

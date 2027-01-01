@@ -21,6 +21,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.logging.Handler;
@@ -270,7 +271,10 @@ class OutboundWiringEndToEndTest {
     @Test
     @DisplayName("a v2-only session samples on the main thread: player snapshots change and the TPS varies")
     void v2OnlySessionSamplesTheLiveServer() throws Exception {
-        connect(bindings());
+        var now = new AtomicLong();
+        var bindings = bindings();
+        bindings.monitor = () -> OutboundTestAccess.newMonitor(now::get);
+        connect(bindings);
         await(() -> !stub.gateway().received("players.snapshot").isEmpty(), "the first players.snapshot");
         await(() -> !mainTimers.isEmpty(), "the 1 Hz main-thread sampler");
         assertThat(mainTimers).as("one sampler for the plugin's lifetime").hasSize(1);
@@ -280,15 +284,17 @@ class OutboundWiringEndToEndTest {
         // ten-second coalescing window of the first one has passed.
         await(() -> playerNames().contains("alice"), "a players snapshot naming alice");
 
-        List<Double> tps = new ArrayList<>();
+        // TPS is ticks over elapsed time in the last minute. Fill that minute with exact seconds, or the faster runs
+        // above would make up for the slow one.
+        for (int second = 0; second < 60; second++) {
+            now.addAndGet(1_000L);
+            runTimerOnce();
+        }
+        assertThat(OutboundTestAccess.currentTps()).isEqualTo(20.0);
+        now.addAndGet(2_600L);
         runTimerOnce();
-        Thread.sleep(400L);
-        runTimerOnce();
-        tps.add(OutboundTestAccess.currentTps());
-        Thread.sleep(2600L);
-        runTimerOnce();
-        tps.add(OutboundTestAccess.currentTps());
-        assertThat(tps.get(1)).as("TPS sampled in v2 only drops after a slow second").isLessThan(tps.get(0));
+        assertThat(OutboundTestAccess.currentTps()).as("TPS sampled in v2 only drops after a slow second")
+                .isEqualTo(19.47);
     }
 
     @Test
