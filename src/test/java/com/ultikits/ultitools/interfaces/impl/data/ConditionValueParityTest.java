@@ -39,7 +39,11 @@ import java.util.function.Function;
 import java.util.logging.Logger;
 
 import org.bukkit.Bukkit;
+import org.bukkit.NamespacedKey;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.Server;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.Player;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -68,6 +72,7 @@ import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.exceptions.UnexpectedRollbackException;
 import com.ultikits.ultitools.interfaces.DataOperator;
+import com.ultikits.ultitools.interfaces.Query;
 import com.ultikits.ultitools.interfaces.impl.data.json.SimpleJsonDataOperator;
 import com.ultikits.ultitools.interfaces.impl.data.mysql.MysqlDataOperator;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataOperator;
@@ -318,6 +323,70 @@ class ConditionValueParityTest {
                         .isEqualTo(expected.isEmpty() ? null : expected.getFirst().getId());
                 assertThat(query.count()).isEqualTo(Math.min(1, expected.size()));
             }
+        }
+
+        void assertPlayerRefused(Object given, ThrowingCallable call) {
+            assertThatThrownBy(call).isInstanceOf(DataAccessException.class)
+                    .hasMessageContainingAll("'note'", given.getClass().getName(), "getUniqueId()")
+                    .hasMessageNotContaining("private-name")
+                    .extracting(thrown -> ((DataAccessException) thrown).getErrorCode())
+                    .isEqualTo(ErrorCode.DATA_ENTITY_INVALID);
+        }
+
+        /** #2100: a player or an entity is no text. Column label is the Java field note. */
+        @Test
+        void playersAndEntitiesAreRefusedForStringFields() {
+            ValueRow row = insert("before", 1.0, null);
+            for (Class<?> kind : List.of(Player.class, OfflinePlayer.class, Entity.class)) {
+                Object given = mock(kind, "private-name");
+                assertPlayerRefused(given, () -> operator().update("label", given, row.getId()));
+                assertPlayerRefused(given, () -> operator().updateCounted("label", given, row.getId()));
+                for (Comparison comparison : Comparison.values()) {
+                    WhereCondition where = condition("label", comparison, given);
+                    assertPlayerRefused(given, () -> operator().getAll(where));
+                    assertPlayerRefused(given, () -> operator().exist(where));
+                    assertPlayerRefused(given, () -> operator().page(1, 5, where));
+                    assertPlayerRefused(given, () -> operator().del(where));
+                    assertPlayerRefused(given, () -> operator().updateIf(row, where));
+                }
+            }
+            assertThat(labels()).containsExactly("before");
+        }
+
+        @Test
+        void queriesRefusePlayersForStringFieldsEvenWithoutRows() {
+            Player given = mock(Player.class, "private-name");
+            List<Function<Query<ValueRow>, Query<ValueRow>>> filters = List.of(query -> query.eq(given),
+                    query -> query.ne(given), query -> query.gt(given), query -> query.lt(given),
+                    query -> query.gte(given), query -> query.lte(given), query -> query.in(List.of("x", given)));
+            for (int rows = 0; rows < 2; rows++) {
+                for (var filter : filters) {
+                    assertPlayerRefused(given, () -> filter.apply(operator().query().where("label")).list());
+                    assertPlayerRefused(given, () -> filter.apply(operator().query().where("label")).count());
+                    assertPlayerRefused(given, () -> filter.apply(operator().query().where("label")).exists());
+                    assertPlayerRefused(given, () -> filter.apply(operator().query().where("label")).first());
+                    assertPlayerRefused(given, () -> filter.apply(operator().query().where("label")).delete());
+                }
+                assertThat(labels()).hasSize(rows);
+                insert("kept", 1.0, null);
+            }
+            List<Object> choices = new ArrayList<>(List.of("kept"));
+            var live = operator().query().where("label").in(choices);
+            choices.addFirst(given);
+            assertPlayerRefused(given, live::delete);
+            assertThat(labels()).containsExactly("kept", "kept");
+        }
+
+        @Test
+        void theIdOfAPlayerIsStillStoredAndFound() {
+            Player player = mock(Player.class);
+            UUID id = UUID.randomUUID();
+            when(player.getUniqueId()).thenReturn(id);
+            ValueRow row = insert("before", 1.0, null);
+            operator().update("label", player.getUniqueId(), row.getId());
+            assertThat(operator().getAll(WhereCondition.eq("label", player.getUniqueId()))).hasSize(1);
+            assertThat(labels()).containsExactly(id.toString());
+            assertThat(operator().getById(player)).isNull();
         }
 
         ValueRow characterRow(char value) {
@@ -1260,6 +1329,16 @@ class ConditionValueParityTest {
 
         private SQLiteDataOperator<ValueRow> operator;
 
+        /** Control for #2100: other types keep the text that SQLite gives them. */
+        @Test
+        void otherObjectsKeepTheirTextOnSqlite() {
+            ValueRow row = insert("before", 1.0, null);
+            NamespacedKey key = NamespacedKey.minecraft("stone");
+            operator().update("label", key, row.getId());
+            assertThat(labels()).containsExactly("minecraft:stone");
+            assertThat(operator().getAll(WhereCondition.eq("label", key))).hasSize(1);
+        }
+
         @Test
         void sqliteKeepsExistingStringBindings() {
             String id = insert("before", 1.0, null).getId();
@@ -1773,6 +1852,19 @@ class ConditionValueParityTest {
         Path tempDir;
 
         private SimpleJsonDataOperator<ValueRow> operator;
+
+        /** Control for #2100: JSON refuses other objects as before. */
+        @Test
+        void otherObjectsAreStillNotSerializable() {
+            ValueRow row = insert("before", 1.0, null);
+            NamespacedKey key = NamespacedKey.minecraft("stone");
+            assertThatThrownBy(() -> operator().update("label", key, row.getId()))
+                    .hasMessageContaining("not serializable");
+            assertThatThrownBy(() -> operator().getAll(WhereCondition.eq("label", key)))
+                    .hasMessageContaining("not serializable");
+            assertThatThrownBy(() -> operator().getAll(WhereCondition.eq("owner_id", mock(Player.class))))
+                    .hasMessageContaining("not serializable");
+        }
 
         @Test
         void uuidUpdateStoresTextInStringField() {

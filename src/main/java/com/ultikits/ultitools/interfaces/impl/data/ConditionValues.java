@@ -9,6 +9,8 @@ import java.util.UUID;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
 
+import org.bukkit.OfflinePlayer;
+import org.bukkit.entity.Entity;
 import org.jetbrains.annotations.ApiStatus;
 
 import com.google.gson.Gson;
@@ -58,6 +60,7 @@ public final class ConditionValues {
      */
     @ApiStatus.Internal
     public static Object forStringField(Field field, Object value, Gson gson) {
+        requireNoPlayer(field, value);
         if (value instanceof UUID uuid) {
             return uuid.toString();
         }
@@ -70,6 +73,22 @@ public final class ConditionValues {
             return gson.toJsonTree(value).getAsString();
         }
         return numericText(value);
+    }
+
+    /**
+     * Refuses a player or another entity for a Java String field. Its text is not an identity, so a stored row
+     * would not be found again (#2100). Other types keep their conversion, and other fields are not checked.
+     *
+     * @param field the mapped field, or {@code null} if it is not known
+     * @throws DataAccessException ({@link ErrorCode#DATA_ENTITY_INVALID}) naming the field and the given type
+     */
+    public static void requireNoPlayer(Field field, Object value) {
+        if (field != null && field.getType() == String.class
+                && (value instanceof OfflinePlayer || value instanceof Entity)) {
+            throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID, "Field '" + field.getName()
+                    + "' holds text, but the given value is a " + value.getClass().getName()
+                    + ". Pass its getUniqueId() instead.");
+        }
     }
 
     private static Object numericText(Object value) {

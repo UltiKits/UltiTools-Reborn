@@ -16,6 +16,8 @@ import java.util.Set;
 import java.util.function.BiPredicate;
 import java.util.function.IntPredicate;
 
+import org.jetbrains.annotations.ApiStatus;
+
 import com.google.gson.Gson;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
@@ -97,6 +99,19 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
         return where(column);
     }
 
+    /** The entity type, so that an operand is checked even when no row is read. {@code null} for a custom operator. */
+    @ApiStatus.Internal
+    protected Class<?> entityType() {
+        return operator instanceof AbstractRelationalDataOperator<?> relational ? relational.type : null;
+    }
+
+    private void requireNoPlayer(String column, Object value) {
+        Class<?> type = entityType();
+        if (type != null && !"id".equalsIgnoreCase(column)) {
+            ConditionValues.requireNoPlayer(resolveField(type, column, true), value);
+        }
+    }
+
     private void requireCompleteCondition() {
         if (currentColumn != null) {
             throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
@@ -165,6 +180,9 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
     @Override
     public Query<T> in(Collection<?> values) {
         Membership membership = new Membership(takeColumn(values), values);
+        for (Object value : values.toArray()) {
+            requireNoPlayer(membership.column, value);
+        }
         inConditions.add(membership);
         filters.add(membership);
         return this;
@@ -542,6 +560,7 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
 
     private Query<T> compare(Object value, BiPredicate<Object, Object> matches) {
         final String col = takeColumn(value);
+        requireNoPlayer(col, value);
         hasNonFiniteOperand |= ConditionValues.isNonFinite(value);
         // JSON and custom operators expose the mapped type only through the row. Convert once
         // on the first String field so an enum adapter never runs for a typed enum comparison.
