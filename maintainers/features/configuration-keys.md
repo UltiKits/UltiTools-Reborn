@@ -8,7 +8,7 @@ Part of the [feature inventory](README.md).
 |---|---|---|---|---|---|---|---|---|
 | ultitools.config.batch-buffering | Registration batches defer new-file, missing-key and token-comment writes until every entity validates. Refused batches leave disk unchanged; accepted files persist independently, with failed writes protected until reload. As of 6.3.0 the flush goes through the config write gate and writes only while the file still holds the bytes read at registration (an edit made meanwhile is kept, with one warning, and the declared defaults run in memory); a file created meanwhile is never replaced (#602). Standalone registration remains immediate. | gate | ConfigManager#registerAll and directory registration | n/a | n/a | internal | none | ConfigManager#endBatch, AbstractConfigEntity#initForBatch, AbstractConfigEntity#flushInitializationWrite |
 
-The shipped `src/main/resources/config.yml` has 71 leaf keys (68 inline values counted with
+The shipped `src/main/resources/config.yml` has 72 leaf keys (69 inline values counted with
 `grep -nE '^[[:space:]]*[a-zA-Z][a-zA-Z0-9_-]*:[[:space:]]*[^[:space:]#]' src/main/resources/config.yml | wc -l`,
 plus the two list-valued keys `ultipanel.commands.blocklist` and `ultipanel.files.editable-roots` and
 `player-settings.fixed`, which ships without a value, that this command does not count). The inventory also covers the two
@@ -23,9 +23,9 @@ shipped `config.yml`, read directly by `Bukkit`'s `FileConfiguration`, not a bou
 `@ConfigEntity` entity — so the `@ConfigEntity` reconciliation line in the pull request reads 0
 against 0, with this sentence as its reason, rather than being omitted.
 
-This section carries 67 `config` rows total (65 `ultitools.config.config.*` rows for `config.yml`, plus
-`ultitools.config.env.api-url` and `ultitools.config.env.version` for `env.yml`), compared with the 68 inline values the
-counting command above measures. The full resource has 71 leaf keys, including the two lists and `player-settings.fixed`; two more
+This section carries 68 `config` rows total (66 `ultitools.config.config.*` rows for `config.yml`, plus
+`ultitools.config.env.api-url` and `ultitools.config.env.version` for `env.yml`), compared with the 69 inline values the
+counting command above measures. The full resource has 72 leaf keys, including the two lists and `player-settings.fixed`; two more
 keys are recognised but not shipped, and `env.yml` contributes its own two build-time keys.
 Only `ultipanel.logging.levels` and `ultipanel.logging.excluded-loggers` are purely opt-in,
 absent from the resource and read by `SystemLogHandler` with code-level fallbacks; operators add them
@@ -34,12 +34,12 @@ are shipped list keys. For an older operator file that lacks them, `UltiTools#mi
 attempts insert-only migration through the write gate; a refusal preserves the file and uses defaults
 in memory. The bundled `config.yml` no longer ships the unused `ultipanel.logging.batch.*` keys as of 7.7.0.
 **Existing installations:**
-`UltiTools#migrateCapabilitiesConfig` inserts only the advertised panel switches, two list keys and action-log keys;
+`UltiTools#migrateCapabilitiesConfig` inserts only the advertised panel switches, two list keys, action-log keys and, as of 7.17.0, `item-names.enabled` and the missing `dialog-panel` keys;
 it does not add `datasource.allow-json-fallback`, `fallback-language`, `player-settings`, `logging.redact-sensitive-commands`, `snapshots.enabled` or a legacy `batch` block.
 An absent `fallback-language` follows the same automatic resolution path as `auto`.
 The eight 7.15.0 dialog settings are covered by UI features without separate configuration rows.
-The 65 rows include the two shipped list keys, `player-settings.fixed` and the two opt-in keys not counted by the command.
-Including both `env.yml` keys gives 67 `config` rows.
+The 66 rows include the two shipped list keys, `player-settings.fixed` and the two opt-in keys not counted by the command.
+Including both `env.yml` keys gives 68 `config` rows.
 
 Retired for 7.7.0: `ultitools.config.config.ultipanel.logging.batch.enabled`,
 `ultitools.config.config.ultipanel.logging.batch.size`, and `ultitools.config.config.ultipanel.logging.batch.interval`.
@@ -47,10 +47,11 @@ The framework still ignores these keys if they are present in an existing instal
 
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|
-| ultitools.config.config-yml | Aggregate check of all 71 shipped `config.yml` leaf defaults (including `fallback-language`), English framework command output with both language settings fixed to `en`, and both opt-in log filters. | gate | Inspect the shipped configuration, restart with the documented language and logging settings, and observe console messages and `log.lines` | n/a | n/a | admin | detailed | UltiTools#onEnable, ConfiguredLocaleResolver#resolve, UltiToolsCommands#handleHelp, AgentOutboundFeeds#ensureLogCapture, SystemLogHandler#loadConfiguration |
+| ultitools.config.config-yml | Aggregate check of all 72 shipped `config.yml` leaf defaults (including `fallback-language`), English framework command output with both language settings fixed to `en`, and both opt-in log filters. | gate | Inspect the shipped configuration, restart with the documented language and logging settings, and observe console messages and `log.lines` | n/a | n/a | admin | detailed | UltiTools#onEnable, ConfiguredLocaleResolver#resolve, UltiToolsCommands#handleHelp, AgentOutboundFeeds#ensureLogCapture, SystemLogHandler#loadConfiguration |
 | ultitools.config.config.datasource.allow-json-fallback | As of v7.10.0: `true` starts on the JSON store, with two SEVERE lines, when the store in `datasource.type` cannot be used. `false`, or no such key, stops UltiTools instead. JSON does not contain the data of the configured store, and nothing is merged back later. Applied at a restart. | config | `src/main/resources/config.yml: datasource.allow-json-fallback (default: false)` | n/a | n/a | admin | brief | UltiTools#initDataStore |
 | ultitools.config.config.datasource.flushRate | As of v7.0.0: JSON-cache flush period in seconds of wall-clock time, run on the asynchronous scheduler; a missing value or `0` uses 10, and a negative value logs one startup warning and starts no periodic flush (the shutdown checkpoint still runs; see `ultitools.config.config.datasource.flushRate.neg-disabled` in `UAT-CHECKLIST.md`). The first periodic flush is scheduled for one second after the JSON store is created; a change takes effect after a restart. | config | `src/main/resources/config.yml: datasource.flushRate (default: 10)` | n/a | n/a | admin | none | JsonStore#initScheduler |
 | ultitools.config.config.datasource.type | Select `json`, `sqlite` or `mysql`, written exactly like this. As of v7.10.0 UltiTools does not start if the selected backend cannot be used, unless `datasource.allow-json-fallback` is `true`. Switching does not migrate or delete the previous backend’s data. | config | `src/main/resources/config.yml: datasource.type (default: sqlite)` | n/a | n/a | admin | brief | UltiTools#initDataStore |
+| ultitools.config.framework-migration-dialog-panel | As of 7.17.0, startup inserts the `dialog-panel` keys missing from an existing `config.yml`, with their shipped values and comments. Keys the operator wrote stay, including one without a value. Nothing is added below a single or empty value, or to a file with only comments. If the insertion would change how the server reads an existing key, such as the dotted `dialog-panel.mode`, the file stays unchanged and each start logs one warning. | persistence | start the server with a framework `config.yml` from before 7.15.0 | n/a | n/a | admin | brief | UltiTools#migrateShippedSection, OperatorFileWriter#write |
 | ultitools.config.config.dialog-panel.self-host | Use the game port for default dialog downloads, including when the key is absent. Accept quoted or unquoted true/false and on/off. Invalid values warn once and use true. Set false for the previous delivery policy | config | `config.yml: dialog-panel.self-host (default: true)` | n/a | n/a | admin | brief | PanelSettings#selfHost, PackRoutes#configure |
 | ultitools.config.config.email.debug | Log the full SMTP protocol exchange to console for troubleshooting. The exchange contains full email addresses and message contents, so keep it off outside troubleshooting; as of v7.9.0 the regular send, failure and connection-test log lines mask addresses (`s***@example.com`) | config | `src/main/resources/config.yml: email.debug (default: false)` | n/a | n/a | admin | none | DefaultEmailService#createSession |
 | ultitools.config.config.email.enable | Enable the optional `EmailService`; modules must call `EmailService#isEnabled()` before relying on it | config | `src/main/resources/config.yml: email.enable (default: false)` | n/a | n/a | admin | brief | DefaultEmailService#isEnabled |
@@ -66,6 +67,7 @@ The framework still ignores these keys if they are present in an existing instal
 | ultitools.config.config.email.smtp.username | SMTP authentication username, usually the mailbox address | config | `src/main/resources/config.yml: email.smtp.username (default: "")` | n/a | n/a | admin | brief | DefaultEmailService#createSession |
 | ultitools.config.config.language | Force the player message locale or use `auto` to follow a supported client locale. Console output uses the separately resolved server fallback. Changes apply at startup or full `/ul reload`. | config | `src/main/resources/config.yml: language (default: auto)` | n/a | n/a | admin | brief | ConfiguredLocaleResolver#resolve, UltiTools#initializeTextFallback |
 | ultitools.config.config.fallback-language | Select the server fallback used by console and framework logs, and by players without a supported effective locale. `auto` follows a concrete `language` first; otherwise recognized Chinese system time zones select Chinese and other zones select English. Applies at startup or on full `/ul reload`. | config | `src/main/resources/config.yml: fallback-language (default: auto)` | n/a | n/a | admin | brief | ConfiguredLocaleResolver#selectFallback, UltiTools#initializeTextFallback |
+| ultitools.config.config.item-names.enabled | As of 7.17.0, allow the one-time download of Minecraft's item names for each language. Only `true` or `on`, quoted or not, allows it; otherwise names are English and nothing is downloaded. Applied by `/ul reload`. Added to an existing `config.yml` at the next start | config | `src/main/resources/config.yml: item-names.enabled (default: true)` | n/a | n/a | admin | brief | VanillaNames#enabled, UltiTools#migrateCapabilitiesConfig |
 | ultitools.config.config.mysql.cachePrepStmts | HikariCP/MySQL JDBC driver prepared-statement caching switch | config | `src/main/resources/config.yml: mysql.cachePrepStmts (default: true)` | n/a | n/a | admin | none | MysqlConfig#MysqlConfig |
 | ultitools.config.config.mysql.connectionTestQuery | Optional JDBC validation query passed to HikariCP; not necessarily executed on every pool checkout. | config | `src/main/resources/config.yml: mysql.connectionTestQuery (default: "select 1")` | n/a | n/a | admin | none | MysqlConfig#MysqlConfig |
 | ultitools.config.config.mysql.connectionTimeout | HikariCP connection-acquisition timeout in milliseconds. As of v7.10.0 it also limits each MySQL attempt at startup, to this value plus two seconds; `0` means no limit. As of 7.7.2, the default is 3000 ms (formerly 30000 ms). Existing explicit values are preserved. | config | `src/main/resources/config.yml: mysql.connectionTimeout (default: 3000)` | n/a | n/a | admin | none | MysqlConfig#MysqlConfig |

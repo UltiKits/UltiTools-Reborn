@@ -1,4 +1,91 @@
-# CI test distribution
+# CI and release notes for maintainers
+
+The workflow files in [`.github/workflows`](../workflows) are authoritative. This page explains what they do
+not say: how to recover from failures, how releases work and how tests are divided.
+
+## CI recovery and limitations
+
+- If a product push's SNAPSHOT publication fails (for example, Central returns a server error), later
+  documentation-only pushes do not retry it. After resolving the failure, manually dispatch
+  `snapshot-publish.yml` on `main` (`gh workflow run snapshot-publish.yml --ref main`). The dispatch
+  checks the current `main` version: it publishes only a well-formed `-SNAPSHOT`, never a formal release.
+  Do not add a plain concurrency group: replacing pending runs can discard product-change ranges.
+- If both Maven cache prefixes miss on a formal version push, `snapshot-publish` can save a cache
+  containing only the dependencies for `help:evaluate`. The next SNAPSHOT build tries that job's
+  cache before the `test` cache and stops at the first match. If a repository outage then blocks
+  a missing dependency, wait for the repository to recover and dispatch the workflow as above.
+- Do not force-push `main`; preserve its history and keep branch protection enabled. If the push's
+  `before` commit is unreadable, snapshot publication fails closed. A push to `main` reuses the merge queue
+  run for the same commit only if that run and its six required jobs succeeded; otherwise it verifies in
+  full.
+- If a dependency outage breaks `Populate main dependency caches` after a POM change, the merge queue
+  has already verified that commit. Once the dependency service recovers, rerun just that job on `main`.
+- Queue builds and fallback `main` builds require the repository's Codacy project token (`CODACY_PROJECT_TOKEN`) for coverage upload and fail visibly if it is empty.
+  Restore the repository secret before rerunning the failed CI job. Pull requests without a token
+  (including Dependabot) skip that upload; fork pull requests never receive the token.
+- Maven minor/patch updates remain one monthly Dependabot group. If an incompatible bump blocks the
+  group, split it for review then; do not treat the grouping as proof that every bump is compatible.
+- `nightly-ci.yml` runs every `maven-ci.yml` job without path filtering. It reports failures, open code
+  scanning alerts on `main` and scan query errors on one open issue. Close the issue after investigating it.
+- `schedule` triggers fire only for workflow files on the default branch. This includes the monthly warning in
+  `gpg-key-expiry.yml` before the Maven Central signing key expires.
+
+## Releases
+
+Releases require an explicit maintainer instruction. `.github/scripts/release.sh --prepare <new-dir>`
+checks the checkout and that Maven runs on JDK 25 (`JAVA_HOME` should point to that JDK), builds once
+and retains the exact candidate files and manifest without publishing.
+After independent acceptance and the maintainer's decision, `--publish-approved <manifest>` requires
+`--authority-receipt <file>` and `--uat-receipt <file>` and publishes those retained bytes without
+rebuilding. `publish-packages.yml` consumes the attached assets on `release: published`; it does not
+compile a replacement artifact. There is no `workflow_dispatch` release workflow.
+
+**Warning: `--prerelease` only labels the GitHub release. It does not prevent permanent Maven Central publication
+when Central publishing is enabled. Published coordinates cannot be overwritten or deleted; this is not a dry run.**
+
+Without explicit notes, the script uses the most recent 50 commits since the nearest tag, or
+10 commits when no tag exists, and marks the notes when that limit truncates the history.
+Use `--notes-file` for complete, curated release notes. Explicit `--notes` and `--notes-file`
+content does not receive an automatic truncation notice.
+
+`publish-packages.yml` starts when a GitHub Release is published, not when a tag is pushed. Maven Central is
+skipped unless the repository variable `PUBLISH_TO_CENTRAL` is `true`. GitHub Packages uses the lowercase
+artifact ID `ultitools-api`.
+
+The `central-publishing` Maven profile loads the publisher extension (server ID `ultikits-sonatype`) for
+snapshots, candidate builds and uploads to Central. Ordinary builds do not load it. Flattened publication POMs omit
+the publisher build section; the retained-file checks still accept an older POM that contains only that
+extension. The test kit has its own publication model.
+
+Get maintainer sign-off before changing `publish-packages.yml` or `release.sh`.
+
+## Dialog resource packs
+
+`mvn clean package -DskipTests` also generates two resource pack ZIPs in `target/`. The same source always
+gives the same bytes. The runtime uses the same pack builders for the client's SHA-1 checks. The file names are in
+`DIALOG_PACKS` in [`release_artifacts.py`](release_artifacts.py); `PanelTest` and `ControlDeliveryTest` pin the SHA-1 values.
+
+Preparation checks each ZIP against `META-INF/<filename>.sha256` inside the shaded JAR
+and retains both under the framework manifest. Missing, mismatched or unexpected dialog packs
+block publication. The release script includes both in the GitHub Release and compares the
+downloaded bytes with the retained files. Maven publication keeps its existing attachments.
+When pack bytes change, update the asset name, release URL, manifest filenames and pinned tests together.
+
+Before the release exists, smoke-test the formal candidate on a test server using a local
+HTTP mirror reachable from the client. Serve only the two retained ZIPs unchanged. Under
+`dialog-panel`, leave `mode` and `controls` at `auto` and set `url` and `controls-url` to the
+respective direct links without credentials. Use a clean client with no other packs, open a
+non-form dialog, reconnect, accept the offers and check both pack IDs and load results.
+Restore both URLs to `""` and set `dialog-panel.self-host: false` to use the official GitHub downloads after publication.
+
+## Compatibility pages
+
+When you add, rename, remove or reorder a `##` heading in `compatibility/X.Y.md`, update the matching list in
+[`section-order.json`](../../compatibility/section-order.json) in the same commit. A new page also needs a
+row in the table in [COMPATIBILITY.md](../../COMPATIBILITY.md#notes-by-version-and-topic). CI allows a new
+`X.Y.0-SNAPSHOT` to start without the page and the list.
+
+## Test distribution
 
 Each JUnit worker selects compiled top-level classes by Surefire's default file
 patterns and asks JUnit to discover them explicitly. A discovery error stops the

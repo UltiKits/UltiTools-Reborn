@@ -118,7 +118,7 @@ class RemoteConfigUpdateTest {
     public static final class Scalars extends AbstractConfigEntity {
         @ConfigEntry(path = "chat.cooldown")
         public int cooldown;
-        @ConfigEntry(path = "chat.enabled")
+        @ConfigEntry(path = "chat.enabled", previousPaths = "chat")
         public boolean enabled;
         @ConfigEntry(path = "chat.ratio")
         public double ratio;
@@ -128,6 +128,19 @@ class RemoteConfigUpdateTest {
         public Scalars() {
             super("features.yml");
         }
+    }
+
+    @Test
+    void remoteSiblingEditPreservesThePreviousScalar() throws Exception {
+        file = folder.resolve("features.yml");
+        Files.writeString(file, "chat: true\n");
+        Scalars settings = new Scalars();
+        configs.register(module, settings);
+        dispatchUpdateOn(FEATURES, version(), "[{\"key\":\"chat.cooldown\",\"value\":9}]");
+        assertThat(payload("config.update.result").get("status").getAsString()).isEqualTo("ok");
+        assertThat(read()).isEqualTo("chat:\n  enabled: true\n  cooldown: 9\n");
+        assertThat(settings.enabled).isTrue();
+        assertThat(settings.cooldown).isEqualTo(9);
     }
 
     @Test

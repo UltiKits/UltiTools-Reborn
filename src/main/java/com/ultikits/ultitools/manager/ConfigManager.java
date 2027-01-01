@@ -280,6 +280,26 @@ public class ConfigManager {
         return true;
     }
 
+    /** Both hosts register their configuration entities before component discovery. */
+    @ApiStatus.Internal
+    public static String conditionalPath(ConfigOwner owner, String file, String key, ConfigDocument document) {
+        UltiTools framework = UltiTools.getInstance();
+        ConfigManager manager = framework == null ? null : framework.getConfigManager();
+        if (manager == null) { return key; }
+        var entities = manager.getAllConfigEntitiesForOwner(owner);
+        var entity = entities == null ? null : entities.get(file);
+        return entity == null ? key : com.ultikits.ultitools.abstracts.ConfigEntityPaths.sourceName(entity, document, key);
+    }
+
+    /** A copy prepared by this same host startup is not evidence of a previous successful startup. */
+    @ApiStatus.Internal
+    public static boolean hasPreparedWrite(ConfigOwner owner, String file) {
+        HostInitialization startup = startupFor(owner.key());
+        if (startup == null) { return false; }
+        Path path = startupPath(owner.configFile(file).toPath());
+        return startup.writes.stream().anyMatch(write -> write.path().equals(path));
+    }
+
     /** Reads exactly the verified bytes available to this owner at startup, not its in-memory field defaults. */
     @ApiStatus.Internal
     public static ConfigLoadResult readStartupConfig(ConfigOwner owner, Path file) {
@@ -480,6 +500,7 @@ public class ConfigManager {
             }
             ConfigDirectory known = registeredDirectories(owner).get(file);
             boolean again = known != null && known.type() == configEntity.getClass();
+            Map<Level, Map<String, Integer>> notices = new LinkedHashMap<>();
             for (String name : entries) {
                 if (!name.endsWith(".yml")) {
                     continue;
@@ -500,12 +521,17 @@ public class ConfigManager {
                         loadNewFile(known, path); // as a reload does: a refused file must not fail the module's onReload
                         continue;
                     }
-                    addConfigEntity(owner, ReflectionUtil.newInstance(configEntity.getClass(), path), registry);
+                    var entry = ReflectionUtil.newInstance(configEntity.getClass(), path);
+                    addConfigEntity(owner, entry, registry, deferred -> entry.initForOwner(owner, deferred,
+                            (level, message) -> notices.computeIfAbsent(level, ignored -> new LinkedHashMap<>())
+                                    .merge(message, 1, Integer::sum)));
                 } catch (RuntimeException e) {
                     rollBackRegisteredEntities(owner.key(), registeredBeforeThisCall);
                     throw e;
                 }
             }
+            notices.forEach((level, messages) -> messages.forEach((message, count) -> LOGGER.log(level,
+                    owner.diagnosticLabel() + ", directory '" + annotation.value() + "', " + count + " files: " + message)));
             ConfigDirectory previous = initializationBatch.get().directories.computeIfAbsent(owner.key(), unused -> new HashMap<>())
                     .put(file, new ConfigDirectory(owner, configEntity.getClass()));
             HostInitialization startup = startupFor(owner.key());
@@ -515,7 +541,7 @@ public class ConfigManager {
                         + "' as an empty directory.");
             }
         } else {
-            addConfigEntity(owner, configEntity, registry);
+            addConfigEntity(owner, configEntity, registry, deferred -> configEntity.initForOwner(owner, deferred));
         }
     }
 
@@ -527,12 +553,18 @@ public class ConfigManager {
                 plugin.getClass().getClassLoader());
     }
 
-    private void addConfigEntity(ConfigOwner owner, AbstractConfigEntity configEntity, ConverterRegistry registry) {
+    @FunctionalInterface
+    private interface Initializer {
+        void initialize(boolean deferred) throws IOException;
+    }
+
+    private void addConfigEntity(ConfigOwner owner, AbstractConfigEntity configEntity, ConverterRegistry registry,
+            Initializer initializer) {
         registry.checkEntityFieldsForOwner(configEntity.getClass(), owner, configEntity.getConfigFilePath());
         try {
             InitializationBatch batch = initializationBatch.get();
             if (batch != null) { batch.entities.add(configEntity); }
-            configEntity.initForOwner(owner, batch != null);
+            initializer.initialize(batch != null);
         } catch (IOException e) {
             UltiTools.getInstance().getLogger().log(Level.WARNING, owner.diagnosticLabel() + ": Configuration initialization failed! File path: " + configEntity.getConfigFilePath());
         }
@@ -915,7 +947,8 @@ public class ConfigManager {
         String detail;
         try {
             AbstractConfigEntity entity = ReflectionUtil.newInstance(directory.type(), path);
-            addConfigEntity(owner, entity, ConverterRegistry.forOwner(owner));
+            addConfigEntity(owner, entity, ConverterRegistry.forOwner(owner),
+                    deferred -> entity.initForOwner(owner, deferred, null));
             if (!entity.isLastLoadUnparseable() || entity.isProtectedByFailedInitializationWrite()) { return true; }
             pluginConfigMap.get(owner.key()).remove(path); // the load has logged why the file cannot be read
             return false;

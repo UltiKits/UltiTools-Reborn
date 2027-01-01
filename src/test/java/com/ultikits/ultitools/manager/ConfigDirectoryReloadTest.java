@@ -14,11 +14,13 @@ import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
 import com.ultikits.ultitools.abstracts.ConfigFileStubs;
 import com.ultikits.ultitools.abstracts.ReloadReport;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.annotations.ConditionalOnConfig;
 import com.ultikits.ultitools.annotations.ConfigEntity;
 import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.annotations.OnConfigChange;
 import com.ultikits.ultitools.annotations.config.Range;
 import com.ultikits.ultitools.config.ConfigOwner;
+import com.ultikits.ultitools.context.ConditionalRegistrationEvaluator;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.utils.TestHelper;
@@ -81,7 +83,7 @@ class ConfigDirectoryReloadTest {
     @ConfigEntity("kits")
     public static class Kit extends AbstractConfigEntity {
         @ConfigEntry @Range(min = 1, max = 3600) public int cooldown = 60;
-        @ConfigEntry public int money = 999;
+        @ConfigEntry(previousPaths = "coins") public int money = 999;
         @ConfigEntry @Range(min = 0, max = 100) public int apiToken = 1;
 
         public Kit(String path) {
@@ -112,6 +114,47 @@ class ConfigDirectoryReloadTest {
     }
 
     private void register() throws IOException { configs.register(module, new Kit("kits")); }
+
+    @Test
+    void directorySummarizesPreviousPathsAndDoesNotMigrateFilesAddedOnReload() throws IOException {
+        String yaml = "cooldown: 8\ncoins: 25\napiToken: 1\n";
+        Files.writeString(kits.resolve("a.yml"), yaml);
+        Files.writeString(kits.resolve("b.yml"), yaml);
+        register();
+        assertThat(logs).filteredOn(line -> line.contains("coins")).singleElement().asString().contains("2 files", "money");
+        assertThat(Files.readString(kits.resolve("a.yml"))).contains("coins: 25", "money: 25");
+        assertThat(Files.readString(kits.resolve("b.yml"))).contains("coins: 25", "money: 25");
+        Path added = Files.writeString(kits.resolve("c.yml"), yaml);
+        assertThat(module.reloadWithReport().isPartial()).isFalse();
+        assertThat(values()).containsEntry("kits/c.yml", "8/25");
+        assertThat(Files.readString(added)).isEqualTo(yaml);
+    }
+
+    @ConfigEntity("flags.yml")
+    public static class Flags extends AbstractConfigEntity {
+        @ConfigEntry(previousPaths = "active") boolean enabled;
+        public Flags() { super("flags.yml"); }
+    }
+
+    @ConditionalOnConfig(value = "flags.yml", path = "enabled")
+    public static class Feature { }
+
+    @Test
+    void moduleConditionReadsOldKeyWhenStartupCannotRewriteIt() throws IOException {
+        String yaml = "active: &flag true\n";
+        Path path = Files.writeString(root.resolve("flags.yml"), yaml);
+        context.registerType(UltiToolsPlugin.class, module);
+        try {
+            configs.register(module, new Flags());
+            assertThat(ConditionalRegistrationEvaluator.shouldRegister(Feature.class, context)).isTrue();
+            assertThat(ConditionalRegistrationEvaluator.reportDrift(module)).isEmpty();
+            assertThat(Files.readString(path)).isEqualTo(yaml);
+            Files.writeString(path, "enabled: false\nactive: true\n");
+            assertThat(ConditionalRegistrationEvaluator.reportDrift(module)).hasSize(1);
+        } finally {
+            ConditionalRegistrationEvaluator.clear(module);
+        }
+    }
 
     @Test
     void missingDirectoryAtStartupStaysEmptyUntilRestored() throws IOException {

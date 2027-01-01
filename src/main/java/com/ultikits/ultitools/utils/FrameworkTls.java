@@ -37,16 +37,26 @@ public final class FrameworkTls {
      */
     public static synchronized SSLSocketFactory socketFactory() throws IOException {
         if (socketFactory == null) {
-            try {
-                // Not SSLContext.getDefault(): that returns whatever was last passed to setDefault.
-                // "Default" is the standard name of the JDK's own default context, not an old protocol version.
-                // nosemgrep: java.lang.security.audit.weak-ssl-context.weak-ssl-context
-                socketFactory = SSLContext.getInstance("Default").getSocketFactory();
-            } catch (NoSuchAlgorithmException e) {
-                throw new IOException("The TLS settings of this JVM could not be loaded", e);
-            }
+            socketFactory = context().getSocketFactory();
         }
         return socketFactory;
+    }
+
+    /**
+     * The same settings for a {@link java.net.http.HttpClient}, which checks host names itself.
+     *
+     * @return the JDK's own default context
+     * @throws IOException if the JVM cannot load its TLS settings, for example an unreadable key store
+     */
+    public static SSLContext context() throws IOException {
+        try {
+            // Not SSLContext.getDefault(): that returns whatever was last passed to setDefault.
+            // "Default" is the standard name of the JDK's own default context, not an old protocol version.
+            // nosemgrep: java.lang.security.audit.weak-ssl-context.weak-ssl-context
+            return SSLContext.getInstance("Default");
+        } catch (NoSuchAlgorithmException e) {
+            throw new IOException("The TLS settings of this JVM could not be loaded", e);
+        }
     }
 
     /**

@@ -47,7 +47,8 @@ class OutboundTlsSourceTest {
     private static final Map<String, String> ALLOWED = Map.of(
             "utils/FrameworkTls.java", "https.setSSLSocketFactory(socketFactory())",
             "utils/AgentSocket.java", "setSocketFactory(FrameworkTls.socketFactory())",
-            "services/impl/DefaultEmailService.java", "\"mail.smtp.ssl.socketFactory\", FrameworkTls.socketFactory()");
+            "services/impl/DefaultEmailService.java", "\"mail.smtp.ssl.socketFactory\", FrameworkTls.socketFactory()",
+            "text/internal/LanguageFiles.java", ".sslContext(FrameworkTls.context())");
 
     @Test
     void noOtherSourceOpensAConnection() throws IOException {

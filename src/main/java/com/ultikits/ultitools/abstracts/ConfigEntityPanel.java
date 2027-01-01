@@ -78,7 +78,7 @@ final class ConfigEntityPanel {
             if (path.equals(entity.configSettings().fieldPath(owner))) {
                 proposed.put(owner, raw); leaves.remove(owner); whole.add(owner); continue;
             }
-            Object source = entity.document == null ? null : entity.document.get(entity.configSettings().keysIn(entity.document, owner));
+            Object source = entity.document == null ? null : entity.document.get(entity.configSettings().readKeys(entity.document, owner));
             AbstractConfigEntity.RawEntry lastRead = entity.acknowledgedRaw.get(owner);
             List<List<String>> matches = new ArrayList<>();
             String rest = path.substring(entity.configSettings().fieldPath(owner).length() + 1);
