@@ -124,13 +124,35 @@ record PanelText(List<Glyph> glyphs) {
     Component render() {
         var result = Component.text();
         for (int i = 0; i < glyphs.size();) {
+            var events = events(glyphs.get(i).style());
+            int end = i+1;
+            while (end < glyphs.size() && events.equals(events(glyphs.get(end).style()))) end++;
+            if (events.isEmpty()) {
+                runs(i,end,result);
+            } else {
+                // A large hover under many colors must not be repeated for every color.
+                var shared = Component.text().style(events);
+                runs(i,end,shared);
+                result.append(shared);
+            }
+            i = end;
+        }
+        return result.build();
+    }
+
+    private void runs(int start, int end, TextComponent.Builder out) {
+        for (int i = start; i < end;) {
             var style = glyphs.get(i).style();
             var run = new StringBuilder();
             do { run.appendCodePoint(glyphs.get(i++).ch()); }
-            while (i < glyphs.size() && style.equals(glyphs.get(i).style()));
-            result.append(Component.text(run.toString(), style));
+            while (i < end && style.equals(glyphs.get(i).style()));
+            out.append(Component.text(run.toString(),style.hoverEvent(null).clickEvent(null).insertion(null)));
         }
-        return result.build();
+    }
+
+    private static Style events(Style style) {
+        if (style.hoverEvent() == null && style.clickEvent() == null && style.insertion() == null) return Style.empty();
+        return Style.empty().hoverEvent(style.hoverEvent()).clickEvent(style.clickEvent()).insertion(style.insertion());
     }
 
     PanelText clip(int limit, IntUnaryOperator widths) {

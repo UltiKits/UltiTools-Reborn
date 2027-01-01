@@ -29,6 +29,7 @@ public final class PanelPresenter {
         if (model.buttons().stream().anyMatch(button -> button.role() instanceof ButtonRole.Ack
                 || button.role() instanceof ButtonRole.Yes)) {
             var pages = layout.messages(model,viewer);
+            if (pages.isEmpty()) return "message text over 1 MiB on one page";
             if (pages.size() == 1) paper.showPanel(player,pages.getFirst().page(),ticket);
             else paper.showPages(player,pages,ticket);
             return null;

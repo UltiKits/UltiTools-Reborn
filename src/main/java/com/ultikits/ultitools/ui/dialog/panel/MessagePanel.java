@@ -8,6 +8,7 @@ import com.ultikits.ultitools.ui.dialog.layout.LayoutFonts;
 import com.ultikits.ultitools.ui.dialog.layout.LayoutRenderer;
 import com.ultikits.ultitools.ui.dialog.layout.LayoutSprites;
 import com.ultikits.ultitools.ui.layout.*;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.JoinConfiguration;
@@ -15,6 +16,7 @@ import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.format.Style;
 import net.kyori.adventure.text.format.ShadowColor;
 import net.kyori.adventure.text.format.TextColor;
+import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import org.jetbrains.annotations.Nullable;
 
 /** Passive component pages with the original native answer and exit targets. */
@@ -22,6 +24,8 @@ final class MessagePanel {
     // At 240px, reserve the header and footer, 8px padding, a 10px gap and two 20px button rows.
     // Up to 8px of additional vertical alignment can be needed for an icon.
     private static final int LINES = 8;
+    // The client rejects frames from 2 MiB after compression. The plate has its own budget.
+    private static final int PAGE_BYTES = 1024 * 1024;
     private static final int TITLE = 18;
     private static final int STEP = 9;
 
@@ -71,8 +75,10 @@ final class MessagePanel {
         return rows;
     }
 
+    /** Empty if the native lines of any page are too large. No button callback has run by then. */
     List<PanelLayout.MessagePage> pages() {
         var rows = rows();
+        if (oversized(rows)) return List.of();
         boolean paged = rows.size()>LINES;
         // Navigation needs a multi-action dialog. Keep No as the only Escape target and
         // render it as answer 1, so a custom Leave renderer cannot change its label.
@@ -106,6 +112,17 @@ final class MessagePanel {
                 return current;
             }
         };
+    }
+
+    private static boolean oversized(List<Row> rows) {
+        long size = 0;
+        for (int i=0; i<rows.size(); i++) {
+            if (i%LINES == 0) size = 0;
+            var line = rows.get(i).original();
+            if (line != null) size += GsonComponentSerializer.gson().serialize(line).getBytes(StandardCharsets.UTF_8).length;
+            if (size > PAGE_BYTES) return true;
+        }
+        return false;
     }
 
     private @Nullable PanelLayout.Action footerAction(boolean noAsExit) {
