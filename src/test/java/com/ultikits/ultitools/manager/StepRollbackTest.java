@@ -62,6 +62,72 @@ class StepRollbackTest {
         return Files.createDirectories(core.resolve("sqliteDB")).resolve("Demo.db");
     }
 
+    private String state() throws Exception {
+        return JsonParser.parseString(Files.readString(journal)).getAsJsonObject().get("state").getAsString();
+    }
+
+    @Test
+    void onlyBoundRecordsUseStatesUnknownTo716() throws Exception {
+        assertThat(state()).isEqualTo("APPLIED");
+        var path = Files.writeString(db(), "before");
+        save(path, "sqlite", t -> Files.copy(path, t));
+        assertThat(state()).isEqualTo("DATA_APPLIED");
+        tx.observeAfterLoad(List.of(), m -> null);
+        assertThat(state()).isEqualTo("DATA_ROLLING_BACK");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void confirmationSurvivesAnUnwritableJournalParent(boolean blockMarkerUntilShutdown) throws Exception {
+        var path = Files.writeString(db(), "before");
+        save(path, "sqlite", t -> Files.copy(path, t));
+        var folder = journal.getParent();
+        var work = folder.resolve(journal.getFileName().toString().replace(".json", ""));
+        var permissions = Files.getPosixFilePermissions(folder);
+        var original = Files.getPosixFilePermissions(work);
+        try {
+            Files.setPosixFilePermissions(folder, java.nio.file.attribute.PosixFilePermissions.fromString("r-x------"));
+            if (blockMarkerUntilShutdown) {
+                Files.setPosixFilePermissions(work, Files.getPosixFilePermissions(folder));
+            }
+            tx.observeAfterLoad(List.of(loadedModule("Demo", "1.1", "demo")), m -> newJar.toFile());
+        } finally {
+            Files.setPosixFilePermissions(work, original);
+            Files.setPosixFilePermissions(folder, permissions);
+        }
+        Files.writeString(path, "later writes");
+        if (blockMarkerUntilShutdown) {
+            tx.retryDataConfirmations();
+        }
+        restart();
+        assertThat(path).hasContent("later writes");
+        assertThat(newJar).isRegularFile();
+        assertThat(journal).doesNotExist();
+    }
+
+    @Test
+    void committedJarChangedBeforeCleanupDoesNotRequestDataRollback() throws Exception {
+        var path = Files.writeString(db(), "before");
+        save(path, "sqlite", t -> Files.copy(path, t));
+        var record = JsonParser.parseString(Files.readString(journal)).getAsJsonObject();
+        record.addProperty("state", "DATA_COMMITTING");
+        Files.writeString(journal, record.toString());
+        Files.writeString(newJar, "operator replacement");
+        restart();
+        assertThat(state()).isEqualTo("NEEDS_OPERATOR");
+        var next = new ModuleFileTransactions(core.toFile());
+        next.applyBeforeLoad();
+        next.requireDataReady("Demo");
+    }
+
+    @Test
+    void linkedParentReportsThePathAndAction() throws Exception {
+        var link = Files.createSymbolicLink(core.resolve("sqliteDB"), Files.createDirectory(server.resolve("disk")));
+        var path = Files.writeString(link.resolve("Demo.db"), "before");
+        assertThatThrownBy(() -> save(path, "sqlite", t -> Files.copy(path, t)))
+                .hasMessageContaining("Replace the symbolic link at " + link);
+    }
+
     @Test
     void loadedUpdateKeepsConvertedRowsAndReleasesCopy() throws Exception {
         Path db = Files.writeString(db(), "before");
@@ -129,6 +195,7 @@ class StepRollbackTest {
         Files.writeString(row, "converted");
         Files.writeString(row.resolveSibling("other.json"), "new");
         var extra = Files.writeString(row.resolveSibling("other.txt"), "keep");
+        Files.setPosixFilePermissions(extra, java.nio.file.attribute.PosixFilePermissions.fromString("r--r--r--"));
         var config = Files.writeString(folder.resolve("other.json"), "keep too");
         var redo = Files.createDirectories(folder.resolve(".ultitools-journal")).resolve("redo");
         Files.writeString(redo, "converted");
@@ -137,6 +204,9 @@ class StepRollbackTest {
         assertThat(oldJar).doesNotExist();
         assertThat(folder).doesNotExist();
         restart();
+        try (var files = Files.walk(core.resolve("data"))) {
+            assertThat(files.filter(path -> path.endsWith("next"))).isEmpty();
+        }
         assertThat(row).hasContent("{}");
         assertThat(folder.resolve("ultitools_data_steps/one.json")).hasContent("{}");
         assertThat(extra).hasContent("keep");
@@ -174,6 +244,23 @@ class StepRollbackTest {
         restart();
         assertThat(db).doesNotExist();
         assertThat(oldJar).isRegularFile();
+    }
+
+    @Test
+    void repeatedPublicationDoesNotAccumulateCopiesOrOverwriteConvertedData() throws Exception {
+        Path path = Files.writeString(db(), "before");
+        var saved = save(path, "sqlite", t -> Files.copy(path, t));
+        var hash = saved.directory().getFileName().toString().substring(6);
+        Files.writeString(path, "converted");
+        for (int i = 0; i < 3; i++) {
+            StepRestore.restore(core, "Demo", hash, () -> { });
+        }
+        var folder = path.resolveSibling(".step-rollback-" + hash);
+        assertThat(folder.resolve("converted")).hasContent("converted");
+        assertThat(path).hasContent("before");
+        try (var files = Files.list(folder)) {
+            assertThat(files.map(f -> f.getFileName().toString())).containsOnly("converted", ".restore.lock", ".scratch");
+        }
     }
 
     @Test

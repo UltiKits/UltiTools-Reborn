@@ -162,6 +162,27 @@ public final class ModuleFileTransactions {
     final List<Report> reports = new ArrayList<>();
     private final List<StartOutcome> startOutcomes = new ArrayList<>();
 
+    final List<Record> unconfirmedLoads = new ArrayList<>();
+
+    /** Retries decisions blocked by persistent storage errors before shutdown.
+     * @since 7.17.0
+     */
+    @ApiStatus.Internal
+    @ApiStatus.Experimental
+    public void retryDataConfirmations() {
+        synchronized (LOCK) {
+            var journal = journal();
+            for (var record : unconfirmedLoads) {
+                var disk = journal.readRecordOrReport(journal.recordFileOf(record));
+                if (disk != null && Record.DATA_APPLIED.equals(disk.state) && record.stepBackup.equals(disk.stepBackup)) {
+                    if (!journal.confirmData(record) && !journal.persist(record)) {
+                        LOGGER.severe("Restarting will restore pre-update data for " + record.moduleName);
+                    }
+                }
+            }
+        }
+    }
+
     final List<Record> appliedThisStart = new ArrayList<>();
     final java.util.Set<String> awaitingRestore = new java.util.concurrent.ConcurrentSkipListSet<>(String.CASE_INSENSITIVE_ORDER);
 
@@ -222,15 +243,21 @@ public final class ModuleFileTransactions {
                     || !record.stagedSha256.equals(readSha256(target)) || !record.oldSha256.equals(readSha256(old))) {
                 throw new IOException("Staged update changed");
             }
+            if (!hash.matches("[a-f0-9]{64}")) {
+                throw new IOException("Invalid data backup identifier");
+            }
+            Files.createFile(journal.workFolder(record).toPath().resolve("awaiting-" + hash));
             StepRestore.pin(modulesFolder.getParentFile().toPath(), record.moduleName, hash);
+            record.state = Record.DATA_APPLIED;
             record.stepBackup = hash;
             if (!journal.persist(record)) {
+                record.state = Record.APPLIED;
                 record.stepBackup = null;
                 StepRestore.release(modulesFolder.getParentFile().toPath(), record.moduleName, hash);
                 throw new IOException("Update record could not be saved");
             }
         } catch (IOException | RecordRefused e) {
-            throw new IllegalStateException("Cannot bind data backup for " + record.moduleName, e);
+            throw new IllegalStateException("Cannot bind data backup for " + record.moduleName + ": " + e.getMessage(), e);
         }
     }
     /** The modules-folder file names a recorded deletion still has to remove after this start's removals. */
@@ -1172,6 +1199,9 @@ public final class ModuleFileTransactions {
 
     /** The first field a record of its type needs and lacks, or {@code null} when it is complete. */
     private static String missingField(Record record) {
+        if (record.state.startsWith("DATA_") && (record.stepBackup == null || !record.stepBackup.matches("[a-f0-9]{64}"))) {
+            return "stepBackup";
+        }
         if (Record.REMOVE.equals(record.type)) {
             if (record.removals == null || record.removals.isEmpty()) {
                 return "removals";
@@ -1396,6 +1426,14 @@ public final class ModuleFileTransactions {
         static final String PENDING = "PENDING";
         static final String APPLIED = "APPLIED";
         static final String COMMITTING = "COMMITTING";
+        // Older frameworks must leave the journal intact instead of rolling back just the JAR.
+        static final String DATA_APPLIED = "DATA_APPLIED";
+        static final String DATA_ROLLING_BACK = "DATA_ROLLING_BACK";
+        static final String DATA_COMMITTING = "DATA_COMMITTING";
+
+        boolean committing() {
+            return COMMITTING.equals(state) || DATA_COMMITTING.equals(state);
+        }
         static final String ROLLING_BACK = "ROLLING_BACK";
         static final String FAILED = "FAILED";
         /** Held for the operator: a file the transaction cannot identify; later starts do nothing to it. */

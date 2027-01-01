@@ -1183,6 +1183,9 @@ public class UltiTools extends JavaPlugin {
         steps.run("stop accepting panel messages", PluginInitiationUtils::stopAcceptingPanelMessages);
         // Before the action log closes: a countdown that ends here is recorded as cancelled.
         steps.run("stop the scheduled tasks", this::stopScheduledTasks);
+        if (moduleFileTransactions != null) {
+            steps.run("retry data update confirmations", moduleFileTransactions::retryDataConfirmations);
+        }
         // Core executors are constructed outside the root container. Drain them while every
         // framework service is still available; module/root drains reuse this remaining allowance.
         steps.run("begin command shutdown", CommandRuntime::beginShutdown);

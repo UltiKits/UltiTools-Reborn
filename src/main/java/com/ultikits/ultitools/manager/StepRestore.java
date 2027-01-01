@@ -5,6 +5,8 @@ import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
 
 import java.io.IOException;
+import java.nio.channels.FileChannel;
+import java.nio.file.StandardOpenOption;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -36,7 +38,7 @@ public final class StepRestore {
 
     private static Path checked(Path path) throws IOException {
         if (Files.isSymbolicLink(path)) {
-            throw new IOException("Unexpected link at " + path);
+            throw new IOException("Replace the symbolic link at " + path + " with the actual file or directory.");
         }
         return path;
     }
@@ -95,23 +97,53 @@ public final class StepRestore {
         Path live = destination(core, module, backup.manifest());
         Path quarantine = checked(live.resolveSibling(".step-rollback-" + hash));
         Files.createDirectories(quarantine);
+        try (var channel = FileChannel.open(quarantine.resolve(".restore.lock"), StandardOpenOption.WRITE,
+                StandardOpenOption.CREATE, NOFOLLOW_LINKS); var lock = channel.tryLock()) {
+            if (lock == null) {
+                throw new IOException("Restore in progress at " + quarantine);
+            }
+            restoreLocked(backup, live, quarantine, afterIsolation);
+        }
+        Logger.getLogger(StepRestore.class.getName()).warning("Restored pre-update data for " + module
+                + ". Converted files retained in " + quarantine);
+    }
+
+    private static void restoreLocked(StepBackup backup, Path live, Path quarantine, Runnable afterIsolation)
+            throws IOException {
         Path original = checked(quarantine.resolve("converted"));
-        Path attempt = Files.createTempDirectory(quarantine, "attempt-");
-        Path next = attempt.resolve("next");
+        // Only this unpublished scratch copy is disposable. Never sweep a previously live file or sidecar.
+        Path next = checked(quarantine.resolve("next"));
+        Path scratch = checked(quarantine.resolve(".scratch"));
+        if (Files.notExists(scratch, NOFOLLOW_LINKS) && Files.notExists(next, NOFOLLOW_LINKS)) {
+            Files.createFile(scratch);
+        }
+        if (!Files.isRegularFile(scratch, NOFOLLOW_LINKS)) {
+            throw new IOException("Unrecognized restore files at " + quarantine);
+        }
+        SnapshotFolder.deleteTree(next);
         boolean json = "json".equals(backup.manifest().store());
         if (json) {
             rebuildJson(backup, Files.notExists(original, NOFOLLOW_LINKS) ? live : original, next);
         } else {
             prepareDatabase(backup, next);
             for (String suffix : List.of("-wal", "-shm", "-journal")) {
-                isolate(live.resolveSibling(live.getFileName() + suffix), attempt.resolve("db" + suffix), false);
+                isolate(live.resolveSibling(live.getFileName() + suffix), quarantine.resolve("converted" + suffix), false);
             }
         }
         if (!Files.notExists(next, NOFOLLOW_LINKS)) {
             forceRestoredFiles(next);
         }
         // Preserve the first tree across retries, including non-row files that are absent from the ZIP.
-        isolate(live, Files.notExists(original, NOFOLLOW_LINKS) ? original : attempt.resolve("previous"), json);
+        if (!Files.notExists(live, NOFOLLOW_LINKS)) {
+            // A crash after publication but before recording it leaves the restored files in place.
+            if (Files.exists(original, NOFOLLOW_LINKS) && sameContents(live, next)) {
+                SnapshotFolder.deleteTree(next);
+                return;
+            }
+            Path target = Files.notExists(original, NOFOLLOW_LINKS) ? original
+                    : Files.createTempDirectory(quarantine, "previous-").resolve("data");
+            isolate(live, target, json);
+        }
         SnapshotFolder.forceDirectory(live.getParent());
         SnapshotFolder.forceDirectory(quarantine);
         afterIsolation.run();
@@ -121,13 +153,34 @@ public final class StepRestore {
         }
     }
 
+    private static boolean sameContents(Path live, Path next) throws IOException {
+        if (Files.notExists(next, NOFOLLOW_LINKS)) {
+            return false;
+        }
+        try (var before = Files.walk(live); var after = Files.walk(next)) {
+            var files = before.toList();
+            if (files.size() != after.count()) {
+                return false;
+            }
+            for (var file : files) {
+                Path copy = next.resolve(live.relativize(checked(file)));
+                if (Files.isDirectory(file, NOFOLLOW_LINKS) ? !Files.isDirectory(copy, NOFOLLOW_LINKS)
+                        : !Files.isRegularFile(file, NOFOLLOW_LINKS) || !Files.isRegularFile(copy, NOFOLLOW_LINKS)
+                        || Files.mismatch(file, copy) != -1) {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+
     private static void forceRestoredFiles(Path next) throws IOException {
         try (var paths = Files.walk(next)) {
             for (Path path : paths.toList().reversed()) {
                 if (Files.isDirectory(path, NOFOLLOW_LINKS)) {
                     SnapshotFolder.forceDirectory(path);
                 } else {
-                    try (var channel = java.nio.channels.FileChannel.open(checked(path), java.nio.file.StandardOpenOption.WRITE)) {
+                    try (var channel = FileChannel.open(checked(path), StandardOpenOption.READ)) {
                         channel.force(true);
                     }
                 }
@@ -141,6 +194,9 @@ public final class StepRestore {
         }
         if (directory ? !Files.isDirectory(path, NOFOLLOW_LINKS) : !Files.isRegularFile(path, NOFOLLOW_LINKS)) {
             throw new IOException("Unexpected file at " + path);
+        }
+        if (!Files.notExists(target, NOFOLLOW_LINKS)) {
+            throw new IOException("Already quarantined at " + target);
         }
         Files.move(path, target, ATOMIC_MOVE);
     }

@@ -169,8 +169,16 @@ final class ModuleTransactionStartup {
     private void applyGuarded(Record record) {
         String entryState = record.state;
         try {
-            if (record.stepBackup != null && !Record.COMMITTING.equals(entryState) && !record.dataRestored) {
+            if (record.stepBackup != null && !record.committing() && !record.dataRestored) {
                 transactions.awaitingRestore.add(record.moduleName);
+            }
+            if (Record.DATA_APPLIED.equals(entryState) && journal.confirmed(record)) {
+                transactions.awaitingRestore.remove(record.moduleName);
+                record.state = Record.DATA_COMMITTING;
+                if (!journal.persist(record)) {
+                    transactions.outcome(record, StartOutcome.Result.APPLIED);
+                    return;
+                }
             }
             journal.purgeSuperseded(record);
             applyRecord(record);
@@ -249,16 +257,19 @@ final class ModuleTransactionStartup {
                     applyUpdate(record);
                 }
                 break;
+            case Record.DATA_APPLIED:
             case Record.APPLIED:
                 // The previous start swapped the files and ended before it observed anything.
                 // Nothing was observed, so nothing may be committed: restore before loading.
-                record.state = Record.ROLLING_BACK;
+                record.state = record.stepBackup == null ? Record.ROLLING_BACK : Record.DATA_ROLLING_BACK;
                 journal.persist(record);
                 finishRollback(record, RollbackPhase.UNCONFIRMED);
                 break;
+            case Record.DATA_COMMITTING:
             case Record.COMMITTING:
                 finishCommit(record);
                 break;
+            case Record.DATA_ROLLING_BACK:
             case Record.ROLLING_BACK:
                 finishRollback(record, RollbackPhase.RESUMED);
                 break;
@@ -290,18 +301,13 @@ final class ModuleTransactionStartup {
             try {
                 File target = confined(transactions.modulesFolder, record.targetName);
                 if (isLoadedFrom(record, target, loaded, codeSource)) {
-                    record.state = Record.COMMITTING;
-                    if (!journal.persist(record)) {
-                        // The kept old JAR may be deleted only once the decision is on disk. The
-                        // record still says APPLIED, so the next start restores the old version as
-                        // unconfirmed -- deleting the old JAR now would leave it nothing to restore.
-                        transactions.outcome(record, StartOutcome.Result.NOT_APPLIED);
+                    if (!recordCommit(record)) {
                         continue;
                     }
                     transactions.crashPoints.reached(CrashPoints.AFTER_DECISION_RECORDED);
                     finishCommit(record);
                 } else {
-                    record.state = Record.ROLLING_BACK;
+                    record.state = record.stepBackup == null ? Record.ROLLING_BACK : Record.DATA_ROLLING_BACK;
                     if (journal.persist(record)) {
                         transactions.crashPoints.reached(CrashPoints.AFTER_DECISION_RECORDED);
                     }
@@ -323,6 +329,25 @@ final class ModuleTransactionStartup {
                         string("reason", String.valueOf(describe(unexpected))));
             }
         }
+    }
+
+    private boolean recordCommit(Record record) {
+        record.state = record.stepBackup == null ? Record.COMMITTING : Record.DATA_COMMITTING;
+        boolean confirmed = record.stepBackup != null && journal.confirmData(record);
+        if (journal.persist(record)) {
+            return true;
+        }
+        if (record.stepBackup != null && !confirmed) {
+            confirmed = journal.confirmData(record);
+            if (!confirmed) {
+                transactions.unconfirmedLoads.add(record);
+                java.util.logging.Logger.getLogger(ModuleTransactionStartup.class.getName()).severe(
+                        "Cannot confirm " + record.moduleName + ". Restarting will restore pre-update data."
+                                + " Back up current data and restore write access before shutdown.");
+            }
+        }
+        transactions.outcome(record, confirmed ? StartOutcome.Result.APPLIED : StartOutcome.Result.NOT_APPLIED);
+        return false;
     }
 
     private void applyInstall(Record record) throws RecordRefused {
@@ -731,6 +756,10 @@ final class ModuleTransactionStartup {
 
     /** Keeps the record as {@code NEEDS_OPERATOR}, says so once, and ends the step. */
     private void holdForOperator(Record record, String files, List<HeldFile> unexpected) throws NeedsOperator {
+        if (record.committing()) {
+            releaseData(record);
+            record.stepBackup = null;
+        }
         record.state = Record.NEEDS_OPERATOR;
         rememberFailure(record, UpmKeys.PENDING_FAILURE_UNEXPECTED_FILE, files);
         record.heldFiles = unexpected;
