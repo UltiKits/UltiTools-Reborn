@@ -2,6 +2,9 @@
 
 Part of the [UAT checklist](README.md).
 
+<!-- Spaces at the edge of a code span are part of the expected text. -->
+<!-- markdownlint-disable MD038 -->
+
 ## Economy
 
 The `report-*` rows trigger the public economy API via `/ultidemo buy` in the verified `UltiToolsDemo` module.

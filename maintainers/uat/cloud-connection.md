@@ -2,6 +2,9 @@
 
 Part of the [UAT checklist](README.md).
 
+<!-- Spaces at the edge of a code span are part of the expected text. -->
+<!-- markdownlint-disable MD038 -->
+
 ## UltiCloud connection — panel requests and delivery
 
 For the command-boundary rows below, each command request uses a fresh envelope ID (except deliberate same-ID redelivery), and ack/result assertions are correlated by `replyTo`, not whichever frame is newest. Apply the same correlation to other stub request/reply probes in this section and read only new log records for the named action. Stop, edit and start the disposable server whenever changing `ultipanel.commands.blocklist`; `/ul reload` does not reload that list. The list guards resolved outer spellings and synchronous nested framework commands, not vanilla/Bukkit targets inside `execute ... run` / `return run`, `commands.yml` aliases, datapack functions, third-party re-dispatchers or later-tick command blocks. Restrict those paths with `ultipanel.capabilities.commands: false`; they are not promises of this checklist's blocklist rows.

@@ -2,6 +2,9 @@
 
 Part of the [UAT checklist](README.md).
 
+<!-- Spaces at the edge of a code span are part of the expected text. -->
+<!-- markdownlint-disable MD038 -->
+
 ## UltiCloud frozen contracts — agent 2.5.1 / catalogue 1.1.0
 
 These four regression rows are prepared for independent UAT, not recorded as executed here. The coordinator

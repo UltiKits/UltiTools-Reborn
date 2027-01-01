@@ -2,6 +2,9 @@
 
 Part of the [feature inventory](README.md).
 
+<!-- Spaces at the edge of a code span are part of the expected text. -->
+<!-- markdownlint-disable MD038 -->
+
 ## UltiCloud connection — panel requests and delivery
 
 The panel reaches this server through the connection managed by `/ulticloud`. None

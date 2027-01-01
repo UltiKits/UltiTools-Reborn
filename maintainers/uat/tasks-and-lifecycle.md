@@ -2,6 +2,9 @@
 
 Part of the [UAT checklist](README.md).
 
+<!-- Spaces at the edge of a code span are part of the expected text. -->
+<!-- markdownlint-disable MD038 -->
+
 ## Scheduled tasks
 
 | ID | Preconditions | Steps | Expected | Layer | Covers | Owned by |

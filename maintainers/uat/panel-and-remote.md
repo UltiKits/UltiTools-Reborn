@@ -2,6 +2,9 @@
 
 Part of the [UAT checklist](README.md).
 
+<!-- Spaces at the edge of a code span are part of the expected text. -->
+<!-- markdownlint-disable MD038 -->
+
 ## Panel capabilities
 
 The live probes below run on the stub: each sets the named `ultipanel.capabilities.*` key,

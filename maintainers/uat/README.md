@@ -14,7 +14,8 @@ one standing exit to `human-uat-pending`: a row needing the pixel layer while th
 
 ## Pages
 
-The table rows are on these pages. `../features/` has a page of the same name for each.
+The table rows are on these pages. `../features/` has a page of the same name for each;
+a few rows are on a different page there, so search by ID.
 The order matters: a row that cites another one as "earlier in this file" means earlier on its page or on
 a page above it in this list. `check-uat-checklist.py` reports a page that is missing from the list.
 
@@ -28,7 +29,7 @@ a page above it in this list. `check-uat-checklist.py` reports a page that is mi
 8. [Tasks, beans and module lifecycle](tasks-and-lifecycle.md): Scheduled tasks; Module command and task runtime; Module lifecycle registries; Public bean registry; Bean instantiation extensions
 9. [Data storage](storage.md): Data persistence
 10. [Configuration files](configuration-files.md): Opt-in module YAML files (6.4.0); Module configuration persistence; Configuration real-server obligations
-11. [Language](language.md): Language
+11. [Language and messages](language.md): Language
 12. [Panel and remote access](panel-and-remote.md): Panel capabilities; Live log stream controls; Panel upload and metrics honesty; Remote surface guards
 13. [Configuration keys](configuration-keys.md): Configuration
 14. [Supplemental checks](supplemental.md): UltiCloud frozen contracts — agent 2.5.1 / catalogue 1.1.0; 7.7.0 panel and cloud runtime; 6.5.0 supplemental acceptance probes
@@ -303,8 +304,8 @@ a page above it in this list. `check-uat-checklist.py` reports a page that is mi
 - **Covers** back-references a Phase 9 GUI-excluded class name; left blank when no such class
   applies.
 - A row whose Preconditions name a prior row must appear after that row in file order — asserted
-  mechanically: for every row, every checklist ID cited in its Preconditions cell must have a
-  strictly smaller line number in this file than the row citing it (sweep class 8, D-27a).
+  mechanically: for every row, every checklist ID cited in its Preconditions cell must be
+  earlier on the same page, or on a page above it in the page list (sweep class 8, D-27a).
 - **Config-per-file rule (D-06):** one checklist row per `@ConfigEntity`-annotated class or per
   shipped yml file, never one row per key. This is the one deliberate exception to the "ID cites
   its feature inventory ID verbatim" rule above: a config-per-file row (ID suffixed `-yml`, e.g.

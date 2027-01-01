@@ -2,6 +2,9 @@
 
 Part of the [UAT checklist](README.md).
 
+<!-- Spaces at the edge of a code span are part of the expected text. -->
+<!-- markdownlint-disable MD038 -->
+
 ## Command engine — 7.0
 
 Use the disposable `cmd1-probe` module unless a row specifies its own fixture.

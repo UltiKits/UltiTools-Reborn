@@ -7,7 +7,8 @@ for UAT execution and issue reconciliation — the public description of these f
 
 ## Pages
 
-The table rows are on these pages. `../uat/` has a page of the same name for each.
+The table rows are on these pages. `../uat/` has a page of the same name for each;
+a few rows are on a different page there, so search by ID.
 `check-uat-checklist.py` reads the pages in this order and reports a page that is missing from the list.
 
 1. [Command engine](command-engine.md): Command engine — 7.0
@@ -20,7 +21,7 @@ The table rows are on these pages. `../uat/` has a page of the same name for eac
 8. [Tasks, beans and module lifecycle](tasks-and-lifecycle.md): Scheduled tasks; Module command and task runtime; Module lifecycle registries; Public bean registry; Bean instantiation extensions
 9. [Data storage](storage.md): Data persistence
 10. [Configuration files](configuration-files.md): Opt-in module YAML files; Module configuration persistence; Configuration real-server obligations
-11. [Language](language.md): Language
+11. [Language and messages](language.md): Language
 12. [Panel and remote access](panel-and-remote.md): Panel capabilities; Live log stream controls; Panel upload and metrics honesty; Remote surface guards
 13. [Configuration keys](configuration-keys.md): Configuration
 14. [Supplemental checks](supplemental.md): 6.5.0 supplemental acceptance surfaces

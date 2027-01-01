@@ -1,6 +1,9 @@
-# Language
+# Language and messages
 
 Part of the [UAT checklist](README.md).
+
+<!-- Spaces at the edge of a code span are part of the expected text. -->
+<!-- markdownlint-disable MD038 -->
 
 ## Language
 

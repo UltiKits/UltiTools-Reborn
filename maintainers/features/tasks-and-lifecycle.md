@@ -36,7 +36,6 @@ The timing, failure-isolation and ownership details also have deterministic unit
 
 Retired for 6.3.1: `ultitools.runtime.panel-reply` (the protocol v1 `command_result` text; the protocol v2 `command.result` carries the command's captured output, `ultitools.cloud.command.ack-result-output`).
 
-
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|
 | ultitools.runtime.block-reply | A module command's synchronous body runs at the moment the command is dispatched when that happens on the server thread, for every sender, so a command block or a command minecart records the body's reply as its last output (before 6.3.0 every synchronous body was deferred one tick, and Paper 1.21.11 closes a command block's output capture when its dispatch returns, so the reply was lost, #541, maintainer 2026-09-29) | gate | a tracked command block runs a synchronous module command whose mapping accepts that sender and replies to it | n/a | n/a | admin | brief | BaseCommandExecutor#executeCommand |
