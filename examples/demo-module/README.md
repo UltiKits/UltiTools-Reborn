@@ -18,40 +18,18 @@ ends in `-SNAPSHOT`, the POM also declares Central's snapshot repository
 (`central-snapshots`) for the UltiTools artifacts. A released version does not
 need this repository, and this project's version check rejects it in the demo POM.
 
-The in-process tests use `@UltiToolsTest`
-to start real UltiTools in MockBukkit without starting Paper or requiring EULA
-acceptance. They cover the following:
+The in-process tests use `@UltiToolsTest` to start UltiTools in MockBukkit. They need neither
+Paper nor EULA acceptance.
 
-- `@Autowired` by interface: the command and join listener use `GreetingActions`,
-  implemented in production by the `@Service` bean `GreetingService`, which reads
-  the module's typed `greetings.yml`.
-- Replacing `GreetingActions` with a dependency-free recording implementation
-  via `BeanOverrides.replace` in `@ConfigureTestBeans` (modules only).
-  `DemoOverridesTest` drives both the command and a player join to verify the
-  same test-owned instance is used. The test kit does not initialize the replacement.
-  This replaces the entire `GreetingService` bean, so its heartbeat does not run
-  and any injection of the concrete `GreetingService` in the module fails with `ULTI-2003`.
-- Overriding `greeting` with `@ConfigOverride` and checking the command reply (modules only).
-- `/ultidemo greet <recipient>` and its message from `messages/en.yml`.
-- The player report commands from the project README: `/report <player> <reason>` saves a report,
-  `/report list` shows the five newest, and `/report clear <player>` asks for confirmation first.
-  `ReportCommandTest` covers the replies in English and Chinese, the cooldown, the staff permission
-  and the confirmation dialog.
-- `messages/en.yml` and `messages/zh.yml` define the same keys with the same arguments,
-  and every value parses. `MessageFilesTest` checks this without starting a server.
-- Writing and reading a greeting with `DataOperator` on the default SQLite backend.
-- Two `@Scheduled` tasks advanced by simulated server ticks: the greeting service
-  heartbeat and the notice reminder.
-- An auto-registered listener that greets players when they join.
-- A generated `config/notice.yml` with localized comments, a multiline notice,
-  and a repeat count from 1 to 5. `/dnotice` shows the current title and text to
-  a player or the console, including after a reload. `/dnotice help` shows usage.
-- A reminder whose delay and period both follow `reminder.seconds`. An invalid
-  interval on reload leaves the previous timing in effect.
-- The player-only `/ultidemo buy` reply when the economy is unavailable. With
-  Vault and an economy provider installed, the command attempts to withdraw 10
-  units and sends a success or decline message; it does not grant anything.
-  The in-process tests do not perform a real withdrawal.
+| Look at | To see |
+| --- | --- |
+| `report/` and `ReportCommandTest` | The `/report` example from the project README: storage, cooldown, staff permission, confirmation dialog, and replies in English and Chinese |
+| `GreetCommand`, `GreetingService` and `DemoModuleTest` | `@Autowired` by interface, a row written and read on SQLite, a join listener, a `@Scheduled` task |
+| `NoticeConfig`, `NoticeService` and `NoticeTest` | Typed settings with translated comments and limits, and a reminder whose timing follows a setting. An invalid interval on reload keeps the previous timing |
+| `DemoOverridesTest` | `BeanOverrides.replace` (modules only). It replaces the whole `GreetingService` bean, so its heartbeat does not run, and injecting the concrete class fails with `ULTI-2003` |
+| `DemoConfigOverrideTest` | A setting changed for one test with `@ConfigOverride` (modules only) |
+| `MessageFilesTest` | Both message files have the same keys and arguments, and every value parses |
+| `NoticePurchase` | `/ultidemo buy` takes 10 units through Vault if an economy is installed. It grants nothing, and the tests do not perform a real withdrawal |
 
 ## Real-server test (optional)
 
