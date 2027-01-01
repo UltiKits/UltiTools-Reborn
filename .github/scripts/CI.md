@@ -16,7 +16,8 @@ not say: how to recover from failures, how releases work and how tests are divid
   a missing dependency, wait for the repository to recover and dispatch the workflow as above.
 - Do not force-push `main`; preserve its history and keep branch protection enabled. If the push's
   `before` commit is unreadable, snapshot publication fails closed. A push to `main` reuses the merge queue
-  run for the same commit only if that run and all its jobs succeeded; otherwise it verifies in full.
+  run for the same commit only if that run and its six required jobs succeeded; otherwise it verifies in
+  full.
 - If a dependency outage breaks `Populate main dependency caches` after a POM change, the merge queue
   has already verified that commit. Once the dependency service recovers, rerun just that job on `main`.
 - Queue builds and fallback `main` builds require the repository's Codacy project token (`CODACY_PROJECT_TOKEN`) for coverage upload and fail visibly if it is empty.
@@ -24,8 +25,8 @@ not say: how to recover from failures, how releases work and how tests are divid
   (including Dependabot) skip that upload; fork pull requests never receive the token.
 - Maven minor/patch updates remain one monthly Dependabot group. If an incompatible bump blocks the
   group, split it for review then; do not treat the grouping as proof that every bump is compatible.
-- `nightly-ci.yml` runs every check without path filtering. It reports failures, open code scanning alerts on
-  `main` and scan query errors on one open issue. Close the issue after investigating it.
+- `nightly-ci.yml` runs every `maven-ci.yml` job without path filtering. It reports failures, open code
+  scanning alerts on `main` and scan query errors on one open issue. Close the issue after investigating it.
 - `schedule` triggers fire only for workflow files on the default branch. This includes the monthly warning in
   `gpg-key-expiry.yml` before the Maven Central signing key expires.
 

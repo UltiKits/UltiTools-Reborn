@@ -86,6 +86,12 @@ class CompatibilityPagesTests(unittest.TestCase):
             with self.subTest(reader=str(reader.relative_to(ROOT))):
                 self.assertEqual(broken_links(reader), [])
 
+    def test_the_project_card_warns_that_releases_are_permanent(self):
+        # A pull request that only edits PROJECT.md skips the release tooling suites but runs this file.
+        card = " ".join((ROOT / "PROJECT.md").read_text(encoding="utf-8").split())
+        self.assertIn("**Publishing a GitHub Release is permanent.**", card)
+        self.assertIn("`--prerelease` does not prevent permanent Maven Central publication", card)
+
 
 if __name__ == "__main__":
     unittest.main()

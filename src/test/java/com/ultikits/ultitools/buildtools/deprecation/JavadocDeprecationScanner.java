@@ -59,7 +59,7 @@ import java.util.stream.Stream;
  * Neither this tool nor its compiler API dependencies belong in the runtime plugin artifact.
  *
  * <p>Two name collisions in a deprecated signature stop registry generation with "No reflected member
- * matched" instead of writing a wrong entry:
+ * matched" instead of writing a wrong entry (see issue #681):
  * <ul>
  *   <li>A member type declared in the class and a class type parameter share a simple name. Rename one or
  *       qualify the member type. An inherited member type does not supersede the type parameter.</li>

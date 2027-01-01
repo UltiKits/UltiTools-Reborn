@@ -53,6 +53,7 @@
 # Known limitation: the script reads raw source and does not translate Java Unicode escapes. A quote or
 #   comment delimiter written as a Unicode escape can desynchronize its comment state and hide a later
 #   CJK comment. Write delimiters literally; a passing gate proves nothing for that source form.
+#   See issue #681.
 #
 # Scope enumeration:
 #   Candidate files come from `git ls-files -- <scope>`, never a bare `find` or a recursive `grep`

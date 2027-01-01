@@ -42,8 +42,9 @@ All commands run from the repository root.
 | Javadoc | `mvn javadoc:javadoc` → `target/site/apidocs/` |
 
 - `@Tag("isolated")` tests are skipped by default. Passing an empty `excludedGroups` includes them.
-- CI requires 70% line coverage; local `mvn test` and `mvn verify` do not. To run the same check locally,
-  see [Build verification](compatibility/7.2.md#build-verification).
+- CI requires 70% line coverage; local `mvn test` and `mvn verify` do not. `mvn test` writes its report to
+  `target/site/jacoco/index.html`. To run the same check locally, see
+  [Build verification](compatibility/7.2.md#build-verification).
 - To copy a build to a local server, run
   `mvn package ultitools:install -Dultitools.deploy.folder=/path/to/server/plugins`.
   Plain `mvn package` does not copy anything.
@@ -114,6 +115,7 @@ committing; never publish its contents.
 3. **Bukkit thread safety.** Code on another thread must return to the server thread before it touches Bukkit,
    or Paper rejects the call. In modules and external plugins, inject the framework's `scheduling/Scheduler`
    and use `global()`, `region(...)` or `entity(player)`, for example `scheduler.entity(player).run(...)`.
+   Framework classes built outside the container call `FrameworkScheduling.scheduler()` instead.
    UltiTools cancels pending tasks when their owner unloads.
 4. **AOP uses ByteBuddy subclass proxies only.** `final` classes and methods cannot be proxied.
    Self-invocation, a call a bean makes to its own method (`this.method()`), is intercepted like an
