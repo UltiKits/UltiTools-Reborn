@@ -2,12 +2,17 @@ package com.ultikits.ultitools.manager;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 import com.ultikits.ultitools.interfaces.impl.data.StoredData;
+import com.ultikits.ultitools.utils.TestLogCapture;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.logging.Handler;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -24,6 +29,22 @@ class StepBackupTest {
         var source = source();
         return StepBackup.save(folder, source, "sqlite", List.of("first", step), done,
                 to -> Files.copy(source.path(), to));
+    }
+
+    @Test
+    void logsTheFinalBackupLocationAfterConversion() throws Exception {
+        var backup = save("second", 0);
+        Path pending = backup.directory();
+        Path saved = pending.resolveSibling(pending.getFileName().toString().replace("pending-", "saved-"));
+        var handler = mock(Handler.class);
+        try (var logs = new TestLogCapture()) {
+            logs.attachAtAllLevels(StepBackup.class, handler);
+            backup.finish();
+        }
+        assertThat(pending).doesNotExist();
+        assertThat(saved.resolve("data.db")).hasContent("original");
+        verify(handler).publish(argThat(record -> record.getMessage().equals(
+                "Final data step backup for module:sample in " + saved)));
     }
 
     @Test

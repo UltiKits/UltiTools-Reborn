@@ -149,8 +149,9 @@ record StepBackup(Path directory, Manifest manifest) {
 
     void finish() throws IOException {
         String name = directory.getFileName().toString().replace("pending-", "saved-");
-        Files.move(directory, directory.resolveSibling(name), ATOMIC_MOVE);
+        Path saved = Files.move(directory, directory.resolveSibling(name), ATOMIC_MOVE);
         SnapshotFolder.forceDirectory(directory.getParent());
+        LOG.info("Final data step backup for " + manifest.owner() + " in " + saved);
     }
 
     // Preserve the first pre-upgrade state through consecutive failed attempts, but always copy current rows.
