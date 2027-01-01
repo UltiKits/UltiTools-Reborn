@@ -80,6 +80,15 @@ class RemoteConfigEntriesTest {
     }
 
     @Test
+    void previousPathProvidesOnlyTheValueForTheCurrentEntry() throws Exception {
+        entries = RemoteConfigEntries.describe(entity, ConfigDocument.parse("active: false\n"));
+        assertThat(keys()).contains("settings.enabled").doesNotContain("active");
+        var enabled = entry("settings.enabled");
+        assertThat(enabled.toWire().get("value").getAsBoolean()).isFalse();
+        assertThat(enabled.path()).containsExactly("settings", "enabled");
+    }
+
+    @Test
     void eachDeclaredTypeMapsToItsContractType() {
         assertThat(entry("settings.text").kind()).isEqualTo(RemoteConfigEntries.Kind.STRING);
         assertThat(entry("settings.count").kind()).isEqualTo(RemoteConfigEntries.Kind.INTEGER);
@@ -245,7 +254,7 @@ class RemoteConfigEntriesTest {
         @ConfigEntry(path = "settings.ratio")
         @Range(min = 0.25)
         public double ratio = 0.5d;
-        @ConfigEntry(path = "settings.enabled")
+        @ConfigEntry(path = "settings.enabled", previousPaths = "active")
         public boolean enabled = true;
         @ConfigEntry(path = "settings.words")
         public List<String> words = new ArrayList<>();

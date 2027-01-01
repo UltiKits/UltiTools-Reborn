@@ -32,7 +32,7 @@ public class ModuleConfigAdmissionProbe extends UltiToolsPlugin {
 
     @ConfigEntity("config/bundled.yml")
     public static class Bundled extends AbstractConfigEntity {
-        @ConfigEntry public int period = 5;
+        @ConfigEntry(previousPaths = "interval") public int period = 5;
         @ConfigEntry public boolean enabled = true;
 
         public Bundled() { super("config/bundled.yml"); }

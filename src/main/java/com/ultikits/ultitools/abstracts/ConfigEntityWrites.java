@@ -94,6 +94,7 @@ final class ConfigEntityWrites {
         private final Object whole;
         private final boolean readPresent;
         private final Object readValue;
+        private List<String> expansion = List.of();
         /**
          * For a panel edit inside a composite value: the whole value the entity last read there, which the file must still
          * hold at write time (17-65 route change, R3-01); {@code null} when the file's value is not a precondition.
@@ -140,7 +141,11 @@ final class ConfigEntityWrites {
 
     private static void apply(ConfigDocument target, List<String> path, ModuleChange change,
             Map<List<String>, Set<String>> removals) {
-        if (change.present) { target.set(path, change.value); }
+        if (!change.expansion.isEmpty()) {
+            List<String> expanded = new ArrayList<>(path);
+            expanded.addAll(change.expansion);
+            target.set(expanded, change.value);
+        } else if (change.present) { target.set(path, change.value); }
         else { removals.computeIfAbsent(path.subList(0, path.size() - 1), ignored -> new LinkedHashSet<>()).add(path.getLast()); }
     }
 
@@ -227,6 +232,7 @@ final class ConfigEntityWrites {
                     && !leaves.getFirst().isEmpty() && roundTrips(field, base, base);
             for (List<String> leaf : leaves) {
                 ModuleChange change = new ModuleChange(field, leaf, pathIn(read, setting, field, leaf, spellings), mine, raw);
+                expandFormerScalar(read, change);
                 if (!twice && startedFromFile(change, base, shared)) { writable.add(change); }
                 else { unwritten.add(entity.configValidation().describeKey(field, leaf)); }
             }
@@ -317,7 +323,9 @@ final class ConfigEntityWrites {
             if (!bound && entity.document != null) {
                 // The entity's own document is addressed where it holds the setting: the file's form may have changed
                 // since it was read, and the written path follows the file (#612, PR #613 local Codex run 1).
-                List<String> mine = new ArrayList<>(entity.configSettings().keysIn(entity.document, field)); mine.addAll(change.leaf);
+                List<String> mine = new ArrayList<>(change.expansion.isEmpty()
+                        ? entity.configSettings().keysIn(entity.document, field) : change.path);
+                mine.addAll(change.leaf);
                 apply(entity.document, mine, change, removals);
             }
         }
@@ -379,6 +387,19 @@ final class ConfigEntityWrites {
             return ConfigDocument.parse(entity.document.render());
         } catch (ConfigParseException failure) {
             throw new IllegalStateException("Could not retain the last-read document for " + entity.configFilePath, failure);
+        }
+    }
+
+    /** Only an explicit save can replace a former scalar parent. Compare and own that exact scalar. */
+    private void expandFormerScalar(ConfigDocument read, ModuleChange change) {
+        if (!change.leaf.isEmpty() || ConfigRenames.previous(change.field).isEmpty()) { return; }
+        String current = entity.configSettings().fieldPath(change.field);
+        List<String> source = ConfigRenames.source(read, change.field, current);
+        if (source == null) { return; }
+        String prefix = String.join(".", source) + ".";
+        if (current.startsWith(prefix) && !(read.get(source) instanceof List)) {
+            change.path = source;
+            change.expansion = List.of(current.substring(prefix.length()).split("\\."));
         }
     }
 
@@ -806,7 +827,7 @@ final class ConfigEntityWrites {
      * or never held still counts.
      */
     private List<List<String>> severalSpellings(ConfigDocument read, Field field) {
-        List<String> location = entity.configSettings().keysIn(read, field);
+        List<String> location = entity.configSettings().readKeys(read, field);
         if (!read.contains(location)) { return Collections.emptyList(); }
         List<List<String>> leaves = new ArrayList<>();
         int setting = entity.configSettings().keys(field).size();

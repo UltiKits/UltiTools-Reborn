@@ -354,10 +354,12 @@ public final class ConverterRegistry {
     }
 
     private void checkFields(Class<?> entity, String ownerLabel, String file) {
+        Map<Field, String> paths = new LinkedHashMap<>();
         for (Class<?> level = entity; level != null && level != Object.class; level = level.getSuperclass()) {
             for (Field field : level.getDeclaredFields()) {
                 ConfigEntry entry = field.getAnnotation(ConfigEntry.class);
                 if (entry == null) { continue; }
+                paths.put(field, entry.path().isEmpty() ? field.getName() : entry.path());
                 Type declared = TypeToken.of(entity).resolveType(field.getGenericType()).getType();
                 Type missing = missingType(declared, new HashSet<>());
                 String problem = missing != null ? "no config converter for " + rawClass(missing).getName()
@@ -374,6 +376,39 @@ public final class ConverterRegistry {
                         + "): " + problem + " (declared as " + describe(declared) + ")").render());
             }
         }
+        checkPreviousPaths(paths, ownerLabel + ", file '" + file + "'");
+    }
+
+    private static void checkPreviousPaths(Map<Field, String> paths, String location) {
+        Map<String, Field> claimed = new LinkedHashMap<>();
+        paths.forEach((field, current) -> {
+            for (String old : field.getAnnotation(ConfigEntry.class).previousPaths()) {
+                if (old.isBlank() || old.startsWith(".") || old.endsWith(".") || old.contains("..")) {
+                    throw new ConfigurationException(ErrorCode.CONFIG_VALIDATION_FAILED,
+                            location + ": invalid previous path '" + old + "' for " + field.getName());
+                }
+                for (var other : paths.entrySet()) {
+                    String key = other.getValue();
+                    if (current.equals(key) && !field.equals(other.getKey()) || old.equals(key) || old.startsWith(key + ".")
+                            || key.startsWith(old + ".") && !current.startsWith(old + ".")) {
+                        throw conflict(location, field, old, other.getKey(), key);
+                    }
+                }
+                for (var other : claimed.entrySet()) {
+                    String key = other.getKey();
+                    if (old.equals(key) || old.startsWith(key + ".") || key.startsWith(old + ".")) {
+                        throw conflict(location, field, old, other.getValue(), key);
+                    }
+                }
+                claimed.put(old, field);
+            }
+        });
+    }
+
+    private static ConfigurationException conflict(String location, Field field, String old, Field other, String key) {
+        return new ConfigurationException(ErrorCode.CONFIG_VALIDATION_FAILED,
+                location + ": previous path '" + old + "' of " + field.getName() + " conflicts with '" + key + "' of "
+                        + other.getName() + ". Choose a separate path for a one-to-one rename.");
     }
 
     @SuppressWarnings("PMD.NPathComplexity") // Recursive preflight checks generic bounds and container arguments without constructing a value.
@@ -579,8 +614,16 @@ public final class ConverterRegistry {
      * @return the located path of every such key; key paths only, never a value
      */
     public List<List<String>> unknownRecordKeys(Type type, Object fileValue, String file, List<String> path) {
+        return unknownRecordKeys(type, fileValue, file, path, null);
+    }
+
+    /** Also collect unused previous keys once per rename, without making them load failures. */
+    @ApiStatus.Internal
+    public List<List<String>> unknownRecordKeys(Type type, Object fileValue, String file, List<String> path, Set<String> unused) {
         List<List<String>> unknown = new ArrayList<>();
-        scanFileKeys(new Context(this, file, path, type, new Trace(), fileValue), new ArrayList<>(), unknown);
+        Trace trace = new Trace();
+        trace.unused = unused;
+        scanFileKeys(new Context(this, file, path, type, trace, fileValue), new ArrayList<>(), unknown);
         return Collections.unmodifiableList(unknown);
     }
 
@@ -591,7 +634,7 @@ public final class ConverterRegistry {
             Class<?> raw = rawClass(type);
             if (registered(raw) != null) { return false; }
             if (isRecord(type)) {
-                type = RecordConverter.components(type).stream().filter(c -> c.key().equals(key))
+                type = RecordConverter.components(type).stream().filter(c -> c.names().contains(key))
                         .map(RecordConverter.Component::type).findFirst().orElse(Object.class);
             } else if (Map.class.isAssignableFrom(raw)) { type = ConversionTypes.argument(type, Map.class, 1); }
             else if (raw.isArray()) { type = ConversionTypes.component(type); }
@@ -609,7 +652,18 @@ public final class ConverterRegistry {
         if (isRecord(ctx.declaredType())) {
             if (!(ctx.fileValue instanceof Map<?, ?> held)) { return; }
             Map<String, Type> components = new HashMap<>();
-            RecordConverter.components(ctx.declaredType()).forEach(component -> components.put(component.key(), component.type()));
+            for (var component : RecordConverter.components(ctx.declaredType())) {
+                String selected = component.source(held);
+                components.put(selected, component.type());
+                for (String name : component.names()) {
+                    if (!selected.equals(name) && held.containsKey(name)) {
+                        components.put(name, Object.class);
+                        if (ctx.trace.unused != null) {
+                            ctx.trace.unused.add("Record key '" + name + "' is unused because '" + selected + "' is present.");
+                        }
+                    }
+                }
+            }
             for (Object key : held.keySet()) {
                 Type component = components.get(String.valueOf(key));
                 if (component == null) { unknown.add(ctx.child(String.valueOf(key), Object.class).path()); }
@@ -771,6 +825,7 @@ public final class ConverterRegistry {
     /** What one conversion collects, shared by every nested context of it. */
     private static final class Trace {
         private final List<ConversionFailure> failures = new ArrayList<>();
+        private Set<String> unused;
         /** Where each record this conversion built was read from, by identity. */
         private final Map<Object, List<String>> records;
         /** What the setting being read declares for a number without a unit. */

@@ -18,6 +18,8 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiConsumer;
+import java.util.logging.Level;
 import java.util.function.Predicate;
 import java.util.function.BiFunction;
 import java.util.logging.Logger;
@@ -127,8 +129,22 @@ final class ConfigEntityLoading {
         }
     }
 
-    @SuppressWarnings("PMD.NPathComplexity") // Keep protected load, binding, three-way merge and initialization persistence under one monitor.
     void load(boolean initialize) throws IOException {
+        load(initialize, initialize ? renameLogger() : null);
+    }
+
+    BiConsumer<Level, String> renameLogger() {
+        return (level, message) -> logger.log(level, singleLineDiagnostic(
+                entity.configOwner.diagnosticLabel() + ", file '" + entity.configFilePath + "': " + message));
+    }
+
+    void load(boolean initialize, BiConsumer<Level, String> startupRenames) throws IOException {
+        try { loadDocument(initialize, startupRenames); }
+        finally { entity.loadingDocument = null; }
+    }
+
+    @SuppressWarnings("PMD.NPathComplexity") // Keep protected load, binding, three-way merge and initialization persistence under one monitor.
+    private void loadDocument(boolean initialize, BiConsumer<Level, String> startupRenames) throws IOException {
         entity.recordLocations.clear();
         entity.warnedCommentKeys.clear();
         entity.loadWarnings.clear();
@@ -153,6 +169,8 @@ final class ConfigEntityLoading {
         ConfigDocument next = loaded.state() == ConfigLoadResult.State.LOADED
                 ? loaded.document() : ConfigDocument.empty();
         refuseDuplicateSettings(next);
+        entity.loadingDocument = next;
+        ConfigRenames renames = new ConfigRenames();
         // Presence describes the load input, never defaults/comment writes or a later save read.
         Map<String, Object> loadedPresence = next.toPlain();
         Map<Field, Object> baseline = new LinkedHashMap<>(entity.declaredDefaults);
@@ -161,20 +179,21 @@ final class ConfigEntityLoading {
         List<Field> missing = new ArrayList<>();
         for (Field field : entity.configSettings().configEntryFields()) {
             field.setAccessible(true);
-            if (!next.contains(entity.configSettings().keysIn(next, field))) {
+            if (!next.contains(entity.configSettings().readKeys(next, field))) {
                 missing.add(field);
                 // #596 item 2: a key the operator deleted, for a setting the module did not change, resets to its
                 // declared default; a setting the module changed keeps the module's value (#511 three-way rule).
                 if (!initialize && entity.savedSnapshot != null && entity.savedSnapshot.containsKey(field)
                         && ConfigEntitySettings.orderedEquals(entity.savedSnapshot.get(field), mine.get(field))) {
-                    bindDeclaredDefault(field, !ConfigDocument.readings(entity.lastLoadedPresence, entity.configSettings().fieldPath(field)).isEmpty());
+                    bindDeclaredDefault(field, entity.isPresentInFile(entity.configSettings().fieldPath(field)));
                 }
                 continue;
             }
-            Object raw = next.get(entity.configSettings().keysIn(next, field));
+            Object raw = next.get(entity.configSettings().readKeys(next, field));
             List<Fallback> fallbacks = bindLoadedValue(field, raw);
             entity.configValidation().useDeclaredDefaultIfEmpty(field, raw, fallbacks);
             entity.configValidation().useDeclaredDefaultIfInvalid(field, fallbacks);
+            if (initialize) { renames.consider(entity, next, field, fallbacks.isEmpty(), startupRenames); }
             boolean changesKept = false;
             // Spelled like the file just read: the raw acknowledgement is refreshed only at the end of this load.
             Object theirs = entity.configSettings().plainValue(field, false, raw);
@@ -195,7 +214,7 @@ final class ConfigEntityLoading {
         warnUnquotedTexts(next, initialize);
         validateLoaded(initialize);
         if (initialize && loaded.state() == ConfigLoadResult.State.LOADED) { warnUndeclaredKeys(loadedPresence); }
-        warnUnknownRecordKeys(next);
+        warnUnknownRecordKeys(next, startupRenames);
         entity.document = next;
         // Recorded before any startup write, which can fail and end this method (#1907).
         entity.lastLoadedPresence = loadedPresence;
@@ -209,18 +228,19 @@ final class ConfigEntityLoading {
                 inserted.put(field, value); baseline.put(field, value);
             }
         }
+        boolean edits = initialize && renames.prepare(entity, next, inserted);
         String bound = expectedBase(loaded);
-        if (!inserted.isEmpty() && !entity.deferInitialization) {
+        if (edits && !entity.deferInitialization) {
             // On a refusal the declared defaults run in memory and the raw acknowledgement keeps the keys absent.
             OperatorFileWriter.Result result = null;
-            try { result = writeInitialization(inserted, bound, next); }
+            try { result = writeInitialization(inserted, bound, next, renames); }
             catch (IOException failure) { initializationNotPublished(next, baseline, bound, failure); throw failure; }
             catch (RuntimeException failure) { warnGateFailure("insert the missing keys into", failure); }
             if (result != null && result.applied()) { entity.document = result.document(); bound = result.fingerprint(); }
         } else if (entity.deferInitialization) {
-            if (!inserted.isEmpty() || entity.configComments().tokenCommentsDiffer(next)) {
+            if (edits || entity.configComments().tokenCommentsDiffer(next)) {
                 // The flush writes through the gate against the bytes read here, never over a later edit (#602).
-                entity.pendingInitialization = new AbstractConfigEntity.PendingInitialization(next, baseline, inserted, expectedBase(loaded));
+                entity.pendingInitialization = new AbstractConfigEntity.PendingInitialization(next, baseline, inserted, expectedBase(loaded), renames);
                 return;
             }
         } else if (entity.configComments().tokenCommentsDiffer(next)) {
@@ -248,6 +268,13 @@ final class ConfigEntityLoading {
         Set<List<String>> owned = new java.util.HashSet<>();
         Set<List<String>> structural = new java.util.HashSet<>();
         for (Field field : entity.configSettings().configEntryFields()) {
+            for (String old : ConfigRenames.previous(field)) {
+                for (var path : ConfigDocument.readings(read, old)) {
+                    if (entity.configSettings().fieldPath(field).startsWith(old + ".")) { continue; }
+                    owned.add(path);
+                    for (int i = 1; i < path.size(); i++) { structural.add(path.subList(0, i)); }
+                }
+            }
             String[] parts = entity.configSettings().fieldPath(field).split("\\.", -1);
             for (int size = 1; size <= parts.length; size++) {
                 String prefix = String.join(".", Arrays.copyOf(parts, size));
@@ -297,7 +324,7 @@ final class ConfigEntityLoading {
         var settings = entity.configSettings();
         String file = singleLineDiagnostic(entity.configValidation().ownerLabel() + ", file '" + entity.configFilePath + "'");
         Map<List<String>, Field> fields = new LinkedHashMap<>();
-        for (Field field : settings.configEntryFields()) { fields.put(settings.keysIn(next, field), field); }
+        for (Field field : settings.configEntryFields()) { fields.put(settings.readKeys(next, field), field); }
         int count = 0;
         for (List<String> path : changed) {
             int size = path.size();
@@ -351,15 +378,19 @@ final class ConfigEntityLoading {
      * Warns about each key of a record in the file that no component has (#1852): a misspelled optional key would
      * otherwise go unnoticed, so a reload reports it too.
      */
-    private void warnUnknownRecordKeys(ConfigDocument read) {
+    private void warnUnknownRecordKeys(ConfigDocument read, BiConsumer<Level, String> startupRenames) {
+        Set<String> unused = new LinkedHashSet<>();
         List<String> warnings = new ArrayList<>();
         for (Field field : entity.configSettings().configEntryFields()) {
             List<String> declared = entity.configSettings().keys(field);
             for (List<String> path : entity.configSettings().registry().unknownRecordKeys(entity.configSettings().declaredType(field),
-                    read.get(entity.configSettings().keysIn(read, field)), entity.configFilePath, declared)) {
+                    read.get(entity.configSettings().readKeys(read, field)), entity.configFilePath, declared, unused)) {
                 warnings.add("key " + entity.configValidation().describeKey(field, path.subList(declared.size(), path.size()))
                         + ": unknown key; it is not used, and the file is not changed");
             }
+        }
+        if (startupRenames != null) {
+            unused.forEach(message -> startupRenames.accept(Level.WARNING, singleLineDiagnostic(message)));
         }
         for (String warning : warnings.subList(0, Math.min(warnings.size(), UNDECLARED_KEYS_LISTED))) {
             entity.configValidation().warnLoaded(ErrorCode.CONFIG_STORED_VALUE_CONVERSION_FAILED, "File '" + entity.configFilePath + "', " + warning);
@@ -437,10 +468,11 @@ final class ConfigEntityLoading {
      * @param inserted the missing fields and their declared default values, as plain data
      * @param expected the fingerprint of the bytes the init read, or {@link OperatorFileWriter#ABSENT}
      * @param read     the document the init read from those bytes
+     * @param renames  copies and removals determined from the input
      * @return the gate's result; when it applied the edit, its document and fingerprint are what the file holds
      * @throws IOException if publishing the verified text fails
      */
-    OperatorFileWriter.Result writeInitialization(Map<Field, Object> inserted, String expected, ConfigDocument read)
+    OperatorFileWriter.Result writeInitialization(Map<Field, Object> inserted, String expected, ConfigDocument read, ConfigRenames renames)
             throws IOException {
         boolean absent = OperatorFileWriter.ABSENT.equals(expected);
         // Each key goes below the section the file already holds it in, never into a second form of it (#614).
@@ -459,6 +491,7 @@ final class ConfigEntityLoading {
         if (!absent) {
             OwnedPaths.Builder builder = OwnedPaths.builder();
             for (List<String> path : at.values()) { builder.value(path); }
+            renames.own(builder, read);
             entity.configComments().ownFrameworkComments(builder, read);
             owned = builder.build();
         }
@@ -468,6 +501,7 @@ final class ConfigEntityLoading {
                         candidate.set(entry.getValue(), inserted.get(entry.getKey()));
                         entity.configComments().addEntryComment(candidate, entry.getKey());
                     }
+                    renames.apply(candidate, read, at);
                     entity.configComments().updateTokenComments(candidate);
                 }, () -> failure -> initializationNotPublished(read, entity.savedSnapshot, expected, failure));
     }
@@ -573,7 +607,7 @@ final class ConfigEntityLoading {
         List<String> path = failure.path();
         boolean holdsRecords = entity.configValidation().holdsRecords(field);
         String outcome = "skipped or using the declared default";
-        StringBuilder located = new StringBuilder(entity.configSettings().fieldPath(field));
+        StringBuilder located = new StringBuilder(entity.configSettings().diagnosticPath(field));
         Object cursor = fieldRaw;
         Predicate<String> secretKey = entity.configValidation().secretKeys(field);
         boolean parentSecret = entity.configValidation().secretSetting(field);

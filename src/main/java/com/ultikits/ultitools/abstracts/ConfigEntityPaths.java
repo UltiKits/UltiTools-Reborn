@@ -19,9 +19,19 @@ public final class ConfigEntityPaths {
     /** Identifies the owner of a relative file path in a deferred write diagnostic. */
     public static String ownerLabel(AbstractConfigEntity entity) { return entity.configValidation().ownerLabel(); }
 
+    /** Selects the key a conditional component should read from its host's own file. */
+    public static String sourceName(AbstractConfigEntity entity, ConfigDocument document, String current) {
+        var settings = entity.configSettings();
+        for (Field field : settings.configEntryFields()) {
+            if (current.equals(settings.fieldPath(field))) { return String.join(".", settings.readKeys(document, field)); }
+        }
+        return current;
+    }
+
     /** Returns null if the setting is duplicated or its insertion point is ambiguous. */
     public static List<String> resolve(AbstractConfigEntity entity, ConfigDocument document, Field field) {
         ConfigEntitySettings settings = entity.configSettings();
+        if (settings.heldTwice(document, field)) { return null; }
         List<List<String>> readings = document.readings(settings.fieldPath(field));
         if (readings.isEmpty()) {
             return settings.insertKeysIn(document, field);

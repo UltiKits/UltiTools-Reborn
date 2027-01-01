@@ -56,7 +56,7 @@ final class ConfigEntityValidation {
 
     /** The key a warning names for a change: the setting's path, then the map keys, any key below a secret-shaped one redacted. */
     String describeKey(Field field, List<String> leaf) {
-        StringBuilder text = new StringBuilder(entity.configSettings().fieldPath(field));
+        StringBuilder text = new StringBuilder(entity.configSettings().diagnosticPath(field));
         for (String key : displayKeys(field, leaf)) { text.append('.').append(key); }
         return "'" + text + "'";
     }
@@ -84,7 +84,11 @@ final class ConfigEntityValidation {
 
     /** Whether a setting is secret-shaped: its field name or a segment of its declared path. */
     boolean secretSetting(Field field) {
-        boolean secret = isSecretShapedFieldName(field.getName());
+        boolean secret = isSecretShapedFieldName(field.getName()) || !ConfigRenames.previous(field).isEmpty()
+                && entity.loadingDocument != null && !entity.configSettings().diagnosticPath(field).equals(entity.configSettings().fieldPath(field));
+        for (String name : ConfigRenames.previous(field)) {
+            secret |= Arrays.stream(name.split("\\.")).anyMatch(this::isSecretShapedFieldName);
+        }
         for (String key : entity.configSettings().keys(field)) { secret |= isSecretShapedFieldName(key); }
         return secret;
     }
@@ -99,13 +103,16 @@ final class ConfigEntityValidation {
         Set<String> components = new HashSet<>();
         if (field != null) {
             recordTypes(field).stream().map(RecordConverter::components).flatMap(List::stream)
-                    .filter(this::secretComponent).forEach(component -> components.add(component.key()));
+                    .forEach(component -> {
+                        if (secretComponent(component)) { components.addAll(component.names()); }
+                        else { component.names().stream().skip(1).forEach(components::add); }
+                    });
         }
         return key -> isSecretShapedFieldName(key) || components.contains(key);
     }
 
     private boolean secretComponent(RecordConverter.Component component) {
-        return isSecretShapedFieldName(component.key()) || isSecretShapedFieldName(component.field().getName());
+        return component.names().stream().anyMatch(this::isSecretShapedFieldName) || isSecretShapedFieldName(component.field().getName());
     }
 
     /** Whether a value of {@code field} at {@code leaf} is secret: the setting or a real key down to it is secret-shaped. */
@@ -187,7 +194,7 @@ final class ConfigEntityValidation {
             } catch (IllegalAccessException e) {
                 logger.log(Level.WARNING, configDiagnostic(ErrorCode.CONFIG_VALIDATION_FAILED,
                         ownerLabel() + ": Could not validate field '" + field.getDeclaringClass().getName() + "#" + field.getName()
-                                + "' (key '" + entity.configSettings().fieldPath(field) + "') in file '" + entity.configFilePath + "': field was not accessible"), e);
+                                + "' (key '" + entity.configSettings().diagnosticPath(field) + "') in file '" + entity.configFilePath + "': field was not accessible"), e);
             }
         }
 
@@ -249,7 +256,7 @@ final class ConfigEntityValidation {
     private String validationLocation(Field field) {
         String key = "key " + describeKey(field, List.of());
         if (entity.validatingEdit) { return key; }
-        return "field '" + field.getName() + "'" + (field.getName().equals(entity.configSettings().fieldPath(field)) ? "" : " (" + key + ")");
+        return "field '" + field.getName() + "'" + (field.getName().equals(entity.configSettings().diagnosticPath(field)) ? "" : " (" + key + ")");
     }
 
     /**
@@ -317,39 +324,53 @@ final class ConfigEntityValidation {
     private List<Violation> recordViolations(Field field, Object value) {
         List<Violation> violations = new ArrayList<>();
         if (holdsRecords(field)) {
-            collectRecordViolations(field, entity.configSettings().declaredType(field), value, List.of(), violations);
+            boolean renamed = entity.loadingDocument != null && recordTypes(field).stream().map(RecordConverter::components)
+                    .flatMap(List::stream).anyMatch(component -> component.names().size() > 1);
+            Object raw = renamed ? entity.loadingDocument.get(entity.configSettings().readKeys(entity.loadingDocument, field)) : null;
+            collectRecordViolations(field, entity.configSettings().declaredType(field), value, List.of(), violations, raw);
         }
         return violations;
     }
 
-    private void collectRecordViolations(Field field, Type type, Object value, List<String> leaf, List<Violation> found) {
+    private static Map<?, ?> recordAt(Object value, List<String> path) {
+        Object current = value;
+        for (String part : path) {
+            if (current instanceof Map<?, ?> map) { current = map.get(part); }
+            else if (current instanceof List<?> list) { current = list.get(Integer.parseInt(part)); }
+            else { return Map.of(); }
+        }
+        return current instanceof Map<?, ?> record ? record : Map.of();
+    }
+
+    private void collectRecordViolations(Field field, Type type, Object value, List<String> leaf, List<Violation> found, Object raw) {
         ConverterRegistry registry = entity.configSettings().registry();
         if (value == null || registry.hasRegisteredConverter(type)) { return; }
         if (registry.isRecord(type)) {
             // The place in the file, not in memory: an element that could not be read shifts the ones after it.
             List<String> read = entity.recordLocations.get(value);
             List<String> at = read == null ? leaf : read.subList(entity.configSettings().keys(field).size(), read.size());
+            Map<?, ?> record = read == null ? Map.of() : recordAt(raw, at);
             for (RecordConverter.Component component : RecordConverter.components(type)) {
                 component.field().setAccessible(true);
                 Object held = ReflectionUtil.getFieldValue(value, component.field());
                 if (held == null) { continue; }
-                List<String> key = below(at, component.key());
+                List<String> key = below(at, component.source(record));
                 if (!violations(component.field(), held, true).isEmpty()) {
                     boolean secret = secretPath(field, key);
                     violations(component.field(), held, secret).forEach(violation -> found.add(new Violation(violation.outcome(),
                             "key " + describeKey(field, key) + ": " + violation.problem())));
                 }
-                collectRecordViolations(field, component.type(), held, key, found);
+                collectRecordViolations(field, component.type(), held, key, found, raw);
             }
         } else if (value instanceof Map<?, ?> map) {
             Type valueType = ConversionTypes.argument(type, Map.class, 1);
-            map.forEach((key, held) -> collectRecordViolations(field, valueType, held, below(leaf, String.valueOf(key)), found));
+            map.forEach((key, held) -> collectRecordViolations(field, valueType, held, below(leaf, String.valueOf(key)), found, raw));
         } else if (value instanceof java.util.Collection<?> || value instanceof Object[]) {
             Type element = value instanceof Object[] ? ConversionTypes.component(type)
                     : ConversionTypes.argument(type, java.util.Collection.class, 0);
             int index = 0;
             for (Object held : value instanceof Object[] array ? Arrays.asList(array) : (java.util.Collection<?>) value) {
-                collectRecordViolations(field, element, held, below(leaf, Integer.toString(index++)), found);
+                collectRecordViolations(field, element, held, below(leaf, Integer.toString(index++)), found, raw);
             }
         }
     }
@@ -528,7 +549,7 @@ final class ConfigEntityValidation {
         ReflectionUtil.setFieldValue(entity, field, declaredDefault(field));
         boolean secret = secretSetting(field) || containsSecret(field, raw) || containsSecret(field, declared);
         fallbacks.add(new ConfigEntityLoading.Fallback(ErrorCode.CONFIG_VALIDATION_FAILED,
-                "File '" + entity.configFilePath + "', key '" + entity.configSettings().fieldPath(field) + "': the " + kind + " is empty (found "
+                "File '" + entity.configFilePath + "', key '" + entity.configSettings().diagnosticPath(field) + "': the " + kind + " is empty (found "
                         + oneLine(secret, raw) + ") but the setting is declared @NotEmpty", usingDefault(secret, declared)));
     }
 
@@ -554,7 +575,7 @@ final class ConfigEntityValidation {
         ReflectionUtil.setFieldValue(entity, field, declaredDefault(field));
         entity.invalidInFile.add(field);
         fallbacks.add(new ConfigEntityLoading.Fallback(ErrorCode.CONFIG_VALIDATION_FAILED,
-                "File '" + entity.configFilePath + "', key '" + entity.configSettings().fieldPath(field) + "': "
+                "File '" + entity.configFilePath + "', key '" + entity.configSettings().diagnosticPath(field) + "': "
                         + String.join("; ", violations.stream().map(Violation::problem).toList()), usingDefault(secret, declared)));
     }
 
@@ -653,7 +674,7 @@ final class ConfigEntityValidation {
     }
 
     private List<String> declarationErrors(Field field) {
-        String setting = "field '" + field.getName() + "' (key '" + entity.configSettings().fieldPath(field) + "')";
+        String setting = "field '" + field.getName() + "' (key '" + entity.configSettings().diagnosticPath(field) + "')";
         List<String> errors = uncheckableConstraints(field, setting);
         String kind = containerKind(field);
         String defaultError = field.getAnnotation(NotEmpty.class) != null && kind != null ? defaultCannotStandIn(field, kind) : null;

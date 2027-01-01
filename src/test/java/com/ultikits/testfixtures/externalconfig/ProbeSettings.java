@@ -10,7 +10,7 @@ import java.net.URI;
 public class ProbeSettings extends AbstractConfigEntity {
     @ConfigEntry @Range(min = 1, max = 10) public int seconds = 5;
     @ConfigEntry public int bindingSeconds = 5;
-    @ConfigEntry public boolean enabled = true;
+    @ConfigEntry(previousPaths = "active") public boolean enabled = true;
     @ConfigEntry(comment = "{config.endpoint}") public URI endpoint = URI.create("urn:default");
 
     public ProbeSettings() { super("settings.yml"); }

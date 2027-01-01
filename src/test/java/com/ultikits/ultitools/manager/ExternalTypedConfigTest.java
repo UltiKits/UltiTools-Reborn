@@ -507,6 +507,24 @@ class ExternalTypedConfigTest {
     }
 
     @Test
+    void previousPathOnDiskWinsOverTheBundledCurrentKey() throws Exception {
+        startScheduler();
+        Class<? extends UltiToolsPlugin> module = loadModuleProbe(false, 2);
+        Path file = moduleConfigFolder().resolve("config/bundled.yml");
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, "interval: 9\nenabled: true\n");
+        assertThat(manager.register(module)).isTrue();
+        var active = manager.getPluginList().getFirst();
+        try {
+            var type = loader.loadClass(ModuleConfigAdmissionProbe.Bundled.class.getName()).asSubclass(AbstractConfigEntity.class);
+            assertThat(type.getField("period").getInt(active.getConfig(type))).isEqualTo(9);
+            assertThat(Files.readString(file)).contains("interval: 9", "period: 9");
+        } finally {
+            manager.unregister(active);
+        }
+    }
+
+    @Test
     void acceptedModulePersistsTheSameBytesAsDirectConstruction() throws Exception {
         startScheduler();
         Class<? extends UltiToolsPlugin> module = loadModuleProbe(false, 2);
@@ -1039,6 +1057,22 @@ class ExternalTypedConfigTest {
 
         writeSettings(folder, 6);
         assertThat(UltiToolsAPI.reload(plugin).isPartial()).as("a corrected file leaves nothing to report").isFalse();
+    }
+
+    @Test
+    void previousPathsEnableTheFirstScanEvenWhenWritingIsRefused() throws Exception {
+        Files.createDirectories(folder);
+        String yaml = "active: &flag true\nseconds: 3\nbindingSeconds: 5\nendpoint: urn:default\n";
+        Files.writeString(folder.resolve("settings.yml"), yaml);
+        Files.writeString(folder.resolve("records.yml"), "warps:\n  shop:\n    price: 8\n");
+        loadProbe(List.of(ProbeRecords.class, ProbeRecords.Warp.class));
+        UltiToolsAPI.connect(plugin);
+        var adapter = connectedAdapter();
+        assertThat(adapter.getContext().getBean(loader.loadClass(ConditionalBean.class.getName()))).isNotNull();
+        assertThat(settings(adapter).isPresentInFile("enabled")).isTrue();
+        assertThat(Files.readString(folder.resolve("settings.yml"))).isEqualTo(yaml);
+        var type = loader.loadClass(ProbeRecords.class.getName()).asSubclass(AbstractConfigEntity.class);
+        assertThat(type.getField("warps").get(adapter.getContext().getBean(type))).hasToString("{shop=Warp[cost=8, permission=null]}");
     }
 
     @Test

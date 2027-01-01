@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -72,6 +73,8 @@ public abstract class AbstractConfigEntity {
     ConfigOwner configOwner;
     @Getter(AccessLevel.NONE)
     ConfigDocument document;
+    @Getter(AccessLevel.NONE)
+    ConfigDocument loadingDocument;
     @Getter(AccessLevel.NONE)
     Map<String, Object> lastLoadedPresence;
     @Getter(AccessLevel.NONE)
@@ -230,8 +233,10 @@ public abstract class AbstractConfigEntity {
         private final Map<Field, Object> baseline;
         private final Map<Field, Object> inserted;
         private final String expected;
+        private final ConfigRenames renames;
         PendingInitialization(ConfigDocument read, Map<Field, Object> baseline, Map<Field, Object> inserted,
-                String expected) {
+                String expected, ConfigRenames renames) {
+            this.renames = renames;
             this.read = read; this.baseline = baseline; this.inserted = inserted; this.expected = expected;
         }
     }
@@ -632,6 +637,7 @@ public abstract class AbstractConfigEntity {
      * two; the key is present when the file holds it in any of these forms. A file that could not be
      * read or parsed reports no presence. Since 7.10.0, a file that was read but whose missing keys or
      * comments could not be written at startup reports the keys it held when it was read.
+     * Since 7.17.0 a declared setting also counts as present when loaded under a previous path.
      * @param path dotted configuration path
      * @return whether the last load contained the key
      * @since 6.3.0
@@ -640,7 +646,18 @@ public abstract class AbstractConfigEntity {
         synchronized (this) {
             // A failed startup write protects the file too, but its content was read (#1907).
             if (lastLoadedPresence == null || lastLoadUnparseable && !initializationWriteFailed) { return false; }
-            return !ConfigDocument.readings(lastLoadedPresence, path).isEmpty();
+            if (!ConfigDocument.readings(lastLoadedPresence, path).isEmpty()) { return true; }
+            for (Field field : configSettings().configEntryFields()) {
+                if (!configSettings().fieldPath(field).equals(path)) { continue; }
+                for (String name : ConfigRenames.previous(field)) {
+                    for (var keys : ConfigDocument.readings(lastLoadedPresence, name)) {
+                        if (!path.startsWith(name + ".") || !(ConfigEntitySettings.mapLeaf(lastLoadedPresence, keys) instanceof Map)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
         }
     }
 
@@ -810,6 +827,12 @@ public abstract class AbstractConfigEntity {
     /** Binds the entity to its host, deferring initialization writes when part of a batch. */
     @ApiStatus.Internal
     public final void initForOwner(ConfigOwner owner, boolean deferred) throws IOException {
+        initForOwner(owner, deferred, configLoading().renameLogger());
+    }
+
+    /** Directory registration groups rename notices. A file discovered on reload has no startup migration. */
+    @ApiStatus.Internal
+    public final void initForOwner(ConfigOwner owner, boolean deferred, BiConsumer<Level, String> startupRenames) throws IOException {
         if (!com.ultikits.ultitools.manager.ConfigManager.permitsConfigThreadForOwner(owner, "init " + configFilePath)) { return; }
         synchronized (this) {
             deferInitialization = deferred;
@@ -818,7 +841,7 @@ public abstract class AbstractConfigEntity {
             configSettings().registry().checkEntityFieldsForOwner(getClass(), owner, configFilePath);
             configSettings().captureDefaults();
             configValidation().checkConstraintDeclarations();
-            try { configLoading().load(true); }
+            try { configLoading().load(true, startupRenames); }
             finally { deferInitialization = false; }
             lastInitIncomplete = false;
         }
@@ -871,7 +894,7 @@ public abstract class AbstractConfigEntity {
             pendingInitialization = null;
             if (pending == null || lastLoadUnparseable) { return; }
             OperatorFileWriter.Result result;
-            try { result = configLoading().writeInitialization(pending.inserted, pending.expected, pending.read); }
+            try { result = configLoading().writeInitialization(pending.inserted, pending.expected, pending.read, pending.renames); }
             catch (IOException failure) {
                 configLoading().initializationNotPublished(pending.read, pending.baseline, pending.expected, failure);
                 throw failure;
@@ -1127,7 +1150,19 @@ public abstract class AbstractConfigEntity {
     public JsonObject toJsonObject() {
         synchronized (this) {
             JsonObject json = new JsonObject();
-            if (document != null) { ConfigEntitySettings.addLeaves(json, "", document.toPlain(), new Gson()); }
+            if (document == null) { return json; }
+            Gson gson = new Gson();
+            ConfigEntitySettings.addLeaves(json, "", document.toPlain(), gson);
+            for (Field field : configSettings().configEntryFields()) {
+                if (ConfigRenames.previous(field).isEmpty()) { continue; }
+                String current = configSettings().fieldPath(field);
+                if (!document.readings(current).isEmpty()) { continue; }
+                var source = ConfigRenames.source(document, field, current);
+                if (source == null) { continue; }
+                Object raw = document.get(source);
+                if (raw instanceof Map<?, ?> map) { ConfigEntitySettings.addLeaves(json, current, map, gson); }
+                else { json.add(current, gson.toJsonTree(raw)); }
+            }
             return json;
         }
     }
