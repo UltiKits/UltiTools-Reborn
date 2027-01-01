@@ -25,6 +25,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 class JsonDataStepsTest extends LiveReplacementTestBase {
+    private static final String ANN = ",\"nick\":\"Ann\",\"score\":1.5";
+
     @org.junit.jupiter.api.BeforeEach
     void snapshots() {
         var setup = new DataSnapshots.Setup(folder, folder, "7.17", () -> false, () -> store,
@@ -213,8 +215,6 @@ class JsonDataStepsTest extends LiveReplacementTestBase {
         }
         return table;
     }
-
-    private static final String ANN = ",\"nick\":\"Ann\",\"score\":1.5";
 
     /** The stored names of a column differ between two classes of the chain, so the value cannot be read. */
     @ParameterizedTest
