@@ -80,6 +80,7 @@ trigger → decision → source. Lines are grouped by topic. Links to `COMPATIBI
 - Declarative GUI widgets whose `initState` or `dispose()` throws, or siblings with duplicate or missing `SlotKey`s → documented author guidance → [#690](https://github.com/UltiKits/UltiTools-Reborn/issues/690), [Declarative GUI known limitations][C11].
 - A client can reuse another plugin's game-port HTTP connection for a dialog pack → the first request determines which handler owns the connection. Serve files with `Connection: close` → [User interfaces and messages (7.15)](compatibility/7.15.md#user-interfaces-and-messages-715).
 - A failed client download can discard pending packs from other senders. The server cannot isolate simultaneous downloads → documented in [User interfaces and messages (7.15)](compatibility/7.15.md#user-interfaces-and-messages-715).
+- An administration page appears only after the player answered the dialog pack prompt, or the server runs delayed ticks faster to catch up → the first second, in which buttons that change something do nothing, counts 20 ticks from the creation of the page and can be shorter for the player. Known limitation → [#2463](https://github.com/UltiKits/UltiTools-Reborn/pull/2463).
 
 ### Commands and economy
 
