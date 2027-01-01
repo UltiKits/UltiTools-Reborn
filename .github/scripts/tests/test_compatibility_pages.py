@@ -9,7 +9,8 @@ GUIDE = ROOT / "COMPATIBILITY.md"
 PAGES = sorted(page for page in (ROOT / "compatibility").glob("*.md") if page.name != "DEPRECATIONS.md")
 INVENTORY = sorted((ROOT / "maintainers").glob("*/*.md"))
 READERS = [GUIDE, *PAGES, *INVENTORY, *(ROOT / name for name in
-                            ("README.md", "README.zh-CN.md", "REVIEW.md", "CONTRIBUTING.md", "PROJECT.md"))]
+                            ("README.md", "README.zh-CN.md", "REVIEW.md", "CONTRIBUTING.md", "PROJECT.md",
+                             ".github/scripts/CI.md"))]
 # Anchors of the single-file guide. Published JARs and older pages still link to them.
 OLD_ANCHORS = ROOT / ".github/scripts/testdata/compatibility-anchors.txt"
 # GitHub stops rendering Markdown at 512 KB.

@@ -50,6 +50,10 @@
 #   runner whose default locale is C/POSIX, where grep's byte-oriented matching would otherwise
 #   split multi-byte UTF-8 characters instead of matching whole code points.
 #
+# Known limitation: the script reads raw source and does not translate Java Unicode escapes. A quote or
+#   comment delimiter written as a Unicode escape can desynchronize its comment state and hide a later
+#   CJK comment. Write delimiters literally; a passing gate proves nothing for that source form.
+#
 # Scope enumeration:
 #   Candidate files come from `git ls-files -- <scope>`, never a bare `find` or a recursive `grep`
 #   over the working tree — this keeps untracked and gitignored paths out of the scan and makes

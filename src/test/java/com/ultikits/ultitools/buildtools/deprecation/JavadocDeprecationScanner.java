@@ -57,6 +57,15 @@ import java.util.stream.Stream;
  * resolve co-located annotation values and so initialize enum types they name. Reading the
  * compiled constants also accepts any javac compile-time constant expression without evaluating it.
  * Neither this tool nor its compiler API dependencies belong in the runtime plugin artifact.
+ *
+ * <p>Two name collisions in a deprecated signature stop registry generation with "No reflected member
+ * matched" instead of writing a wrong entry:
+ * <ul>
+ *   <li>A member type declared in the class and a class type parameter share a simple name. Rename one or
+ *       qualify the member type. An inherited member type does not supersede the type parameter.</li>
+ *   <li>A single static import of a method or field has the simple name of a signature type. Qualify the
+ *       type, or remove or rename the import.</li>
+ * </ul>
  */
 public final class JavadocDeprecationScanner {
     private final ClassLoader classLoader;

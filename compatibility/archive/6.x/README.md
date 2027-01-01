@@ -13,8 +13,3 @@ records to the compatibility guide point to [the original anchors on the `6.x` b
 The active `compatibility/deprecations.json` and `compatibility/DEPRECATIONS.md` are regenerated
 from current source declarations, starting with the 7.0.0 development cycle. Existing annotations
 retain their original metadata; archiving history does not delete or authorize deleting an API.
-
-7.0.0 established a new public API baseline without comparing against 6.x. After the artifact
-became available from Maven Central, the move to `7.1.0-SNAPSHOT` set `japicmp.baseline.version`
-to `7.0.0` and restored the comparison with `japicmp.skip=false` (PR #1019). The comparison is
-enabled for subsequent development and release builds.
