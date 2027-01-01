@@ -78,20 +78,14 @@ repositories maintained by their contributors. The framework does not
 maintain modules in those repositories.
 
 The framework's compatibility commitment covers only its **public API and
-public extension points**, not implementation internals. The public API is
-covered from its first release. Each `mvn verify` runs japicmp to check
-binary compatibility against the configured baseline for the previous release.
-See [COMPATIBILITY.md](COMPATIBILITY.md) for the compatibility and
-deprecation contract. That commitment does not extend to the modules or
-integrations that use those APIs.
+public extension points**, not implementation internals or the modules and
+integrations that use them. A public API is covered from its first release.
+See [COMPATIBILITY.md](COMPATIBILITY.md) for the compatibility and deprecation
+contract.
 
-Write compatibility notes in the page of the current minor version,
-`compatibility/X.Y.md`. When you add, rename, remove or reorder its `##`
-headings, update the matching list in
-[`compatibility/section-order.json`](compatibility/section-order.json) in the
-same commit. A new page also needs a row in the table in
-[COMPATIBILITY.md](COMPATIBILITY.md#notes-by-version-and-topic). CI allows a new
-`X.Y.0-SNAPSHOT` to start without the page and the list.
+If users must know about or act on your change, describe it in the page of the
+current minor version, `compatibility/X.Y.md`. If you change a `##` heading there,
+see [Compatibility pages](.github/scripts/CI.md#compatibility-pages).
 
 ## Unmaintained community modules
 
@@ -115,28 +109,27 @@ already published to Maven remain available.
 
 ## Build and verify
 
-Use JDK 25 and Maven to build the framework. The current runtime target is
-Paper 26.3 build 258 on Java 25; see the [README](README.md) for the target
-and compatibility details. Run the following from the repository root:
+Use JDK 25 and Maven. The Paper version is in the
+[support matrix](COMPATIBILITY.md#support-matrix). Run the following from the
+repository root:
 
 ```sh
 mvn -B clean verify
 ```
 
-This is the CI build command. It runs tests, packages the framework, and
-runs verification checks including japicmp. Unit tests run in one JVM per CPU
-core; to check whether a failure comes from that, rerun with
-`-Dsurefire.forkCount=1`. For a focused test run or to
-build just the packaged JAR, use these commands:
+This runs the tests, packages the framework and checks binary compatibility
+with the previous release. Unit tests run in one JVM per CPU core; to check
+whether a failure comes from that, rerun with `-Dsurefire.forkCount=1`. To run
+one test class or only build the JAR:
 
 ```sh
 mvn test -Dtest=ClassName
 mvn clean package
 ```
 
-Replace `ClassName` with the test class you want to run. `package` produces
-`target/UltiTools-API-<version>.jar`; it does not run the checks bound to
-`verify`.
+The JAR is `target/UltiTools-API-<version>.jar`. `package` does not run the
+checks bound to `verify`. More commands are in
+[PROJECT.md](PROJECT.md#build--test--verify).
 
 ## Open a pull request
 

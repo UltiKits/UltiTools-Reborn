@@ -1557,7 +1557,7 @@ class ReleaseDocumentationTests(unittest.TestCase):
                 self.assertIn(required, output)
 
     def test_release_documentation_explains_prerelease_and_automatic_notes_limits(self):
-        document = (REPO_ROOT / "PROJECT.md").read_text().split("## CI\n", 1)[1].split("## Scope Boundaries", 1)[0]
+        document = (REPO_ROOT / ".github/scripts/CI.md").read_text().split("## Releases\n", 1)[1].split("\n## ", 1)[0]
         self.assertIn("`--prerelease` only labels the GitHub release", document)
         self.assertIn("permanent Maven Central publication", document)
         self.assertIn("most recent 50 commits", document)

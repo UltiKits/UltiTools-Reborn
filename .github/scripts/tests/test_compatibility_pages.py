@@ -9,7 +9,8 @@ GUIDE = ROOT / "COMPATIBILITY.md"
 PAGES = sorted(page for page in (ROOT / "compatibility").glob("*.md") if page.name != "DEPRECATIONS.md")
 INVENTORY = sorted((ROOT / "maintainers").glob("*/*.md"))
 READERS = [GUIDE, *PAGES, *INVENTORY, *(ROOT / name for name in
-                            ("README.md", "README.zh-CN.md", "REVIEW.md", "CONTRIBUTING.md", "PROJECT.md"))]
+                            ("README.md", "README.zh-CN.md", "REVIEW.md", "CONTRIBUTING.md", "PROJECT.md",
+                             ".github/scripts/CI.md"))]
 # Anchors of the single-file guide. Published JARs and older pages still link to them.
 OLD_ANCHORS = ROOT / ".github/scripts/testdata/compatibility-anchors.txt"
 # GitHub stops rendering Markdown at 512 KB.
@@ -84,6 +85,12 @@ class CompatibilityPagesTests(unittest.TestCase):
         for reader in READERS:
             with self.subTest(reader=str(reader.relative_to(ROOT))):
                 self.assertEqual(broken_links(reader), [])
+
+    def test_the_project_card_warns_that_releases_are_permanent(self):
+        # A pull request that only edits PROJECT.md skips the release tooling suites but runs this file.
+        card = " ".join((ROOT / "PROJECT.md").read_text(encoding="utf-8").split())
+        self.assertIn("**Publishing a GitHub Release is permanent.**", card)
+        self.assertIn("`--prerelease` does not prevent permanent Maven Central publication", card)
 
 
 if __name__ == "__main__":
