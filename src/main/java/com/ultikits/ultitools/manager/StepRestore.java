@@ -180,7 +180,9 @@ public final class StepRestore {
                 if (Files.isDirectory(path, NOFOLLOW_LINKS)) {
                     SnapshotFolder.forceDirectory(path);
                 } else {
-                    try (var channel = FileChannel.open(checked(path), StandardOpenOption.READ)) {
+                    // Windows needs a writable handle to flush. Copied companion files can be read-only.
+                    var mode = Files.isWritable(checked(path)) ? StandardOpenOption.WRITE : StandardOpenOption.READ;
+                    try (var channel = FileChannel.open(path, mode)) {
                         channel.force(true);
                     }
                 }
