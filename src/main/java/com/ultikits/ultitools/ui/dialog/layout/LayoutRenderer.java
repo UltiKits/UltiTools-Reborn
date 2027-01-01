@@ -525,11 +525,13 @@ public final class LayoutRenderer {
                 int center = shift+line.y()+line.size().pixels()/2;
                 var row = rows[center/9];
                 int dy = control ? Math.clamp(center-controlCenter,-4,4) : center%9-4;
-                var ink = fonts.inkBounds(line,bounds.width(),control ? 6 : center/9*9,dy);
-                paint.foreground(ink,center/9,() -> {
-                    row.kind = "Line";
-                    text(row,line,dy);
-                });
+                for (var part : visible(line,later)) {
+                    var ink = fonts.inkBounds(part,bounds(part).width(),control ? 6 : center/9*9,dy);
+                    paint.foreground(ink,center/9,() -> {
+                        row.kind = "Line";
+                        text(row,part,dy);
+                    });
+                }
             }
             case Sprite s -> sprite(paint,s);
             case Image image -> {
@@ -546,6 +548,40 @@ public final class LayoutRenderer {
             case NativeControl _ -> throw new Failure("control","NativeControl needs a form page");
         }
         return 0;
+    }
+
+    /** Leaves out the characters under a later box. A box painted over them can come before this line's row,
+     * because the text on top of the box may belong to an earlier row. */
+    private List<Line> visible(Line line, List<DrawCommand> later) {
+        int height = line.size().pixels();
+        var boxes = later.stream().filter(c -> c instanceof Box b && b.fill()!=null
+                && b.rect().y()<=line.y() && b.rect().y()+b.rect().height()>=line.y()+height).toList();
+        if (boxes.isEmpty()) return List.of(line);
+        var result = new ArrayList<Line>();
+        var runs = new ArrayList<Run>();
+        var cursor = fonts.cursor(line.size());
+        int start = 0;
+        int before = 0;
+        for (var run : line.runs()) {
+            var text = new StringBuilder();
+            for (int cp : run.text().codePoints().toArray()) {
+                cursor.add(cp,run.bold());
+                int after = cursor.width(false,false);
+                if (!covered(new Rect(line.x()+(before+after)/2,line.y(),1,height),boxes)) {
+                    if (text.isEmpty() && runs.isEmpty()) start = before;
+                    text.appendCodePoint(cp);
+                } else if (!text.isEmpty() || !runs.isEmpty()) {
+                    runs.add(new Run(text.toString(),run.color(),run.bold()));
+                    result.add(new Line(runs,line.x()+start,line.y(),line.size()));
+                    runs.clear();
+                    text.setLength(0);
+                }
+                before = after;
+            }
+            if (!text.isEmpty()) runs.add(new Run(text.toString(),run.color(),run.bold()));
+        }
+        if (!runs.isEmpty()) result.add(new Line(runs,line.x()+start,line.y(),line.size()));
+        return result;
     }
 
     private Rect bounds(DrawCommand command) {

@@ -146,6 +146,7 @@ class PendingChangesTest {
             bukkit.when(Bukkit::isPrimaryThread).thenReturn(true);
             bukkit.when(() -> Bukkit.getPlayer(playerId)).thenReturn(player);
             var instance = mock(UltiTools.class);
+            when(instance.isEnabled()).thenReturn(true);
             framework.when(UltiTools::getInstance).thenReturn(instance);
             when(instance.getModuleFileTransactions()).thenReturn(transactions);
             new PluginInstallCommands().revoke(player, "alpha");

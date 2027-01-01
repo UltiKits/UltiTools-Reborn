@@ -386,7 +386,7 @@ public abstract class BaseCommandExecutor {
         });
     }
 
-    private void submitAsyncCommand(Runnable body, Consumer<Throwable> dropped) {
+    final void submitAsyncCommand(Runnable body, Consumer<Throwable> dropped) {
         synchronized (asyncCommandsMonitor) {
             if (asyncUnloading) {
                 throw new RejectedExecutionException("Command executor is unloading: " + getClass().getName());

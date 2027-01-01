@@ -28,8 +28,8 @@ public final class ModuleListings {
         }
     }
 
-    /** Why there is nothing to show. */
-    public enum Problem { UNREACHABLE, REFUSED, UNREADABLE, MISSING }
+    /** Why there is nothing to show. {@code BUSY} is for a page that did not ask the catalogue. */
+    public enum Problem { UNREACHABLE, REFUSED, UNREADABLE, MISSING, BUSY }
 
     /** One catalogue entry; the category is its number, or 0 without one. */
     public record Module(String identifier, String name, String summary, String latestVersion, long downloads,

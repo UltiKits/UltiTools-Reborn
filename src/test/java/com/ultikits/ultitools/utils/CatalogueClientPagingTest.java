@@ -105,6 +105,7 @@ class CatalogueClientPagingTest {
         modules = ModuleFileTransactions.modulesFolder(dataFolder);
         assertThat(modules.mkdirs()).isTrue();
         instance = mock(UltiTools.class);
+        when(instance.isEnabled()).thenReturn(true);
         when(instance.getDataFolder()).thenReturn(dataFolder);
         ultiTools = mockStatic(UltiTools.class);
         ultiTools.when(UltiTools::getInstance).thenReturn(instance);

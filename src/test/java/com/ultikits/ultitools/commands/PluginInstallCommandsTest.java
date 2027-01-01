@@ -4,6 +4,9 @@ import org.mockito.Mockito;
 import org.mockito.ArgumentCaptor;
 import org.mockito.AdditionalAnswers;
 import org.bukkit.configuration.file.YamlConfiguration;
+import com.ultikits.ultitools.ui.UiSession;
+import com.ultikits.ultitools.ui.UiService;
+import com.ultikits.ultitools.ui.UiIntent;
 import com.ultikits.ultitools.utils.TestHelper;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import org.bukkit.scheduler.BukkitTask;
@@ -93,6 +96,7 @@ import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 @ExtendWith(CommandTestExtension.class)
@@ -340,7 +344,7 @@ class PluginInstallCommandsTest {
     }
 
     static Stream<Arguments> delayedCommands() {
-        return Stream.of("list", "install demo", "versions demo", "uninstall demo", "update demo")
+        return Stream.of("list 1", "install demo", "versions demo", "uninstall demo", "update demo")
                 .flatMap(command -> Stream.of("remote", "console", "online", "disconnected", "reconnected")
                         .map(source -> Arguments.of(command, source)));
     }
@@ -434,7 +438,7 @@ class PluginInstallCommandsTest {
 
     private static MessageKey expectedReply(String command) {
         return switch (command) {
-            case "list" -> UpmKeys.LIST_HEADER;
+            case "list 1" -> UpmKeys.LIST_HEADER;
             case "install demo" -> UpmKeys.INSTALL_FAILED;
             case "versions demo" -> UpmKeys.VERSIONS_HEADER;
             case "uninstall demo" -> UpmKeys.UNINSTALL_NOT_FOUND;
@@ -514,37 +518,69 @@ class PluginInstallCommandsTest {
         assertThat(result).isTrue();
     }
 
+    private UiService marketUi() {
+        UiService ui = mock(UiService.class);
+        UiSession<Object> session = mock();
+        when(ui.show(any(Player.class), any(UiIntent.class))).thenReturn(session);
+        when(mockPluginManager.frameworkUi()).thenReturn(ui);
+        var entity = mock(TaskContext.class);
+        when(CommandRuntime.scheduler().entity(any())).thenReturn(entity);
+        Mockito.doAnswer(invocation -> {
+            invocation.getArgument(0, Runnable.class).run();
+            return null;
+        }).when(entity).execute(any(Runnable.class));
+        return ui;
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "list"})
+    void aPlayerGetsThePageInsteadOfChat(String command) {
+        UiService ui = marketUi();
+        // The catalogue never answers here, so the page stays on its loading screen.
+        TaskContext async = CommandRuntime.scheduler().async();
+        Mockito.doNothing().when(async).execute(any(Runnable.class));
+
+        CommandTestSupport.dispatch(executor, player, mockCommand, "upm",
+                command.isEmpty() ? new String[0] : command.split(" "));
+
+        Mockito.verify(ui).show(Mockito.eq(player), any(UiIntent.class));
+        assertThat(player.nextMessage()).isNull();
+    }
+
     @Test
-    @DisplayName("Should list plugins without page parameter")
-    void testListPluginsDefaultPage() {
-        player.setLocale(Locale.SIMPLIFIED_CHINESE);
-        if (executor == null) return;
-        
-        PluginEntity plugin1 = new PluginEntity();
-        plugin1.setName("TestPlugin");
-        plugin1.setIdentifyString("test-plugin");
-        plugin1.setShortDescription("Test description");
-        
-        try {
-            mockedUtils.when(() -> PluginInstallUtils.getPluginList(1, 10))
-                .thenReturn(Arrays.asList(plugin1));
-        } catch (Exception e) {
-            // Skip if mocking not available
-            return;
-        }
-        
-        when(mockPluginManager.getPluginList()).thenReturn(Arrays.asList());
-        
-        boolean result = CommandTestSupport.dispatch(executor, player, mockCommand, "upm", new String[]{"list"});
-        
-        try {
-            Thread.sleep(100);
-        } catch (InterruptedException e) {
-            // ignore
-        }
+    void aPlayerWhoNamesAPageStillGetsChat() {
+        UiService ui = marketUi();
+        mockedUtils.when(() -> PluginInstallUtils.getPluginList(1, 10)).thenReturn(List.of());
+
+        CommandTestSupport.dispatch(executor, player, mockCommand, "upm", new String[]{"list", "1"});
         server.getScheduler().performTicks(20);
-        
-        assertThat(result).isTrue();
+
+        Mockito.verifyNoInteractions(ui);
+        assertThat(player.nextMessage()).isNotNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"console", "remote"})
+    void otherSendersGetTheSameTextAsBefore(String source) {
+        UiService ui = marketUi();
+        mockedUtils.when(() -> PluginInstallUtils.getPluginList(1, 10)).thenReturn(List.of());
+
+        var bare = replies(source);
+        assertThat(PlainTextComponentSerializer.plainText().serialize(bare.getFirst())).contains("/upm help");
+        assertThat(bare.subList(1, bare.size())).isNotEmpty().isEqualTo(replies(source, "help"));
+        assertThat(replies(source, "list")).isNotEmpty().isEqualTo(replies(source, "list", "1"));
+        Mockito.verifyNoInteractions(ui);
+    }
+
+    private List<Component> replies(String source, String... args) {
+        ConsoleCommandSender console = mock(ConsoleCommandSender.class);
+        mockedBukkit.when(Bukkit::getConsoleSender).thenReturn(console);
+        CommandSender sender = delayedSender(source, console);
+        CommandTestSupport.dispatch(executor, sender, mockCommand, "upm", args);
+        server.getScheduler().performTicks(20);
+        return Stream.of(sender, console).distinct().flatMap(target -> Mockito.mockingDetails(target).getInvocations().stream())
+                .filter(call -> call.getMethod().getName().equals("sendMessage"))
+                .map(call -> call.getArgument(0, Component.class)).toList();
     }
 
     @Test

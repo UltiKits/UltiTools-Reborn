@@ -64,6 +64,9 @@ public class PluginInstallCommands extends BaseCommandExecutor {
     private static final String LIST_SEPARATOR = "---------------------";
     private static final TextColor LIST_CYAN = TextColor.color(0x00ffff);
 
+    private final ModuleMarketPage market = new ModuleMarketPage(
+            body -> CommandRuntime.runTracked(this, body),
+            (recipient, result) -> replyOnServerThread(() -> sendResult(recipient, result)));
     private final AtomicBoolean refreshingSuggestions = new AtomicBoolean();
     private volatile List<String> suggestions = List.of();
 
@@ -84,7 +87,8 @@ public class PluginInstallCommands extends BaseCommandExecutor {
 
     private static CommandSender onlineRecipient(CommandSender sender) {
         // A new session with the same UUID can make the original player appear online.
-        return sender instanceof Player player && Bukkit.getPlayer(player.getUniqueId()) != player
+        return sender instanceof Player player
+                && (AdminPages.stopped() || Bukkit.getPlayer(player.getUniqueId()) != player)
                 ? Bukkit.getConsoleSender() : sender;
     }
 
@@ -156,7 +160,9 @@ public class PluginInstallCommands extends BaseCommandExecutor {
             reply.run();
         } else {
             UltiTools instance = UltiTools.getInstance();
-            if (instance != null) {
+            if (instance != null && AdminPages.stopped()) {
+                reply.run();
+            } else if (instance != null) {
                 Bukkit.getScheduler().runTask(instance, reply);
             }
         }
@@ -165,7 +171,22 @@ public class PluginInstallCommands extends BaseCommandExecutor {
     @CmdMapping(format = "list")
     @RunAsync
     public void listPlugins(@CmdSender CommandSender sender) {
-        listPlugins(sender, "1");
+        if (sender instanceof Player player) {
+            market.open(player);
+        } else {
+            listPlugins(sender, "1");
+        }
+    }
+
+    @CmdMapping(format = "")
+    void openMarket(@CmdSender CommandSender sender) {
+        if (sender instanceof Player player) {
+            market.open(player);
+        } else {
+            // What a command without an argument answers by itself.
+            send(sender, CommandKeys.UNKNOWN, string("label", "upm"), string("help", helpCommand()));
+            handleHelp(sender);
+        }
     }
 
     @CmdMapping(format = "install <plugin> <version>")
@@ -325,6 +346,15 @@ public class PluginInstallCommands extends BaseCommandExecutor {
     }
 
     private static boolean sendResult(CommandSender sender, PluginInstallUtils.PendingResult result) {
+        for (var line : lines(result)) {
+            send(sender, line.key(), line.args().toArray(Arg[]::new));
+        }
+        return result.queued();
+    }
+
+    /** The lines that report a result, in chat and on a page. */
+    static List<PluginInstallUtils.PendingReply> lines(PluginInstallUtils.PendingResult result) {
+        List<PluginInstallUtils.PendingReply> lines = new ArrayList<>();
         for (var reply : result.replies()) {
             var args = new ArrayList<>(reply.args());
             String revokeTarget = null;
@@ -342,13 +372,17 @@ public class PluginInstallCommands extends BaseCommandExecutor {
             if (revokeTarget != null) {
                 args.add(revokeArgument(revokeTarget));
             }
-            send(sender, reply.key(), args.toArray(Arg[]::new));
+            lines.add(new PluginInstallUtils.PendingReply(reply.key(), args));
         }
         if (!result.content().isEmpty()) {
-            sendWarnings(sender, result.warningModule(), result.content());
-            send(sender, UpmKeys.PENDING_WARNING_REVOKE_HINT, revokeArgument(result.warningModule()));
+            lines.addAll(warnings(result.warningModule(), result.content()));
+            lines.add(line(UpmKeys.PENDING_WARNING_REVOKE_HINT, revokeArgument(result.warningModule())));
         }
-        return result.queued();
+        return lines;
+    }
+
+    private static PluginInstallUtils.PendingReply line(MessageKey key, Arg... args) {
+        return new PluginInstallUtils.PendingReply(key, List.of(args));
     }
 
     private static Arg revokeArgument(String module) {
@@ -356,16 +390,18 @@ public class PluginInstallCommands extends BaseCommandExecutor {
     }
 
     private static void sendWarnings(CommandSender sender, String name, ModuleContent content) {
+        warnings(name, content).forEach(line -> send(sender, line.key(), line.args().toArray(Arg[]::new)));
+    }
+
+    private static List<PluginInstallUtils.PendingReply> warnings(String name, ModuleContent content) {
         Arg module = string("module", name);
-        for (var contentKind : content.kinds()) {
-            switch (contentKind.kind()) {
-                case "enchantment" -> send(sender, UpmKeys.PENDING_WARNING_ENCHANTMENT, module);
-                case "datapack" -> send(sender, UpmKeys.PENDING_WARNING_DATAPACK, module);
-                case "tag" -> send(sender, UpmKeys.PENDING_WARNING_TAG, module);
-                case "unknown" -> send(sender, UpmKeys.PENDING_WARNING_UNKNOWN);
-                default -> send(sender, UpmKeys.PENDING_WARNING_OTHER, module, string("kind", contentKind.kind()));
-            }
-        }
+        return content.kinds().stream().map(contentKind -> switch (contentKind.kind()) {
+            case "enchantment" -> line(UpmKeys.PENDING_WARNING_ENCHANTMENT, module);
+            case "datapack" -> line(UpmKeys.PENDING_WARNING_DATAPACK, module);
+            case "tag" -> line(UpmKeys.PENDING_WARNING_TAG, module);
+            case "unknown" -> line(UpmKeys.PENDING_WARNING_UNKNOWN);
+            default -> line(UpmKeys.PENDING_WARNING_OTHER, module, string("kind", contentKind.kind()));
+        }).toList();
     }
 
     private static void sendPendingEntry(CommandSender sender, PendingChange item, int index) {

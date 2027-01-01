@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.ui;
 
+import com.ultikits.ultitools.scheduling.NotRunReason;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.scheduling.TaskContext;
 import com.ultikits.ultitools.scheduling.TaskHandle;
@@ -97,6 +98,9 @@ public final class RecordingScheduler implements Scheduler {
         @Override public <T> CompletableFuture<T> supply(Supplier<? extends T> task) {
             Objects.requireNonNull(task, "task");
             return delegate.supply(() -> within(task));
+        }
+        @Override public TaskHandle runOrElse(Runnable task, Consumer<? super NotRunReason> otherwise) {
+            return delegate.runOrElse(recorded(task), otherwise);
         }
         @Override public boolean isCurrentThread() { return delegate.isCurrentThread(); }
         @Override public void execute(Runnable command) { delegate.execute(recorded(command)); }

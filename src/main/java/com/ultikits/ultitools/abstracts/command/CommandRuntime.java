@@ -160,6 +160,11 @@ public final class CommandRuntime {
         return override == null ? FrameworkScheduling.scheduler() : override.scheduler();
     }
 
+    /** Runs work that a page started for a command, so that an unload waits for it like for the command itself. */
+    public static void runTracked(BaseCommandExecutor executor, Runnable body) {
+        executor.submitAsyncCommand(body, never -> { });
+    }
+
     /**
      * Drains instantiated command executors before their container's other resources are released.
      * Aliases of the same bean are visited only once; no lazy beans are constructed.
