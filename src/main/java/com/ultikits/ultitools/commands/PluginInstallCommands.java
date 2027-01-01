@@ -64,7 +64,8 @@ public class PluginInstallCommands extends BaseCommandExecutor {
     private static final String LIST_SEPARATOR = "---------------------";
     private static final TextColor LIST_CYAN = TextColor.color(0x00ffff);
 
-    private final ModuleMarketPage market = new ModuleMarketPage(PluginInstallCommands::sendResult);
+    private final ModuleMarketPage market = new ModuleMarketPage((player, result) ->
+            replyOnServerThread(() -> sendResult(onlineRecipient(player), result)));
     private final AtomicBoolean refreshingSuggestions = new AtomicBoolean();
     private volatile List<String> suggestions = List.of();
 
@@ -178,6 +179,8 @@ public class PluginInstallCommands extends BaseCommandExecutor {
         if (sender instanceof Player player) {
             market.open(player);
         } else {
+            // What a command without an argument answers by itself.
+            send(sender, CommandKeys.UNKNOWN, string("label", "upm"), string("help", helpCommand()));
             handleHelp(sender);
         }
     }

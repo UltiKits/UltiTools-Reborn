@@ -1,7 +1,10 @@
 package com.ultikits.ultitools.commands;
 
 import com.ultikits.ultitools.abstracts.command.CommandRuntime;
+import com.ultikits.ultitools.commands.AdminPages.Background;
+import com.ultikits.ultitools.commands.AdminPages.Waiting;
 import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.UiPage;
 import com.ultikits.ultitools.utils.ModuleListings;
 import com.ultikits.ultitools.utils.ModuleListings.Answer;
@@ -16,7 +19,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
-import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
 import java.util.function.Supplier;
 import org.bukkit.entity.Player;
@@ -24,8 +26,7 @@ import org.bukkit.entity.Player;
 /** Lets an operator search the module catalogue, read about a module and queue its installation. */
 final class ModuleMarketPage {
     static final int PAGE_SIZE = 5;
-    /** The page closes ten seconds after the click. A result this late may arrive after that. */
-    private static final long LATE_NANOS = TimeUnit.SECONDS.toNanos(9);
+    private static final Waiting LOADING = new Waiting(Text.of(MarketKeys.TITLE), Text.of(MarketKeys.LOADING));
 
     private final BiConsumer<Player, PendingResult> chat;
 
@@ -37,7 +38,7 @@ final class ModuleMarketPage {
     record Query(String text, Sort sort, int page) {
         static final Query FIRST = new Query("", Sort.POPULAR, 1);
 
-        Query search(String value) { return new Query(value.trim(), sort, 1); }
+        Query search(String value) { return new Query(value.strip(), sort, 1); }
         Query sort(Sort value) { return new Query(text, value, 1); }
         Query page(int value) { return new Query(text, sort, value); }
     }
@@ -72,27 +73,26 @@ final class ModuleMarketPage {
     record Install(Details details) implements Action { }
 
     void open(Player player) {
-        AdminPages.open(player, AdminPages.text("market.title"), () -> load(Query.FIRST),
+        AdminPages.open(player, LOADING, () -> load(Query.FIRST),
                 unreachable(new Load(Query.FIRST), null), first -> page(player, first));
     }
 
     private UiPage<View, Action> page(Player player, View first) {
         return AdminPages.<View, Action>guarded(player, UiPage.of(first).view(ModuleMarketViews::draw),
-                (view, action, context) -> act(player, action, context))
-                .labels(UiPage.Labels.DEFAULT.withPending(AdminPages.text("market.still_installing")));
+                (view, action, context) -> act(player, action, context));
     }
 
     private CompletionStage<Optional<View>> act(Player player, Action action, UiPage.Context context) {
         return switch (action) {
             case Show show -> CompletableFuture.completedFuture(UiPage.next(show.view()));
-            case Load load -> next(() -> load(load.query()), unreachable(load, null));
-            case Open open -> next(() -> details(open), unreachable(open, open.from()));
+            case Load load -> read(player, context, () -> load(load.query()), unreachable(load, null));
+            case Open open -> read(player, context, () -> details(open), unreachable(open, open.from()));
             case Install install -> install(player, install.details(), context);
         };
     }
 
-    private static CompletionStage<Optional<View>> next(Supplier<View> work, View late) {
-        return AdminPages.read(work, late).thenApply(UiPage::next);
+    private CompletionStage<Optional<View>> read(Player player, UiPage.Context context, Supplier<View> work, View late) {
+        return AdminPages.next(player, context, LOADING, AdminPages.read(work, late), view -> page(player, view), null);
     }
 
     private static Failure unreachable(Action retry, Query back) {
@@ -126,14 +126,15 @@ final class ModuleMarketPage {
 
     /** Installs the version on the page, never whatever is newest by now. */
     private CompletionStage<Optional<View>> install(Player player, Details details, UiPage.Context context) {
-        long started = System.nanoTime();
-        return CompletableFuture.supplyAsync(() -> {
-            var result = PluginInstallUtils.installReporting(details.module().module().identifier(), details.version(), player);
-            if (!context.isCurrent() || System.nanoTime() - started > LATE_NANOS) {
-                chat.accept(player, result);
-            }
-            return UiPage.next(new Result(details, result));
-        }, CommandRuntime.scheduler().async());
+        var module = details.module().module();
+        CompletableFuture<View> work = CompletableFuture.supplyAsync(() -> new Result(details,
+                PluginInstallUtils.installReporting(module.identifier(), details.version(), player)),
+                CommandRuntime.scheduler().async());
+        var waiting = new Waiting(Text.plain(module.name()), Text.of(MarketKeys.INSTALLING,
+                Arg.string("module", module.name()), version(details.version())));
+        return AdminPages.next(player, context, waiting, work, view -> page(player, view),
+                new Background<>(Text.of(MarketKeys.STILL_INSTALLING),
+                        view -> chat.accept(player, ((Result) view).result())));
     }
 
     static Arg version(String value) {

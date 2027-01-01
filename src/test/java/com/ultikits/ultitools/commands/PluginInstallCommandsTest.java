@@ -96,6 +96,7 @@ import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 @ExtendWith(CommandTestExtension.class)
@@ -564,7 +565,9 @@ class PluginInstallCommandsTest {
         UiService ui = marketUi();
         mockedUtils.when(() -> PluginInstallUtils.getPluginList(1, 10)).thenReturn(List.of());
 
-        assertThat(replies(source)).isNotEmpty().isEqualTo(replies(source, "help"));
+        var bare = replies(source);
+        assertThat(PlainTextComponentSerializer.plainText().serialize(bare.getFirst())).contains("/upm help");
+        assertThat(bare.subList(1, bare.size())).isNotEmpty().isEqualTo(replies(source, "help"));
         assertThat(replies(source, "list")).isNotEmpty().isEqualTo(replies(source, "list", "1"));
         Mockito.verifyNoInteractions(ui);
     }
