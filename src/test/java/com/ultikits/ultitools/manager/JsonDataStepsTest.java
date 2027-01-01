@@ -389,7 +389,7 @@ class JsonDataStepsTest extends LiveReplacementTestBase {
     /** As numbers of type double, these two are equal. */
     @Test
     void largeNumberNextToTheInitialValueIsNotMistakenForIt() throws Exception {
-        wallet("expires", 9223372036854775000L);
+        wallet("expires", 9223372036854775800L);
         assertThatThrownBy(() -> run(s -> s.convert("rename", Wallets.OldPass.class, Wallets.Pass.class, (old, next) -> true)))
                 .hasMessageContaining("reads [until]");
     }
