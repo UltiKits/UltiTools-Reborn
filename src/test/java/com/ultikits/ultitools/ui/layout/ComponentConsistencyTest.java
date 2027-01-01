@@ -84,7 +84,7 @@ class ComponentConsistencyTest {
         assertEquals(FontSize.SMALL,line.size());
     }
 
-    /** These labels set bold to false by default, so only the inherited frame style can make them bold. */
+    /** Labels set their own bold default: true for the current step, false for the others here. The frame overrides it. */
     @Test void labelsInheritBoldFromTheirFrame() {
         var card = SelectCard.of(X,"go").detail(X);
         var menu = PopupMenu.builder(X,List.of(card)).openAction("go").dismiss(X,"close").build();
