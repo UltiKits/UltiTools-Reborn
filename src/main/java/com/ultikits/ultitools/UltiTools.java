@@ -933,11 +933,7 @@ public class UltiTools extends JavaPlugin {
             for (int length = 1; length <= path.size(); length++) {
                 List<String> key = path.subList(0, length);
                 if (!loaded.document().contains(key)) {
-                    List<String> lines = new ArrayList<>(shippedComment(shipped, key));
-                    if (length == 1) {
-                        lines.addFirst(null); // A blank line between sections, as in the shipped file.
-                    }
-                    comments.putIfAbsent(key, lines);
+                    comments.putIfAbsent(key, shippedComment(shipped, key));
                 }
             }
         }

@@ -29,6 +29,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.yaml.snakeyaml.Yaml;
 
@@ -38,6 +39,7 @@ import org.yaml.snakeyaml.Yaml;
  * but {@code getString(path, fallback)} with the fallback. A new setting whose two values differ, or whose reading this
  * test does not find, fails here.
  */
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ShippedSettingDefaultsTest {
     private static final Path SOURCES = Path.of("src/main/java/com/ultikits/ultitools");
 
