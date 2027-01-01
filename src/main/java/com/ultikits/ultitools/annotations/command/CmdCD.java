@@ -72,7 +72,7 @@ import java.lang.annotation.Target;
  *       ignore the binding and apply no cooldown.</li>
  * </ul>
  *
- * @see <a href="https://dev.ultikits.com/guide/essentials/cmd-executor#cooldown-and-execution-lock">Command cooldown</a>
+ * @see <a href="https://dev.ultikits.com/guide/essentials/command/guards#cooldown">Command cooldown</a>
  */
 @Target({ElementType.METHOD, ElementType.TYPE})
 @Retention(RetentionPolicy.RUNTIME)

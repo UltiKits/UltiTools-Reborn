@@ -27,7 +27,7 @@ import java.lang.annotation.Target;
  * mapping for it. A {@code TypeParser} for {@code Duration}, registered or a component of the
  * command's owner, replaces this syntax.
  *
- * @see <a href="https://dev.ultikits.com/guide/essentials/cmd-executor#basic-usage">Command Executor</a>
+ * @see <a href="https://dev.ultikits.com/guide/essentials/command/arguments">Command Arguments</a>
  */
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.PARAMETER)
