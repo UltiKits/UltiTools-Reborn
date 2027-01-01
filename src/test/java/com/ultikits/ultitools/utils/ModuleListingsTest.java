@@ -1,7 +1,12 @@
 package com.ultikits.ultitools.utils;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.intThat;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.contract.ContractFixtures;
@@ -9,6 +14,9 @@ import com.ultikits.ultitools.stub.StubCatalogue;
 import com.ultikits.ultitools.utils.ModuleListings.Problem;
 import com.ultikits.ultitools.utils.ModuleListings.Sort;
 import java.io.IOException;
+import java.net.HttpURLConnection;
+import java.net.SocketTimeoutException;
+import java.net.URL;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -122,6 +130,20 @@ class ModuleListingsTest {
 
         assertThat(first().problem()).isEqualTo(Problem.UNREACHABLE);
         assertThat(ModuleListings.details(StubCatalogue.MODULE).problem()).isEqualTo(Problem.UNREACHABLE);
+    }
+
+    @Test
+    void aCatalogueThatTimesOutIsUnreachable() throws IOException {
+        var connection = mock(HttpURLConnection.class);
+        when(connection.getResponseCode()).thenThrow(new SocketTimeoutException("Read timed out"));
+        when(connection.getInputStream()).thenThrow(new SocketTimeoutException("Read timed out"));
+        try (var tls = mockStatic(FrameworkTls.class)) {
+            tls.when(() -> FrameworkTls.open(any(URL.class))).thenReturn(connection);
+
+            assertThat(first().problem()).isEqualTo(Problem.UNREACHABLE);
+        }
+        verify(connection).setReadTimeout(intThat(limit -> limit > 0));
+        verify(connection).getResponseCode();
     }
 
     @Test
