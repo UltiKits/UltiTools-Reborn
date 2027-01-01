@@ -187,7 +187,7 @@ class CapabilityGateTracerTest {
             }
             assertThat(refused).hasSize(12);
             assertThat(session.executions()).isZero();
-            // FEATURES.md ultitools.remote.file-refusal-audit and UAT-CHECKLIST.md
+            // maintainers/features ultitools.remote.file-refusal-audit and maintainers/uat
             // ultitools.capability.commands.neg-disabled: every switch refusal is exactly one DENIED entry naming the
             // switch, with the refusal sentence that names its configuration key as the reason. The router records the
             // entry after it sent the refusal, so wait for the twelfth entry, then let a stray thirteenth show.

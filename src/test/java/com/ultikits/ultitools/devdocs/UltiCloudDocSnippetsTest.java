@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -412,9 +413,17 @@ class UltiCloudDocSnippetsTest {
     }
 
     @Test
-    @DisplayName("COMPATIBILITY.md keeps LF line endings")
+    @DisplayName("COMPATIBILITY.md and its pages keep LF line endings")
     void compatibilityKeepsLf() throws IOException {
         assertThat(read(COMPATIBILITY)).as("COMPATIBILITY.md holds a carriage return").doesNotContain("\r");
+        int pages = 0;
+        try (DirectoryStream<Path> files = Files.newDirectoryStream(Paths.get("compatibility"), "*.md")) {
+            for (Path page : files) {
+                assertThat(read(page)).as("%s holds a carriage return", page).doesNotContain("\r");
+                pages++;
+            }
+        }
+        assertThat(pages).as("compatibility pages").isPositive();
     }
 
     // ---------------------------------------------------------------------------------------------

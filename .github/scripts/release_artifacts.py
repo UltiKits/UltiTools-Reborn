@@ -298,11 +298,17 @@ def check_release_readmes(checkout, version, problems):
 
 
 def check_release_compatibility(checkout, version, problems, *, opening_minor=False):
-    """Check the release's minor-version section against its recorded heading order."""
+    """Check the page of the release's minor version against its recorded heading order."""
     section = version.rsplit(".", 1)[0]
     order_path = "compatibility/section-order.json"
     order, _ = load_json_record(checkout / order_path, problems, order_path)
-    filename = "COMPATIBILITY.md"
+    filename = f"compatibility/{section}.md"
+    if not os.path.lexists(checkout / filename):
+        # A version bump may precede the first entry. Once either side exists, require both.
+        if opening_minor and order is not None and section not in order:
+            return
+        problems.add("compatibility_release_section", f"{filename} is missing; add the page for {section}")
+        return
     raw = read_regular(checkout / filename, problems, filename)
     if raw is None:
         return
@@ -312,14 +318,13 @@ def check_release_compatibility(checkout, version, problems, *, opening_minor=Fa
         problems.add("compatibility_not_utf8", f"{filename} must be UTF-8")
         return
 
+    level_one = re.compile(r"^#[ \t]+(.+?)\s*$")
     level_two = re.compile(r"^##[ \t]+(.+?)\s*$")
-    level_three = re.compile(r"^###[ \t]+(.+?)\s*$")
     fence = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
     entry_title = re.compile(r"^(?:[-+*]|[0-9]{1,9}[.)])[ \t]+(?:\*\*[^*]+\*\*\.?[ \t]+)+")
     draft_marker = re.compile(r"(?:TODO|TBD|placeholder|no entries yet)(?:[.!]|:.*)?", re.IGNORECASE)
     open_fence = None
-    in_section = False
-    section_count = 0
+    titles = []
     headings = []
     for number, line in enumerate(lines, 1):
         marker = fence.match(line)
@@ -330,33 +335,26 @@ def check_release_compatibility(checkout, version, problems, *, opening_minor=Fa
         if marker:
             open_fence = marker[1]
             continue
+        title = level_one.match(line)
+        if title:
+            titles.append(title[1])
         heading = level_two.match(line)
-        if heading:
-            in_section = heading[1] == section
-            section_count += in_section
-            continue
-        if not in_section:
-            continue
-        heading = level_three.match(line)
         if heading:
             headings.append(heading[1])
         plain = re.sub(r"^\s*<!--|-->\s*$", "", line).strip()
         plain = entry_title.sub("", plain).strip(" \t*_`-")
         if draft_marker.fullmatch(plain):
-            problems.add("compatibility_placeholder", f"{filename}:{number}: placeholder in the {section} section")
-    # A version bump may precede the first entry. Once either side exists, require both.
-    if opening_minor and order is not None and section not in order and section_count == 0:
-        return
+            problems.add("compatibility_placeholder", f"{filename}:{number}: placeholder in the {section} notes")
     expected = order.get(section) if order is not None else None
     if not isinstance(expected, list) or not expected or not all(
             isinstance(heading, str) and heading.strip() for heading in expected
     ) or len(expected) != len(set(expected)):
-        problems.add("compatibility_section_order", f"{order_path} must list unique subsection titles for {section}")
-    elif section_count != 1:
-        problems.add("compatibility_release_section", f"{filename} must contain exactly one '## {section}' heading")
+        problems.add("compatibility_section_order", f"{order_path} must list unique section titles for {section}")
+    elif titles != [section]:
+        problems.add("compatibility_release_section", f"{filename} must have '# {section}' as its only level-one heading")
     elif headings != expected:
         problems.add("compatibility_section_order",
-                     f"{filename} ({section}): expected subsections {expected!r}, found {headings!r}. "
+                     f"{filename}: expected sections {expected!r}, found {headings!r}. "
                      f"If the change is intentional, update {order_path} in the same commit.")
 
 

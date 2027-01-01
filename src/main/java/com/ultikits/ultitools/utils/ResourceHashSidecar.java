@@ -44,7 +44,7 @@ import com.google.gson.reflect.TypeToken;
  * <p>
  * {@code public} only so {@code UltiToolsPlugin} (a different package) can call it -- this is
  * internal framework plumbing, not a documented capability (WR-02): it appears nowhere in {@code
- * FEATURES.md} as its own row, and this milestone's own D-09 decision rejects shipping new public
+ * maintainers/features} as its own row, and this milestone's own D-09 decision rejects shipping new public
  * surface in 6.3.0 for exactly this reason. {@link ApiStatus.Internal} carries no binary-
  * compatibility consequence here -- the class is new in this same pull request and has never
  * shipped in a released jar, so no {@code COMPATIBILITY.md} entry or japicmp exclude is needed for

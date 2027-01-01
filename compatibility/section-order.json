@@ -1,4 +1,13 @@
 {
+  "7.17": [
+    "Storage (7.17)",
+    "Queries (7.17)",
+    "Configuration (7.17)",
+    "Framework settings (7.17)",
+    "User interfaces (7.17)",
+    "Item names (7.17)",
+    "Documentation (7.17)"
+  ],
   "7.16": [
     "Forms and confirmations (7.16)",
     "Panel appearance (7.16)",
