@@ -136,6 +136,7 @@ import org.objenesis.ObjenesisStd;
 class ExternalTypedConfigTest {
     private static final String NAME = "ExternalConfigProbe";
     private static final String MAIN = ExternalConfigProbe.class.getName();
+    private static final String PREVIOUS = "costs:\n  apple: 5\n  pear: 7\n  plum: oops # keep\nmax: 3\ndebug: true\n";
     @TempDir Path temporary;
     private final PluginManager manager = new PluginManager();
     private final ConfigManager configs = new ConfigManager();
@@ -1062,8 +1063,6 @@ class ExternalTypedConfigTest {
         writeSettings(folder, 6);
         assertThat(UltiToolsAPI.reload(plugin).isPartial()).as("a corrected file leaves nothing to report").isFalse();
     }
-
-    private static final String PREVIOUS = "costs:\n  apple: 5\n  pear: 7\n  plum: oops # keep\nmax: 3\ndebug: true\n";
 
     private AbstractConfigEntity renamed(boolean external) throws Exception {
         Files.createDirectories(folder);

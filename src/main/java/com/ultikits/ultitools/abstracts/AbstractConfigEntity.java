@@ -648,9 +648,10 @@ public abstract class AbstractConfigEntity {
             if (lastLoadedPresence == null || lastLoadUnparseable && !initializationWriteFailed) { return false; }
             if (!ConfigDocument.readings(lastLoadedPresence, path).isEmpty()) { return true; }
             for (Field field : configSettings().configEntryFields()) {
-                if (!configSettings().fieldPath(field).equals(path)) { continue; }
-                return !ConfigRenames.oldKeys(field, path, name -> ConfigDocument.readings(lastLoadedPresence, name),
-                        keys -> ConfigEntitySettings.mapLeaf(lastLoadedPresence, keys)).isEmpty();
+                if (configSettings().fieldPath(field).equals(path)) {
+                    return !ConfigRenames.oldKeys(field, path, name -> ConfigDocument.readings(lastLoadedPresence, name),
+                            keys -> ConfigEntitySettings.mapLeaf(lastLoadedPresence, keys)).isEmpty();
+                }
             }
             return false;
         }
