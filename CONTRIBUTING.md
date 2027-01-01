@@ -164,8 +164,9 @@ Do not add entries to `.github/cjk-allowlist.txt`.
 
 External contributors can leave **Maintainer completes before merge**
 unchecked. Maintainers sync changed documented behavior to the `alpha`
-branch of `UltiTools-Dev-Doc` and update `FEATURES.md` and
-`UAT-CHECKLIST.md` for feature changes, as applicable.
+branch of `UltiTools-Dev-Doc` and update the
+[feature inventory](maintainers/features/README.md) and the
+[UAT checklist](maintainers/uat/README.md) for feature changes, as applicable.
 
 ## AI tools and automated accounts
 

@@ -59,7 +59,7 @@ Evidence rules:
   contributor the owner has invited ([CONTRIBUTING.md](CONTRIBUTING.md#design-first-for-core-additions)).
 - **Threat model.** The PR body states what the change protects against. Check that the stated
   model matches the change; P2 severity is judged against it.
-- **Feature inventories.** A feature change updates `FEATURES.md` and `UAT-CHECKLIST.md`, or the PR
+- **Feature inventories.** A feature change updates `maintainers/features/` and `maintainers/uat/`, or the PR
   says why not (PR template checklist).
 - **Log capture in tests.** Use `TestLogCapture` to keep a strong reference to a named `Logger` until the test removes its handler.
 
@@ -80,7 +80,7 @@ behaviour described. Links to `COMPATIBILITY.md` and `compatibility/` point to t
 - A formal push with two cold cache prefixes leaves a partial cache that masks the test cache during a later outage → documented recovery in [CI recovery and limitations](PROJECT.md#ci-recovery-and-limitations) → [#1766](https://github.com/UltiKits/UltiTools-Reborn/pull/1766).
 - A dependency outage interrupts cache population on `main` after queue verification → retry the cache job as described in [CI recovery and limitations](PROJECT.md#ci-recovery-and-limitations) → [#2352](https://github.com/UltiKits/UltiTools-Reborn/pull/2352).
 - A direct redirect alias starts with a literal `/` and completion parses from cursor zero → documented loss of one slash in the completion label, with the replacement range preserved → [#1654](https://github.com/UltiKits/UltiTools-Reborn/pull/1654).
-- A server crash during an expansion download leaves an incomplete JAR at the final path that UltiTools keeps after restart → known limitation documented in [FEATURES.md](FEATURES.md#boot-sequence-and-listeners), not a defect → [#1565](https://github.com/UltiKits/UltiTools-Reborn/pull/1565).
+- A server crash during an expansion download leaves an incomplete JAR at the final path that UltiTools keeps after restart → known limitation documented in [Boot sequence and listeners](maintainers/features/boot-and-registration.md#boot-sequence-and-listeners), not a defect → [#1565](https://github.com/UltiKits/UltiTools-Reborn/pull/1565).
 - Server `/reload`, plugin-manager hot reload, or re-enabling UltiTools without a restart → unsupported, documented limitation → [Two-stage Paper startup and known limitations][C2].
 - A module refused after its early bootstrap hook ran keeps that start's enchantment, tag or data-pack contributions; a failed hook is not a class sandbox → documented limitation → [Two-stage Paper startup and known limitations][C2].
 - Code that relies on a server plugin it did not declare in `depend`/`softdepend` → not supported, by design → [Two-stage Paper startup and known limitations][C2].

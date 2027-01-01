@@ -6,7 +6,9 @@ from pathlib import Path
 import re
 import sys
 
-DEFAULT_CHECKLIST = Path(__file__).resolve().parents[2] / "UAT-CHECKLIST.md"
+DEFAULT_CHECKLIST = Path(__file__).resolve().parents[2] / "maintainers/uat"
+DEFAULT_FEATURES = DEFAULT_CHECKLIST.with_name("features")
+LISTED_PAGE = re.compile(r"^[0-9]+\. \[[^]]+\]\(([^)/]+\.md)\)", re.MULTILINE)
 FEATURE_HEADER = ["ID", "Feature", "Kind", "How to reach", "Permission", "Target", "Tier", "Manual", "Source"]
 OWNER = re.compile(r"(?:[A-Za-z_][A-Za-z0-9_]*\.)+[A-Za-z_][A-Za-z0-9_$]*#[A-Za-z_][A-Za-z0-9_]*")
 RULE = re.compile(r":?-+:?")
@@ -72,8 +74,34 @@ def check_header(block, inventory):
     return owner_index
 
 
+def pages(path):
+    """Return the files to check: the path itself, or a directory's README and its pages in listed order."""
+    if not path.is_dir():
+        return [path]
+    readme = path / "README.md"
+    listed = LISTED_PAGE.findall(readme.read_text(encoding="utf-8"))
+    present = {page.name for page in path.glob("*.md")} - {readme.name}
+    if len(listed) != len(set(listed)) or set(listed) != present:
+        raise ValueError(f"{path.name}/README.md must list every page once; check {sorted(set(listed) ^ present)}")
+    return [readme, *(path / name for name in listed)]
+
+
 def check(path, *, inventory=False):
+    """Check every page; row IDs are unique across the whole inventory."""
     ids = set()
+    totals = [0, 0, 0]
+    for page in pages(path):
+        try:
+            counts = check_page(page, ids, inventory)
+            if not counts[0] and page.name != "README.md":
+                raise ValueError("no checklist tables found")
+        except ValueError as error:
+            raise ValueError(f"{page.name}: {error}") from error
+        totals = [total + count for total, count in zip(totals, counts)]
+    return totals
+
+
+def check_page(path, ids, inventory):
     tables = rows = codex = 0
     for block in table_blocks(path):
         owner_index = check_header(block, inventory)
@@ -89,8 +117,6 @@ def check(path, *, inventory=False):
                 raise ValueError(f"line {row_number}: invalid 'Owned by' value {owner!r}")
             codex += owner == "codex"
         tables += 1
-    if not tables:
-        raise ValueError("no checklist tables found")
     return tables, rows, codex
 
 
@@ -101,16 +127,14 @@ def main():
     args = parser.parse_args()
     features = args.features
     if features is None and args.checklist == DEFAULT_CHECKLIST:
-        features = DEFAULT_CHECKLIST.with_name("FEATURES.md")
-    path = args.checklist
+        features = DEFAULT_FEATURES
     try:
-        tables, rows, codex = check(path)
+        tables, rows, codex = check(args.checklist)
         if features:
-            path = features
             count, total, _ = check(features, inventory=True)
             print(f"{features.name}: {count} tables, {total} unique feature IDs.")
     except (OSError, ValueError) as error:
-        print(f"{path.name}: {error}", file=sys.stderr)
+        print(error, file=sys.stderr)
         return 1
     print(f"{args.checklist.name}: {tables} tables, {rows} rows; owners: {codex} codex, "
           f"{rows - codex} automated. All cell counts and owners valid.")
