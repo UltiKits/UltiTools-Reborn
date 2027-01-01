@@ -1408,6 +1408,10 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             // A null or non-finite value has no comparison meaning shared with the other backends
             // (#815, #696): refused with the same typed exception JSON throws, before any SQL runs.
             ConditionValues.requireComparable(condition, tableName);
+            // An id parameter, as in getById, takes any object's text. A condition on the id does not take a player.
+            if (ID_COLUMN.equals(condition.getColumn())) {
+                ConditionValues.requireNoPlayer(type, ID_COLUMN, readColumns.get(ID_COLUMN).field(), condition.getValue());
+            }
             Comparison comparison = condition.getComparison();
             Class<?> fieldType = columnTypes.get(condition.getColumn());
             if (comparison == Comparison.EQUAL && isTypedScalar(fieldType)

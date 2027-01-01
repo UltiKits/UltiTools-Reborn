@@ -106,7 +106,7 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
     }
 
     private void requireNoPlayer(Class<?> type, String column, Object value) {
-        if (type != null && ConditionValues.isPlayer(value) && !"id".equalsIgnoreCase(column)) {
+        if (type != null && ConditionValues.playerIn(value) != null) {
             ConditionValues.requireNoPlayer(type, column, resolveField(type, column, true), value);
         }
     }
@@ -576,7 +576,9 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
 
             @Override
             public boolean test(T entity) {
-                requireNoPlayer(entity.getClass(), col, value);
+                if (entityType() == null) {
+                    requireNoPlayer(entity.getClass(), col, value);
+                }
                 Object field = getFieldValue(entity, col);
                 if (field instanceof String && !(value instanceof String) && stringField(entity, col)) {
                     if (text == null) {

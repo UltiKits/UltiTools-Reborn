@@ -1062,8 +1062,11 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
 
     private void requireNoPlayer(WhereCondition condition) {
         String path = resolveColumn(condition.getColumn());
-        if (path != null && !isIdPath(path)) {
-            ConditionValues.requireConvertible(type, path, ReflectionUtil.getField(type, path), condition.getValue());
+        Field field = path == null ? null : ReflectionUtil.getField(type, path);
+        if (isIdPath(path)) {
+            ConditionValues.requireNoPlayer(type, path, field, condition.getValue());
+        } else {
+            ConditionValues.requireConvertible(type, path, field, condition.getValue());
         }
     }
 
