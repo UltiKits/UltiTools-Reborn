@@ -94,6 +94,7 @@ final class ConfigEntityWrites {
         private final Object whole;
         private final boolean readPresent;
         private final Object readValue;
+        private ConfigEntityPaths.Expansion expansion;
         /**
          * For a panel edit inside a composite value: the whole value the entity last read there, which the file must still
          * hold at write time (17-65 route change, R3-01); {@code null} when the file's value is not a precondition.
@@ -140,7 +141,8 @@ final class ConfigEntityWrites {
 
     private static void apply(ConfigDocument target, List<String> path, ModuleChange change,
             Map<List<String>, Set<String>> removals) {
-        if (change.present) { target.set(path, change.value); }
+        if (change.expansion != null) { change.expansion.set(target, change.value); }
+        else if (change.present) { target.set(path, change.value); }
         else { removals.computeIfAbsent(path.subList(0, path.size() - 1), ignored -> new LinkedHashSet<>()).add(path.getLast()); }
     }
 
@@ -174,7 +176,8 @@ final class ConfigEntityWrites {
         OwnedPaths.Builder owned = OwnedPaths.builder();
         for (ModuleChange change : changes) {
             List<String> parent = parents.get(change);
-            owned.value(emptied.contains(parent) ? parent : change.path);
+            if (change.expansion != null) { owned.value(change.expansion.parent()); }
+            else { owned.value(emptied.contains(parent) ? parent : change.path); }
         }
         return owned.build();
     }
@@ -221,12 +224,14 @@ final class ConfigEntityWrites {
             // The setting is written where the file holds it (a flat dotted key stays flat); one now written twice is not
             // the value the module started from and is not written (#612).
             boolean twice = entity.configSettings().heldTwice(read, field);
-            List<String> setting = entity.configSettings().keysIn(read, field);
+            List<String> setting = entity.configSettings().writeKeys(read, field);
+            if (setting == null) { setting = entity.configSettings().keys(field); }
             var raw = entity.acknowledgedRaw.get(field);
             boolean shared = !twice && raw != null && raw.present && raw.value instanceof Map && base instanceof Map
                     && !leaves.getFirst().isEmpty() && roundTrips(field, base, base);
             for (List<String> leaf : leaves) {
                 ModuleChange change = new ModuleChange(field, leaf, pathIn(read, setting, field, leaf, spellings), mine, raw);
+                expandFormerScalar(read, change);
                 if (!twice && startedFromFile(change, base, shared)) { writable.add(change); }
                 else { unwritten.add(entity.configValidation().describeKey(field, leaf)); }
             }
@@ -317,7 +322,9 @@ final class ConfigEntityWrites {
             if (!bound && entity.document != null) {
                 // The entity's own document is addressed where it holds the setting: the file's form may have changed
                 // since it was read, and the written path follows the file (#612, PR #613 local Codex run 1).
-                List<String> mine = new ArrayList<>(entity.configSettings().keysIn(entity.document, field)); mine.addAll(change.leaf);
+                var at = entity.configSettings().writeKeys(entity.document, field);
+                List<String> mine = new ArrayList<>(at == null ? entity.configSettings().keys(field) : at);
+                mine.addAll(change.leaf);
                 apply(entity.document, mine, change, removals);
             }
         }
@@ -379,6 +386,12 @@ final class ConfigEntityWrites {
             return ConfigDocument.parse(entity.document.render());
         } catch (ConfigParseException failure) {
             throw new IllegalStateException("Could not retain the last-read document for " + entity.configFilePath, failure);
+        }
+    }
+
+    private void expandFormerScalar(ConfigDocument read, ModuleChange change) {
+        if (change.leaf.isEmpty()) {
+            change.expansion = ConfigEntityPaths.expansion(entity, read, entity.configSettings().fieldPath(change.field), change.path);
         }
     }
 
@@ -806,7 +819,7 @@ final class ConfigEntityWrites {
      * or never held still counts.
      */
     private List<List<String>> severalSpellings(ConfigDocument read, Field field) {
-        List<String> location = entity.configSettings().keysIn(read, field);
+        List<String> location = entity.configSettings().readKeys(read, field);
         if (!read.contains(location)) { return Collections.emptyList(); }
         List<List<String>> leaves = new ArrayList<>();
         int setting = entity.configSettings().keys(field).size();
@@ -923,13 +936,16 @@ final class ConfigEntityWrites {
                 throw refused("setting " + duplicate + " is written in at least two forms. Keep one form, then reload");
             }
             refuseSeveralSpellings(read, change.field);
-            if (change.present && read.readings(entity.configSettings().fieldPath(change.field)).isEmpty() && entity.configSettings().insertKeysIn(read, change.field) == null) {
+            var setting = entity.configSettings().writeKeys(read, change.field);
+            if (change.present && setting == null) {
                 // Inserted below the section the file holds, never into a second form of it (#614). Only a change that
                 // writes a value inserts; removing from a setting the file no longer holds writes nothing (Codex run 1).
                 throw refused("setting '" + entity.configSettings().fieldPath(change.field) + "' cannot be inserted: " + entity.configSettings().unplacedReason(read, change.field)
                         + "; delete one of the forms, then reload");
             }
-            change.path = pathIn(read, entity.configSettings().keysIn(read, change.field), change.field, change.leaf, spellings);
+            change.path = pathIn(read, setting == null ? entity.configSettings().keys(change.field) : setting,
+                    change.field, change.leaf, spellings);
+            expandFormerScalar(read, change);
         }
         for (ModuleChange change : changes) {
             // A field edited inside a composite value is written as the whole value built from what was last read: only

@@ -13,5 +13,5 @@ public class ProbeRecords extends AbstractConfigEntity {
 
     public ProbeRecords() { super("records.yml"); }
 
-    public record Warp(int cost, @Nullable String permission) { }
+    public record Warp(@ConfigEntry(previousPaths = "price") int cost, @Nullable String permission) { }
 }

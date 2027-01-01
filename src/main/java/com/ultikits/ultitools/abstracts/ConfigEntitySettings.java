@@ -103,6 +103,21 @@ final class ConfigEntitySettings {
         return path.isEmpty() ? field.getName() : path;
     }
 
+    List<String> readKeys(ConfigDocument doc, Field field) {
+        List<String> source = ConfigRenames.source(doc, field, fieldPath(field));
+        return source == null ? keys(field) : source;
+    }
+
+    /** A partial edit must stay in the mapping we read, including its unconvertible entries. */
+    List<String> writeKeys(ConfigDocument doc, Field field) {
+        List<String> source = ConfigRenames.source(doc, field, fieldPath(field));
+        return source == null ? insertKeysIn(doc, field) : source;
+    }
+
+    String diagnosticPath(Field field) {
+        return entity.loadingDocument == null ? fieldPath(field) : String.join(".", readKeys(entity.loadingDocument, field));
+    }
+
     List<String> keys(Field field) { return Arrays.asList(fieldPath(field).split("\\.", -1)); }
 
     /**
@@ -237,14 +252,16 @@ final class ConfigEntitySettings {
 
     /** Whether {@code doc} holds {@code field}'s setting in more than one form (#612). */
     boolean heldTwice(ConfigDocument doc, Field field) {
-        return doc.readings(fieldPath(field)).size() > 1;
+        return duplicateSetting(doc, field) != null;
     }
 
     /** The setting and its actual key locations, or null when it is not duplicated. */
     String duplicateSetting(ConfigDocument doc, Field field) {
-        String key = fieldPath(field);
-        List<List<String>> readings = doc.readings(key);
-        return readings.size() < 2 ? null : "'" + key + "' (" + ConfigEntityPaths.describeForms(readings) + ")";
+        for (String key : ConfigRenames.names(field, fieldPath(field))) {
+            List<List<String>> readings = doc.readings(key);
+            if (readings.size() > 1) { return "'" + key + "' (" + ConfigEntityPaths.describeForms(readings) + ")"; }
+        }
+        return null;
     }
 
     Type declaredType(Field field) {
@@ -330,7 +347,7 @@ final class ConfigEntitySettings {
     }
 
     void acknowledgeRaw(ConfigDocument source, List<Field> fields) {
-        for (Field field : fields) { entity.acknowledgedRaw.put(field, new AbstractConfigEntity.RawEntry(source, keysIn(source, field))); }
+        for (Field field : fields) { entity.acknowledgedRaw.put(field, new AbstractConfigEntity.RawEntry(source, readKeys(source, field))); }
     }
 
     /**

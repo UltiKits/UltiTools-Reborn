@@ -52,7 +52,22 @@ public final class RecordConverter implements ConfigConverter<Object> {
      * @param field its backing field, which carries the annotations written on the component
      * @param type its declared type, with the record's type arguments applied
      */
-    public record Component(String key, Field field, Type type) { }
+    public record Component(String key, Field field, Type type) {
+        /** Names in read order, including this component's current key. */
+        public List<String> names() {
+            ConfigEntry entry = field.getAnnotation(ConfigEntry.class);
+            if (entry == null || entry.previousPaths().length == 0) { return List.of(key); }
+            List<String> names = new ArrayList<>();
+            names.add(key);
+            names.addAll(List.of(entry.previousPaths()));
+            return names;
+        }
+
+        /** The file spelling of this component, or its current key when absent. */
+        public String source(Map<?, ?> given) {
+            return names().stream().filter(given::containsKey).findFirst().orElse(key);
+        }
+    }
 
     /**
      * @param type a declared type
@@ -92,14 +107,15 @@ public final class RecordConverter implements ConfigConverter<Object> {
     public static List<String> declarationProblems(Type type) {
         List<String> problems = new ArrayList<>();
         Set<String> nullable = nullableFields(ConversionTypes.raw(type));
-        Set<String> keys = new HashSet<>();
+        Map<String, String> keys = new LinkedHashMap<>();
         for (Component component : components(type)) {
             String name = "component '" + component.field().getName() + "' of record " + ConversionTypes.raw(type).getSimpleName();
-            if (!keys.add(component.key())) {
-                problems.add(name + " uses the key '" + component.key() + "' of another component");
-            }
-            if (component.key().contains(".") || "==".equals(component.key())) {
-                problems.add(name + ": the path of a component is one key, without a dot, and not '=='");
+            for (String key : component.names()) {
+                String other = keys.putIfAbsent(key, name);
+                if (other != null) { problems.add(name + " uses the key '" + key + "' of another component: " + other); }
+                if (key.contains(".") || "==".equals(key) || key.isEmpty()) {
+                    problems.add(name + ": the path of a component is one key, without a dot, and not '=='");
+                }
             }
             ConfigEntry entry = component.field().getAnnotation(ConfigEntry.class);
             if (entry != null && (!entry.comment().isEmpty() || entry.previousComments().length > 0)) {
@@ -171,12 +187,13 @@ public final class RecordConverter implements ConfigConverter<Object> {
         Set<Object> unknown = new HashSet<>(given.keySet());
         for (int index = 0; index < values.length; index++) {
             Component component = components.get(index);
-            unknown.remove(component.key());
-            Context child = ctx.child(component.key(), component.type());
-            Object value = given.get(component.key());
-            if (value != null || given.containsKey(component.key()) && child.takesEmpty()) { values[index] = child.readWhole(value); }
+            String key = component.source(given);
+            unknown.remove(key);
+            Context child = ctx.child(key, component.type());
+            Object value = given.get(key);
+            if (value != null || given.containsKey(key) && child.takesEmpty()) { values[index] = child.readWhole(value); }
             else if (!nullableFields(raw).contains(component.field().getName())) {
-                throw child.failure(given.containsKey(component.key()) ? "a value is required here" : "this key is required", null);
+                throw child.failure(given.containsKey(key) ? "a value is required here" : "this key is required", null);
             }
         }
         for (Object key : unknown) {
@@ -225,6 +242,8 @@ public final class RecordConverter implements ConfigConverter<Object> {
             if (held != null) { written.put(component.key(), child.writeWhole(held)); }
             else if (!nullableFields(raw).contains(component.field().getName())) {
                 throw child.failure("the component is null but not @Nullable", null);
+            } else if (component.names().stream().skip(1).anyMatch(file::containsKey)) {
+                written.put(component.key(), null); // Mask a retained former value on the next read.
             } else if (written.get(component.key()) != null || child.takesEmpty()) { written.remove(component.key()); }
         }
         return written;
