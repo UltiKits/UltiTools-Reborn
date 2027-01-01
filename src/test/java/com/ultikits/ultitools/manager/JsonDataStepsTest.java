@@ -54,7 +54,8 @@ class JsonDataStepsTest extends LiveReplacementTestBase {
                 Wallets.FirstMember.class, Wallets.RankedMember.class, Wallets.CurrentRanked.class, Wallets.RenamedMember.class,
                 Wallets.RenamedScore.class, Wallets.BareMember.class, Wallets.AliasedMember.class, Wallets.OptionalRenamed.class,
                 Wallets.LastMember.class, Wallets.KeptName.class, Wallets.RenamedNick.class, Wallets.Money.class,
-                Wallets.CurrentMoney.class, Wallets.BoxedMoney.class, Wallets.Gold.class, Wallets.OldPass.class, Wallets.Pass.class));
+                Wallets.CurrentMoney.class, Wallets.BoxedMoney.class, Wallets.Gold.class, Wallets.OldPass.class, Wallets.Pass.class,
+                Wallets.OldKit.class, Wallets.Kit.class));
         DataStepRunner.run(host, scope, store);
     }
 
@@ -384,6 +385,41 @@ class JsonDataStepsTest extends LiveReplacementTestBase {
         restart();
         assertThat(walletRow(0).get("gold").getAsDouble()).isEqualTo(1.23);
         assertThat(walletRow(1).get("gold").getAsDouble()).isZero();
+    }
+
+    private void kit(int index, String values) throws Exception {
+        Files.writeString(Files.createDirectories(root().resolve("wallet")).resolve("w" + index + ".json"),
+                "{\"id\":\"w" + index + "\"," + values + "}");
+    }
+
+    /** The file holds the text 0.2, which is not the number that a float with that value widens to. */
+    @Test
+    void initialValuesOfEveryNumberTypeConvert() throws Exception {
+        kit(0, "\"walk\":0.5,\"fly\":0.5,\"place\":{\"pitch\":0.5},\"steps\":[0.5],\"amount\":5.10,\"owed\":5");
+        kit(1, "\"walk\":0.2,\"fly\":0.1,\"place\":{\"pitch\":0.1},\"steps\":[0.2,0.6],\"amount\":0.00,\"owed\":-0.0");
+        run(Wallets::renameKit);
+        restart();
+        assertThat(walletRow(0).toString()).endsWith("\"walkSpeed\":0.5,\"flySpeed\":0.5,\"spot\":{\"pitch\":0.5},"
+                + "\"stepSizes\":[0.5],\"total\":5.10,\"debt\":5.0}");
+        assertThat(walletRow(1).toString()).endsWith("\"walkSpeed\":0.2,\"flySpeed\":0.1,\"spot\":{\"pitch\":0.1},"
+                + "\"stepSizes\":[0.2,0.6],\"total\":0,\"debt\":0.0}");
+    }
+
+    /** Values that differ from the initial one only slightly, or only inside an object or an array. */
+    @ParameterizedTest
+    @ValueSource(strings = {"\"walk\":0.20000002", "\"fly\":0.2", "\"place\":{\"pitch\":0.10000001}",
+            "\"place\":{\"pitch\":0.1,\"yaw\":1}", "\"steps\":[0.2]", "\"steps\":[0.6,0.2]", "\"amount\":1e-30", "\"owed\":1e-300"})
+    void slightlyDifferentNumberLeftBehindStopsTheStep(String value) throws Exception {
+        var initial = com.google.gson.JsonParser.parseString("{\"id\":\"w0\",\"walk\":0.2,\"fly\":0.1,\"place\":{\"pitch\":0.1},"
+                + "\"steps\":[0.2,0.6],\"amount\":0,\"owed\":0}").getAsJsonObject();
+        com.google.gson.JsonParser.parseString("{" + value + "}").getAsJsonObject().entrySet()
+                .forEach(member -> initial.add(member.getKey(), member.getValue()));
+        var row = Files.createDirectories(root().resolve("wallet")).resolve("w0.json");
+        Files.writeString(row, initial.toString());
+        assertThatThrownBy(() -> run(s -> s.convert("rename", Wallets.OldKit.class, Wallets.Kit.class, (old, next) -> true)))
+                .hasMessageContaining("JSON stores column wallet." + value.substring(1, value.indexOf('"', 1)) + " under");
+        restart();
+        assertThat(Files.readString(row)).isEqualTo(initial.toString());
     }
 
     /** As numbers of type double, these two are equal. */

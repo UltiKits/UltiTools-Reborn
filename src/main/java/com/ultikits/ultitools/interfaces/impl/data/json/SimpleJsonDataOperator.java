@@ -38,6 +38,7 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -47,11 +48,11 @@ import org.bukkit.Bukkit;
 import com.google.common.collect.MapMaker;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonDeserializer;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParseException;
 import com.google.gson.JsonPrimitive;
 import com.google.gson.JsonSerializer;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
@@ -388,29 +389,27 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     public boolean sameForStep(Object key, Field earlier, Field field) {
         var stored = Objects.requireNonNull(current(key));
         T row = Objects.requireNonNull(view(key, stored));
-        String name = EntityJsonReader.jsonName(field);
-        JsonElement own = TREES.toJsonTree(row).getAsJsonObject().get(name);
+        JsonElement own = TREES.toJsonTree(row).getAsJsonObject().get(EntityJsonReader.jsonName(field));
         var members = GSON.fromJson(table.text(stored), JsonObject.class);
-        for (String other : EntityJsonReader.jsonNames(earlier)) {
-            JsonElement value = members.get(other);
-            if (value == null || value.isJsonNull()) {
-                continue;
-            }
-            if (!value.equals(own)) {
-                return false;
-            }
-            // Trees compare some different large numbers as equal.
-            members.add(name, value);
-            try {
-                if (!Objects.deepEquals(ReflectionUtil.getFieldValue(entityReader.read(STORED, members), field),
-                        ReflectionUtil.getFieldValue(row, field))) {
-                    return false;
-                }
-            } catch (JsonParseException outOfRange) {
-                return false;
-            }
+        return EntityJsonReader.jsonNames(earlier).stream().map(members::get)
+                .allMatch(value -> value == null || value.isJsonNull() || sameJson(value, own));
+    }
+
+    /**
+     * Compares numbers by the exact decimal value of their text. Gson compares them as doubles, so the text 0.2 differs
+     * from a float 0.2 in memory, and some different large numbers are equal.
+     */
+    private static boolean sameJson(JsonElement one, JsonElement other) {
+        if (one instanceof JsonPrimitive a && other instanceof JsonPrimitive b && a.isNumber() && b.isNumber()) {
+            return a.getAsBigDecimal().compareTo(b.getAsBigDecimal()) == 0;
         }
-        return true;
+        if (one instanceof JsonArray a && other instanceof JsonArray b) {
+            return a.size() == b.size() && IntStream.range(0, a.size()).allMatch(i -> sameJson(a.get(i), b.get(i)));
+        }
+        if (one instanceof JsonObject a && other instanceof JsonObject b) {
+            return a.keySet().equals(b.keySet()) && a.keySet().stream().allMatch(name -> sameJson(a.get(name), b.get(name)));
+        }
+        return one.equals(other);
     }
 
     /** Stores a field that the row lacks, with the value that this class reads for it.
