@@ -52,7 +52,7 @@ public class ReportCommand extends BaseCommandExecutor {
 }
 ```
 
-在游戏里，`/report`、`/report list` 和 `/report clear Steve` 显示的是：
+在游戏里，`/report`、`/report list` 和 `/report clear Steve` 显示的是（确认窗口是接受可选资源包后的样子）：
 
 <p align="center">
 <img src=".github/assets/readme/report-chat-zh.webp" width="452" align="top" alt="聊天栏：两条对 Steve 的举报已保存，接着列出两条举报的理由">
@@ -191,7 +191,7 @@ report:
 2. 在 `onEnable()` 里调用 `UltiToolsAPI.connect(this);`。
 3. 在 `onDisable()` 里调用 `UltiToolsAPI.disconnect(this);`。
 
-之后 UltiTools 会找到你插件里的命令、服务和数据表。上面的举报命令只要把注入的 `UltiToolsPlugin` 换成 `JavaPlugin`，再按表格里的写法取数据。→ [完整教程](https://dev.ultikits.com/zh/guide/advanced/external-plugin-api) · [示例工程](examples/external-plugin/)
+之后 UltiTools 会找到主类所在包及其子包里的命令和服务，所以把 `ReportCommand` 和 `Report` 放在那里。上面的举报命令只要把注入的 `UltiToolsPlugin` 换成 `JavaPlugin`，再按表格里的写法取数据。→ [完整教程](https://dev.ultikits.com/zh/guide/advanced/external-plugin-api) · [示例工程](examples/external-plugin/)
 
 ## 服主安装
 

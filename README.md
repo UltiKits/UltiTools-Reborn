@@ -52,7 +52,7 @@ public class ReportCommand extends BaseCommandExecutor {
 }
 ```
 
-In game, this is what `/report`, `/report list` and `/report clear Steve` show:
+In game, this is what `/report`, `/report list` and `/report clear Steve` show (the confirm window is pictured with the optional resource pack):
 
 <p align="center">
 <img src=".github/assets/readme/report-chat-en.webp" width="452" align="top" alt="Chat: two reports about Steve are saved, then the list shows both reasons">
@@ -191,7 +191,7 @@ Keep your `JavaPlugin` and change three things:
 2. Call `UltiToolsAPI.connect(this);` in `onEnable()`.
 3. Call `UltiToolsAPI.disconnect(this);` in `onDisable()`.
 
-UltiTools then finds the commands, services and tables in your plugin. In `ReportCommand`, inject `JavaPlugin` instead of `UltiToolsPlugin` and get the data as the table shows. → [Full guide](https://dev.ultikits.com/guide/advanced/external-plugin-api) · [Example project](examples/external-plugin/)
+UltiTools then finds the commands and services in your main class's package and its subpackages, so put `ReportCommand` and `Report` there. In `ReportCommand`, inject `JavaPlugin` instead of `UltiToolsPlugin` and get the data as the table shows. → [Full guide](https://dev.ultikits.com/guide/advanced/external-plugin-api) · [Example project](examples/external-plugin/)
 
 ## For server owners
 
