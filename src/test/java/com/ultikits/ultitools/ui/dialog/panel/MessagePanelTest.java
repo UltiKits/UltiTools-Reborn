@@ -217,7 +217,7 @@ class MessagePanelTest {
         var gradient = Component.text().hoverEvent(HoverEvent.showText(Component.text("h".repeat(22_000))))
                 .clickEvent(ClickEvent.copyToClipboard("c".repeat(22_000))).insertion("i".repeat(22_000));
         for (int i=0; i<370; i++) gradient.append(Component.text("a",TextColor.color(0x102030+i)));
-        var page = sent(confirmation(gradient.build().append(Component.text("plain",TextColor.color(0x445566))
+        var page = sent(confirmation(Component.textOfChildren(gradient,Component.text("plain",TextColor.color(0x445566))
                 .hoverEvent(HoverEvent.showText(Component.text("other"))))));
         String body = GsonComponentSerializer.gson().serialize(page.body());
         // Each of the eight lines holds 48 of these letters.
