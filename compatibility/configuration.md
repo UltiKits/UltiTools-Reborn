@@ -516,10 +516,16 @@ failed writes report nothing. The check and write run under the same entity moni
 
 If a file could not be read, parsed or written when it was last loaded, `save()` leaves it unchanged until a reload
 succeeds and does not throw. As of 7.18.0 it then logs one `ULTI-5012` warning with the file and the changed settings,
-never their values ([#2410](https://github.com/UltiKits/UltiTools-Reborn/issues/2410)). Saving again without another
+never their values ([#2410](https://github.com/UltiKits/UltiTools-Reborn/issues/2410)). A setting whose value cannot be
+converted, such as a location in an unloaded world, is listed once as `(cannot be compared)`. Saving again without another
 change adds no line, so a module may save on a timer. Another change, also of the same setting, logs a new line. A save
-without changes logs nothing. A successful reload starts anew. A file with YAML anchors, aliases or merge keys gets the
-same kind of warning with `ULTI-5021`. To tell the person who made the change, use `changeAndSave` or one of the
+without changes logs nothing. A successful reload starts anew. In a file with YAML anchors, aliases or merge keys, a
+change of a setting that the file holds gets the same kind of warning with `ULTI-5021`. A change of a setting that the
+file does not hold is named on every save, as in any other file.
+
+After a failed first load, a successful reload takes the settings that the file holds from the file. After a failed
+reload or a failed start-up write, the [reload merge rule](#reload-merge-rule) applies: the change stays in memory unless
+the file now holds another value for that setting, and the next `save()` writes it if the file holds the setting. To tell the person who made the change, use `changeAndSave` or one of the
 `saveOperator` methods, which throw.
 
 ### Removed mutable configuration accessor

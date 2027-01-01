@@ -54,6 +54,9 @@ final class ConfigEntityWrites {
             + " could not be undone, so it may hold part of that write; compare it with the backup the server log names,"
             + " then reload";
 
+    /** Stands for a value that has no plain form in {@link AbstractConfigEntity#reportedUnsaved}. */
+    private static final Object NOT_COMPARABLE = new Object();
+
     private final AbstractConfigEntity entity;
     private final BiFunction<ConfigOwner, Path, ConfigLoadResult> startupReader;
     private final AbstractConfigEntity.StartupConfigWriter startupWriter;
@@ -254,7 +257,6 @@ final class ConfigEntityWrites {
             else if (parentIsMapping && change.holds(present, now, change.readPresent, change.readValue)) { toWrite.add(change); }
             else { unwritten.add(entity.configValidation().describeKey(change.field, change.leaf)); }
         }
-        if (toWrite.isEmpty()) { entity.reportedUnsaved = null; }
         if (!toWrite.isEmpty()) {
             // Against exactly the bytes checked above: a file that changed since is abandoned by the gate, named once.
             OperatorFileWriter.Result result;
@@ -267,6 +269,7 @@ final class ConfigEntityWrites {
                 throw failure;
             }
             if (result.applied()) {
+                entity.reportedUnsaved = null;
                 onDisk.addAll(toWrite);
                 acknowledgeWritten(result.readFingerprint(), result.fingerprint(), result.document(), onDisk);
             } else if (result.isAnchored()) {
@@ -275,8 +278,9 @@ final class ConfigEntityWrites {
                 for (ModuleChange change : toWrite) { keys.add(entity.configValidation().describeKey(change.field, change.leaf)); }
                 warnUnsavedOnce(current, keys, ErrorCode.CONFIG_MODULE_CHANGE_CONFLICT, result.reason());
             }
-        } else if (!onDisk.isEmpty()) {
-            acknowledgeWritten(loaded.fingerprint(), loaded.fingerprint(), read, onDisk);
+        } else {
+            entity.reportedUnsaved = null;
+            if (!onDisk.isEmpty()) { acknowledgeWritten(loaded.fingerprint(), loaded.fingerprint(), read, onDisk); }
         }
         if (!unwritten.isEmpty()) { warnNotWritten(unwritten, null); }
     }
@@ -1040,17 +1044,18 @@ final class ConfigEntityWrites {
 
     /** Names what the module changed since the last load or save of a protected file. Nothing is written (#2410). */
     void reportProtectedChanges() {
-        List<Field> fields = entity.configSettings().configEntryFields();
-        Map<Field, Object> current;
-        try { current = entity.configSettings().currentPlain(fields); }
-        catch (RuntimeException failure) {
-            logger.warning(entity.configValidation().ownerLabel() + ": Cannot compare the state of " + entity.configFilePath
-                    + "; nothing was saved, because " + protectedReason());
-            return;
-        }
+        Map<Field, Object> current = new LinkedHashMap<>();
         Map<Field, Object> base = entity.savedSnapshot == null ? entity.declaredDefaults : entity.savedSnapshot;
         List<String> keys = new ArrayList<>();
-        for (Field field : fields) {
+        for (Field field : entity.configSettings().configEntryFields()) {
+            try { current.put(field, entity.configSettings().plainValue(field)); }
+            catch (RuntimeException failure) {
+                // The file format cannot hold the value, such as a location in an unloaded world. A later change of it is
+                // not seen either, so it stays one line until the value can be compared again.
+                current.put(field, NOT_COMPARABLE);
+                keys.add(entity.configValidation().describeKey(field, List.of()) + " (cannot be compared)");
+                continue;
+            }
             List<List<String>> leaves = new ArrayList<>();
             ConfigEntitySettings.changedLeaves(base.get(field), current.get(field), entity.configSettings().declaredType(field),
                     new ArrayList<>(), leaves);

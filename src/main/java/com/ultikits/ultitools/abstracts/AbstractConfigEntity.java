@@ -283,6 +283,8 @@ public abstract class AbstractConfigEntity {
      * Nothing is written, and nothing is thrown, while the file is protected because it could not be read, parsed or
      * written when it was last loaded, or while it uses YAML anchors. As of 7.18.0 a WARNING then names the file and the
      * changed settings. It is logged again only when a setting has changed since, so a repeated save adds no line.
+     * The change stays in memory. The next successful reload takes the file's value if the first load had failed. In the
+     * other cases it keeps the change, unless the file now holds another value for that setting.
      * {@link #changeAndSave(Map)} and the {@code saveOperator} methods throw instead.
      * <p>
      * During framework loading, a save on the loading host's own configuration joins its prepared batch on the
