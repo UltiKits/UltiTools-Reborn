@@ -49,6 +49,7 @@ public class UltiToolsCommands extends BaseCommandExecutor {
 
     /** The commands that open a page for a player, and the usages that every other sender still gets for them. */
     private static final Map<String, List<String>> PAGES = Map.of(
+            "owed", List.of("owed redeliver <id>", "owed redeliver <id> <code>", "owed void <id>", "owed void <id> <code>", "owed list"),
             "schedule", List.of("schedule disable all", "schedule list"));
 
     /** Creates the command. */
@@ -144,6 +145,10 @@ public class UltiToolsCommands extends BaseCommandExecutor {
                 .sorted(Comparator.comparing(JavaPlugin::getName))
                 .toList();
     }
+
+    @CmdMapping(format = "owed")
+    @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
+    void openOwedItems(@CmdSender Player player) { new OwedPage().open(player); }
 
     @CmdMapping(format = "owed list")
     public void listOwedItems(@CmdSender CommandSender sender) { owedItems.list(sender); }
