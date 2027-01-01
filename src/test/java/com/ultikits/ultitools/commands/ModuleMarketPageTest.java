@@ -8,6 +8,8 @@ import static org.mockito.Mockito.when;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.abstracts.command.CommandTestExtension;
+import com.ultikits.ultitools.scheduling.internal.PaperBackend;
+import com.ultikits.ultitools.scheduling.internal.PaperSchedulerEngine;
 import com.ultikits.ultitools.stub.StubCatalogue;
 import com.ultikits.ultitools.ui.dialog.ButtonRole;
 import com.ultikits.ultitools.utils.ModuleFileTransactions;
@@ -21,10 +23,17 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
+import org.bukkit.Bukkit;
+import org.bukkit.plugin.IllegalPluginAccessException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -32,6 +41,7 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockbukkit.mockbukkit.MockBukkit;
+import org.mockbukkit.mockbukkit.command.ConsoleCommandSenderMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
 /** The module market as an operator without the resource pack uses it, against a catalogue on the loopback interface. */
@@ -292,6 +302,63 @@ class ModuleMarketPageTest {
         work.getFirst().run();
         assertThat(stopping.join(Duration.ofSeconds(5))).isTrue();
         assertThat(pending.snapshot().entries()).hasSize(1);
+    }
+
+    /** Disables UltiTools as a stopping server does, after which Paper refuses every task of the plugin. */
+    private List<LogRecord> disable() {
+        var log = new CopyOnWriteArrayList<LogRecord>();
+        var logger = Logger.getAnonymousLogger();
+        logger.setUseParentHandlers(false);
+        logger.addHandler(new Handler() {
+            @Override public void publish(LogRecord entry) { log.add(entry); }
+            @Override public void flush() { /* Kept in memory. */ }
+            @Override public void close() { /* No resources. */ }
+        });
+        PaperBackend refusing = mock(PaperBackend.class, call -> {
+            throw new IllegalPluginAccessException("Plugin attempted to register task while disabled");
+        });
+        var viewer = new PaperSchedulerEngine(logger, refusing, Thread::start).newOwner("UltiTools").entity(player);
+        when(CommandRuntime.scheduler().entity(player)).thenReturn(viewer);
+        when(UltiTools.getInstance().isEnabled()).thenReturn(false);
+        return log;
+    }
+
+    /** Runs the work on a worker thread and checks that the console alone has the result, once. */
+    private void endsAfterTheStop(Runnable work) throws InterruptedException {
+        var thrown = new AtomicReference<Throwable>();
+        Thread.ofPlatform().uncaughtExceptionHandler((thread, failure) -> thrown.set(failure)).start(work).join();
+
+        assertThat(thrown.get()).isNull();
+        assertThat(pending.snapshot().entries()).hasSize(1);
+        var lines = new ArrayList<String>();
+        var console = (ConsoleCommandSenderMock) Bukkit.getConsoleSender();
+        for (var line = console.nextComponentMessage(); line != null; line = console.nextComponentMessage()) {
+            lines.add(PageProbe.plain(line));
+        }
+        assertThat(lines).filteredOn(line -> line.contains("/upm revoke")).hasSize(1);
+        assertThat(probe.chat()).isNull();
+    }
+
+    @Test void anInstallationFromThePageThatEndsAfterTheStopIsReportedToTheConsole() throws Exception {
+        new PluginInstallCommands().openMarket(player);
+        probe.until(() -> probe.open() && !probe.screen().contains("Loading"));
+        probe.click(moduleButton());
+        probe.untilShows("[Install ");
+        var work = probe.holdWork();
+        probe.click("Install " + StubCatalogue.VERSION);
+        probe.ticks(15);
+        assertThat(probe.screen()).contains("Downloading");
+        var log = disable();
+
+        endsAfterTheStop(work.getFirst());
+        assertThat(log).isEmpty();
+    }
+
+    @Test void anInstallationFromTheCommandThatEndsAfterTheStopIsReportedToTheConsole() throws Exception {
+        disable();
+
+        endsAfterTheStop(() -> new PluginInstallCommands().installPlugin(player, StubCatalogue.MODULE));
+        assertThat(Bukkit.getScheduler().getPendingTasks()).isEmpty();
     }
 
     @Test void aRefusedDownloadQueuesNothingAndOffersTheSameVersionAgain() throws Exception {

@@ -64,6 +64,15 @@ final class AdminPages {
     }
 
     /**
+     * Whether UltiTools is disabled, which it already is while a stopping server waits for running commands.
+     * Paper then refuses every task of the plugin, so a result goes straight to the console.
+     */
+    static boolean stopped() {
+        UltiTools framework = UltiTools.getInstance();
+        return framework == null || !framework.isEnabled();
+    }
+
+    /**
      * Runs blocking work off the server thread. Answers {@code late} if it takes too long, or {@code busy} at once if
      * {@value #READS} reads are running. A read cannot be stopped, so it keeps its place until it ends. It runs on a
      * virtual thread, which a server that stops does not wait for.
@@ -137,6 +146,10 @@ final class AdminPages {
 
         /** Takes the outcome from any thread. */
         void deliver(S state, Throwable failure) {
+            if (stopped()) {
+                report(background, player, state, failure);
+                return;
+            }
             viewer().runOrElse(() -> {
                 if (screen.get() != null) {
                     resume(player, screen.get(), state, failure, page, background);
@@ -197,7 +210,7 @@ final class AdminPages {
         if (background == null) {
             return;
         }
-        boolean present = player.isOp() && Bukkit.getPlayer(player.getUniqueId()) == player; // NOPMD - a rejoin is another player object
+        boolean present = !stopped() && player.isOp() && Bukkit.getPlayer(player.getUniqueId()) == player; // NOPMD - a rejoin is another player object
         if (failure == null) {
             background.report().accept(present ? player : Bukkit.getConsoleSender(), state);
             return;

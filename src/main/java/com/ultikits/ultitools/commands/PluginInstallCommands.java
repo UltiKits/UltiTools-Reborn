@@ -87,7 +87,8 @@ public class PluginInstallCommands extends BaseCommandExecutor {
 
     private static CommandSender onlineRecipient(CommandSender sender) {
         // A new session with the same UUID can make the original player appear online.
-        return sender instanceof Player player && Bukkit.getPlayer(player.getUniqueId()) != player
+        return sender instanceof Player player
+                && (AdminPages.stopped() || Bukkit.getPlayer(player.getUniqueId()) != player)
                 ? Bukkit.getConsoleSender() : sender;
     }
 
@@ -159,7 +160,9 @@ public class PluginInstallCommands extends BaseCommandExecutor {
             reply.run();
         } else {
             UltiTools instance = UltiTools.getInstance();
-            if (instance != null) {
+            if (instance != null && AdminPages.stopped()) {
+                reply.run();
+            } else if (instance != null) {
                 Bukkit.getScheduler().runTask(instance, reply);
             }
         }

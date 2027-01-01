@@ -2,6 +2,7 @@ package com.ultikits.ultitools.commands;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.command.CommandTestExtension;
 import com.ultikits.ultitools.commands.AdminPages.Background;
 import com.ultikits.ultitools.commands.AdminPages.Waiting;
@@ -31,6 +32,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
+import org.mockito.Mockito;
 
 /** What every administration page does while it waits, whatever it shows. */
 @Timeout(30)
@@ -297,6 +299,18 @@ class AdminPagesTest {
         assertThat(probe.chat()).isNotBlank().doesNotContain("broken on purpose");
         assertThat(probe.chat()).isNull();
         assertThat(log.size() + probe.runtime.warnings().size()).isOne();
+    }
+
+    @Test void backgroundWorkThatFailsAfterTheStopIsStillLogged() {
+        inBackground();
+        showPage();
+        probe.click("Go");
+        probe.ticks(15);
+        Mockito.when(UltiTools.getInstance().isEnabled()).thenReturn(false);
+        work.completeExceptionally(new IllegalStateException("broken on purpose"));
+
+        assertThat(log).singleElement().satisfies(entry -> assertThat(entry.getThrown()).hasMessage("broken on purpose"));
+        assertThat(probe.chat()).isNull();
     }
 
     @Test void aSecondClickOnTheSameScreenDoesNothing() {
