@@ -33,7 +33,8 @@ public class ReportCommand extends BaseCommandExecutor {
     public void list(@CmdSender CommandSender sender) {
         for (Report report : reports().query().orderByDesc("created").limit(5).list()) {
             messages.sendPath(sender, "report.line",
-                    Arg.string("player", report.getPlayer()), Arg.string("reason", report.getReason()));
+                    Arg.string("player", report.getPlayer()),
+                    Arg.string("reason", report.getReason()));
         }
     }
 
@@ -106,10 +107,10 @@ Add `messages/zh.yml` and Chinese players read Chinese.
 Describe a page in Java: cards, tabs, tables, charts, forms. UltiTools draws it, tells you what was clicked and redraws it.
 
 <p align="center">
-<img src=".github/assets/readme/form.webp" width="404" align="top" alt="Form with a text field, a slider, a switch and a choice">
-<img src=".github/assets/readme/date.webp" width="404" align="top" alt="Date picker">
-<img src=".github/assets/readme/pie.webp" width="404" align="top" alt="Pie chart with a legend">
-<img src=".github/assets/readme/table.webp" width="404" align="top" alt="Table with a highlighted row">
+<img src=".github/assets/readme/form.webp" width="363" align="top" alt="Form with a text field, a slider, a switch and a choice">
+<img src=".github/assets/readme/date.webp" width="444" align="top" alt="Date picker">
+<img src=".github/assets/readme/pie.webp" width="351" align="top" alt="Pie chart with a legend">
+<img src=".github/assets/readme/table.webp" width="461" align="top" alt="Table with a highlighted row">
 </p>
 
 Players who accept an optional resource pack see these panels. Everyone else gets a plain Minecraft dialog. Component pages are experimental and may still change. → [Component pages](https://dev.ultikits.com/guide/advanced/layout-pages) · [All components](https://dev.ultikits.com/guide/advanced/layout-components)

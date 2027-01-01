@@ -40,7 +40,8 @@ public class ReportCommand extends BaseCommandExecutor {
     public void list(@CmdSender CommandSender sender) {
         for (Report report : reports().query().orderByDesc("created").limit(5).list()) {
             messages.sendPath(sender, "report.line",
-                    Arg.string("player", report.getPlayer()), Arg.string("reason", report.getReason()));
+                    Arg.string("player", report.getPlayer()),
+                    Arg.string("reason", report.getReason()));
         }
     }
 

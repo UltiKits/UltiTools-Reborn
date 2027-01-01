@@ -33,7 +33,8 @@ public class ReportCommand extends BaseCommandExecutor {
     public void list(@CmdSender CommandSender sender) {
         for (Report report : reports().query().orderByDesc("created").limit(5).list()) {
             messages.sendPath(sender, "report.line",
-                    Arg.string("player", report.getPlayer()), Arg.string("reason", report.getReason()));
+                    Arg.string("player", report.getPlayer()),
+                    Arg.string("reason", report.getReason()));
         }
     }
 
@@ -106,10 +107,10 @@ report:
 用 Java 描述一个页面：卡片、标签页、表格、图表、表单。UltiTools 负责画出来，告诉你玩家点了什么，再刷新页面。
 
 <p align="center">
-<img src=".github/assets/readme/form.webp" width="404" align="top" alt="带文本框、滑块、开关和选项的表单">
-<img src=".github/assets/readme/date.webp" width="404" align="top" alt="日期选择器">
-<img src=".github/assets/readme/pie.webp" width="404" align="top" alt="带图例的饼图">
-<img src=".github/assets/readme/table.webp" width="404" align="top" alt="有一行高亮的表格">
+<img src=".github/assets/readme/form.webp" width="363" align="top" alt="带文本框、滑块、开关和选项的表单">
+<img src=".github/assets/readme/date.webp" width="444" align="top" alt="日期选择器">
+<img src=".github/assets/readme/pie.webp" width="351" align="top" alt="带图例的饼图">
+<img src=".github/assets/readme/table.webp" width="461" align="top" alt="有一行高亮的表格">
 </p>
 
 接受可选资源包的玩家会看到上面的面板，其他玩家看到原版样式的对话框。组件页还是实验功能，以后可能调整。→ [组件页](https://dev.ultikits.com/zh/guide/advanced/layout-pages) · [全部组件](https://dev.ultikits.com/zh/guide/advanced/layout-components)
