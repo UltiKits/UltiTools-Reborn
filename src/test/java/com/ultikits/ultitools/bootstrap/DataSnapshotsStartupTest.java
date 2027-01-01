@@ -11,7 +11,6 @@ import com.ultikits.ultitools.api.UltiToolsAPI;
 import com.ultikits.ultitools.manager.DataSnapshots;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.PanelReceiverStateExtension;
-import com.ultikits.ultitools.utils.ServerRoot;
 import com.ultikits.ultitools.utils.TestHelper;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -23,8 +22,6 @@ import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 import java.util.stream.Stream;
 import org.bukkit.plugin.java.JavaPlugin;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -36,37 +33,27 @@ import org.mockbukkit.mockbukkit.MockBukkit;
 /** What {@link DataSnapshots#start} connects: the data store that is in use, and the scheduler. */
 @Timeout(60)
 @ExtendWith({MockBukkitHelper.ServerStateExtension.class, PanelReceiverStateExtension.class,
-        TestHelper.UltiToolsStateExtension.class})
+        TestHelper.UltiToolsStateExtension.class, FrameworkLoggersExtension.class})
 class DataSnapshotsStartupTest {
     private static final int FIVE_MINUTES = 20 * 60 * 5;
 
     @TempDir
     Path root;
 
-    @BeforeEach
-    void cleanState() {
-        MockBukkitHelper.ensureCleanState();
-    }
-
-    @AfterEach
-    void releaseServer() {
-        MockBukkitHelper.safeUnmock();
-    }
-
     @ParameterizedTest
     @ValueSource(strings = {"sqlite", "json"})
     @DisplayName("existing data is saved before it is opened, and once more by the first regular check")
     @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // the assertions are in the callback
     void savesExistingData(String storage) throws Exception {
-        try (var ignored = ServerRoot.overrideForTestBoot(root.toFile())) {
-            RealFrameworkTestBootTest.boot(root, "datasource:\n  type: " + storage + "\n", server -> { }, framework -> {
-                try {
-                    assertSaves(storage, framework);
-                } catch (Exception failure) {
-                    throw new AssertionError(failure);
-                }
-            });
-        }
+        // Only a server boot installs the upgrade hook and daily check. Use the service onEnable started.
+        String config = "datasource:\n  type: " + storage + "\nultipanel:\n  capabilities:\n    logs: false\n";
+        ServerOnlyLifecycleStepsTest.withFramework(root, false, config, framework -> {
+            try {
+                assertSaves(storage, framework);
+            } catch (Exception failure) {
+                throw new AssertionError(failure);
+            }
+        });
     }
 
     private static void assertSaves(String storage, UltiTools framework) throws Exception {
@@ -76,7 +63,7 @@ class DataSnapshotsStartupTest {
         existingRow(storage, Files.createDirectories(plugin.getDataFolder().toPath()));
         var daily = new DailySnapshotLogged();
         framework.getLogger().addHandler(daily);
-        try (var running = DataSnapshots.start(framework)) {
+        try {
             UltiToolsAPI.connect(plugin, Locker.class);
             var lockers = UltiToolsAPI.getDataOperator(plugin, Locker.class);
             lockers.insert(new Locker("new"));
