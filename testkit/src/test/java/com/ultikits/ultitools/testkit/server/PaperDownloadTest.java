@@ -40,9 +40,9 @@ class PaperDownloadTest {
         String previousHome = System.setProperty("user.home", temporary.toString());
         String previousCache = System.clearProperty(property);
         try {
-            assertThat(PaperDownload.defaults(ServerProperties.paperCacheDirectory()).resolve()).isEqualTo(defaultLauncher);
+            assertThat(PaperDownload.defaults(ServerProperties.paperCacheDirectory()).resolve(ServerChoice.DEFAULT)).isEqualTo(defaultLauncher);
             System.setProperty(property, temporary.resolve("Paper cache").toString());
-            assertThat(PaperDownload.defaults(ServerProperties.paperCacheDirectory()).resolve()).isEqualTo(overrideLauncher);
+            assertThat(PaperDownload.defaults(ServerProperties.paperCacheDirectory()).resolve(ServerChoice.DEFAULT)).isEqualTo(overrideLauncher);
         } finally {
             System.setProperty("user.home", previousHome);
             if (previousCache == null) {
@@ -69,21 +69,21 @@ class PaperDownloadTest {
         Path cached;
         try (var fill = new FillStub(Files.readAllBytes(paper), PaperDownload.sha256(paper))) {
             downloader = downloader(fill, PaperDownload.DEFAULT_CONTACT);
-            cached = downloader.resolve();
+            cached = downloader.resolve(ServerChoice.DEFAULT);
             assertThat(cached).hasSameBinaryContentAs(paper);
             assertThat(fill.paths).containsExactly("/v3/projects/paper/versions/" + PaperTarget.VERSION
                     + "/builds/" + PaperTarget.BUILD, "/paper.jar");
             assertThat(fill.agents).containsExactly("ultitools-testkit (+https://dev.ultikits.com/)",
                     "ultitools-testkit (+https://dev.ultikits.com/)");
         }
-        assertThat(downloader.resolve()).isEqualTo(cached).hasSameBinaryContentAs(paper);
+        assertThat(downloader.resolve(ServerChoice.DEFAULT)).isEqualTo(cached).hasSameBinaryContentAs(paper);
     }
 
     @Test
     void rejectsMismatchWithoutPublishingJarOrLeavingPartialFile() throws Exception {
         try (var fill = new FillStub(new byte[]{1, 2, 3}, "0".repeat(64))) {
             var failure = assertThrows(ServerDiagnostic.Failure.class,
-                    () -> downloader(fill, "https://example.org/testing").resolve());
+                    () -> downloader(fill, "https://example.org/testing").resolve(ServerChoice.DEFAULT));
             assertThat(failure.diagnostic()).isEqualTo(ServerDiagnostic.CHECKSUM);
             assertThat(failure).hasMessageContaining("SHA-256").hasMessageContaining("How to fix:")
                     .hasMessageContaining("Where to read:");
@@ -99,7 +99,7 @@ class PaperDownloadTest {
     void rejectsMetadataWithoutSha256BeforeDownloadingBytes() throws Exception {
         try (var fill = new FillStub(new byte[]{1, 2, 3}, "")) {
             var failure = assertThrows(ServerDiagnostic.Failure.class,
-                    () -> downloader(fill, PaperDownload.DEFAULT_CONTACT).resolve());
+                    () -> downloader(fill, PaperDownload.DEFAULT_CONTACT).resolve(ServerChoice.DEFAULT));
             assertThat(failure.diagnostic()).isEqualTo(ServerDiagnostic.DOWNLOAD);
             assertThat(fill.paths).hasSize(1).doesNotContain("/paper.jar");
         }
@@ -110,9 +110,9 @@ class PaperDownloadTest {
         Path paper = ServerFixtures.paperJar(temporary.resolve("fixture.jar"));
         try (var fill = new FillStub(Files.readAllBytes(paper), PaperDownload.sha256(paper))) {
             var downloader = downloader(fill, PaperDownload.DEFAULT_CONTACT);
-            Path cached = downloader.resolve();
+            Path cached = downloader.resolve(ServerChoice.DEFAULT);
             Files.writeString(cached, "corrupt cache entry");
-            assertThat(downloader.resolve()).isEqualTo(cached).hasSameBinaryContentAs(paper);
+            assertThat(downloader.resolve(ServerChoice.DEFAULT)).isEqualTo(cached).hasSameBinaryContentAs(paper);
             assertThat(fill.paths.stream().filter("/paper.jar"::equals).count()).isEqualTo(2);
         }
     }
@@ -122,8 +122,8 @@ class PaperDownloadTest {
         Path paper = ServerFixtures.paperJar(temporary.resolve("fixture.jar"));
         try (var fill = new FillStub(Files.readAllBytes(paper), PaperDownload.sha256(paper));
              ExecutorService threads = Executors.newFixedThreadPool(2)) {
-            var one = threads.submit(() -> downloader(fill, PaperDownload.DEFAULT_CONTACT).resolve());
-            var two = threads.submit(() -> downloader(fill, PaperDownload.DEFAULT_CONTACT).resolve());
+            var one = threads.submit(() -> downloader(fill, PaperDownload.DEFAULT_CONTACT).resolve(ServerChoice.DEFAULT));
+            var two = threads.submit(() -> downloader(fill, PaperDownload.DEFAULT_CONTACT).resolve(ServerChoice.DEFAULT));
             assertThat(one.get()).isEqualTo(two.get()).hasSameBinaryContentAs(paper);
             assertThat(fill.paths).hasSize(2);
         }
@@ -148,7 +148,7 @@ class PaperDownloadTest {
         Path launcher;
         try (var fill = new FillStub(Files.readAllBytes(paper), PaperDownload.sha256(paper))) {
             downloader = downloader(fill, PaperDownload.DEFAULT_CONTACT);
-            launcher = downloader.resolve();
+            launcher = downloader.resolve(ServerChoice.DEFAULT);
             startAndStop(first, artifacts, launcher);
         }
         if (reuseRunDirectory) {
@@ -158,7 +158,7 @@ class PaperDownloadTest {
             Files.delete(first.resolve("plugins").resolve(ProbeJar.FILE_NAME));
             Files.delete(first.resolve("plugins/UltiTools/plugins").resolve(artifacts.project().getFileName()));
         }
-        startAndStop(second, artifacts, downloader.resolve());
+        startAndStop(second, artifacts, downloader.resolve(ServerChoice.DEFAULT));
         assertThat(launcher.resolveSibling("bundle/bundle-steps.txt")).hasContent("patch-only\n");
         assertThat(first.resolve("bundle-steps.txt")).doesNotExist();
         assertThat(second.resolve("bundle-steps.txt")).doesNotExist();
@@ -181,7 +181,7 @@ class PaperDownloadTest {
         try (var fill = new FillStub(Files.readAllBytes(paper), PaperDownload.sha256(paper));
              var property = new TestProperty("ultitools.test.paperDownloadIdleTimeoutSeconds", "1")) {
             fill.pauses = List.of(250L, 250L, 250L, 250L, 250L, 250L);
-            Path cached = downloader(fill, PaperDownload.DEFAULT_CONTACT).resolve();
+            Path cached = downloader(fill, PaperDownload.DEFAULT_CONTACT).resolve(ServerChoice.DEFAULT);
             assertThat(cached).hasSameBinaryContentAs(paper);
             Files.delete(cached);
             // The first chunk alone must not reset the deadline for the rest of the response permanently.
@@ -201,7 +201,7 @@ class PaperDownloadTest {
              var property = new TestProperty("ultitools.test.paperCacheLockTimeoutSeconds", "1")) {
             long start = System.nanoTime();
             var failure = assertThrows(ServerDiagnostic.Failure.class,
-                    () -> downloader(fill, PaperDownload.DEFAULT_CONTACT).resolve());
+                    () -> downloader(fill, PaperDownload.DEFAULT_CONTACT).resolve(ServerChoice.DEFAULT));
             assertThat(failure.diagnostic()).isEqualTo(ServerDiagnostic.DOWNLOAD);
             assertThat(failure).hasMessageContaining(lockFile.toString()).hasMessageContaining("lock");
             assertThat(Duration.ofNanos(System.nanoTime() - start)).isBetween(Duration.ofMillis(900), Duration.ofSeconds(5));
@@ -212,7 +212,7 @@ class PaperDownloadTest {
     private void assertIdleFailure(FillStub fill) throws IOException {
         long start = System.nanoTime();
         var failure = assertThrows(ServerDiagnostic.Failure.class,
-                () -> downloader(fill, PaperDownload.DEFAULT_CONTACT).resolve());
+                () -> downloader(fill, PaperDownload.DEFAULT_CONTACT).resolve(ServerChoice.DEFAULT));
         assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(3));
         assertThat(failure.diagnostic()).isEqualTo(ServerDiagnostic.DOWNLOAD);
         assertThat(failure).hasMessageContaining("no progress").hasMessageContaining("/paper.jar")

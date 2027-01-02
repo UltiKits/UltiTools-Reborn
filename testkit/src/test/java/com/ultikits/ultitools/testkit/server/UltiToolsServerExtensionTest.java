@@ -148,6 +148,26 @@ class UltiToolsServerExtensionTest {
     }
 
     @Test
+    void anUnusableServerOrJavaFailsBeforeAnythingIsPrepared() {
+        assertRefusedBeforePreparation("ultitools.test.paperServer");
+        assertRefusedBeforePreparation("ultitools.test.paperJava");
+    }
+
+    private void assertRefusedBeforePreparation(String property) {
+        String previous = System.setProperty(property, "missing");
+        try {
+            WithoutConsent.extension = new UltiToolsServerExtension(() -> project, () -> null,
+                    (base, run, test, timeout, probeTimeout, cacheDirectory) -> fail("Paper preparation started"));
+            var summary = execute(WithoutConsent.class);
+            assertThat(summary.getFailures()).singleElement().satisfies(failure ->
+                    assertThat(failure.getException()).hasMessageContainingAll("ULTI-TEST-SERVER-002", property, "missing"));
+            assertThat(project.resolve("target/ultitools-server")).doesNotExist();
+        } finally {
+            restore(property, previous);
+        }
+    }
+
+    @Test
     void unrelatedValuesNeverCountAsConsentAndEitherExplicitSwitchWorks() {
         assertThat(UltiToolsServerExtension.skipReason(null, "yes", "1")).isNotNull();
         assertThat(UltiToolsServerExtension.skipReason(null, "true", null)).isNull();

@@ -11,11 +11,16 @@ import org.bukkit.plugin.PluginManager;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitScheduler;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
+import java.lang.classfile.ClassFile;
+import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.jar.JarFile;
 import java.util.logging.Logger;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -31,6 +36,22 @@ import static org.mockito.Mockito.when;
 
 class ProbePluginTest {
     private static final String ID = "12345678-1234-1234-1234-123456789abc";
+
+    /** The server can run on an older Java than the tests, so everything in the probe JAR must load there. */
+    @Test
+    void theProbeRunsOnTheOldestSupportedJava(@TempDir Path plugins) throws IOException {
+        ProbeJar.write(plugins);
+        try (var jar = new JarFile(plugins.resolve(ProbeJar.FILE_NAME).toFile())) {
+            var classes = jar.stream().filter(entry -> entry.getName().endsWith(".class")).toList();
+            assertThat(classes).isNotEmpty();
+            for (var entry : classes) {
+                try (var bytes = jar.getInputStream(entry)) {
+                    assertThat(ClassFile.of().parse(bytes.readAllBytes()).majorVersion()).as(entry.getName())
+                            .isEqualTo(ClassFile.JAVA_21_VERSION);
+                }
+            }
+        }
+    }
 
     @Test
     void consoleRepliesOnlyAfterPaperRunsTheCommandOutsideTheProbeContext() {

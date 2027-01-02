@@ -40,7 +40,7 @@ import static java.nio.file.StandardOpenOption.WRITE;
 import static java.util.concurrent.TimeUnit.NANOSECONDS;
 import static java.util.concurrent.TimeUnit.SECONDS;
 
-/** Resolves the exact framework target or a pinned extra JAR; publishes a cache entry only after verifying its bytes. */
+/** Resolves the chosen server or a pinned extra JAR; publishes a cache entry only after verifying its bytes. */
 final class PaperDownload {
     static final String CONTACT_PROPERTY = "ultitools.test.paperContact";
     static final String DEFAULT_CONTACT = "https://dev.ultikits.com/";
@@ -49,6 +49,7 @@ final class PaperDownload {
     private static final String BUNDLE_TIMEOUT = "ultitools.test.paperBundleTimeoutSeconds";
     private static final long LOCK_POLL_NANOS = Duration.ofMillis(50).toNanos();
     private static final URI FILL = URI.create("https://fill.papermc.io");
+    static final Pattern PINNED_URL = Pattern.compile("([^#]+)#sha256=([0-9a-fA-F]{64})");
     private static final Pattern SHA256 = Pattern.compile("[0-9a-fA-F]{64}");
     private static final ReentrantLock JVM_CACHE_LOCK = new ReentrantLock();
     private static final Gson JSON = new Gson();
@@ -71,8 +72,8 @@ final class PaperDownload {
         this.userAgent = "ultitools-testkit (+" + contact + ")";
     }
 
-    Path resolve() {
-        Path entry = cacheDirectory.resolve(PaperTarget.VERSION).resolve(Integer.toString(PaperTarget.BUILD)).toAbsolutePath();
+    Path resolve(ServerChoice choice) {
+        Path entry = cacheDirectory.resolve(choice.entry()).toAbsolutePath();
         Path jar = entry.resolve("paper.jar");
         Path checksum = entry.resolve("paper.sha256");
         Path lockPath = entry.resolve("download.lock");
@@ -88,7 +89,7 @@ final class PaperDownload {
                 String expected = Files.isRegularFile(checksum) ? Files.readString(checksum).strip() : "";
                 if (!SHA256.matcher(expected).matches() || !Files.isRegularFile(jar)
                         || !sha256(jar).equalsIgnoreCase(expected)) {
-                    expected = fetch(jar, checksum);
+                    expected = fetch(choice, jar, checksum);
                 }
                 prepareBundle(jar, expected);
                 return jar;
@@ -99,8 +100,7 @@ final class PaperDownload {
             Thread.currentThread().interrupt();
             throw ServerDiagnostic.INTERRUPTED.failure("Paper resolution was interrupted.", interrupted);
         } catch (IOException | JsonParseException failure) {
-            throw ServerDiagnostic.DOWNLOAD.failure("Could not resolve Paper " + PaperTarget.VERSION + " build "
-                    + PaperTarget.BUILD + " into " + entry + ": " + failure.getMessage(), failure);
+            throw ServerDiagnostic.DOWNLOAD.failure("Could not resolve " + choice + " into " + entry + ": " + failure.getMessage(), failure);
         }
     }
 
@@ -182,23 +182,23 @@ final class PaperDownload {
         }
     }
 
-    private String fetch(Path jar, Path checksum) throws IOException, InterruptedException {
+    private String fetch(ServerChoice choice, Path jar, Path checksum) throws IOException, InterruptedException {
         try (HttpClient client = httpClient()) {
-            URI metadata = fill.resolve("/v3/projects/paper/versions/" + PaperTarget.VERSION + "/builds/" + PaperTarget.BUILD);
             Duration idle = Duration.ofSeconds(positiveSeconds(IDLE_TIMEOUT, 30));
-            Download download = readDownload(client, metadata, idle);
-            installDownload(client, idle, download, jar, ServerDiagnostic.CHECKSUM,
-                    "Paper " + PaperTarget.VERSION + " build " + PaperTarget.BUILD);
+            Download download = choice.uri() == null ? readDownload(client, choice, idle)
+                    : new Download(choice.uri(), choice.sha256());
+            installDownload(client, idle, download, jar, ServerDiagnostic.CHECKSUM, choice.toString());
             Files.writeString(checksum, download.sha256() + "\n");
             return download.sha256();
         }
     }
 
-    private Download readDownload(HttpClient client, URI metadata, Duration idle) throws IOException, InterruptedException {
+    private Download readDownload(HttpClient client, ServerChoice choice, Duration idle) throws IOException, InterruptedException {
+        URI metadata = fill.resolve("/v3/projects/paper/versions/" + choice.version() + "/builds/" + choice.build());
         var json = new ByteArrayOutputStream();
         transfer(client, metadata, idle, json);
         FillBuild build = JSON.fromJson(json.toString(StandardCharsets.UTF_8), FillBuild.class);
-        FillArtifact artifact = build == null || build.id() == null || build.id() != PaperTarget.BUILD
+        FillArtifact artifact = build == null || build.id() == null || build.id() != choice.build()
                 || build.downloads() == null ? null : build.downloads().get("server:default");
         if (artifact == null || artifact.checksums() == null || artifact.checksums().sha256() == null
                 || !SHA256.matcher(artifact.checksums().sha256()).matches() || !isWebUrl(artifact.url())) {
@@ -216,7 +216,11 @@ final class PaperDownload {
         Path temporary = Files.createTempFile(jar.getParent(), "download-", ".part");
         try {
             try (var out = Files.newOutputStream(temporary)) {
-                transfer(client, download.uri(), idle, out);
+                if ("file".equals(download.uri().getScheme())) {
+                    Files.copy(Path.of(download.uri()), out);
+                } else {
+                    transfer(client, download.uri(), idle, out);
+                }
             }
             String expected = download.sha256();
             String actual = sha256(temporary);

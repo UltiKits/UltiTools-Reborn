@@ -95,13 +95,8 @@ public final class RealServer {
     }
 
     static List<String> javaCommand(String... arguments) {
-        Path bin = Path.of(System.getProperty("java.home"), "bin");
-        Path executable = bin.resolve("java");
-        if (!Files.isExecutable(executable)) {
-            executable = bin.resolve("java.exe");
-        }
         var command = new java.util.ArrayList<String>(arguments.length + 1);
-        command.add(executable.toString());
+        command.add(ServerProperties.javaExecutable().toString());
         command.addAll(List.of(arguments));
         return command;
     }

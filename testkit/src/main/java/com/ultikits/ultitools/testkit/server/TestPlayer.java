@@ -85,6 +85,11 @@ public final class TestPlayer {
         }
     }
 
+    /** For the kit's own tests; test players cannot read or answer a dialog. */
+    int dialogsReceived() {
+        return Integer.parseInt(run("dialogs", ""));
+    }
+
     /**
      * Left-clicks a slot of the open screen and returns once the server has handled the click. The server ignores a
      * slot the screen does not have.

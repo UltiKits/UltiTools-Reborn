@@ -44,6 +44,7 @@ final class ProbeClient {
     private volatile String screen = NO_SCREEN;
     private volatile int screenId;
     private volatile int screenState;
+    private volatile int dialogs;
 
     ProbeClient(Server bukkit, String name) {
         this.name = name;
@@ -55,6 +56,7 @@ final class ProbeClient {
                 "handleOpenScreen", this::openScreen,
                 "handleContainerContent", packet -> screenState = (int) paper.screenState.on(packet),
                 "handleContainerClose", packet -> screen = NO_SCREEN,
+                "handleShowDialog", packet -> dialogs++,
                 "handleDisconnect", packet -> closed(paper.disconnectReason.on(packet))));
         Object configuration = listener("configuration.ClientConfigurationPacketListener", Map.of(
                 "handleSelectKnownPacks", packet -> send(paper.selectPacks.on(null, paper.offeredPacks.on(packet))),
@@ -104,6 +106,12 @@ final class ProbeClient {
         return commandLabels.contains(label);
     }
 
+    /** How many dialogs this client received. */
+    int dialogs() {
+        requireConnected();
+        return dialogs;
+    }
+
     /** Runs the action on the server thread between this tick's scheduler tasks and its connection phase. */
     @SuppressWarnings("unchecked")
     void afterScheduler(Runnable action) {
@@ -130,7 +138,7 @@ final class ProbeClient {
                 paper.slotMap.on(null), paper.emptyStack.on(null)));
         awaitDelivered();
         // The server drops queued packets of a closed connection, so handle the click before anyone can leave.
-        paper.processQueuedPackets.on(paper.packetProcessor.on(server));
+        paper.processQueuedPackets.on(server);
     }
 
     /**

@@ -20,7 +20,6 @@ final class AdditionalServerJars {
     private static final Pattern COORDINATE = Pattern.compile("[A-Za-z0-9_][A-Za-z0-9_.-]*:[A-Za-z0-9_][A-Za-z0-9_.-]*");
 
     private static final Pattern WEB_URL = Pattern.compile("(?i)https?://.*");
-    private static final Pattern PINNED_URL = Pattern.compile("([^#]+)#sha256=([0-9a-fA-F]{64})");
 
     private static final String FRAMEWORK_COORDINATE = "com.ultikits:UltiTools-API";
     private static final String MODULE_BASE = "com/ultikits/ultitools/abstracts/UltiToolsPlugin";
@@ -66,7 +65,7 @@ final class AdditionalServerJars {
     }
 
     private static Path resolveUrl(String value) throws IOException {
-        var pinned = PINNED_URL.matcher(value);
+        var pinned = PaperDownload.PINNED_URL.matcher(value);
         if (!pinned.matches() || !PaperDownload.isWebUrl(pinned.group(1))) {
             throw ServerDiagnostic.ADDITIONAL_NOT_FOUND.failure("An alsoInstall URL needs the form"
                     + " https://host/plugin.jar#sha256=<64 hex digits>, without credentials: '"

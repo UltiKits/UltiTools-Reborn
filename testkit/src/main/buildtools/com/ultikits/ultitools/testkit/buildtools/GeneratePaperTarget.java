@@ -50,10 +50,16 @@ class GeneratePaperTarget {
         Files.writeString(source, """
                 package com.ultikits.ultitools.testkit.server;
 
+                import java.util.LinkedHashMap;
+                import java.util.Map;
+                import java.util.SequencedMap;
+
                 /** Paper Fill coordinates generated from the framework POM. */
                 final class PaperTarget {
                     static final String VERSION = "%s";
                     static final int BUILD = %d;
+                    /** The build of every supported Minecraft version, oldest first. */
+                    static final SequencedMap<String, Integer> BUILDS = new LinkedHashMap<>(Map.of(VERSION, BUILD));
 
                     private PaperTarget() {
                     }

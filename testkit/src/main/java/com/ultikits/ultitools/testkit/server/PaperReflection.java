@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 /**
@@ -65,6 +66,30 @@ class PaperReflection {
                     field.set(target, arguments[0]);
                     return null;
                 });
+    }
+
+    /** The first alternative whose members all exist; if there is none, the members of each are reported together. */
+    @SafeVarargs
+    final Call firstOf(Supplier<Call>... alternatives) {
+        var earlier = new LinkedHashSet<>(missing);
+        var absent = new LinkedHashSet<String>();
+        Call found = null;
+        for (Supplier<Call> alternative : alternatives) {
+            missing.clear();
+            found = alternative.get();
+            if (missing.isEmpty()) {
+                absent.clear();
+                break;
+            }
+            absent.add(String.join(" and ", missing));
+        }
+        missing.clear();
+        missing.addAll(earlier);
+        if (absent.isEmpty()) {
+            return found;
+        }
+        missing.add(String.join(" or ", absent));
+        return null;
     }
 
     /** Call this before using any member: unresolved ones are null. */

@@ -367,6 +367,10 @@
                                     <fileset dir="${project.build.testOutputDirectory}" includes="example/holds/plugin/*.class"/>
                                     <fileset dir="src/test/resources/external-plugin-fixtures/holds" includes="plugin.yml"/>
                                 </jar>
+                                <jar destfile="${externalPluginFixtures}/smoke.jar">
+                                    <fileset dir="${project.build.testOutputDirectory}" includes="example/smoke/*.class"/>
+                                    <fileset dir="src/test/resources/external-plugin-fixtures/smoke" includes="plugin.yml"/>
+                                </jar>
                                 <jar destfile="${externalPluginFixtures}/missing-dependency.jar">
                                     <fileset dir="${project.build.testOutputDirectory}" includes="example/externalplugin/*.class"/>
                                     <fileset dir="src/test/resources/external-plugin-fixtures/missing-dependency" includes="plugin.yml"/>
@@ -550,6 +554,18 @@
                         </configuration>
                     </execution>
                     <execution>
+                        <id>smoke</id>
+                        <goals><goal>integration-test</goal><goal>verify</goal></goals>
+                        <configuration>
+                            <includes><include>**/SmokeServerIT.java</include></includes>
+                            <reportsDirectory>${project.build.directory}/failsafe-reports/smoke</reportsDirectory>
+                            <summaryFile>${project.build.directory}/failsafe-reports/smoke/failsafe-summary.xml</summaryFile>
+                            <systemPropertyVariables>
+                                <ultitools.test.moduleJar>${externalPluginFixtures}/smoke.jar</ultitools.test.moduleJar>
+                            </systemPropertyVariables>
+                        </configuration>
+                    </execution>
+                    <execution>
                         <id>player-holds</id>
                         <goals><goal>integration-test</goal><goal>verify</goal></goals>
                         <configuration>
@@ -575,6 +591,36 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
                 <version>3.16.0</version>
+                <executions>
+                    <!-- These classes run inside the test server, whose Java can be older than the one the kit needs. -->
+                    <execution>
+                        <id>compile-probe</id>
+                        <phase>process-resources</phase>
+                        <goals><goal>compile</goal></goals>
+                        <configuration>
+                            <release>21</release>
+                            <includes>
+                                <include>com/ultikits/ultitools/testkit/server/ProbePlugin.java</include>
+                                <include>com/ultikits/ultitools/testkit/server/ProbeProtocol.java</include>
+                                <include>com/ultikits/ultitools/testkit/server/ProbeClient.java</include>
+                                <include>com/ultikits/ultitools/testkit/server/PaperInternals.java</include>
+                                <include>com/ultikits/ultitools/testkit/server/PaperReflection.java</include>
+                            </includes>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>default-compile</id>
+                        <configuration>
+                            <excludes>
+                                <exclude>com/ultikits/ultitools/testkit/server/ProbePlugin.java</exclude>
+                                <exclude>com/ultikits/ultitools/testkit/server/ProbeProtocol.java</exclude>
+                                <exclude>com/ultikits/ultitools/testkit/server/ProbeClient.java</exclude>
+                                <exclude>com/ultikits/ultitools/testkit/server/PaperInternals.java</exclude>
+                                <exclude>com/ultikits/ultitools/testkit/server/PaperReflection.java</exclude>
+                            </excludes>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
         </plugins>
     </build>
