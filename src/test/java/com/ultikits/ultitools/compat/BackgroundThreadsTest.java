@@ -132,9 +132,16 @@ class BackgroundThreadsTest {
         executor.execute(() -> last.complete(Thread.currentThread().getName()));
         assertThat(last.get(10, TimeUnit.SECONDS)).isEqualTo("waits " + pinning);
         assertThat(waiting.await(10, TimeUnit.SECONDS)).isTrue();
-        assertThat(Thread.getAllStackTraces().keySet()).as("platform threads")
-                .filteredOn(thread -> thread.getName().equals("waits " + pinning)).hasSizeLessThanOrEqualTo(64);
+        assertThat(platformThreads("waits " + pinning)).isLessThanOrEqualTo(64);
         release.countDown();
+        for (int i = 0; i < 200 && platformThreads("waits " + pinning) > 0; i++) {
+            Thread.sleep(50);
+        }
+        assertThat(platformThreads("waits " + pinning)).as("threads that nobody needs any more end").isZero();
+    }
+
+    private static long platformThreads(String name) {
+        return Thread.getAllStackTraces().keySet().stream().filter(thread -> thread.getName().equals(name)).count();
     }
 
     private static void awaitQuietly(CountDownLatch latch) {
