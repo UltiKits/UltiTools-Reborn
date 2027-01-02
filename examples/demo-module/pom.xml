@@ -9,6 +9,8 @@
 
     <properties>
         <maven.compiler.release>21</maven.compiler.release>
+        <!-- The test kit needs Java 25. Only the tests run on it. -->
+        <maven.compiler.testRelease>25</maven.compiler.testRelease>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <ultitools.version>7.19.0-SNAPSHOT</ultitools.version>
     </properties>
