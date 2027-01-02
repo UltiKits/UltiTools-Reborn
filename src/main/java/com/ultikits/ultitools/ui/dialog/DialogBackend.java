@@ -182,13 +182,13 @@ public final class DialogBackend implements UiBackend {
     @Override
     public boolean supports(UiIntent<?> intent, Player viewer) {
         return switch (DialogMapper.unwrap(intent)) {
-            case Notice _ -> true;
-            case Confirm _ -> true;
-            case Choice<?> _ -> true;
+            case Notice ignored -> true;
+            case Confirm ignored -> true;
+            case Choice<?> ignored -> true;
             case Form form -> form.inputs().stream().filter(SliderInput.class::isInstance)
                     .map(SliderInput.class::cast).allMatch(DialogBackend::representable);
-            case Grid _ -> false;
-            case Layout<?> _ -> true;
+            case Grid ignored -> false;
+            case Layout<?> ignored -> true;
             default -> false;
         };
     }
@@ -537,7 +537,7 @@ public final class DialogBackend implements UiBackend {
         var hits = LayoutHits.of(drawing, Math.ceilDiv(drawing.height(), 9), null);
         var renderer = new LayoutRenderer(LayoutFonts.INSTANCE, LayoutSprites.INSTANCE);
         var leave = new DialogModel.Button(scope.resolve().apply(UiPage.Labels.DEFAULT.leave()), null, new ButtonRole.Cancel());
-        var page = renderer.compile(layout, drawing, hits, scope, leave.label(), _ -> {});
+        var page = renderer.compile(layout, drawing, hits, scope, leave.label(), ignored -> {});
         var form = root.form();
         var submit = new DialogModel.Button(scope.resolve().apply(form.submit()), null, new ButtonRole.Submit());
         var plain = new DialogModel(scope.resolve().apply(form.title()), List.of(),

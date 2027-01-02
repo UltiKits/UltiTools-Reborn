@@ -15,6 +15,7 @@ import org.jetbrains.annotations.Nullable;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.Table;
+import com.ultikits.ultitools.compat.ScopedValue;
 import com.ultikits.ultitools.utils.CodeSourceLocations;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;

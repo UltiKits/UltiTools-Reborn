@@ -86,7 +86,7 @@ final class PackHttp {
         }
         if (Collections.frequency(active.values(), ip) >= PER_IP) return false;
         active.put(channel, ip);
-        channel.closeFuture().addListener(_ -> {
+        channel.closeFuture().addListener(ignored -> {
             synchronized (PackHttp.this) { active.remove(channel); ready.remove(channel); }
         });
         return true;

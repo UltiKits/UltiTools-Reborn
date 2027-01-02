@@ -10,6 +10,7 @@ import com.ultikits.ultitools.interfaces.impl.data.json.SimpleJsonDataOperator;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.api.ExternalPluginAdapter;
+import com.ultikits.ultitools.compat.ScopedValue;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.DataSteps;
 import com.ultikits.ultitools.interfaces.DataStore;

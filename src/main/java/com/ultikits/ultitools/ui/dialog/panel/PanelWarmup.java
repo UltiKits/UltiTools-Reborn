@@ -37,11 +37,11 @@ final class PanelWarmup {
                 Controls.pages(1, 9, n -> n), Controls.button(title, 2));
         var layout = Layout.<Integer>builder(title).root(target).build();
         var scope = BuildScope.of(layout.theme(), Layout.contentWidth(), Locale.ROOT,
-                LayoutFonts.CURVES, _ -> Component.text("Page"));
+                LayoutFonts.CURVES, ignored -> Component.text("Page"));
         var drawing = Drawing.layout(layout, scope.locale(), scope.measure(), scope.resolve());
         var hits = LayoutHits.of(drawing, 2, null);
         var renderer = new LayoutRenderer(LayoutFonts.INSTANCE, LayoutSprites.INSTANCE);
-        var page = renderer.compile(layout, drawing, hits, scope, Component.text("Close"), _ -> {});
+        var page = renderer.compile(layout, drawing, hits, scope, Component.text("Close"), ignored -> {});
         GsonComponentSerializer.gson().serialize(page.body());
         return page;
     }

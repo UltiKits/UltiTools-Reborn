@@ -158,13 +158,13 @@ public final class DialogAnswers {
             String wireKey = DialogModel.inputKey(index);
             Object value = switch (input) {
                 case TextInput text -> control && text.sensitive() ? "" : response.getText(wireKey);
-                case ToggleInput _ -> page != null && page.inputs().get(index) instanceof DialogModel.Single ? switch (response.getText(wireKey)) {
+                case ToggleInput ignored -> page != null && page.inputs().get(index) instanceof DialogModel.Single ? switch (response.getText(wireKey)) {
                     case "true" -> Boolean.TRUE;
                     case "false" -> Boolean.FALSE;
                     case null, default -> throw new IllegalArgumentException("Invalid toggle");
                 } : response.getBoolean(wireKey);
                 case ChoiceInput<?> choice -> option(choice, response.getText(wireKey));
-                case SliderInput _ -> number(response, wireKey);
+                case SliderInput ignored -> number(response, wireKey);
                 default -> throw new IllegalArgumentException("Unsupported form input");
             };
             if (value == null) {

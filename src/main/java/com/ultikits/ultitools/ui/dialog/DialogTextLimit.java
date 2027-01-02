@@ -58,7 +58,7 @@ public final class DialogTextLimit extends IllegalArgumentException {
         switch (field) {
             case DialogModel.Text text -> string(text.initial());
             case DialogModel.Range range -> string(range.labelFormat());
-            case DialogModel.Toggle _ -> { /* Only the label and key are strings. */ }
+            case DialogModel.Toggle ignored -> { /* Only the label and key are strings. */ }
             case DialogModel.Single single -> {
                 for (var option : single.options()) {
                     string(option.id());

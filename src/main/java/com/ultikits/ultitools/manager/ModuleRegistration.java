@@ -19,6 +19,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.commands.tabcomplete.TabCompletionManager;
+import com.ultikits.ultitools.compat.ScopedValue;
 import com.ultikits.ultitools.events.EventBus;
 import com.ultikits.ultitools.websocket.PanelResponderRegistry;
 import com.ultikits.ultitools.exceptions.Diagnostic;
@@ -80,7 +81,7 @@ final class ModuleRegistration {
 
     private boolean registerClass(PluginManager manager, Class<? extends UltiToolsPlugin> pluginClass,
             PluginYmlReader.PluginYmlInfo descriptor) {
-        try (var _ = ConfigManager.beginModuleInitialization(pluginClass)) {
+        try (var ignored = ConfigManager.beginModuleInitialization(pluginClass)) {
             UltiToolsPlugin plugin;
             try {
                 plugin = manager.constructPlugin(pluginClass);

@@ -64,6 +64,7 @@ import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Index;
 import com.ultikits.ultitools.annotations.Table;
+import com.ultikits.ultitools.compat.ScopedValue;
 import com.ultikits.ultitools.entities.Comparison;
 import com.ultikits.ultitools.entities.InsertResult;
 import com.ultikits.ultitools.entities.ModifyResult;
