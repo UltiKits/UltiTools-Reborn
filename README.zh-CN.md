@@ -4,7 +4,7 @@
 <p align="center"><strong>写 Paper 插件用的 Java 框架</strong><br>你只写功能。注册命令、存数据、按玩家的语言发消息，都交给 UltiTools。</p>
 
 <p align="center"><strong><a href="#写一个模块">写一个模块</a> &nbsp;·&nbsp; <a href="#在已有插件里用">在已有插件里用</a></strong><br>
-<a href="https://central.sonatype.com/artifact/com.ultikits/UltiTools-API/7.18.0">Maven Central</a> · Paper 1.21.8 到 26.3 · Java 21 或更新 · MIT · <a href="https://dev.ultikits.com/zh/guide/introduction">文档</a> · <a href="README.md">English</a></p>
+<a href="https://central.sonatype.com/artifact/com.ultikits/UltiTools-API/7.19.0">Maven Central</a> · Paper 1.21.8 到 26.3 · Java 21 或更新 · MIT · <a href="https://dev.ultikits.com/zh/guide/introduction">文档</a> · <a href="README.md">English</a></p>
 
 ## 从头到尾写一个举报功能
 
@@ -107,7 +107,7 @@ report:
 
 **玩家功能**：开小游戏时先收起玩家的背包，结束后原样归还，中途崩服也不丢。各种开关集中在一个 `/settings` 页面。一个注解就能提供 PlaceholderAPI 变量。→ [背包保管](https://dev.ultikits.com/zh/guide/advanced/player-holds) · [玩家开关](https://dev.ultikits.com/zh/guide/advanced/player-toggles) · [占位符](https://dev.ultikits.com/zh/guide/advanced/placeholders)
 
-**[测试](https://dev.ultikits.com/zh/guide/advanced/testing)**：`@UltiToolsTest` 在 JUnit 里启动框架，测试可以直接执行 `/report` 并检查回复，不用开服务器。测试包 `com.ultikits:ultitools-testkit:7.18.0` 还是实验功能。
+**[测试](https://dev.ultikits.com/zh/guide/advanced/testing)**：`@UltiToolsTest` 在 JUnit 里启动框架，测试可以直接执行 `/report` 并检查回复，不用开服务器。测试包 `com.ultikits:ultitools-testkit:7.19.0` 还是实验功能，需要 JDK 25。
 
 ## 玩家能点的界面
 
@@ -132,7 +132,7 @@ report:
 | JAR 放在 | `plugins/UltiTools/plugins/` | `plugins/` |
 | 取数据 | `plugin.getDataOperator(Report.class)` | `UltiToolsAPI.getDataOperator(plugin, Report.class)` |
 
-两种方式都需要两个依赖：UltiTools-API 和 Paper API。用 UltiTools 7.18.0 时还需要 JDK 25。
+两种方式都需要两个依赖：UltiTools-API 和 Paper API，还要 JDK 21 或更新版本。
 
 <details><summary><strong>pom.xml</strong>：可以直接复制的依赖</summary>
 
@@ -143,19 +143,18 @@ report:
 <dependencies>
     <dependency>
         <groupId>com.ultikits</groupId><artifactId>UltiTools-API</artifactId>
-        <version>7.18.0</version><scope>provided</scope>
+        <version>7.19.0</version><scope>provided</scope>
     </dependency>
     <dependency>
         <groupId>io.papermc.paper</groupId><artifactId>paper-api</artifactId>
-        <version>26.3.build.258-stable</version><scope>provided</scope>
+        <version>1.21.8-R0.1-SNAPSHOT</version><scope>provided</scope>
     </dependency>
 </dependencies>
 ```
 
-在 `<properties>` 里设置 `<maven.compiler.release>25</maven.compiler.release>`。用 Gradle 时，两个依赖都写 `compileOnly`。不要把它们打进你的 JAR。
+在 `<properties>` 里设置 `<maven.compiler.release>21</maven.compiler.release>`。用 Gradle 时，两个依赖都写 `compileOnly`。不要把它们打进你的 JAR。
 
-从 UltiTools 7.19.0 起，一个 JAR 可以在所有支持的 Paper 版本上运行：`paper-api` 用 `1.21.8-R0.1-SNAPSHOT`，release 设为 `21`。
-按上面的写法编译的 JAR，只要没用到 26.3 才有的接口，在 Paper 26.1 及更新版本上照样能用。
+这样编译出来的一个 JAR，能在所有支持的 Paper 版本上运行。如果只在 Paper 26.3 上运行，可以改用 `paper-api` `26.3.build.258-stable` 和 release `25`。
 
 </details>
 
@@ -184,6 +183,8 @@ report:
 3. 把上面的两个举报类放进同一个包，文字存为 `src/main/resources/messages/zh.yml`，英文版存为 `en.yml`。
 4. 运行 `mvn package`，把 JAR 放进[装好 UltiTools 的服务器](#服主安装)的 `plugins/UltiTools/plugins/`，重启后输入 `/report`。
 
+想让服主把 JAR 像普通插件一样直接放进 `plugins/`，再加两个小文件就行。→ [放进 `plugins/` 的模块](https://dev.ultikits.com/zh/guide/advanced/modules-in-plugins)
+
 想直接生成项目：先 `npm install -g @ultikits/cli`，再运行 `ultikits create`。→ [完整教程](https://dev.ultikits.com/zh/guide/quick-start)
 
 ### 在已有插件里用
@@ -199,8 +200,8 @@ report:
 ## 服主安装
 
 1. 使用下面任一版本的 **Paper**：1.21.8、1.21.10、1.21.11 配 **Java 21 或更新**，26.1.2、26.2、26.3 配 **Java 25**。→ [测试过的构建](COMPATIBILITY.md#support-matrix)
-   UltiTools 7.18.0 及更早版本只能用 Paper 26.3 build 258。不支持 Spigot。
-2. 把 [`UltiTools-API-7.18.0.jar`](https://github.com/UltiKits/UltiTools-Reborn/releases/tag/v7.18.0) 放进 `plugins/`，启动服务器。第一次启动要联网下载运行库。
+   不支持 Spigot。
+2. 把 [`UltiTools-API-7.19.0.jar`](https://github.com/UltiKits/UltiTools-Reborn/releases/tag/v7.19.0) 放进 `plugins/`，启动服务器。第一次启动要联网下载运行库。
 3. 模块放进 `plugins/UltiTools/plugins/`，然后重启。`/ul list` 会列出已加载的模块，以及没加载的原因。
 
 更换 JAR 后一定要重启，`/ul reload` 只重新读取配置和文字。→ [浏览模块](https://doc.ultikits.com/module/)
@@ -213,7 +214,7 @@ report:
 
 ## 兼容性
 
-公开接口删除前，至少提前一个次版本标记弃用。实验接口有单独标记，可能更早改动。→ [兼容政策](COMPATIBILITY.md) · [从 6.x 升级](https://dev.ultikits.com/zh/guide/advanced/upgrading-to-7) · [发布说明](https://dev.ultikits.com/zh/guide/release-notes/7.18.0)
+公开接口删除前，至少提前一个次版本标记弃用。实验接口有单独标记，可能更早改动。→ [兼容政策](COMPATIBILITY.md) · [从 6.x 升级](https://dev.ultikits.com/zh/guide/advanced/upgrading-to-7) · [发布说明](https://dev.ultikits.com/zh/guide/release-notes/7.19.0)
 
 ## 社区
 

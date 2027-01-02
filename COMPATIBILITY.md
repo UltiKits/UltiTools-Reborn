@@ -4,7 +4,7 @@ This guide covers the UltiTools-API 7.x line. For compatibility between earlier 
 [COMPATIBILITY.md on the `6.x` branch](https://github.com/UltiKits/UltiTools-Reborn/blob/6.x/COMPATIBILITY.md).
 
 Read the notes for each version you cross, oldest first. Include [7.0](compatibility/7.0.md) when upgrading from 6.x.
-Continue with [7.1](compatibility/7.1.md), [7.2](compatibility/7.2.md), [7.3](compatibility/7.3.md), [7.4](compatibility/7.4.md), [7.5](compatibility/7.5.md), [7.6](compatibility/7.6.md), [7.7](compatibility/7.7.md), [7.8](compatibility/7.8.md), [7.9](compatibility/7.9.md), [7.10](compatibility/7.10.md), [7.11](compatibility/7.11.md), [7.12](compatibility/7.12.md), [7.13](compatibility/7.13.md), [7.14](compatibility/7.14.md), [7.15](compatibility/7.15.md) and [7.16](compatibility/7.16.md).
+Continue with [7.1](compatibility/7.1.md), [7.2](compatibility/7.2.md), [7.3](compatibility/7.3.md), [7.4](compatibility/7.4.md), [7.5](compatibility/7.5.md), [7.6](compatibility/7.6.md), [7.7](compatibility/7.7.md), [7.8](compatibility/7.8.md), [7.9](compatibility/7.9.md), [7.10](compatibility/7.10.md), [7.11](compatibility/7.11.md), [7.12](compatibility/7.12.md), [7.13](compatibility/7.13.md), [7.14](compatibility/7.14.md), [7.15](compatibility/7.15.md), [7.16](compatibility/7.16.md), [7.17](compatibility/7.17.md), [7.18](compatibility/7.18.md) and [7.19](compatibility/7.19.md).
 
 Upgrading from 6.x? Start with the [Paper and Java baseline](compatibility/7.0.md#paper-and-java-baseline-as-of-700)
 and [module API floor](compatibility/7.0.md#module-api-floor-700-and-plain-module-loading-as-of-700), then check the migrations for
@@ -83,7 +83,7 @@ As of `7.15.2`, `mvn -B clean verify` compares against `7.15.1` from Maven Centr
 As of `7.16.0`, `mvn -B clean verify` compares against `7.15.2` from Maven Central.
 As of `7.17.0`, `mvn -B clean verify` compares against `7.16.0` from Maven Central.
 As of `7.18.0`, `mvn -B clean verify` compares against `7.17.0` from Maven Central.
-As of `7.19.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.18.0` from Maven Central.
+As of `7.19.0`, `mvn -B clean verify` compares against `7.18.0` from Maven Central.
 Default build tests and the registry generator reject later versions with comparison disabled or a
 baseline older than 7.0.0. Subsequent releases compare against the previous released baseline.
 
@@ -441,10 +441,13 @@ work but are not tested. A newer build of a listed version should work too. Othe
 See [Module API floor 700 and plain module loading](compatibility/7.0.md#module-api-floor-700-and-plain-module-loading-as-of-700) for admission, duplicate copies and the pending-update upgrade limitation.
 
 The shared module loader uses ordinary parent-first `URLClassLoader` behavior. Module bytecode is
-not adapted to a different server API, and neither startup nor an offline launcher audits unresolved
-references. Compile against the target Paper and UltiTools-API versions. A missing class or method
-produces the JVM's normal `NoClassDefFoundError` or `NoSuchMethodError` when resolution reaches it;
-merely increasing `api-version` does not repair a module compiled against removed APIs.
+not adapted to a different server API. As of 7.19.0, UltiTools reads the class files of each module that
+has started, and logs one warning if they use a class, method or field that this server or this UltiTools
+version does not have. The module still runs. The check cannot see everything, for example names used
+through reflection. [Modules (7.19)](compatibility/7.19.md#modules-719) says what it covers. Before 7.19.0,
+nothing looked for missing names. Compile against the target Paper and UltiTools-API versions. A missing
+class or method still produces the JVM's normal `NoClassDefFoundError` or `NoSuchMethodError` when
+resolution reaches it; merely increasing `api-version` does not repair a module compiled against removed APIs.
 
 **Observed bean failures still have diagnostics.** If the container actually skips a bean because it
 references an absent server class, a warning names the module, bean, missing class and all lost event

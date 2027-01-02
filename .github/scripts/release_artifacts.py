@@ -67,7 +67,9 @@ REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 COORD_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")
 GITHUB_URL = re.compile(r"github\.com[:/]([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$")
 RELEASE_READMES = ("README.md", "README.zh-CN.md")
-RELEASE_README_ALLOWLIST = {}
+# The Paper API that the copied dependencies use has no version without this suffix.
+RELEASE_README_ALLOWLIST = dict.fromkeys(
+    RELEASE_READMES, ("        <version>1.21.8-R0.1-SNAPSHOT</version><scope>provided</scope>",))
 RELEASE_AGENT_DOCS = "src/main/agent-docs"  # packaged in the framework JAR
 # Match version-bearing references, leaving historical prose and third-party dependencies alone.
 README_ARTIFACT = "(?:" + "|".join(re.escape(name) for _, name in RELEASE_PROJECTS.values()) + ")"

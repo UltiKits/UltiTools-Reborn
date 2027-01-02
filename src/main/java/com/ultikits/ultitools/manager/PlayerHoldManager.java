@@ -342,7 +342,8 @@ final class PlayerHoldManager implements Listener {
     }
 
     private static void report(Player player, Unreadable failure) {
-        String file = "players/data/" + player.getUniqueId() + ".dat in the main world folder";
+        String name = player.getUniqueId() + ".dat";
+        String file = "players/data/" + name + " in the main world folder (before Minecraft 26.1: playerdata/" + name + ")";
         log(Level.SEVERE, "What " + Objects.requireNonNullElse(PlayerHoldRecord.ownerOf(player), "an unknown owner") + " took from "
                 + player.getName() + (failure.newer
                 ? " can only be read by a newer version: " + failure.getMessage() + ". Nothing was changed. It stays in "

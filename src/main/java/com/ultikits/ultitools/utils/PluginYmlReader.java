@@ -558,7 +558,13 @@ public final class PluginYmlReader {
             return apiVersion;
         }
 
-        /** The declared {@code identify-string:} as written, or null if absent or unreadable. */
+        /**
+         * The declared {@code identify-string:} as written.
+         *
+         * @return the declared value, or {@code null} if absent or unreadable
+         * @since 7.19.0
+         */
+        @ApiStatus.Internal
         public @Nullable String getIdentifyString() {
             return identifyString;
         }
