@@ -126,6 +126,9 @@ public final class FormPage<A> implements UiComponent<A> {
 
     @ApiStatus.Internal public boolean sheet() { return sheet; }
 
+    /** Zero without a title. */
+    @ApiStatus.Internal public int titleHeight() { return top; }
+
     private static FormPart kind(FormInput<?> input) {
         return switch (input) {
             case TextInput ignored -> FormPart.INPUT;
@@ -358,7 +361,8 @@ public final class FormPage<A> implements UiComponent<A> {
         parts.copyTo(copy.parts);
         for (int i=0; i<fields.size(); i++)
             fields.get(i).copyTo(copy.fields.computeIfAbsent(form.inputs().get(i), ignored -> new PageParts.Builder<>()));
-        return new FormPage<>(copy,error);
+        var page = new FormPage<>(copy,error);
+        return sheet ? page.onSheet() : page;
     }
 
     /** The original fields and validation rules.

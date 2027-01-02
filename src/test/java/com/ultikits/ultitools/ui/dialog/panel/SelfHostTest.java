@@ -32,7 +32,7 @@ class SelfHostTest {
     PanelDelivery delivery;
     static final String SITE = "http://srv.example.org:24444";
     static final String PANEL = "/b5e680c809b622750a01c8aa710ed96a7cd4919f.zip";
-    static final String EXTRA = "/58961b42b4045a71802c376dab28be912fdff46c.zip";
+    static final String EXTRA = "/eb5ae1b3b0f37f3facbc9f6f4be130a7d2498fa5.zip";
 
     @BeforeEach void setup() {
         when(server.getServerConfig()).thenReturn(cfg);

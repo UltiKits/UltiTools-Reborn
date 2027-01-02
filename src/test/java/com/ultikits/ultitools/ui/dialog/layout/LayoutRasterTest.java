@@ -424,6 +424,64 @@ class LayoutRasterTest {
         }
     }
 
+    @Test void theBoxOfALongFormLooksTheSameWithAndWithoutTheNextWidget() {
+        for (int width : List.of(106,194,282)) for (int lines : List.of(1,3,5)) for (int radius : List.of(0,4,8)) {
+            var text = TextInput.builder("note",layout.title()).maxLines(lines).build();
+            var panel = FormPage.of(Form.builder(layout.title()).input(text).build(),r -> 1)
+                    .style(text,FormPart.INPUT,(s,_) -> s.width(width).fill(INK).border(EDGE).radius(radius)).build();
+            var page = ((FormPage<Integer>)panel.root()).onSheet();
+            int height = FormPage.boxHeight(lines);
+            // Two pixels narrower than the module's width. The shader knows these fields by their width.
+            var box = new Rect(160-width/2+1,25,width-2,height);
+            var image = new BufferedImage(460,160,BufferedImage.TYPE_INT_RGB);
+            rectangle(image,0,0,460,160,Theme.LIGHT.background());
+            var label = new LayoutRenderer(LayoutFonts.INSTANCE,sprites).fieldBackground(page,0,scope,height);
+            assertEquals(3,label.children().size());
+            paintSubmit(image,Component.text().append(label.children().get(1)).build(),0);
+            String name = width+" wide, "+lines+" lines, radius "+radius;
+            outline(image,1,box,EDGE,radius);
+            assertEquals(INK,rgbAt(image,160,25+height/2),name);
+            assertEquals(Theme.LIGHT.background(),rgbAt(image,box.x()-1,40),name);
+            assertEquals(Theme.LIGHT.background(),rgbAt(image,box.x()+box.width(),40),name);
+            assertEquals(Theme.LIGHT.background(),rgbAt(image,160,24),name);
+            assertEquals(Theme.LIGHT.background(),rgbAt(image,160,25+height),name);
+            int[] before = image.getRGB(box.x(),box.y(),box.width(),height,null,0,box.width());
+            // The next caption starts ten pixels below the box.
+            var skin = new ControlSkin(Theme.LIGHT);
+            skin.previousText(30+height-20,0,page,0,height);
+            paintSubmit(image,skin.finish(),25+height+10-12);
+            assertArrayEquals(before,image.getRGB(box.x(),box.y(),box.width(),height,null,0,box.width()),name);
+            // The caption starts at the left edge of the field and takes no space.
+            assertEquals(ControlSkin.move(width/2-1),label.children().getFirst());
+            assertEquals(ControlSkin.move(1-width/2),label.children().getLast());
+        }
+    }
+
+    private static int rgbAt(BufferedImage image,int x,int y) { return image.getRGB(x,y)&0xffffff; }
+
+    @Test void theTitleOfALongFormDrawsAPlateBehindTheWholeWindow() {
+        var form = Form.builder(layout.title()).input(TextInput.builder("note",layout.title()).build()).build();
+        var page = FormPage.of(form,r -> 1).build();
+        var panel = page.toBuilder().root(((FormPage<Integer>)page.root()).onSheet()).build();
+        var drawing = Drawing.layout(panel,scope.locale(),scope.measure(),scope.resolve());
+        var title = new LayoutRenderer(LayoutFonts.INSTANCE,sprites).onSheet()
+                .compile(panel,drawing,LayoutHits.of(drawing,2,null),scope,Component.text("Leave"),s -> fail(s)).title();
+        var image = new BufferedImage(700,1090,BufferedImage.TYPE_INT_RGB);
+        rectangle(image,0,0,700,1090,INK);
+        paintSubmit(image,Component.text().append(title.children().getFirst()).build(),1);
+        // Between the scroll bar, 154 to 160 pixels from the center, and the outline is one pixel.
+        int left = 0;
+        while (rgbAt(image,left,0)==INK) left++;
+        for (int y=0;y<1080;y++) {
+            assertEquals(INK,rgbAt(image,left-1,y));
+            assertEquals(Theme.LIGHT.border(),rgbAt(image,left,y),"left "+y);
+            assertEquals(Theme.LIGHT.border(),rgbAt(image,left+323,y),"right "+y);
+            assertEquals(INK,rgbAt(image,left+324,y));
+            for (int x=left+1;x<left+323;x++)
+                assertEquals(y==32 ? Theme.LIGHT.border() : Theme.LIGHT.background(),rgbAt(image,x,y),x+","+y);
+        }
+    }
+
     @Test void fieldBackingFollowsNativeCoordinates() throws IOException {
         for (int width : List.of(106,194,282)) {
             var text = TextInput.builder("note",layout.title()).build();

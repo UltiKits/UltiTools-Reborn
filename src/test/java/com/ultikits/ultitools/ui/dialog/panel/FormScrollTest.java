@@ -8,12 +8,15 @@ import com.ultikits.ultitools.ui.layout.*;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.logging.Level;
+import java.util.function.UnaryOperator;
 import java.util.logging.Logger;
 import java.util.stream.Stream;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.TextComponent;
+import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.Test;
@@ -23,6 +26,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.invocation.Invocation;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
@@ -94,6 +98,10 @@ public class FormScrollTest {
         try (var viewer = new Viewer(protocol, dir)) { return viewer.draws(form); }
     }
 
+    private DialogModel model(Form form, int protocol) {
+        try (var viewer = new Viewer(protocol, dir)) { return viewer.show(form).getArgument(1); }
+    }
+
     /** One letter per field: text, multiline, password, toggle, choice, slider. ! adds a rule. */
     private static Form form(String fields) {
         var form = Form.builder(LABEL);
@@ -125,11 +133,16 @@ public class FormScrollTest {
             "t!,true", "tt!,true", "ttt!,false", "tttt!,false", "oooo!,true", "ooooo!,false", "ttoo!,false", "p!,true",
             // The next widget that is not a plain slider colors the tracks.
             "ssss,true", "sssss,false"})
-    void onlyFormsThatStayCompleteAreDrawnOnJava264(String fields, boolean complete) {
+    void aFormThatWouldLosePartsGetsAPlateBehindTheWindowOnJava264(String fields, boolean complete) {
         var form = form(fields);
         assertThat(drawn(form, 777, dir)).as("26.3").isTrue();
-        assertThat(drawn(form, 778, dir)).as("26.4").isEqualTo(complete);
-        assertThat(drawn(form, 779, dir)).as("26.4.1").isEqualTo(complete);
+        var old = model(form, 777);
+        for (int protocol : List.of(778, 779)) {
+            assertThat(drawn(form, protocol, dir)).as("protocol " + protocol).isTrue();
+            var model = model(form, protocol);
+            if (complete) assertThat(serialized(model)).isEqualTo(serialized(old));
+            else assertThat(model.title()).isNotEqualTo(old.title());
+        }
     }
 
     @Test
@@ -143,42 +156,141 @@ public class FormScrollTest {
         }
     }
 
+    /** Everything that decides about an answer. Only the look and the width of the controls may differ. */
+    private static List<Object> answers(DialogModel model) {
+        var result = new ArrayList<>();
+        for (var input : model.inputs()) {
+            result.add(input.key());
+            result.add(switch (input) {
+                case DialogModel.Text text -> List.of(text.initial(), text.maxLength(), text.maxLines());
+                case DialogModel.Range range -> List.of(range.start(), range.end(), range.step(), range.initial());
+                case DialogModel.Single single -> single.options().stream().map(option -> option.id() + option.initial()).toList();
+                case DialogModel.Toggle toggle -> toggle.initial();
+            });
+        }
+        for (var button : model.buttons()) result.add(button.role());
+        result.add(model.exit().role());
+        result.add(model.escapeCloses());
+        return result;
+    }
+
     @Test
-    void aLongFormOnJava264IsLoggedOnceWithoutAWarning() {
-        try (var viewer = new Viewer(779, dir)) {
-            viewer.draws(form("tttt"));
-            viewer.draws(form("tttt"));
-            var line = ArgumentCaptor.forClass(String.class);
-            verify(viewer.logger).fine(line.capture());
-            assertThat(line.getValue()).startsWith("Using native form for Test").contains("26.4");
-            assertThat(viewer.warnings()).isEmpty();
-            verify(viewer.logger, never()).log(any(Level.class), any(String.class));
+    void aLongFormOnJava264AsksForTheSameAnswers() {
+        for (String fields : List.of("tmpocs", "tttt!", "sssss")) {
+            var form = form(fields);
+            assertThat(answers(model(form, 779))).as(fields).isEqualTo(answers(model(form, 777))).hasSizeGreaterThan(8);
         }
     }
 
     @Test
-    void aLongFormPageOnJava264IsNotDrawnAtAll() {
+    void aMessageAfterARejectedAnswerIsDrawnAboveALongForm() {
+        var page = FormPage.of(form("tttt!"), FormResponse::toString).build();
+        try (var viewer = new Viewer(779, dir)) {
+            var root = (FormPage<String>) page.root();
+            var first = viewer.backend.prepare(viewer.session, page, UiPage.Labels.DEFAULT);
+            var second = viewer.backend.prepare(viewer.session, page.toBuilder().root(root.withError(Text.plain("Enter a name."))).build(),
+                    UiPage.Labels.DEFAULT);
+            assertThat(second.drawing()).isNotNull();
+            assertThat(second.model().title()).isEqualTo(first.model().title());
+            assertThat(second.model().body()).isNotEqualTo(first.model().body());
+            assertThat(answers(second.model())).isEqualTo(answers(first.model()));
+        }
+    }
+
+    private static void write(StringBuilder out, Component component) {
+        out.append(GsonComponentSerializer.gson().serialize(component)).append('\n');
+    }
+
+    private static String serialized(DialogModel model) {
+        var out = new StringBuilder();
+        write(out, model.title());
+        model.body().forEach(line -> write(out, line));
+        for (var input : model.inputs()) {
+            write(out, input.label());
+            switch (input) {
+                case DialogModel.Text text -> out.append(text.panelWidth());
+                case DialogModel.Range range -> out.append(range.panelWidth()).append(range.labelFormat());
+                case DialogModel.Single single -> single.options().forEach(option -> write(out, option.display()));
+                case DialogModel.Toggle toggle -> out.append(toggle.initial());
+            }
+        }
+        model.buttons().forEach(button -> write(out, button.label()));
+        write(out, model.exit().label());
+        return out.append(answers(model)).toString();
+    }
+
+    /** Taken before long forms had a plate of their own. Change it only together with the look of a Java 26.3 form. */
+    @Test
+    void formsOnJava263AreUnchanged() throws Exception {
+        var digest = MessageDigest.getInstance("SHA-256");
+        for (String fields : List.of("t", "tt", "ttt", "tttt", "tttttt", "oooo", "ooooo", "ssss", "sssss", "tocs", "mm", "mmt", "p!", "tttt!")) {
+            digest.update(serialized(model(form(fields), 777)).getBytes(UTF_8));
+        }
+        assertThat(HexFormat.of().formatHex(digest.digest())).isEqualTo("c8f9d2d5a4b9a57c07baee0fdbe0b71101c728aa2f2efd2a28aaf57c67684674");
+    }
+
+    private static Layout.Builder<String> longPage() {
+        return FormPage.of(form("tttt"), FormResponse::toString)
+                .below("extra", Controls.button(Text.plain("Extra"), "extra")).build().toBuilder();
+    }
+
+    @Test
+    void aLongPageWithoutAPlainPanelKeepsTheControlsOfTheGameOnJava264() {
         int[] faces = {0};
-        var page = FormPage.of(form("tttt"), FormResponse::toString)
-                .below("extra", Controls.button(Text.plain("Extra"), "extra")).build();
-        var counted = page.toBuilder().style(LayoutPart.LEAVE, (base, state) -> { faces[0]++; return base; }).build();
-        try (var old = new Viewer(777, dir)) {
-            assertThat(old.backend.prepare(old.session, counted, UiPage.Labels.DEFAULT).drawing()).isNotNull();
-            assertThat(faces[0]).isPositive();
+        for (var change : List.<UnaryOperator<Layout.Builder<String>>>of(
+                page -> page.appearance(Layout.Appearance.FULL), page -> page.contentFill(false), page -> page.backgroundImage("bay"))) {
+            var page = change.apply(longPage()).style(LayoutPart.LEAVE, (base, state) -> { faces[0]++; return base; }).build();
+            faces[0] = 0;
+            try (var viewer = new Viewer(779, dir)) {
+                for (int i = 0; i < 2; i++) {
+                    var frame = viewer.backend.prepare(viewer.session, page, UiPage.Labels.DEFAULT);
+                    assertThat(frame.drawing()).isNull();
+                    assertThat(frame.model().inputs()).hasSize(4);
+                    assertThat(frame.controls()).hasSize(1);
+                }
+                assertThat(faces[0]).as("the exit button is drawn last").isZero();
+                assertThat(viewer.warnings()).isEmpty();
+                var line = ArgumentCaptor.forClass(String.class);
+                verify(viewer.logger).fine(line.capture());
+                assertThat(line.getValue()).startsWith("Using native form for Test").contains("26.4");
+            }
         }
-        faces[0] = 0;
+    }
+
+    @Test
+    void aLongPageThatIsTooLargeKeepsTheControlsOfTheGame() {
+        var form = form("t".repeat(12));
+        var builder = FormPage.of(form, FormResponse::toString);
+        for (var input : form.inputs()) builder.style((TextInput) input, FormPart.INPUT, (style, state) -> style.width(282).radius(8));
         try (var viewer = new Viewer(779, dir)) {
-            var frame = viewer.backend.prepare(viewer.session, counted, UiPage.Labels.DEFAULT);
+            assertThat(viewer.backend.prepare(viewer.session, builder.build(), UiPage.Labels.DEFAULT).drawing()).isNotNull();
+        }
+        var striped = Style.builder().width(270).height(13).horizontalGradient(0xffffff, 0).border(0xff0000).radius(6).build();
+        for (int i = 0; i < 40; i++) builder.below("b" + i, Node.box(striped, Node.space(0, 0)));
+        try (var viewer = new Viewer(779, dir)) {
+            var frame = viewer.backend.prepare(viewer.session, builder.build(), UiPage.Labels.DEFAULT);
             assertThat(frame.drawing()).isNull();
-            assertThat(frame.model().inputs()).hasSize(4);
-            assertThat(frame.controls()).hasSize(1);
-            assertThat(faces[0]).as("the exit button is drawn last").isZero();
-            assertThat(viewer.warnings()).isEmpty();
-            verify(viewer.logger).fine(any(String.class));
+            assertThat(frame.model().inputs()).hasSize(12);
+            assertThat(viewer.warnings()).singleElement().asString().contains("limit 524288 bytes");
         }
-        var shorter = FormPage.of(form("tt"), FormResponse::toString).build();
+    }
+
+    @Test
+    void aLongPageWithoutATitleKeepsItsHeaderInTheForm() {
+        var header = Node.<String>text(Text.plain("Header"));
+        var page = longPage().root(FormPage.of(form("tttt"), FormResponse::toString).header(header, 9).build().root());
         try (var viewer = new Viewer(779, dir)) {
-            assertThat(viewer.backend.prepare(viewer.session, shorter, UiPage.Labels.DEFAULT).drawing()).isNotNull();
+            var titled = viewer.backend.prepare(viewer.session, page.build(), UiPage.Labels.DEFAULT).model();
+            var bare = viewer.backend.prepare(viewer.session, page.noTitle().build(), UiPage.Labels.DEFAULT).model();
+            // Every drawn text has a font of its own. Shapes are translations.
+            assertThat(texts(titled.title())).isPositive();
+            assertThat(texts(bare.title())).isZero();
+            assertThat(texts(bare.body().getFirst())).isEqualTo(texts(titled.body().getFirst())).isPositive();
         }
+    }
+
+    private static long texts(Component component) {
+        long own = component instanceof TextComponent text && !text.content().isBlank() ? 1 : 0;
+        return own + component.children().stream().mapToLong(FormScrollTest::texts).sum();
     }
 }

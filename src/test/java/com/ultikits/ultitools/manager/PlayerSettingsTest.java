@@ -464,17 +464,16 @@ class PlayerSettingsTest extends PlayerTogglesTest.Harness {
         assertThat(((ToggleInput) form().inputs().getFirst()).initial()).isFalse();
     }
 
-    /** A Java 26.4 client cannot draw a form completely that scrolls past its header. */
     @ParameterizedTest
-    @CsvSource({"4, true", "5, false"})
-    void aPageThatScrollsUsesTheControlsOfTheGameOnJava264(int count, boolean drawn) throws Exception {
+    @ValueSource(ints = {4, 5})
+    void aPageIsDrawnOnJava264WhetherOrNotItScrolls(int count) throws Exception {
         configure("");
         PlayerToggle fell = fell();
         for (int i = 1; i < count; i++) { toggle(running, "Trees", "more-" + i, () -> true); }
         open(join(fell));
         assertThat(form().inputs()).hasSize(count);
         assertThat(FormScrollTest.drawn(form(), 777, temporary)).isTrue();
-        assertThat(FormScrollTest.drawn(form(), 779, temporary)).isEqualTo(drawn);
+        assertThat(FormScrollTest.drawn(form(), 779, temporary)).isTrue();
     }
 
     @Test

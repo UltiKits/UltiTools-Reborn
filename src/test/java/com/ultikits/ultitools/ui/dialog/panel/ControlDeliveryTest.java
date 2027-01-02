@@ -2,6 +2,9 @@ package com.ultikits.ultitools.ui.dialog.panel;
 
 import java.nio.file.*;
 import java.util.*;
+import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.*;
+import com.ultikits.ultitools.ui.layout.*;
 import org.bukkit.Server;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
@@ -12,6 +15,28 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class ControlDeliveryTest {
+    /** The client splits a sprite into its edge columns and 198px pieces. The shader knows a control by these pieces. */
+    @Test
+    void theShaderKnowsTheControlsOfALongFormByTheirWidth() throws Exception {
+        String shader = Files.readString(Path.of("src/main/dialog-assets/controls_26_4/position_tex_color.fsh"));
+        var text = TextInput.builder("text", Text.plain("Text")).build();
+        var slider = SliderInput.builder("slider", Text.plain("Slider"), 1, 2).build();
+        for (int width : List.of(106, 194, 282)) {
+            var layout = FormPage.of(Form.builder(Text.plain("Form")).input(text).input(slider).build(), answer -> 1)
+                    .style(text, FormPart.INPUT, (style, state) -> style.width(width)).build();
+            var page = ((FormPage<Integer>) layout.root()).onSheet();
+            int inner = page.width(0) - 2;
+            assertTrue(shader.contains("vec2(" + (inner + 1) / 2 + ".5,0.25)"), "side of " + width);
+            int first = Math.min(198, inner);
+            assertTrue(shader.contains("vec2(" + (inner - first) / 2 + "," + first / 2 * (first / 2) + ")"), "first piece of " + width);
+            int rest = inner - first;
+            if (rest > 0) assertTrue(shader.contains("vec2(99," + rest / 2 * (rest / 2) + ")"), "second piece of " + width);
+            int track = page.width(1) - 2;
+            assertTrue(shader.contains("size==vec2(" + (198 - track) / 2 + ",99) || size==vec2(99," + (track - 198) / 2 + ")"));
+            assertTrue(shader.contains("abs(abs(mid.x)-" + track / 2 + ".5)"), "sides of the track");
+        }
+    }
+
     @Test void unknownPackWarningsAreBoundedAcrossReconnectsAndReloads() {
         var delivery = new ControlDelivery(new java.util.concurrent.atomic.AtomicBoolean());
         delivery.plugin = mock(Plugin.class);
@@ -36,7 +61,7 @@ class ControlDeliveryTest {
 
     @Test void fixedOverlayFitsAlongsideMainPack() throws Exception {
         var pack = ControlDelivery.pack();
-        assertEquals("58961b42b4045a71802c376dab28be912fdff46c",pack.sha1());
+        assertEquals("eb5ae1b3b0f37f3facbc9f6f4be130a7d2498fa5",pack.sha1());
         assertArrayEquals(pack.bytes(), ControlDelivery.pack().bytes());
         assertArrayEquals(pack.bytes(), Files.readAllBytes(Path.of("target/ultitools-dialog-controls-2.zip")));
         // Keep about 5% headroom, well below the combined 5 MB limit.

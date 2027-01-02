@@ -29,8 +29,6 @@ import static com.ultikits.ultitools.ui.dialog.layout.LayoutRow.glyph;
 public final class LayoutRenderer {
     /** Half of the plate. It reaches past the scroll bar, 160px from the center. */
     private static final int SHEET = 162;
-    /** Leaves room for the gap and the warning button. */
-    private static final int SHEET_TITLE = 270;
     /** From the top of a caption to its text field. */
     private static final int CAPTION = 13;
 
@@ -239,9 +237,10 @@ public final class LayoutRenderer {
     public PanelLayout.Page compile(Layout<?> layout, Drawing<?> drawing, LayoutHits hits, BuildScope scope,
                                     Component leave, Consumer<String> warn) {
         boolean form = layout.root() instanceof FormPage<?>;
-        var heading = sheet ? drawing.commands().stream().filter(c -> top(c) < FontSize.TITLE.pixels()).toList() : List.<DrawCommand>of();
-        var content = sheet ? new Drawing<>(drawing.commands().stream().filter(c -> top(c) >= FontSize.TITLE.pixels()).toList(),
-                drawing.actions(),drawing.height()) : drawing;
+        int titleEnd = sheet ? ((FormPage<?>)layout.root()).titleHeight() : 0;
+        var heading = drawing.commands().stream().filter(c -> sheet && top(c) < titleEnd).toList();
+        var content = heading.isEmpty() ? drawing : new Drawing<>(drawing.commands().stream().filter(c -> top(c) >= titleEnd).toList(),
+                drawing.actions(),drawing.height());
         var message = paintBody(layout,content,hits,scope,warn,Map.of());
         var title = sheet ? sheetTitle(layout,heading,scope) : title(layout,scope);
         Component exitLabel = exit(layout,scope,leave);
@@ -661,7 +660,6 @@ public final class LayoutRenderer {
         }
         // An even width keeps the plate centered over the 300px body.
         int width = Math.max(0,right-left+1) & ~1;
-        if (width > SHEET_TITLE) throw new Failure("title","Title is too wide for the window header");
         int center = (width+30)/2;
         var theme = layout.controlTheme();
         var row = new LayoutRow(sprites,0,false);
