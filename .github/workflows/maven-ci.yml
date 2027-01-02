@@ -790,13 +790,13 @@ jobs:
         token=$(python3 -I -c 'from secrets import token_hex; print(token_hex(16))')
         trap 'printf "\n::%s::\n" "$token"' EXIT
         printf '::stop-commands::%s\n' "$token"
-        goals=$(python3 -I .github/scripts/ci_shards.py goals)
-        read -ra args <<< "$goals"
         if [[ "$PART" == 3 ]]; then
           run_maven -f examples/demo-module/pom.xml package -DskipTests -Dultitools.version="$version"
           python3 -I .github/scripts/ci_servers.py "$version"
           exit
         fi
+        goals=$(python3 -I .github/scripts/ci_shards.py goals)
+        read -ra args <<< "$goals"
         if [[ "$PART" == 1 ]]; then
           run_maven -f examples/demo-module/pom.xml verify \
             -Dultitools.version="$version" -Dultitools.test.failOnSkip=true

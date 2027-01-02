@@ -1,6 +1,7 @@
 """Run the CI shell with a stand-in Maven; never start Paper or grant consent."""
 import os
 import runpy
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
@@ -93,7 +94,7 @@ class DemoServerWorkflowTests(unittest.TestCase):
                     self.assertIn('test', args)
 
     def test_documentation_changes_skip_demo_build_steps_without_suppressing_jobs(self):
-        for name in ('demo-module', 'paper-1', 'paper-2'):
+        for name in ('demo-module', 'paper-1', 'paper-2', 'paper-3'):
             with self.subTest(job=name):
                 job = self.jobs[name]
                 self.assertEqual(job['if'], "${{ !cancelled() && (github.event_name != 'push' || github.ref != 'refs/heads/main' || "
@@ -283,6 +284,19 @@ class DemoServerWorkflowTests(unittest.TestCase):
                 for execution in ('paper-external-plugin', 'also-install-plugin', 'restart-plugin', 'restart-module')
                 for goal in ('integration-test', 'verify')])
             args.unlink(missing_ok=True)
+            # Worker 3 has no Failsafe goals of its own: it packages the demo and starts the other servers.
+            scripts = root / '.github/scripts'
+            scripts.unlink()
+            shutil.copytree(WORKFLOWS.parent / 'scripts', scripts, ignore=shutil.ignore_patterns('tests', '__pycache__'))
+            (scripts / 'ci_servers.py').write_text("import sys\nif __name__ == '__main__':\n"
+                                                   "    open('args', 'a').write('servers ' + sys.argv[1] + '\\n')\n"
+                                                   "    sys.exit(9)\n")
+            result = subprocess.run(['bash', '-e', '-c', self.verify['run']], cwd=root,
+                                    env=dict(env, PART='3', DEMO_STATUS='0'), capture_output=True)
+            self.assertEqual(result.returncode, 9, result.stderr)
+            self.assertEqual(args.read_text().splitlines(), prefix + [
+                'examples/demo-module/pom.xml', 'package', '-DskipTests', '-Dultitools.version=1.2-demo', 'servers 1.2-demo'])
+            args.unlink()
             pom.unlink()
             result = subprocess.run(['bash', '-e', '-c', self.verify['run']], cwd=root, env=env, capture_output=True)
             self.assertNotEqual(result.returncode, 0)

@@ -122,6 +122,9 @@ mvn verify -Dultitools.test.paperServer=1.21.8 -Dultitools.test.paperJava=/path/
 server runs on the Java that runs the tests. Minecraft 1.21 servers run on Java 21, and Minecraft 26 servers need
 Java 25. Compile your project for the oldest Java you test.
 
+Some servers write a configuration file on the first start in a new directory and exit before the server itself begins.
+The kit starts such a server once more in the same directory. `console.log` shows both starts.
+
 A value that cannot be used fails the class with [ULTI-TEST-SERVER-002](errors/ULTI-TEST-SERVER-002.md) before anything
 is downloaded.
 

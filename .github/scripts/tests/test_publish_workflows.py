@@ -349,7 +349,7 @@ class ReleaseValidationTests(unittest.TestCase):
             ("maven-ci.yml", "warm"),  # Dependency cache version detection.
             ("maven-ci.yml", "test"),  # Verification, no staging or release probes.
             ("maven-ci.yml", "real-mysql"),  # Disposable database verification, no Central staging.
-            ("maven-ci.yml", "paper-1"), ("maven-ci.yml", "paper-2"),
+            ("maven-ci.yml", "paper-1"), ("maven-ci.yml", "paper-2"), ("maven-ci.yml", "paper-3"),
             ("maven-ci.yml", "unit-1"), ("maven-ci.yml", "unit-2"), ("maven-ci.yml", "unit-3"),
             ("maven-ci.yml", "demo-module"),  # Isolated local install and example verification, no staging.
             ("maven-ci.yml", "testkit"),  # Local install and independent verification, no Central staging.
