@@ -8,6 +8,7 @@ import java.nio.file.Path;
 
 import static com.ultikits.ultitools.testkit.server.UltiToolsServerTest.ProjectKind.EXTERNAL_PLUGIN;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Installs one module JAR in {@code plugins/}, in the modules folder and in both. The tests share one server, so each
@@ -61,14 +62,16 @@ class InPluginsServerIT {
         await(server, TICK, count(server, TICK) + 1);
 
         server.console("testkitinplugins disable");
-
-        assertThat(server.console("ul list")).doesNotContain(MODULE);
-        // Paper keeps the label until it builds its commands again; it no longer reaches the module.
-        assertThat(server.console(LIST)).contains("Unknown").doesNotContain("config ");
-        long ticks = count(server, TICK);
-        Thread.sleep(1500);
-        assertThat(count(server, TICK)).as("task runs after the plugin was disabled").isEqualTo(ticks);
-        server.restart();
+        try {
+            assertThat(server.console("ul list")).doesNotContain(MODULE);
+            // Paper keeps the label until it builds its commands again; it no longer reaches the module.
+            assertThatThrownBy(() -> server.console(LIST)).hasMessageContaining("No registered command accepted: " + LIST);
+            long ticks = count(server, TICK);
+            Thread.sleep(1500);
+            assertThat(count(server, TICK)).as("task runs after the plugin was disabled").isEqualTo(ticks);
+        } finally {
+            server.restart();
+        }
         assertRunsFromPlugins(server);
         server.assertNoErrors();
     }
