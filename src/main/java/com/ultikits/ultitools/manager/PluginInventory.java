@@ -86,6 +86,8 @@ final class PluginInventory implements AutoCloseable {
     private static final String INVALID = "invalid_descriptor";
     private static final String DETAILS = "details";
     private static final String NOT_LOADED = "notLoaded";
+    /** Where Paper before 26.1 keeps the copies, in the plugin folder. */
+    private static final String CONVERTED = ".paper-remapped";
     private static final Pattern WEBSITE = Pattern.compile("https?://[^\\u0000-\\u0020\\u007F]+");
 
     /** A loaded plugin as the reading thread needs it; {@code paper} when its descriptor is a paper-plugin.yml. */
@@ -236,10 +238,16 @@ final class PluginInventory implements AutoCloseable {
                 !(plugin.getPluginMeta() instanceof PluginDescriptionFile))).toList();
     }
 
+    /** The file the server was given: Paper before 26.1 may load a converted copy of it, under the same name. */
     private static Path fileOf(Plugin plugin) {
         try {
             URL location = CodeSourceLocations.findOnSuperclassChain(plugin.getClass());
-            return location == null ? null : CodeSourceLocations.toFile(location).toPath().toAbsolutePath();
+            if (location == null) {
+                return null;
+            }
+            Path file = CodeSourceLocations.toFile(location).toPath().toAbsolutePath();
+            Path directory = file.getParent();
+            return directory != null && directory.endsWith(CONVERTED) ? directory.resolveSibling(file.getFileName()) : file;
         } catch (InvalidPathException | SecurityException unknown) {
             return null;
         }

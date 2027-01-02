@@ -115,6 +115,41 @@ class PluginInventoryTest {
     }
 
     @Test
+    void aPluginLoadedFromItsConvertedCopyIsKnownByTheOriginal() throws Exception {
+        loadConverted("Economy", "name: Economy\nmain: x.Y\nversion: 2\n");
+        assertThat(snapshot().getAsJsonArray("notLoaded")).isEmpty();
+    }
+
+    @Test
+    void aSecondFileOfAConvertedPluginSaysSo() throws Exception {
+        loadConverted("Economy", "name: Economy\nmain: x.Y\nversion: 2\n");
+        PluginJars.write(folder.resolve("Economy-1.jar"), "plugin.yml", "name: Economy\nmain: x.Y\nversion: 1\n");
+        JsonObject entry = only(snapshot());
+        assertThat(entry.get("file").getAsString()).isEqualTo("Economy-1.jar");
+        assertThat(entry.get("version").getAsString()).isEqualTo("1");
+        assertThat(entry.get("message").getAsString()).isEqualTo("a plugin with this name is loaded already");
+    }
+
+    @ParameterizedTest(name = "converted: {0}")
+    @ValueSource(booleans = {false, true})
+    void aReplacedFileOfALoadedPluginIsStillItsFile(boolean converted) throws Exception {
+        String descriptor = "name: Economy\nmain: x.Y\nversion: 2\n";
+        if (converted) {
+            loadConverted("Economy", descriptor);
+        } else {
+            load("Economy", "Economy.jar", descriptor);
+        }
+        inventory();
+        inventory.serverStarted();
+        assertThat(snapshot().getAsJsonArray("notLoaded")).isEmpty();
+        PluginJars.write(folder.resolve("Economy.jar"), "plugin.yml", "name: Economy\nmain: x.Y\nversion: 33\n");
+        PluginJars.write(folder.resolve("Economy-new.jar"), "plugin.yml", "name: Economy\nmain: x.Y\nversion: 33\n");
+        JsonObject entry = only(snapshot());
+        assertThat(entry.get("file").getAsString()).isEqualTo("Economy-new.jar");
+        assertThat(entry.get("message").getAsString()).isEqualTo(PluginInventory.LATE);
+    }
+
+    @Test
     void whatIsNotAPluginFileIsPassedOver() throws Exception {
         Files.createDirectory(folder.resolve("Directory.jar"));
         Files.createSymbolicLink(folder.resolve("Broken.jar"), folder.resolve("gone"));
@@ -586,6 +621,13 @@ class PluginInventoryTest {
 
     private Plugin load(String name, String file, String descriptor) throws Exception {
         return loadFrom(name, folder.resolve(file), "plugin.yml", descriptor);
+    }
+
+    /** As Paper before 26.1 loads a plugin built for the Spigot names: from a copy with the same file name. */
+    private void loadConverted(String name, String descriptor) throws Exception {
+        PluginJars.write(folder.resolve(name + ".jar"), "plugin.yml", descriptor);
+        Files.createDirectory(folder.resolve(".paper-remapped"));
+        load(name, ".paper-remapped/" + name + ".jar", descriptor);
     }
 
     private Plugin loadFrom(String name, Path jar, String entry, String descriptor) throws Exception {
