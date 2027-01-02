@@ -67,7 +67,7 @@ class BackgroundThreadsTest {
             ran.complete(Thread.currentThread());
         });
         Thread thread = ran.get(10, TimeUnit.SECONDS);
-        for (int i = 0; i < 100 && thread.getContextClassLoader() != ClassLoader.getSystemClassLoader(); i++) {
+        for (int i = 0; i < 100 && !ClassLoader.getSystemClassLoader().equals(thread.getContextClassLoader()); i++) {
             Thread.sleep(20);
         }
         assertThat(thread.getContextClassLoader()).isSameAs(ClassLoader.getSystemClassLoader());
