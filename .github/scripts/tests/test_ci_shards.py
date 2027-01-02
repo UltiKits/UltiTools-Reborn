@@ -150,12 +150,12 @@ class Shards(unittest.TestCase):
             homes = {name: servers["java_home"](name) for name in ("paper-1.21.8", "paper-26.1.2", "leaf-26.3")}
         self.assertEqual(homes, {"paper-1.21.8": "old", "paper-26.1.2": "new", "leaf-26.3": "new"})
 
-    def test_only_the_pair_for_the_oldest_server_changes_the_server(self):
+    def test_only_the_workers_of_the_oldest_server_change_the_server(self):
         with patch.dict(os.environ, JAVA_HOME="new", JAVA_HOME_21_X64="old"):
-            chosen = {part: self.script["paper_options"](part) for part in range(1, 5)}
+            chosen = {part: self.script["paper_options"](part) for part in range(1, 8)}
         game = next(iter(self.script["SERVERS"]["supported"]()))
         wanted = ["-Dultitools.test.paperServer=" + game, "-Dultitools.test.paperJava=old"]
-        self.assertEqual(chosen, {1: [], 2: [], 3: wanted, 4: wanted})
+        self.assertEqual(chosen, {1: [], 2: [], 3: wanted, 4: wanted, 5: wanted, 6: [], 7: []})
 
     def test_a_server_of_another_version_fails(self):
         check = self.script["SERVERS"]["check_version"]
@@ -174,16 +174,16 @@ class Shards(unittest.TestCase):
     def test_paper_report_directory_is_part_of_identity(self):
         executions = self.script["executions"]()
         needs = {}
-        for i in range(1, 5):
+        for i in range(1, 6):
             names = ["/".join(executions[key]) for key in self.script["paper_keys"](i)]
-            if i % 2:
+            if i in (1, 3):
                 names.extend(self.script["demo_suites"]()[:None if i == 1 else -1])
             prefix = "" if i < 3 else self.script["SERVERS"]["oldest"]() + "/"
             needs[f"paper-{i}"] = {"outputs": {"record": json.dumps([(prefix + name, 1, 0) for name in names])}}
         rows = {}
         last = self.script["SIZES"]["paper"]
-        for i in range(5, last + 1):
-            names = self.script["SERVERS"]["expected"](self.script["SERVERS"]["smoke_servers"](i - 5))
+        for i in range(6, last + 1):
+            names = self.script["SERVERS"]["expected"](self.script["SERVERS"]["smoke_servers"](i - 6))
             rows[i] = [(name, 1, 0) for name in names]
             needs[f"paper-{i}"] = {"outputs": {"record": json.dumps(rows[i])}}
         check = self.script["verify_paper"]

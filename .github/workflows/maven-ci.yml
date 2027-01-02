@@ -1030,9 +1030,23 @@ jobs:
       PART: '6'
     steps: *paper_steps
 
+  paper-7:
+    name: Paper shard 7
+    needs: queue
+    if: ${{ !cancelled() && (github.event_name != 'push' || github.ref != 'refs/heads/main' || needs.queue.result != 'success' || needs.queue.outputs.skip != 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    outputs:
+      record: ${{ steps.evidence.outputs.record }}
+    env:
+      PART: '7'
+    steps: *paper_steps
+
   demo-server:
     name: ${{ needs.queue.result == 'success' && needs.queue.outputs.skip == 'true' && 'Reused / ' || '' }}Demo module on real Paper
-    needs: [queue, paper-1, paper-2, paper-3, paper-4, paper-5, paper-6]
+    needs: [queue, paper-1, paper-2, paper-3, paper-4, paper-5, paper-6, paper-7]
     if: ${{ always() && !cancelled() && (github.event_name != 'push' || github.ref != 'refs/heads/main' || needs.queue.result != 'success' || needs.queue.outputs.skip != 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 35

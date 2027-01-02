@@ -15,8 +15,12 @@ SCRIPTS = Path(__file__).resolve().parent
 TIMES = SCRIPTS / "unit-times.json"
 REPORTS = runpy.run_path(str(SCRIPTS / "check_testkit_integration_tests.py"))
 SERVERS = runpy.run_path(str(SCRIPTS / "ci_servers.py"))
-# Two Paper workers share the full run on the newest server and two the one on the oldest. The rest test the others briefly.
-FULL = 4
+# Paper workers that share the full run on the newest server, and then on the oldest one, where every start takes longer.
+# The rest test the others briefly.
+NEWEST, OLDEST = 2, 3
+FULL = NEWEST + OLDEST
+# The first worker of each full run also tests the demo.
+DEMO = (1, NEWEST + 1)
 SIZES["paper"] = FULL + SERVERS["WORKERS"]
 TARGET = Path("target")
 SHARDS = TARGET / "shards"
@@ -131,13 +135,14 @@ def paper_keys(part):
         return []
     entries = executions()
     weights = {"restart-plugin": 134, "restart-module": 57, "player-holds": 59, "test-player": 36, "demo": 80}
-    groups = split([*entries, "demo"], 2, weights, 23)
+    first, count = (1, NEWEST) if part <= NEWEST else (NEWEST + 1, OLDEST)
+    groups = split([*entries, "demo"], count, weights, 23)
     groups.sort(key=lambda group: "demo" not in group)
-    return [key for key in entries if key in groups[(part - 1) % 2]]
+    return [key for key in entries if key in groups[part - first]]
 
 
 def paper_options(part):
-    if part < 3 or part > FULL:
+    if part <= NEWEST or part > FULL:
         return []
     oldest = SERVERS["oldest"]()
     return SERVERS["options"](oldest, oldest.removeprefix("paper-"))
@@ -158,14 +163,14 @@ def paper_record(part):
     record = [(folder + "/" + name, counts["tests"], counts["skipped"]) for name, folder, counts, _ in actual]
     expected = ["/".join(pair) for pair in required]
     demo = Path("examples/demo-module")
-    if part % 2:
+    if part in DEMO:
         # Only the newest server runs the listener probe.
         for directory in [demo / "target/failsafe-reports"] + [TARGET / "surefire-reports"] * (part == 1):
             record.extend((name, counts["tests"], counts["skipped"]) for name, _, counts, _ in reports(directory))
         expected.extend(demo_suites() if part == 1 else demo_suites()[:-1])
-    if part > 2:
+    if part > NEWEST:
         oldest = SERVERS["oldest"]()
-        SERVERS["check_version"](oldest, Path("testkit"), *[demo] * (part % 2))
+        SERVERS["check_version"](oldest, Path("testkit"), *[demo] * (part in DEMO))
         expected = [f"{oldest}/{name}" for name in expected]
         record = [(f"{oldest}/{name}", tests, skipped) for name, tests, skipped in record]
     publish(expected, record)

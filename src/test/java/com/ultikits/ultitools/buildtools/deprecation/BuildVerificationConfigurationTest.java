@@ -427,10 +427,10 @@ class BuildVerificationConfigurationTest {
         Map<String, Map<String, Object>> jobs = (Map<String, Map<String, Object>>) workflow.get("jobs");
         assertThat(jobs).containsOnlyKeys("queue", "warm", "test", "release-tooling", "real-mysql",
                 "testkit", "demo-module", "demo-server", "unit-1", "unit-2", "unit-3", "oldest-1", "oldest-2", "oldest-3",
-                "tooling-1", "tooling-2", "paper-1", "paper-2", "paper-3", "paper-4", "paper-5", "paper-6");
+                "tooling-1", "tooling-2", "paper-1", "paper-2", "paper-3", "paper-4", "paper-5", "paper-6", "paper-7");
         Map<String, List<String>> summaries = Map.of(
                 "test", List.of("queue", "unit-1", "unit-2", "unit-3", "oldest-1", "oldest-2", "oldest-3"),
-                "demo-server", List.of("queue", "paper-1", "paper-2", "paper-3", "paper-4", "paper-5", "paper-6"),
+                "demo-server", List.of("queue", "paper-1", "paper-2", "paper-3", "paper-4", "paper-5", "paper-6", "paper-7"),
                 "release-tooling", List.of("queue", "tooling-1", "tooling-2"));
         for (var entry : jobs.entrySet()) {
             Map<String, Object> job = entry.getValue();
@@ -469,7 +469,7 @@ class BuildVerificationConfigurationTest {
                     .singleElement();
         }
         assertThat(jobs.get("demo-server").get("name")).isEqualTo(CHECK_PREFIX + "Demo module on real Paper");
-        for (String shard : List.of("paper-1", "paper-2", "paper-3", "paper-4", "paper-5", "paper-6")) {
+        for (String shard : List.of("paper-1", "paper-2", "paper-3", "paper-4", "paper-5", "paper-6", "paper-7")) {
             List<String> serverCalls = calls(workflowRuns("maven-ci.yml", shard));
             assertThat(serverCalls).hasSize(5).containsOnlyOnce(versionQuery,
                     "-e -B -ntp -Dmaven.repo.local=\"$RUNNER_TEMP/m2\" test -Dtest=PackListenerPaperProbe"

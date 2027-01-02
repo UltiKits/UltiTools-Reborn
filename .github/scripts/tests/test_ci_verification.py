@@ -202,7 +202,7 @@ class CacheTests(unittest.TestCase):
                     self.assertFalse(any("mvn" in s.get("run", "") for s in later[:found[0]]))
                     covered.add(name)
         self.assertEqual(covered, {"unit-1", "unit-2", "unit-3", "oldest-1", "oldest-2", "oldest-3", "test", "real-mysql", "testkit", "demo-module",
-                                   "paper-1", "paper-2", "paper-3", "paper-4", "paper-5", "paper-6",
+                                   "paper-1", "paper-2", "paper-3", "paper-4", "paper-5", "paper-6", "paper-7",
                                    "tooling-1", "tooling-2"})
 
     def test_only_ci_builds_clear_origin_records(self):

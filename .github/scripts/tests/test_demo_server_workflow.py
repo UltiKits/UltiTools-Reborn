@@ -94,7 +94,7 @@ class DemoServerWorkflowTests(unittest.TestCase):
                     self.assertIn('test', args)
 
     def test_documentation_changes_skip_demo_build_steps_without_suppressing_jobs(self):
-        for name in ('demo-module', 'paper-1', 'paper-2', 'paper-3', 'paper-4', 'paper-5', 'paper-6'):
+        for name in ('demo-module', 'paper-1', 'paper-2', 'paper-3', 'paper-4', 'paper-5', 'paper-6', 'paper-7'):
             with self.subTest(job=name):
                 job = self.jobs[name]
                 self.assertEqual(job['if'], "${{ !cancelled() && (github.event_name != 'push' || github.ref != 'refs/heads/main' || "
@@ -295,7 +295,7 @@ class DemoServerWorkflowTests(unittest.TestCase):
                 for execution in ('paper-external-plugin', 'also-install-plugin', 'restart-plugin', 'restart-module')
                 for goal in ('integration-test', 'verify')])
             args.unlink(missing_ok=True)
-            # Worker 4 runs the same executions on the oldest supported server.
+            # Worker 4 runs its share on the oldest supported server.
             (root / 'src/main').mkdir(parents=True)
             (root / 'src/main/resources').symlink_to(WORKFLOWS.parents[1] / 'src/main/resources')
             result = subprocess.run(['bash', '-e', '-c', self.verify['run']], cwd=root,
@@ -303,7 +303,7 @@ class DemoServerWorkflowTests(unittest.TestCase):
                                     capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             passed = args.read_text().splitlines()
-            self.assertEqual(passed[-3:], ['failsafe:verify@restart-module', '-Dultitools.test.paperServer=1.21.8',
+            self.assertEqual(passed[-3:], ['failsafe:verify@restart-plugin', '-Dultitools.test.paperServer=1.21.8',
                                            '-Dultitools.test.paperJava=old'])
             args.unlink()
             # The workers after that have no Failsafe goals of their own: they package the demo and start the other servers.
@@ -314,7 +314,7 @@ class DemoServerWorkflowTests(unittest.TestCase):
                                                    "    open('args', 'a').write(f'servers {version} {worker}\\n')\n"
                                                    "    return 9\n")
             result = subprocess.run(['bash', '-e', '-c', self.verify['run']], cwd=root,
-                                    env=dict(env, PART='6', DEMO_STATUS='0'), capture_output=True)
+                                    env=dict(env, PART='7', DEMO_STATUS='0'), capture_output=True)
             self.assertEqual(result.returncode, 9, result.stderr)
             self.assertEqual(args.read_text().splitlines(), prefix + [
                 'examples/demo-module/pom.xml', 'package', '-DskipTests', '-Dultitools.version=1.2-demo', 'servers 1.2-demo 1'])
