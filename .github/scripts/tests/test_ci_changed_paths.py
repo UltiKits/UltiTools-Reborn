@@ -356,7 +356,7 @@ class MainOnlyWorkflowTests(unittest.TestCase):
         ])
 
     def test_build_and_publication_workflows_use_jdk25(self):
-        expected = {"maven-ci.yml": 12, "publish-packages.yml": 2,
+        expected = {"maven-ci.yml": 13, "publish-packages.yml": 2,
                     "random-order-tests.yml": 1, "snapshot-publish.yml": 1}
         for name, count in expected.items():
             with self.subTest(workflow=name):
@@ -365,7 +365,8 @@ class MainOnlyWorkflowTests(unittest.TestCase):
                           if step.get("uses", "").startswith("actions/setup-java@")]
                 self.assertEqual(len(setups), count)
                 for setup in setups:
-                    self.assertEqual(setup["with"]["java-version"], "25")
+                    # The last version is the default one.
+                    self.assertEqual(setup["with"]["java-version"].split()[-1], "25")
                     self.assertEqual(setup["with"]["distribution"], "temurin")
 
     def test_main_job_always_reports_and_heavy_steps_are_gated(self):

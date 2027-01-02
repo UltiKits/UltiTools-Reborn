@@ -295,7 +295,7 @@ class RealServerAssertionsTest {
                          StandardCharsets.UTF_8)) {
                 var yaml = YamlConfiguration.loadConfiguration(reader);
                 assertThat(yaml.getString("name")).isEqualTo("UltiToolsTestProbe");
-                assertThat(yaml.getString("api-version")).isEqualTo(PaperTarget.VERSION);
+                assertThat(yaml.getString("api-version")).isEqualTo(PaperTarget.BUILDS.firstEntry().getKey());
                 assertThat(yaml.getString("dependencies.server.UltiTools.load")).isEqualTo("BEFORE");
                 assertThat(yaml.getBoolean("dependencies.server.UltiTools.required")).isTrue();
                 assertThat(yaml.getBoolean("dependencies.server.UltiTools.join-classpath")).isTrue();

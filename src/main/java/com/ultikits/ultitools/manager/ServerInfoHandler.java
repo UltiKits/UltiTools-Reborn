@@ -11,8 +11,10 @@ import io.papermc.paper.ServerBuildInfo;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.management.ManagementFactory;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
 import java.util.OptionalInt;
-import java.util.Properties;
+import java.util.SequencedMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
@@ -22,7 +24,7 @@ import org.jetbrains.annotations.ApiStatus;
 
 /**
  * Answers {@code server.info}: the Java runtime, the operating system, the server software and the Paper build this
- * version was tested with; internal, not for module use.
+ * version supports for the running Minecraft version; internal, not for module use.
  *
  * <p>The start parameters of the server may hold passwords, so neither they nor any source that repeats them is
  * read. Nothing here changes while the server runs, so the first answer is kept.</p>
@@ -44,24 +46,26 @@ public final class ServerInfoHandler implements CloudRequestHandler {
     private static final int MAX_MINECRAFT_VERSION = 32;
     /** A Paper API version, for example {@code 26.3.build.258-stable}. */
     private static final Pattern PAPER_VERSION = Pattern.compile("(.{1,32})\\.build\\.(\\d{1,7})-(stable|beta|alpha)");
+    /** A line of {@code tested-paper.properties}, for example {@code 26.3=258}. */
+    private static final Pattern SUPPORTED = Pattern.compile("([0-9.]{1,32})=(\\d{1,7})");
 
     private final BooleanSupplier monitoring;
     private final Supplier<ServerBuildInfo> server;
     private final Supplier<String> apiVersion;
-    private final String testedPaper;
+    private final SequencedMap<String, Integer> supported;
     private volatile JsonObject kept;
 
     /** @param monitoring whether the {@code monitoring} switch is on now */
     public ServerInfoHandler(BooleanSupplier monitoring) {
-        this(monitoring, ServerBuildInfo::buildInfo, Bukkit::getBukkitVersion, testedPaperVersion());
+        this(monitoring, ServerBuildInfo::buildInfo, Bukkit::getBukkitVersion, supportedPaper());
     }
 
     ServerInfoHandler(BooleanSupplier monitoring, Supplier<ServerBuildInfo> server, Supplier<String> apiVersion,
-                      String testedPaper) {
+                      SequencedMap<String, Integer> supported) {
         this.monitoring = monitoring;
         this.server = server;
         this.apiVersion = apiVersion;
-        this.testedPaper = testedPaper;
+        this.supported = supported;
     }
 
     @Override
@@ -111,28 +115,31 @@ public final class ServerInfoHandler implements CloudRequestHandler {
         data.add("os", os);
         data.addProperty("cpuCores", Math.clamp(Runtime.getRuntime().availableProcessors(), 1, MAX_CORES));
         data.add("software", software);
-        Matcher tested = PAPER_VERSION.matcher(testedPaper == null ? "" : testedPaper);
         JsonObject paper = null;
-        if (tested.matches()) {
+        if (!supported.isEmpty()) {
+            String running = info.minecraftVersionId();
+            String minecraft = supported.containsKey(running) ? running : supported.lastEntry().getKey();
             paper = new JsonObject();
-            paper.addProperty(MINECRAFT_VERSION, tested.group(1));
-            paper.addProperty("build", clampBuild(Integer.parseInt(tested.group(2))));
+            paper.addProperty(MINECRAFT_VERSION, minecraft);
+            paper.addProperty("build", clampBuild(supported.get(minecraft)));
         }
         data.add("testedPaper", paper);
         return data;
     }
 
-    /** @return the version of {@code paper-api} this build compiled against, or {@code null} when it is not recorded */
-    static String testedPaperVersion() {
+    /** @return the supported Paper builds by Minecraft version, oldest first; empty when they cannot be read */
+    static SequencedMap<String, Integer> supportedPaper() {
+        SequencedMap<String, Integer> builds = new LinkedHashMap<>();
         try (InputStream in = ServerInfoHandler.class.getResourceAsStream("/tested-paper.properties")) {
-            Properties properties = new Properties();
             if (in != null) {
-                properties.load(in);
+                new String(in.readAllBytes(), StandardCharsets.US_ASCII).lines().map(SUPPORTED::matcher)
+                        .filter(Matcher::matches)
+                        .forEach(line -> builds.put(line.group(1), Integer.parseInt(line.group(2))));
             }
-            return properties.getProperty(VERSION);
-        } catch (IOException | IllegalArgumentException unreadable) {
-            return null;
+        } catch (IOException unreadable) {
+            builds.clear();
         }
+        return builds;
     }
 
     private static int clampBuild(int build) {

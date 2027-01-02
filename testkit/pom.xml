@@ -260,7 +260,7 @@
                             <sourceRoot>${project.build.directory}/generated-sources/paper</sourceRoot>
                             <arguments>
                                 <argument>${project.basedir}/src/main/buildtools/com/ultikits/ultitools/testkit/buildtools/GeneratePaperTarget.java</argument>
-                                <argument>${project.basedir}/../pom.xml</argument>
+                                <argument>${project.basedir}/../src/main/resources/tested-paper.properties</argument>
                                 <argument>${project.build.directory}/generated-sources/paper</argument>
                             </arguments>
                         </configuration>

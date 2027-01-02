@@ -27,10 +27,14 @@ def supported():
     return {game: build for game, build in entries(SUPPORTED).items() if re.fullmatch(r"[0-9.]+", game)}
 
 
+def pinned():
+    return entries(PINNED)
+
+
 def smoke_servers():
     """Report name to the value of ultitools.test.paperServer. The oldest and the newest version get full runs."""
     between = list(supported())[1:-1]
-    return {**{"paper-" + game: game for game in between}, **entries(PINNED)}
+    return {**{"paper-" + game: game for game in between}, **pinned()}
 
 
 def java_home(name):

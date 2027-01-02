@@ -51,7 +51,7 @@ class DemoServerWorkflowTests(unittest.TestCase):
             'bukkit': 'ExternalPluginServerIT', 'paper': 'ExternalPluginServerIT',
             'also-install-module': 'ModuleAServerIT', 'also-install-plugin': 'AdditionalPluginServerIT',
             'test-player': 'TestPlayerServerIT', 'restart-plugin': 'RestartServerIT',
-            'restart-module': 'RestartModuleServerIT', 'player-holds': 'PlayerHoldsServerIT',
+            'restart-module': 'RestartModuleServerIT', 'smoke': 'SmokeServerIT', 'player-holds': 'PlayerHoldsServerIT',
         }
         pairs = script['executions']()
         self.assertCountEqual(script['paper_keys'](1) + script['paper_keys'](2), list(pairs))
@@ -67,7 +67,7 @@ class DemoServerWorkflowTests(unittest.TestCase):
             root = Path(tmp)
             props = root / 'target/classes/tested-paper.properties'
             props.parent.mkdir(parents=True)
-            props.write_text('version=26.3.build.258-stable\n')
+            props.write_text('# Supported\n26.2=135\n26.3=258\n')
             jar = root / '.cache/ultitools-testkit/paper/26.3/258/bundle/versions/26.3/paper-26.3.jar'
             jar.parent.mkdir(parents=True)
             jar.touch()
@@ -138,8 +138,8 @@ class DemoServerWorkflowTests(unittest.TestCase):
                          ['~/.cache/ultitools-testkit/paper/*/*/paper.jar', '~/.cache/ultitools-testkit/paper/*/*/paper.sha256'])
         self.assertEqual(
             actions[3]['with']['key'],
-            "demo-paper-${{ runner.os }}-${{ hashFiles('pom.xml', "
-            "'testkit/src/main/buildtools/**/GeneratePaperTarget.java') }}")
+            "demo-paper-${{ runner.os }}-${{ hashFiles('src/main/resources/tested-paper.properties', "
+            "'.github/smoke-servers.properties') }}")
         self.assertNotIn('restore-keys', actions[3]['with'])
         for step in self.steps:
             run = step.get('run', '')
@@ -259,7 +259,7 @@ class DemoServerWorkflowTests(unittest.TestCase):
                             if not demo_status:
                                 expected += prefix + ['testkit/pom.xml']
                                 expected += [f'failsafe:{goal}@{execution}'
-                                             for execution in ('bukkit-external-plugin', 'also-install-module', 'test-player', 'player-holds')
+                                             for execution in ('bukkit-external-plugin', 'also-install-module', 'test-player', 'smoke', 'player-holds')
                                              for goal in ('integration-test', 'verify')]
                             self.assertEqual(args.read_text().splitlines(), expected)
                             args.unlink()

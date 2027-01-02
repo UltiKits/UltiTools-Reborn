@@ -2,6 +2,7 @@
 import contextlib
 import io
 import json
+import os
 import runpy
 import tempfile
 import unittest
@@ -116,6 +117,17 @@ class Shards(unittest.TestCase):
                 self.assertEqual(jobs[part]["needs"], "queue")
                 self.assertFalse(any("continue-on-error" in s for s in jobs[part]["steps"] + job["steps"]))
 
+    def test_every_supported_server_runs_and_old_ones_use_java_21(self):
+        servers = self.script["SERVERS"]
+        supported = list(servers["supported"]())
+        self.assertEqual([name for name in servers["smoke_servers"]() if name not in servers["pinned"]()],
+                         ["paper-" + game for game in supported[1:-1]])
+        for server in servers["pinned"]().values():
+            self.assertRegex(server, r"^https://[^#]+#sha256=[0-9a-f]{64}$")
+        with patch.dict(os.environ, JAVA_HOME="new", JAVA_HOME_21_X64="old"):
+            homes = {name: servers["java_home"](name) for name in ("paper-1.21.8", "paper-26.1.2", "leaf-26.3")}
+        self.assertEqual(homes, {"paper-1.21.8": "old", "paper-26.1.2": "new", "leaf-26.3": "new"})
+
     def test_paper_report_directory_is_part_of_identity(self):
         executions = self.script["executions"]()
         needs = {}
@@ -124,8 +136,14 @@ class Shards(unittest.TestCase):
             if i == 1:
                 names.extend(self.script["demo_suites"]())
             needs[f"paper-{i}"] = {"outputs": {"record": json.dumps([(name, 1, 0) for name in names])}}
+        servers = [(name, 1, 0) for name in self.script["SERVERS"]["expected"]()]
+        needs["paper-3"] = {"outputs": {"record": json.dumps(servers)}}
         check = self.script["verify_paper"]
         check(needs)
+        needs["paper-3"]["outputs"]["record"] = json.dumps(servers[:-1])
+        with self.assertRaisesRegex(ValueError, "SmokeServerIT"):
+            check(needs)
+        needs["paper-3"]["outputs"]["record"] = json.dumps(servers)
         for job in needs.values():
             record = job["outputs"]["record"]
             job["outputs"]["record"] = record.replace("paper/", "bukkit/")

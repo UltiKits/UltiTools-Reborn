@@ -3,10 +3,12 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
+import runpy
 import shutil
 import subprocess
 import xml.etree.ElementTree as element_tree
+
+SERVERS = runpy.run_path(str(Path(__file__).resolve().parent / "ci_servers.py"))
 
 
 def fetch(url):
@@ -26,18 +28,23 @@ def download(url, target, sha):
     target.write_bytes(data)
 
 
-def paper(pom):
-    version = pom.findtext("{*}properties/{*}paper.version")
-    game, build = re.fullmatch(r"([0-9.]+)\.build\.(\d+)(?:-[\w-]+)?", version).groups()
-    url = f"https://fill.papermc.io/v3/projects/paper/versions/{game}/builds/{build}"
-    metadata = json.loads(fetch(url))
-    if metadata["id"] != int(build):
-        raise ValueError("Wrong Paper build")
-    artifact = metadata["downloads"]["server:default"]
-    sha = artifact["checksums"]["sha256"].lower()
-    folder = Path.home() / ".cache/ultitools-testkit/paper" / game / build
-    download(artifact["url"], folder / "paper.jar", sha)
+def save_server(entry, url, sha):
+    """Use the layout of the test kit's own server cache."""
+    folder = Path.home() / ".cache/ultitools-testkit/paper" / entry
+    download(url, folder / "paper.jar", sha)
     (folder / "paper.sha256").write_text(sha + "\n", encoding="ascii")
+
+
+def paper():
+    for game, build in SERVERS["supported"]().items():
+        metadata = json.loads(fetch(f"https://fill.papermc.io/v3/projects/paper/versions/{game}/builds/{build}"))
+        if metadata["id"] != int(build):
+            raise ValueError("Wrong Paper build")
+        artifact = metadata["downloads"]["server:default"]
+        save_server(f"{game}/{build}", artifact["url"], artifact["checksums"]["sha256"].lower())
+    for server in SERVERS["pinned"]().values():
+        url, sha = server.split("#sha256=")
+        save_server(f"jar/{sha}", url, sha)
 
 
 def codacy():
@@ -80,7 +87,7 @@ def prepare(steps):
     # Only read the checked-out repository's own POM on main, never a downloaded XML document.
     pom = element_tree.parse("pom.xml").getroot()  # nosemgrep: python_xml_rule-element
     if "paper" in missing:
-        paper(pom)
+        paper()
     if "codacy" in missing:
         codacy()
     if missing & {"test", "mysql", "kit", "demo"}:
