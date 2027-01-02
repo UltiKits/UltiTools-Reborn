@@ -98,9 +98,13 @@ record ModuleChangesPage(Player player, Executor worker, ModuleMarketPage market
     private CompletionStage<Optional<View>> act(Action action, UiPage.Context context) {
         return switch (action) {
             case Show show -> CompletableFuture.completedFuture(UiPage.next(show.view()));
-            case OpenUpdates _, OpenPending _, OpenUninstall _ ->
+            case OpenUpdates ignored ->
                     AdminPages.next(player, context, waiting(action), read(action), this::page, null);
-            case ToMarket _ -> market.turn(player, from, context);
+            case OpenPending ignored ->
+                    AdminPages.next(player, context, waiting(action), read(action), this::page, null);
+            case OpenUninstall ignored ->
+                    AdminPages.next(player, context, waiting(action), read(action), this::page, null);
+            case ToMarket ignored -> market.turn(player, from, context);
             case Apply apply -> change(context, title(action), apply.updates().size() == 1
                     ? Text.of(MarketKeys.INSTALLING, Arg.string("module", apply.updates().getFirst().module()),
                             ModuleMarketPage.version(apply.updates().getFirst().latest()))
@@ -128,7 +132,9 @@ record ModuleChangesPage(Player player, Executor worker, ModuleMarketPage market
             }
             case Updates updates -> PluginInstallCommands.send(recipient, updates.note());
             case Pending pending -> PluginInstallCommands.send(recipient, pending.note());
-            case UpdateAll _, Uninstall _, Message _ -> { /* No change ends with one of these. */ }
+            case UpdateAll ignored -> { /* No change ends with one of these. */ }
+            case Uninstall ignored -> { /* No change ends with one of these. */ }
+            case Message ignored -> { /* No change ends with one of these. */ }
         }
     }
 
@@ -142,8 +148,10 @@ record ModuleChangesPage(Player player, Executor worker, ModuleMarketPage market
 
     private static Text title(Action action) {
         return switch (action) {
-            case OpenUpdates _, Apply _ -> Text.of(ChangesKeys.UPDATES_TITLE);
-            case OpenUninstall _, Remove _ -> Text.of(ChangesKeys.UNINSTALL);
+            case OpenUpdates ignored -> Text.of(ChangesKeys.UPDATES_TITLE);
+            case Apply ignored -> Text.of(ChangesKeys.UPDATES_TITLE);
+            case OpenUninstall ignored -> Text.of(ChangesKeys.UNINSTALL);
+            case Remove ignored -> Text.of(ChangesKeys.UNINSTALL);
             default -> Text.of(ChangesKeys.PENDING_TITLE);
         };
     }

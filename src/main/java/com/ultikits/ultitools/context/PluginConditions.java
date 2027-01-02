@@ -2,11 +2,6 @@ package com.ultikits.ultitools.context;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.lang.classfile.AnnotationValue;
-import java.lang.classfile.Attributes;
-import java.lang.classfile.ClassFile;
-import java.lang.classfile.ClassModel;
-import java.lang.classfile.constantpool.ClassEntry;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -18,6 +13,7 @@ import org.bukkit.Bukkit;
 import org.jetbrains.annotations.ApiStatus;
 
 import com.ultikits.ultitools.annotations.ConditionalOnPlugin;
+import com.ultikits.ultitools.compat.ClassBytes;
 
 /**
  * Reads {@link ConditionalOnPlugin} from class files, so a scan can skip a class before the JVM tries
@@ -61,17 +57,11 @@ public final class PluginConditions {
         // Stops the recursion on a malformed class that names itself as its own parent.
         requiredByClass.put(internalName, Set.of());
         Set<String> required = new LinkedHashSet<>();
-        ClassModel model = read(internalName);
-        if (model != null) {
-            try {
-                addDeclared(model, required);
-                for (String parent : parents(model, internalName)) {
-                    required.addAll(requiredPlugins(parent));
-                }
-            } catch (RuntimeException malformed) {
-                // The class file API reads attributes lazily and is stricter than the JVM. Let the scan load
-                // the class: it either works or reports the defect for this class alone.
-                return Set.of();
+        ClassBytes.Declaration declared = read(internalName);
+        if (declared != null) {
+            required.addAll(declared.texts(DESCRIPTOR));
+            for (String parent : declared.parents()) {
+                required.addAll(requiredPlugins(parent));
             }
         }
         requiredByClass.put(internalName, required);
@@ -79,41 +69,16 @@ public final class PluginConditions {
     }
 
     /** Returns null for a class that cannot be read here; the scan then loads it and reports any failure. */
-    private ClassModel read(String internalName) {
+    private ClassBytes.Declaration read(String internalName) {
         if (internalName.startsWith("java/")) {
             return null;
         }
         try (InputStream input = loader.getResourceAsStream(internalName + ".class")) {
-            return input == null ? null : ClassFile.of().parse(input.readAllBytes());
+            return input == null ? null : ClassBytes.declaration(input.readAllBytes());
         } catch (IOException | RuntimeException unreadable) {
-            // For example a SecurityException from a signed JAR with a changed entry.
+            // For example a SecurityException from a signed JAR with a changed entry, or a class file the JVM may
+            // still accept.
             return null;
         }
-    }
-
-    private static void addDeclared(ClassModel model, Set<String> required) {
-        model.findAttribute(Attributes.runtimeVisibleAnnotations()).stream()
-                .flatMap(attribute -> attribute.annotations().stream())
-                .filter(annotation -> annotation.className().equalsString(DESCRIPTOR))
-                .flatMap(annotation -> annotation.elements().stream())
-                .filter(element -> element.value() instanceof AnnotationValue.OfArray)
-                .flatMap(element -> ((AnnotationValue.OfArray) element.value()).values().stream())
-                .filter(AnnotationValue.OfString.class::isInstance)
-                .forEach(name -> required.add(((AnnotationValue.OfString) name).stringValue()));
-    }
-
-    private static Set<String> parents(ClassModel model, String internalName) {
-        Set<String> parents = new LinkedHashSet<>();
-        model.superclass().map(ClassEntry::asInternalName).ifPresent(parents::add);
-        // A member class names its outer class here; a local or anonymous class uses EnclosingMethod.
-        model.findAttribute(Attributes.innerClasses()).stream()
-                .flatMap(attribute -> attribute.classes().stream())
-                .filter(inner -> inner.innerClass().asInternalName().equals(internalName))
-                .map(inner -> inner.outerClass().map(ClassEntry::asInternalName).orElse(null))
-                .filter(Objects::nonNull)
-                .forEach(parents::add);
-        model.findAttribute(Attributes.enclosingMethod())
-                .ifPresent(method -> parents.add(method.enclosingClass().asInternalName()));
-        return parents;
     }
 }

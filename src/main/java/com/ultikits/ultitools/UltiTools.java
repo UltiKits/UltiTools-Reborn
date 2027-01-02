@@ -53,6 +53,7 @@ import com.ultikits.ultitools.bootstrap.BootstrapResult;
 import com.ultikits.ultitools.bootstrap.ModuleClassPath;
 import com.ultikits.ultitools.commands.CloudLoginCommand;
 import com.ultikits.ultitools.commands.PluginInstallCommands;
+import com.ultikits.ultitools.compat.BackgroundThreads;
 import com.ultikits.ultitools.commands.tabcomplete.TabCompletionManager;
 import com.ultikits.ultitools.commands.UltiToolsCommands;
 import com.ultikits.ultitools.config.document.ConfigDocument;
@@ -737,7 +738,7 @@ public class UltiTools extends JavaPlugin {
     /**
      * Opens the MySQL pool within {@code mysql.connectionTimeout} plus two seconds. The driver applies that timeout to
      * the login only: a server that stops answering after it holds the driver for {@code mysql.socketTimeout}.
-     * Interrupting a virtual thread closes the socket it waits on, so the attempt ends here instead of later.
+     * Interrupting a virtual thread closes the socket it waits on, so from Java 24 the attempt ends here instead of later.
      *
      * @return the store, whose data source is {@code null} after a failed connection, or {@code null} without an answer
      */
@@ -746,7 +747,7 @@ public class UltiTools extends JavaPlugin {
         // HikariCP reads 0 as no limit.
         Duration limit = Duration.ofMillis((connectionTimeout == 0 ? Integer.MAX_VALUE : connectionTimeout) + 2000L);
         var opened = new CompletableFuture<MysqlDataStore>();
-        Thread worker = Thread.ofVirtual().name("ultitools-mysql-startup")
+        Thread worker = BackgroundThreads.named("ultitools-mysql-startup")
                 .uncaughtExceptionHandler((thread, failure) -> opened.completeExceptionally(failure)).start(() -> {
             MysqlDataStore store = new MysqlDataStore();
             if (!opened.complete(store) && store.getDataSource() != null) {

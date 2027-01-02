@@ -264,7 +264,7 @@ public final class UiPage<S, A> {
         private ResultSession(UiSession<Ack> session, AtomicReference<R> value) {
             this.session = session;
             result = session.result().thenApply(outcome -> switch (outcome) {
-                case UiResult.Completed<Ack> _ -> new UiResult.Completed<>(value.get());
+                case UiResult.Completed<Ack> ignored -> new UiResult.Completed<>(value.get());
                 case UiResult.Closed<Ack> closed -> new UiResult.Closed<>(closed.reason());
             });
         }

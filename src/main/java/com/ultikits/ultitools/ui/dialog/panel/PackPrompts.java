@@ -31,7 +31,7 @@ final class PackPrompts {
         if (prompts.putIfAbsent(player, prompt) != null) return;
         try {
             // Paper retires the task instead of running it if the player is on the death screen.
-            if (player.getScheduler().runDelayed(plugin, _ -> release(prompt), () -> release(prompt), 200L) == null)
+            if (player.getScheduler().runDelayed(plugin, ignored -> release(prompt), () -> release(prompt), 200L) == null)
                 prompt.answered = true;
         } catch (RuntimeException | LinkageError unavailable) {
             prompt.answered = true; // Never wait without a deadline.

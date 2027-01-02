@@ -512,7 +512,7 @@ public final class LayoutRenderer {
         var bounds = bounds(command);
         if (bounds != null && covered(bounds,later)) return 0;
         switch (command) {
-            case Hit _ -> { /* Clicks precede the plate. */ }
+            case Hit ignored -> { /* Clicks precede the plate. */ }
             case Curve c -> { return new CurvePaint(paint,rows,shift,control).shape(c,later); }
             case Box b -> {
                 if (scope.measure() instanceof TextMeasure.Curves && (b.topLeftRadius()>0 || b.topRightRadius()>0
@@ -545,7 +545,7 @@ public final class LayoutRenderer {
                     });
                 }
             }
-            case NativeControl _ -> throw new Failure("control","NativeControl needs a form page");
+            case NativeControl ignored -> throw new Failure("control","NativeControl needs a form page");
         }
         return 0;
     }
