@@ -1,7 +1,9 @@
 package com.ultikits.ultitools.buildtools;
 
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.ultikits.ultitools.stub.OlderMockBukkit;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
@@ -51,6 +53,7 @@ class MockBukkitRegistryCompatibilityTest {
 
     @Test
     void shadowMappingAddsOnlyMappingsNotYetProvidedByMockBukkit() throws Exception {
+        assumeFalse(OlderMockBukkit.inUse(), "The shadow belongs to the newest MockBukkit");
         Path upstreamJar = Path.of(RegistryAccessMock.class.getProtectionDomain().getCodeSource().getLocation().toURI());
         try (JarFile jar = new JarFile(upstreamJar.toFile());
              InputStream upstream = jar.getInputStream(jar.getJarEntry(RESOURCE));

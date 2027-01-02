@@ -36,9 +36,11 @@ class LedgerContentAnswersTest {
     @Test
     void malformedRowIsReportedOnceWithTheModuleAndReasonBeforeQueries() {
         Logger logger = mock(Logger.class);
-        var broken = mock(ContributionLedger.Row.class);
+        // Not the row: Java 21 cannot redefine a record with an annotated component type.
+        var entry = mock(ContentEntry.class);
+        var broken = new ContributionLedger.Row("demo", true, "2026-12-10T00:00:00Z", null, List.of(entry), List.of());
         var failure = new IllegalStateException("record cannot be read");
-        when(broken.entries()).thenThrow(failure);
+        when(entry.kind()).thenThrow(failure);
         var answers = LedgerContentAnswers.build(Map.of("Broken", broken), Set.of(), false, logger);
         verify(logger).log(eq(Level.WARNING), contains("module 'Broken': java.lang.IllegalStateException: record cannot be read"),
                 eq(failure));

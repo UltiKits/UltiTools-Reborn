@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.utils;
 
+import com.ultikits.ultitools.compat.ServerInternals;
 import java.io.File;
 import java.util.function.Supplier;
 import org.bukkit.Bukkit;
@@ -15,8 +16,9 @@ import org.bukkit.Bukkit;
  * of throwing.
  * <p>
  * Restart is supported only when the file the server would run — the part of
- * {@code settings.restart-script} in {@code spigot.yml} before its first space, or
- * {@value #DEFAULT_RESTART_SCRIPT} when the key is absent — exists as a regular file, resolved
+ * {@code settings.restart-script} in {@code spigot.yml}, or from 26.4 of {@code watchdog.restart-script}
+ * in {@code config/paper-global.yml}, before its first space, or {@value #DEFAULT_RESTART_SCRIPT} when the
+ * key is absent — exists as a regular file, resolved
  * against the server's working directory when that path is relative. Spigot's own restart stops
  * the server when that file is missing; this check keeps a requested restart from silently
  * becoming a stop.
@@ -44,7 +46,7 @@ final class BukkitPowerExecutor implements PowerActionHandler.PowerExecutor {
      *
      * @param workingDirectory the server's working directory, against which a relative
      *                         {@code restart-script} path is resolved
-     * @param restartScriptPath supplies {@code settings.restart-script} as configured, or null
+     * @param restartScriptPath supplies the restart script as configured, or null
      * @param stopAction what the scheduled task does on a stop; production passes
      *                   {@code Bukkit::shutdown}
      * @param restartAction what the scheduled task does on a restart; production passes
@@ -59,17 +61,26 @@ final class BukkitPowerExecutor implements PowerActionHandler.PowerExecutor {
     }
 
     /**
-     * Builds the production executor: the process working directory, the live {@code spigot.yml}
-     * value, and the platform's own stop and restart calls.
+     * Builds the production executor: the process working directory, the live restart
+     * script setting, and the platform's own stop and restart calls.
      *
      * @return the executor the wiring uses
      */
     static BukkitPowerExecutor create() {
         return new BukkitPowerExecutor(
                 new File("."),
-                () -> Bukkit.spigot().getConfig().getString("settings.restart-script", DEFAULT_RESTART_SCRIPT),
+                BukkitPowerExecutor::configuredScript,
                 Bukkit::shutdown,
                 () -> Bukkit.spigot().restart());
+    }
+
+    /** An unknown script counts as none: the server would stop instead. */
+    private static String configuredScript() {
+        try {
+            return ServerInternals.restartScript(DEFAULT_RESTART_SCRIPT);
+        } catch (ReflectiveOperationException unknown) {
+            return "";
+        }
     }
 
     /**

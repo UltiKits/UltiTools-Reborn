@@ -64,6 +64,10 @@ final class CatalogueTags implements TagResolver {
                 throw new IllegalArgumentException("Expected a web URL");
             }
         }
+        // Adventure refuses these from version 5. The server cannot send them in any version.
+        if ("change_page".equals(action) && Integer.parseInt(value) < 1) {
+            throw new IllegalArgumentException("Pages start at 1");
+        }
         if ("open_file".equals(action) || (("run_command".equals(action) || "suggest_command".equals(action))
                 && value.chars().anyMatch(Character::isISOControl))) {
             throw new IllegalArgumentException("Unsupported click value");

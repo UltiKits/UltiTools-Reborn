@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.ui.dialog.layout;
 
+import com.ultikits.ultitools.stub.ObjectTexts;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.*;
 import com.ultikits.ultitools.ui.layout.*;
@@ -150,7 +151,7 @@ class CurveOrderTest {
                     else box(x,y+tile.dy,tile.width,tile.height);
                     cursor += tile.advance;
                 } else if (child instanceof TextComponent t) cursor = text(t,null,cursor,y);
-                else if (child instanceof ObjectComponent) {
+                else if (ObjectTexts.isObject(child)) {
                     ink(() -> g.fillRect(x,y-1,8,8));
                     cursor += 32;
                 }

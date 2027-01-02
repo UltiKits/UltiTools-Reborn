@@ -202,6 +202,19 @@ class PlayerDirectoryTest {
     }
 
     @Test
+    void readsTheFoldersOfAServerBefore26Dot1() throws Exception {
+        UUID id = saved("Veteran", NOW - DAY);
+        PlayerFileFixtures.statistics(world, id, "{\"minecraft:play_time\":1200,\"minecraft:deaths\":3}");
+        Files.move(world.resolve("players/data"), world.resolve("playerdata"));
+        Files.move(world.resolve("players/stats"), world.resolve("stats"));
+        assertThat(files.ids()).containsExactly(id);
+        assertThat(files.exists(id)).isTrue();
+        assertThat(files.read(id).name()).isEqualTo("Veteran");
+        assertThat(files.statistics(id).playSeconds()).isEqualTo(60);
+        assertThat(files.statistics(id).deaths()).isEqualTo(3);
+    }
+
+    @Test
     void joiningUnderANewNameKeepsOneEntryWithTheNewName() throws Exception {
         UUID id = saved("OldName", NOW - DAY);
         assertThat(names(page(null, "all", "name", null, 50))).containsExactly("OldName");

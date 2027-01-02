@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.ui.dialog.layout;
 
+import com.ultikits.ultitools.compat.NeedsSprites;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Form;
 import com.ultikits.ultitools.ui.Layout;
@@ -108,6 +109,7 @@ class LayoutRendererTest {
         assertThat(fonts.width("我的好友",FontSize.BODY,true)).isEqualTo(fonts.width("我的好友",FontSize.BODY,false)+1);
     }
 
+    @NeedsSprites
     @ParameterizedTest
     @CsvSource({"CLOCK,clock_00,item/clock_00", "CHEST,chest,item/chest_minecart",
             "PLAYER_HEAD,player_head,item/leather_helmet"})

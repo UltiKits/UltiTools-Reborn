@@ -10,6 +10,7 @@ import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.ConfigEntity;
+import com.ultikits.ultitools.compat.FileChecks;
 import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.config.convert.ConverterRegistry;
 import com.ultikits.ultitools.config.document.AtomicConfigWriter;
@@ -164,7 +165,7 @@ public class ConfigManager {
         private void removeIfUnchanged(BasicFileAttributes original) throws IOException {
             checkDestination();
             if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) { return; }
-            var current = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            var current = FileChecks.attributes(path, LinkOption.NOFOLLOW_LINKS);
             if (Objects.equals(original.fileKey(), current.fileKey())
                     && original.lastModifiedTime().equals(current.lastModifiedTime())
                     && current.size() == bytes.length && Arrays.equals(bytes, Files.readAllBytes(path))) {
@@ -179,7 +180,7 @@ public class ConfigManager {
             Path temporary = Files.createFile(path.resolveSibling(".ultitools-" + UUID.randomUUID() + ".tmp"));
             try {
                 Files.write(temporary, bytes);
-                var attributes = Files.readAttributes(temporary, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+                var attributes = FileChecks.attributes(temporary, LinkOption.NOFOLLOW_LINKS);
                 Files.move(temporary, path);
                 return attributes;
             } finally {
@@ -336,7 +337,7 @@ public class ConfigManager {
     // Compare the spelling in the listing even when the old path still opens the renamed file.
     private static boolean missingEntry(Set<String> names, File file, LinkOption... options) {
         String name = file.getName();
-        return !names.contains(name) && (Files.notExists(file.toPath(), options)
+        return !names.contains(name) && (FileChecks.notExists(file.toPath(), options)
                 || names.stream().anyMatch(name::equalsIgnoreCase));
     }
 

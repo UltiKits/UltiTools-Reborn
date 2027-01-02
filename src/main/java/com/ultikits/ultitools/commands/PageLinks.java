@@ -27,9 +27,9 @@ public final class PageLinks {
     private static final Duration NOTICE_LIFETIME = Duration.ofDays(365);
     private static final Duration BUTTON_LIFETIME = Duration.ofDays(1);
     /** The server keeps every link until it expires, so all notices of one kind share one. */
-    private static final ClickEvent<?> UPDATES = link(new ModuleChangesPage.OpenUpdates(1), NOTICE_LIFETIME);
-    private static final ClickEvent<?> PENDING = link(new ModuleChangesPage.OpenPending(1), NOTICE_LIFETIME);
-    private static final ClickEvent<?> LAST_START = link(new ModuleChangesPage.OpenPending(ModuleChangesPage.LAST_START), NOTICE_LIFETIME);
+    private static final ClickEvent UPDATES = link(new ModuleChangesPage.OpenUpdates(1), NOTICE_LIFETIME);
+    private static final ClickEvent PENDING = link(new ModuleChangesPage.OpenPending(1), NOTICE_LIFETIME);
+    private static final ClickEvent LAST_START = link(new ModuleChangesPage.OpenPending(ModuleChangesPage.LAST_START), NOTICE_LIFETIME);
 
     private static volatile ModuleMarketPage market;
 
@@ -55,11 +55,11 @@ public final class PageLinks {
                 link(new ModuleChangesPage.OpenUninstall(module), BUTTON_LIFETIME));
     }
 
-    static Component text(Messages messages, Audience viewer, Text text, MessageKey hover, ClickEvent<?> click) {
+    static Component text(Messages messages, Audience viewer, Text text, MessageKey hover, ClickEvent click) {
         return messages.render(text, viewer).hoverEvent(messages.render(Text.of(hover), viewer)).clickEvent(click);
     }
 
-    private static ClickEvent<?> link(ModuleChangesPage.Action page, Duration lifetime) {
+    private static ClickEvent link(ModuleChangesPage.Action page, Duration lifetime) {
         return ClickEvent.callback(viewer -> open(viewer, page), ClickCallback.Options.builder()
                 .uses(ClickCallback.UNLIMITED_USES).lifetime(lifetime).build());
     }

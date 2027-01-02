@@ -3,13 +3,21 @@ package com.ultikits.ultitools.command.engine;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import com.mojang.brigadier.StringReader;
+import com.mojang.brigadier.arguments.ArgumentType;
+import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.Suggestion;
+import com.mojang.brigadier.suggestion.Suggestions;
+import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.UnaryOperator;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.ultikits.ultitools.commands.tabcomplete.TabCompletionContext;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
+import io.papermc.paper.command.brigadier.CommandSourceStackSuggestionContext;
 import java.util.logging.Logger;
+import org.bukkit.World;
 import org.bukkit.command.CommandSender;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -122,6 +130,25 @@ class SuggestionBridgeTest {
                 .get().getList()).isEmpty();
         assertThat(executor.providerCalls).isZero();
     }
+    /** From Paper 26.4. */
+    @Test void argumentTypesOfTheServerCompleteForTheSourceTheServerMakes() throws Exception {
+        record Completing(Object source) { }
+        ArgumentType<String> serverType = new ArgumentType<>() {
+            @Override public String parse(StringReader reader) { return reader.readUnquotedString(); }
+            @Override public <S> CompletableFuture<Suggestions> listSuggestions(CommandContext<S> context, SuggestionsBuilder builder) {
+                if (context.getSource() instanceof Completing) return builder.suggest("world").buildFuture();
+                throw new UnsupportedOperationException("Invalid context: " + context.getSource());
+            }
+        };
+        CommandSourceStackSuggestionContext.conversion = Completing::new;
+        try {
+            assertThat(suggestions(new NoSuggestions(), "test visit w", type -> serverType)).extracting(Suggestion::getText)
+                    .containsExactly("world");
+        } finally {
+            CommandSourceStackSuggestionContext.conversion = UnaryOperator.identity();
+        }
+    }
+
     private static List<String> complete(Fixture executor, String input) throws Exception {
         return suggestions(executor, input).stream().map(Suggestion::getText).toList();
     }
@@ -129,12 +156,19 @@ class SuggestionBridgeTest {
         return suggestions(new Fixture(), input).stream().map(s -> s.apply(input)).toList();
     }
     private static List<Suggestion> suggestions(Fixture executor, String input) throws Exception {
-        var command = new CommandTreeCompiler(new StringNativeArgumentTypes()).compile(executor, "test", (c,m,v) -> 1, c -> 1);
+        return suggestions(executor, input, new StringNativeArgumentTypes());
+    }
+    private static List<Suggestion> suggestions(BaseCommandExecutor executor, String input, NativeArgumentTypes types) throws Exception {
+        var command = new CommandTreeCompiler(types).compile(executor, "test", (c,m,v) -> 1, c -> 1);
         var commands = new RecordingCommands();
         commands.register(command.tree());
         var dispatcher = commands.getDispatcher();
         return dispatcher.getCompletionSuggestions(dispatcher.parse(input, CommandDispatchTest.source(mock(CommandSender.class))))
                 .get().getList();
+    }
+    @CmdExecutor(alias = "test") static class NoSuggestions extends BaseCommandExecutor {
+        @CmdMapping(format = "visit <world>") public void visit(@CmdParam("world") World world) { /* Fixture. */ }
+        @Override protected void handleHelp(CommandSender sender) { /* Fixture. */ }
     }
     @CmdExecutor(alias = "test") static class Fixture extends BaseCommandExecutor {
         int providerCalls;
@@ -143,7 +177,7 @@ class SuggestionBridgeTest {
         @CmdMapping(format = "text <text...>")
         public void text(@CmdParam(value = "text", suggest = "@cmd1-test") String text) { /* Fixture. */ }
         @CmdMapping(format = "worlds <worlds...>")
-        public void worlds(@CmdParam(value = "worlds", suggest = "@cmd1-test") org.bukkit.World[] worlds) { /* Fixture. */ }
+        public void worlds(@CmdParam(value = "worlds", suggest = "@cmd1-test") World[] worlds) { /* Fixture. */ }
         @CmdMapping(format = "more <names...>")
         public void more(@CmdParam("names") String[] names) { /* Fixture. */ }
         @CmdMapping(format = "named <name>") public void named(@CmdParam(value = "name", suggest = "@cmd1-test") String name) { /* Fixture. */ }

@@ -248,7 +248,9 @@ def plugin_version(group, artifact):
     versions = {plugin.findtext('m:version', namespaces=ns) for plugin in pom.iter('{%s}plugin' % ns['m'])
                 if (plugin.findtext('m:groupId', namespaces=ns) or 'org.apache.maven.plugins') == group
                 and plugin.findtext('m:artifactId', namespaces=ns) == artifact}
-    require(len(versions) == 1 and None not in versions and '${' not in next(iter(versions)),
+    # A profile that only changes the configuration takes the version from the build section.
+    versions.discard(None)
+    require(len(versions) == 1 and '${' not in next(iter(versions)),
             'Missing, ambiguous or unresolved plugin version in project POM: %s:%s %s' % (group, artifact, versions))
     return versions.pop()
 

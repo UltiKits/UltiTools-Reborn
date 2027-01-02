@@ -67,7 +67,7 @@ class DemoServerWorkflowTests(unittest.TestCase):
             root = Path(tmp)
             props = root / 'target/classes/tested-paper.properties'
             props.parent.mkdir(parents=True)
-            props.write_text('version=26.3.build.258-stable\n')
+            props.write_text('# Supported\n26.2=135\n26.3=258\n')
             jar = root / '.cache/ultitools-testkit/paper/26.3/258/bundle/versions/26.3/paper-26.3.jar'
             jar.parent.mkdir(parents=True)
             jar.touch()
@@ -138,7 +138,7 @@ class DemoServerWorkflowTests(unittest.TestCase):
                          ['~/.cache/ultitools-testkit/paper/*/*/paper.jar', '~/.cache/ultitools-testkit/paper/*/*/paper.sha256'])
         self.assertEqual(
             actions[3]['with']['key'],
-            "demo-paper-${{ runner.os }}-${{ hashFiles('pom.xml', "
+            "demo-paper-${{ runner.os }}-${{ hashFiles('src/main/resources/tested-paper.properties', "
             "'testkit/src/main/buildtools/**/GeneratePaperTarget.java') }}")
         self.assertNotIn('restore-keys', actions[3]['with'])
         for step in self.steps:

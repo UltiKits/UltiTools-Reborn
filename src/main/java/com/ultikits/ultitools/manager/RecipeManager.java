@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.manager;
 
 import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.compat.Platform;
 import com.ultikits.ultitools.services.RecipeService;
 import io.papermc.paper.event.server.ServerResourcesReloadedEvent;
 import java.util.ArrayList;
@@ -107,7 +108,7 @@ final class RecipeManager implements Listener {
             return;
         }
         storePlayers();
-        Bukkit.removeRecipes(keys);
+        Platform.removeRecipes(keys);
         removed.addAll(keys);
     }
 
@@ -138,7 +139,7 @@ final class RecipeManager implements Listener {
                 throw new IllegalArgumentException("Cannot register a recipe without a key: " + recipe);
             }
             NamespacedKey key = keyed.getKey();
-            if (recipes.containsKey(key) || Bukkit.hasRecipe(key)) {
+            if (recipes.containsKey(key) || Platform.hasRecipe(key)) {
                 throw new IllegalStateException("Cannot register recipe " + key + " of '" + owner
                         + "': the key is already in use. Unregister the earlier recipe first or choose another key.");
             }
@@ -198,7 +199,7 @@ final class RecipeManager implements Listener {
         private void restore() {
             List<Recipe> missing = new ArrayList<>();
             recipes.forEach((key, recipe) -> {
-                if (!Bukkit.hasRecipe(key)) {
+                if (!Platform.hasRecipe(key)) {
                     missing.add(recipe);
                 } else if (!live.contains(key)) {
                     warnNotRestored(key, "another recipe now uses this key", null);
@@ -209,7 +210,7 @@ final class RecipeManager implements Listener {
             }
             try {
                 // One batch: the server resends its data to every player after each separate addition.
-                Bukkit.addRecipes(missing);
+                Platform.addRecipes(missing);
                 missing.forEach(recipe -> live.add(((Keyed) recipe).getKey()));
             } catch (RuntimeException batchFailure) {
                 missing.forEach(this::restoreAlone);

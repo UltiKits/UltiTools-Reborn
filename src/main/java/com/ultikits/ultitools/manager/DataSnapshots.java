@@ -18,6 +18,7 @@ import static com.ultikits.ultitools.manager.ManagerKeys.SNAPSHOT_TOO_LARGE;
 import static com.ultikits.ultitools.manager.ManagerKeys.SNAPSHOT_UPGRADE_TOO_LARGE;
 
 import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.compat.FileChecks;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.interfaces.DataStore;
@@ -487,7 +488,7 @@ public final class DataSnapshots implements AutoCloseable {
     }
 
     private boolean isGone(Entry entry) {
-        return Files.notExists(setup.root().resolve(entry.source()));
+        return FileChecks.notExists(setup.root().resolve(entry.source()));
     }
 
     private static String nameOf(String owner) {

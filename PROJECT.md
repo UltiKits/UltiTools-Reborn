@@ -13,9 +13,12 @@
 - **No Spring.** The IoC container is hand-written (`context/SimpleContainer`). `@Service`, `@Autowired`,
   `@Configuration` and friends are **this framework's own annotations** under
   `com.ultikits.ultitools.annotations`. Importing Spring's will not resolve against the published artifact.
-- **Java 25 and one Paper version**, both to build and to run. The exact values are `java.version` and
-  `paper.version` in `pom.xml`. Plain Spigot and older servers are not supported; see the
-  [support matrix](COMPATIBILITY.md#support-matrix).
+- **One JAR for every supported Paper version.** It is compiled against the oldest one (`paper.version` and
+  `java.version` in `pom.xml`), and `src/main/resources/tested-paper.properties` lists them all. What a server may
+  lack goes through the `compat` package, which asks whether the server has it and never for its version. Plain Spigot
+  is not supported; see the [support matrix](COMPATIBILITY.md#support-matrix).
+- **Tests use two servers.** `mvn test` swaps in MockBukkit and the Paper API of the newest version and needs JDK 25.
+  `mvn -Pminimum-paper test` keeps the oldest one, as an IDE does, and also runs on JDK 21.
 - **No bundled libraries.** Paper calls `UltiToolsLoader`, which downloads the coordinates in
   `src/main/resources/ultitools-libraries.txt`. Paper is the only declared server API.
 - **Two descriptors.** The framework JAR contains only `paper-plugin.yml`; module JARs use their own `plugin.yml`.
