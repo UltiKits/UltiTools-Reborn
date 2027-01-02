@@ -47,6 +47,11 @@ void main() {
         }
         if (size==vec2(0,54) || size==vec2(0,88) || size==vec2(-33,99) || size==vec2(99,33)) discard;
         const vec3 thumbs[4] = vec3[4](vec3(16,42,89),vec3(0,66,54),vec3(98,26,52),vec3(53,23,96));
+        // A 264px track belongs to a form that scrolls its backgrounds away. Fill it, so that the white value stays readable.
+        if (size==vec2(-32,99) || size==vec2(99,32)) {
+            fragColor = vec4(mix(thumbs[band%4]/255.0,vec3(1.0),0.22),sampleColor.a)*ColorModulator;
+            return;
+        }
         // The final 8px tile of a centered 208px widget also has its center at +99.
         // Only a handle has a bright interior and a black or white right rim.
         if (size==vec2(99,4)) {

@@ -30,8 +30,8 @@ public class PreviewCommand extends BaseCommandExecutor {
         if (!(sender instanceof ConsoleCommandSender)) return;
         Player player = Bukkit.getPlayerExact(name);
         if (player == null) { sender.sendMessage("Offline: " + name); return; }
-        if (!window.matches("(route|menu|friends|grid9|grid7|confirm|notice|long|scroll|unknown|form|booking|pages|label|smooth|fields|pixels)-(zh|en)")) {
-            sender.sendMessage("Use route/menu/friends/grid9/grid7/confirm/notice/long/scroll/unknown/form/booking/pages/label/smooth/fields/pixels with -zh or -en");
+        if (!window.matches("(route|menu|friends|grid9|grid7|confirm|notice|long|scroll|unknown|form|booking|pages|label|smooth|fields|survey|dark|pixels)-(zh|en)")) {
+            sender.sendMessage("Use route/menu/friends/grid9/grid7/confirm/notice/long/scroll/unknown/form/booking/pages/label/smooth/fields/survey/dark/pixels with -zh or -en");
             return;
         }
         var screens = new Screens(window.endsWith("-zh"));
@@ -120,6 +120,8 @@ record Screens(boolean zh) {
                     .submit(t("保存","Save")).build();
             case "smooth" -> smooth();
             case "fields" -> fields();
+            case "survey" -> survey(Theme.LIGHT);
+            case "dark" -> survey(Theme.DARK);
             case "pixels" -> pixels(viewer);
             default -> throw new IllegalArgumentException(kind);
         };
@@ -150,6 +152,29 @@ record Screens(boolean zh) {
                     .input(SliderInput.builder("seats" + i, t("座位 " + i,"Seats " + i), 1, 4).step(1).initial(2).build());
         }
         return FormPage.of(form.submit(t("保存","Save")).build(), response -> "saved").build();
+    }
+
+    /** A long form with validation, all slider widths, a tall text field, sliders in a row and a button below Submit. */
+    private Layout<String> survey(Theme theme) {
+        var guests = SliderInput.builder("guests", t("乘客","Guests"), 1, 40).step(1).initial(12).build();
+        var weight = SliderInput.builder("weight", t("行李","Luggage"), 0, 500).step(10).initial(250).build();
+        var tip = SliderInput.builder("tip", t("小费","Tip"), -5, 5).step(0.5).initial(1.5).build();
+        var captain = TextInput.builder("captain", t("船长","Captain")).maxLength(24).build();
+        var diary = TextInput.builder("diary", t("航海日志","Ship's log")).initial("Calm sea\nClear sky").maxLines(5).maxLength(200).build();
+        var form = Form.builder(t("航行调查","Voyage survey"))
+                .summary(t("填写本次航行的情况。","Tell us about this voyage."))
+                .input(captain).input(guests).input(weight).input(tip)
+                .input(ToggleInput.of("night", t("夜航","Night trip"), false))
+                .input(diary)
+                .input(ChoiceInput.of("deck", t("甲板","Deck"), List.of(
+                        ChoiceOption.of("lower", t("下层","Lower")), ChoiceOption.of("upper", t("上层","Upper")))))
+                .required(captain, t("请填写船长。","Enter a captain."))
+                .submit(t("提交","Send")).build();
+        return FormPage.of(form, response -> "sent " + response.get(captain) + " " + response.get(guests))
+                .style(weight, FormPart.TRACK, (style, state) -> style.width(178))
+                .style(tip, FormPart.TRACK, (style, state) -> style.width(266))
+                .below("again", Controls.button(t("重新开始","Start over"), "again"))
+                .theme(theme).build();
     }
 
     private Layout<String> pixels(UUID viewer) {

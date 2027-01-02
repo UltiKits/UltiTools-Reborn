@@ -27,6 +27,11 @@ import static com.ultikits.ultitools.ui.dialog.layout.LayoutRow.glyph;
 /** Compiles one dialog completely before publishing any actions. */
 @ApiStatus.Internal
 public final class LayoutRenderer {
+    /** Leaves room for the gap and the warning button on the 306px plate. */
+    private static final int SHEET_TITLE = 270;
+    /** From the top of a caption to its text field. */
+    private static final int CAPTION = 13;
+
     private final LayoutFonts fonts;
     private final LayoutSprites sprites;
     private final ImageFrame images;
@@ -39,6 +44,7 @@ public final class LayoutRenderer {
     private int controlCenter = 10;
     private com.ultikits.ultitools.ui.layout.Style actionPlate;
     private int extraRows;
+    private boolean sheet;
 
     private final Set<Component> clipped = new LinkedHashSet<>();
 
@@ -76,6 +82,11 @@ public final class LayoutRenderer {
     public <A> Component control(Node<A> node, BuildScope scope, List<A> actions) {
         if (actions == null) return control(node, scope, null, 278, 20, false);
         var face = control(Node.align(Node.Alignment.START, Node.Alignment.CENTER, node), scope, actions, 278, 15, true);
+        if (sheet) {
+            var below = new LayoutRow(sprites,0,false);
+            coverButtonEdge(below,139,scope.theme());
+            return Component.text().append(face).append(below.finish()).build();
+        }
         if (actionPlate == null) return face;
         // The grid has 20px buttons with a 2px gap. Anchor each slice to its own label
         // so a long list never exceeds the font's vertical range.
@@ -215,11 +226,22 @@ public final class LayoutRenderer {
         }
     }
 
+    /** The title draws a plate over the full height of the window, outside the scroll area. Each field draws its own background. */
+    public LayoutRenderer onSheet() {
+        sheet = true;
+        return this;
+    }
+
+    public boolean sheet() { return sheet; }
+
     public PanelLayout.Page compile(Layout<?> layout, Drawing<?> drawing, LayoutHits hits, BuildScope scope,
                                     Component leave, Consumer<String> warn) {
         boolean form = layout.root() instanceof FormPage<?>;
-        var message = paintBody(layout,drawing,hits,scope,warn,Map.of());
-        var title = title(layout,scope);
+        var heading = sheet ? drawing.commands().stream().filter(c -> top(c) < FontSize.TITLE.pixels()).toList() : List.<DrawCommand>of();
+        var content = sheet ? new Drawing<>(drawing.commands().stream().filter(c -> top(c) >= FontSize.TITLE.pixels()).toList(),
+                drawing.actions(),drawing.height()) : drawing;
+        var message = paintBody(layout,content,hits,scope,warn,Map.of());
+        var title = sheet ? sheetTitle(layout,heading,scope) : title(layout,scope);
         Component exitLabel = exit(layout,scope,leave);
         // Repeated hover text can be much larger than the packet budget. Never expand it as one string.
         checkSize(title, message, exitLabel, rows.length, form, warn);
@@ -255,7 +277,7 @@ public final class LayoutRenderer {
         int count = rowCount(form, drawing, hits);
         rows = new LayoutRow[count];
         paintBackground(layout, hits, scope, count, drawing.height());
-        if (form) {
+        if (form && !sheet) {
             formBacking(layout, drawing);
         }
         paintCommands(drawing, scope, warn, form);
@@ -315,6 +337,7 @@ public final class LayoutRenderer {
             var event = style.build();
             for (var r : area) clicks(r.x(),r.y()+shift,r.width(),r.height(),event);
         });
+        if (sheet) return;
         if (!layout.contentFill()) coverFocusOutline(bottomRow,layout.controlTheme().background());
         else if (styled(layout) || height > Layout.contentHeight()) {
             var style = layout.parts().style(layout.theme(),LayoutPart.PLATE,layout.partState());
@@ -391,7 +414,7 @@ public final class LayoutRenderer {
         int caption = 0;
         int color;
         if (c.input() instanceof TextInput) {
-            caption = 13;
+            caption = CAPTION;
             color = root.background(index,root.band(theme)<16 ? 0xffffff : 0);
         } else if (c.input() instanceof SliderInput) {
             color = root.track(index,half==55 ? 0xb8d6f7 : 0x3d5775);
@@ -414,8 +437,8 @@ public final class LayoutRenderer {
         int fill = layout.controlTheme().background();
         int edge = layout.controlTheme().border();
         extraRows = root.controls().size();
-        boolean standard = layout.contentFill() && extraRows == 0 && !styled(layout);
-        if (layout.contentFill() && !standard) {
+        boolean standard = !sheet && layout.contentFill() && extraRows == 0 && !styled(layout);
+        if (!sheet && layout.contentFill() && !standard) {
             var style = layout.parts().style(theme,LayoutPart.PLATE,layout.partState());
             int end = height+38;
             int total = end+22*extraRows;
@@ -426,10 +449,17 @@ public final class LayoutRenderer {
         Node<?> custom = root.face(scope.withSize(108,15),-1,FormPart.SUBMIT,-1,
                 Node.<A>text(root.form().submit()).overflow(Node.Overflow.ELLIPSIS));
         submitFace(row,scope,custom,fill,standard);
-        submitBottom(row,layout,height,standard,theme);
+        if (sheet) coverButtonEdge(row,54,theme);
+        else submitBottom(row,layout,height,standard,theme);
         if (custom == null)
             centered(row,scope.resolve().apply(root.form().submit()),scope,FontSize.BODY,96,theme.surface(),-2);
         return row.finish();
+    }
+
+    /** A drawn face is 15px high. Hides the last 5px of the native button. */
+    private void coverButtonEdge(LayoutRow row, int half, Theme theme) {
+        band(row,-half,half,9,4,theme.background());
+        band(row,-half,half,13,1,theme.background());
     }
 
     private void submitBottom(LayoutRow row, Layout<?> layout, int height, boolean standard, Theme theme) {
@@ -614,6 +644,52 @@ public final class LayoutRenderer {
         var row = new LayoutRow(sprites,151,true);
         if (!panel) fullBackground(row, scope);
         if (image != null) row.put(-6*image.width(), image.glyph(), 0);
+        return row.finish();
+    }
+
+    /** The header centers the title together with a 10px gap and the 20px warning button. */
+    private Component sheetTitle(Layout<?> layout, List<DrawCommand> heading, BuildScope scope) {
+        int left = 288;
+        int right = 0;
+        for (var command : heading) {
+            var r = command instanceof Box b ? b.rect() : bounds(command);
+            if (r == null) continue;
+            left = Math.min(left,r.x());
+            right = Math.max(right,r.x()+r.width());
+        }
+        // An even width keeps the plate centered over the 300px body.
+        int width = Math.max(0,right-left+1) & ~1;
+        if (width > SHEET_TITLE) throw new Failure("title","Title is too wide for the window header");
+        int center = (width+30)/2;
+        var theme = layout.controlTheme();
+        var row = new LayoutRow(sprites,0,false);
+        row.kind = "plate";
+        for (int i=0; i<6; i++) {
+            var tile = sprites.tile("full/"+i,0);
+            for (int x : new int[]{-154,154-tile.width()}) row.paint((center+x)*4,tile,TextColor.color(theme.border()));
+            for (int x : new int[]{-153,153-tile.width()}) row.paint((center+x)*4,tile,TextColor.color(theme.background()));
+        }
+        band(row,center-153,center+153,19,1,theme.border());
+        var result = Component.text().append(row.finish());
+        if (width > 0) result.append(ControlSkin.move(144-left),paintControl(heading,scope,10,true),ControlSkin.move(left-144+width));
+        return result.build();
+    }
+
+    private int top(DrawCommand command) {
+        return switch (command) {
+            case Hit hit -> hit.rect().y();
+            case Box box -> box.rect().y();
+            case NativeControl control -> control.rect().y();
+            default -> bounds(command).y();
+        };
+    }
+
+    /** A caption is drawn before its text field, so it can carry the background that shows through the field. */
+    public Component fieldBackground(FormPage<?> root, int index, Theme theme, int height) {
+        var row = new LayoutRow(sprites,0,false);
+        int color = ControlSkin.pigment(root.background(index,root.band(theme)<16 ? 0xffffff : 0));
+        int end = CAPTION+height;
+        for (int y=CAPTION; y<end; y+=16) band(row,0,root.width(index),Math.min(y,end-16),16,color);
         return row.finish();
     }
 

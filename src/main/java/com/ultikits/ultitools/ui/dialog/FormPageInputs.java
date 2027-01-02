@@ -34,6 +34,8 @@ final class FormPageInputs {
         var hints = new ArrayList<Component>();
         var inputs = new ArrayList<DialogModel.Input>();
         var anchors = ControlSkin.anchors(root);
+        // Let the very next widget color each track, so that it is complete as soon as possible while scrolling.
+        if (renderer.sheet()) anchors.set(0,plain.inputs().size());
         for (var field : plain.inputs()) {
             inputs.add(nativeInput(field, inputs.size(), root, scope, renderer, hints, theme, anchors));
         }
@@ -93,6 +95,8 @@ final class FormPageInputs {
         if (field instanceof DialogModel.Text text) {
             var skin = new ControlSkin(theme);
             cover(skin,root,index,true,theme,anchors,0);
+            if (renderer.sheet())
+                label = renderer.fieldBackground(root,index,theme,FormPage.boxHeight(text.maxLines())).append(label);
             return new DialogModel.Text(text.key(),skin.finish().append(label),text.initial(),text.maxLength(),text.maxLines(),width);
         }
         if (field instanceof DialogModel.Range range) {

@@ -181,7 +181,9 @@ public final class ControlSkin {
 
     public void previousSlider(int delta, int center, int track, int width) {
         if (width != 110) {
-            for (int x=center-width/2+1; x<center+width/2-1; x+=88)
+            // The filled track has no open interior to match, so its strips also cover the two side columns.
+            int edge = width == FormPage.FILLED_TRACK ? 0 : 1;
+            for (int x=center-width/2+edge; x<center+width/2-edge; x+=88)
                 mask(62,delta,x,88,track);
             return;
         }

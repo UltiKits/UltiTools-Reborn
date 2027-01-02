@@ -108,8 +108,14 @@ public final class FormPage<A> implements UiComponent<A> {
     private final boolean discard;
     private final Set<String> discardKeys;
     private final @Nullable Text error;
+    private final boolean filledTracks;
 
-    @ApiStatus.Internal public int width(int index) { return nativeStyles.get(index).width(); }
+    /** No module can choose this slider width. The Java 26.4 controls shader fills such a track instead of leaving it open. */
+    @ApiStatus.Internal public static final int FILLED_TRACK = 264;
+
+    @ApiStatus.Internal public int width(int index) {
+        return filledTracks && form.inputs().get(index) instanceof SliderInput ? FILLED_TRACK : nativeStyles.get(index).width();
+    }
 
     private static FormPart kind(FormInput<?> input) {
         return switch (input) {
@@ -294,13 +300,15 @@ public final class FormPage<A> implements UiComponent<A> {
         discard = builder.discard;
         discardKeys = Set.copyOf(builder.discardKeys);
         error = message;
+        filledTracks = false;
         top = builder.noTitle ? 0 : FontSize.TITLE.pixels() + 4;
         checkHeader(header);
     }
 
     @ApiStatus.Internal public Node<A> header() { return header; }
 
-    private FormPage(FormPage<A> source, Text message) {
+    private FormPage(FormPage<A> source, @Nullable Text message, boolean filledTracks) {
+        this.filledTracks = filledTracks;
         theme = source.theme;
         top = source.top;
         form = source.form;
@@ -316,7 +324,7 @@ public final class FormPage<A> implements UiComponent<A> {
         headerHeight = source.headerHeight;
         discard = source.discard;
         discardKeys = source.discardKeys;
-        error = Objects.requireNonNull(message);
+        error = message;
     }
 
     /** @since 7.15.0 */
@@ -363,7 +371,11 @@ public final class FormPage<A> implements UiComponent<A> {
 
     /** @since 7.15.0 */
     @ApiStatus.Internal
-    public FormPage<A> withError(Text message) { return new FormPage<>(this, message); }
+    public FormPage<A> withError(Text message) { return new FormPage<>(this, Objects.requireNonNull(message), filledTracks); }
+
+    /** The same page with sliders that do not need a background from another widget. */
+    @ApiStatus.Internal
+    public FormPage<A> withFilledTracks() { return new FormPage<>(this, error, true); }
 
     private void checkHeader(Node<?> node) {
         switch (node) {

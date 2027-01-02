@@ -126,8 +126,15 @@ public final class DialogBackend implements UiBackend {
         var root = (FormPage<FormResponse>) layout.root();
         var drawing = Drawing.layout(layout, scope.locale(), scope.measure(), scope.resolve());
         root.checkDrawing(drawing);
-        if (losesParts(owner, viewer, root, drawing)) return null;
+        boolean sheet = scrollsAway(viewer, root, drawing);
+        if (sheet) {
+            if (!onSheet(owner, layout)) return null;
+            layout = layout.toBuilder().root(root.withFilledTracks()).build();
+            root = (FormPage<FormResponse>) layout.root();
+            drawing = Drawing.layout(layout, scope.locale(), scope.measure(), scope.resolve());
+        }
         var renderer = new LayoutRenderer(LayoutFonts.INSTANCE, LayoutSprites.INSTANCE);
+        if (sheet) renderer.onSheet();
         var leave = plain.exit() == null ? plain.buttons().getLast() : plain.exit();
         var page = renderer.compile(layout, drawing, LayoutHits.of(drawing, 1, null), scope, leave.label(),
                 message -> report(owner, message.startsWith("Icon") ? "alignment" : "large", message));
@@ -145,11 +152,17 @@ public final class DialogBackend implements UiBackend {
         return null;
     }
 
-    private boolean losesParts(String owner, Player viewer, FormPage<?> root, Drawing<?> drawing) {
-        if (!(presenter instanceof PanelDelivery delivery) || !delivery.skipsHiddenWidgets(viewer)
-                || FormScroll.complete(root, drawing)) return false;
-        nativeForm(owner, "its length. A Java 26.4 client does not draw it completely while scrolling");
-        return true;
+    /** Whether scrolling removes the plate or another part that a hidden widget draws. */
+    private boolean scrollsAway(Player viewer, FormPage<?> root, Drawing<?> drawing) {
+        return presenter instanceof PanelDelivery delivery && delivery.skipsHiddenWidgets(viewer)
+                && !FormScroll.complete(root, drawing);
+    }
+
+    /** The plate behind a long form replaces a page background, so a page that shows one keeps the native controls. */
+    private boolean onSheet(String owner, Layout<?> layout) {
+        if (layout.contentFill() && layout.appearance() == Layout.Appearance.PANEL && layout.backgroundImage() == null) return true;
+        nativeForm(owner, "its length. A Java 26.4 client does not draw its background while scrolling");
+        return false;
     }
 
     private static boolean retryAsBitmap(BuildScope scope, Throwable failure) {
@@ -514,16 +527,25 @@ public final class DialogBackend implements UiBackend {
                                           Layout<A> layout, FormPage<A> root, BuildScope scope,
                                           UiPage.Labels labels, DialogMapper.Retry retry, String owner) {
         var drawing = Drawing.layout(layout, scope.locale(), scope.measure(), scope.resolve());
+        boolean sheet = false;
         if (root != null) {
             root.checkDrawing(drawing);
-            if (losesParts(owner, viewer, root, drawing)) return null;
+            sheet = scrollsAway(viewer, root, drawing);
+            if (sheet) {
+                if (!onSheet(owner, layout)) return null;
+                layout = layout.toBuilder().root(root.withFilledTracks()).build();
+                root = (FormPage<A>) layout.root();
+                drawing = Drawing.layout(layout, scope.locale(), scope.measure(), scope.resolve());
+            }
         }
         var hits = hitMap(session, viewer, layout, drawing);
         var model = mapper.page(Notice.builder(layout.title()).build(), viewer, true, null, labels);
         var frame = new Prepared<>(layout, scope, drawing, hits, model, null);
         if (presenter instanceof DialogPresenter.Capture && root == null) return frame;
         try {
-            return PanelDelivery.renderFor(presenter,owner,() -> compilePage(session, viewer, frame, root, labels, retry, owner));
+            var form = root;
+            boolean full = sheet;
+            return PanelDelivery.renderFor(presenter,owner,() -> compilePage(session, viewer, frame, form, labels, retry, owner, full));
         } catch (RuntimeException | LinkageError failure) {
             if (failure instanceof LayoutRenderer.Failure known) {
                 // Rebuild the drawing and its hit map together, before sending anything.
@@ -558,7 +580,8 @@ public final class DialogBackend implements UiBackend {
     }
 
     private <A> Prepared<A> compilePage(UiSession<?> session, Player viewer, Prepared<A> frame,
-                                        FormPage<A> root, UiPage.Labels labels, DialogMapper.Retry retry, String owner) {
+                                        FormPage<A> root, UiPage.Labels labels, DialogMapper.Retry retry, String owner,
+                                        boolean sheet) {
         var layout = frame.layout();
         var drawing = frame.drawing();
         var hits = frame.hits();
@@ -568,6 +591,7 @@ public final class DialogBackend implements UiBackend {
                 ? delivery.imageFrame(viewer, UiRuntime.ownerToken(session)) : null;
         var renderer = new LayoutRenderer(LayoutFonts.INSTANCE, LayoutSprites.INSTANCE,
                 presenter instanceof PanelDelivery panels && panels.motion().enabled(), images);
+        if (sheet) renderer.onSheet();
         var page = renderer.compile(layout, drawing, hits, scope, model.buttons().getFirst().label(),
                 message -> report(owner, message.startsWith("Icon") ? "alignment" : "large", message));
         var controls = new ArrayList<A>();
