@@ -235,7 +235,7 @@ class AgentOutboundFeedsHistoryTest {
         CONSOLE.info("line");
         settle();
         assertThat(temp.resolve("history/logs.jsonl")).exists();
-        feeds.historyDiscarded(temp.resolve("history"));
+        feeds.historyDiscarded();
         feeds.shutdown();
         assertThat(temp.resolve("history/logs.jsonl")).doesNotExist();
     }

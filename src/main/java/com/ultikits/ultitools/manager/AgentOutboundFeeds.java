@@ -426,10 +426,15 @@ public final class AgentOutboundFeeds {
         history.stop();
     }
 
+    /** The link was removed: the history opened in this run is deleted. */
+    public void historyDiscarded() {
+        historyDiscarded(null);
+    }
+
     /**
-     * The link was removed on this server: its history is deleted.
+     * The link was removed: the history is deleted, also when this run never opened it.
      *
-     * @param directory where the history files live, or {@code null} if there are none
+     * @param directory where the history files live, or {@code null} for the directory it was opened in
      */
     public void historyDiscarded(Path directory) {
         history.discard(directory);

@@ -130,7 +130,7 @@ final class LocalHistory {
      * Forgets everything and deletes the files, also those that an earlier run left for a server that is no longer
      * linked.
      *
-     * @param directory where the files live, or {@code null} if there are none
+     * @param directory where the files live, or {@code null} for the directory of the last {@link #open}
      */
     synchronized void discard(Path directory) {
         server = null;
