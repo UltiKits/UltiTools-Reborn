@@ -156,6 +156,16 @@ public class FormScrollTest {
         }
     }
 
+    @Test
+    void switchesChoicesAndTheExitLookTheSameInALongForm() {
+        var form = form("octttt");
+        var old = model(form, 777);
+        var model = model(form, 779);
+        assertThat(model.title()).isNotEqualTo(old.title());
+        assertThat(model.exit().label()).isEqualTo(old.exit().label());
+        for (int i = 0; i < 2; i++) assertThat(model.inputs().get(i)).isEqualTo(old.inputs().get(i));
+    }
+
     /** Everything that decides about an answer. Only the look and the width of the controls may differ. */
     private static List<Object> answers(DialogModel model) {
         var result = new ArrayList<>();

@@ -486,8 +486,8 @@ public final class LayoutRenderer {
         } else {
             var tile = sprites.tile("leave/0",0);
             row.paint(-2*tile.width(),tile,TextColor.color(scope.theme().accent()));
-            // Only the standard plate hides just the bottom of the native rim.
-            if (standard) band(row,-53,53,8,1,0);
+            // The standard plate and the window plate hide just the bottom of the native rim.
+            if (standard || sheet) band(row,-53,53,8,1,0);
         }
     }
 

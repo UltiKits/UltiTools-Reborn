@@ -646,7 +646,7 @@ class LayoutRasterTest {
         var custom = Theme.LIGHT.toBuilder().surface(0xffcbaa).accent(0x483480).build();
         for (var theme : List.of(Theme.LIGHT,Theme.DARK,custom)) {
             for (int scale=4;scale>=1;scale--) {
-                var image = defaultFaces(theme,scale);
+                var image = defaultFaces(theme,scale,false);
                 int edge = LayoutPaint.blend(0,theme.surface(),150,255);
                 outline(image,scale,new Rect(21,6,278,20),edge,4);
                 outline(image,scale,new Rect(21,36,278,20),edge,4);
@@ -657,14 +657,60 @@ class LayoutRasterTest {
         }
     }
 
-    private BufferedImage defaultFaces(Theme theme,int scale) {
+    @Test void everyWidgetOfALongFormHasTheEdgesOfAShortForm() {
+        var custom = Theme.LIGHT.toBuilder().surface(0xffcbaa).accent(0x483480).build();
+        // A switch or choice that is off, one that is on, Submit, the exit, and an enabled and a disabled button below.
+        var faces = List.of(new Rect(21,6,278,20),new Rect(21,36,278,20),new Rect(106,66,108,15),new Rect(106,96,108,20),
+                new Rect(21,126,278,15),new Rect(21,156,278,15));
+        for (var theme : List.of(Theme.LIGHT,Theme.DARK,custom)) for (int scale=1;scale<=4;scale++) {
+            var shortForm = defaultFaces(theme,scale,false);
+            var longForm = defaultFaces(theme,scale,true);
+            for (var face : faces)
+                assertArrayEquals(pixels(shortForm,face,scale),pixels(longForm,face,scale),face+" at scale "+scale);
+            // Nothing of the native button is left below a face of 15 pixels.
+            for (var rest : List.of(new Rect(106,81,108,5),new Rect(21,141,278,5),new Rect(21,171,278,5)))
+                assertTrue(Arrays.stream(pixels(longForm,rest,scale)).allMatch(c -> (c&0xffffff)==theme.background()),rest.toString());
+        }
+    }
+
+    private static int[] pixels(BufferedImage image,Rect box,int scale) {
+        return image.getRGB(box.x()*scale,box.y()*scale,box.width()*scale,box.height()*scale,null,0,box.width()*scale);
+    }
+
+    /** The shader fills the whole track. The next widget adds a translucent tint, which the other tests do not draw. */
+    @Test void theTintOfALongTrackReachesBothSides() {
+        int width = FormPage.FILLED_TRACK, center = 160;
+        var skin = new ControlSkin(Theme.LIGHT);
+        skin.previousSlider(36,0,INK,width);
+        var tint = new int[20][2*center];
+        int cursor = center*4;
+        for (var child : skin.finish().children()) {
+            var t = (TranslatableComponent)child;
+            var face = fonts.computeIfAbsent(t.font().value(),this::font);
+            for (int cp : translations.get(t.key()).codePoints().toArray()) {
+                var glyph = face.get(cp);
+                if (glyph.image()!=null) for (int y=0;y<20;y++) for (int x=0;x<glyph.image().getWidth();x++)
+                    tint[y][cursor/4+x] += glyph.image().getRGB(x,y)>>>24;
+                cursor += glyph.advance();
+            }
+        }
+        // All columns have the same single layer, and the first and last row have none.
+        for (int y=0;y<20;y++) for (int x=0;x<2*center;x++) {
+            boolean inside = x>=center-width/2 && x<center+width/2 && y>0 && y<19;
+            assertEquals(inside ? 38 : 0,tint[y][x],x+","+y);
+        }
+    }
+
+    private BufferedImage defaultFaces(Theme theme,int scale,boolean sheet) {
         var form = Form.builder(layout.title()).input(ToggleInput.of("gift",layout.title(),true)).build();
         var panel = FormPage.of(form,r -> 1).theme(theme).build();
+        if (sheet) panel = panel.toBuilder().root(((FormPage<Integer>)panel.root()).onSheet()).build();
         var local = BuildScope.of(theme,288,Locale.ENGLISH,LayoutFonts.INSTANCE,t -> Component.text("Save"));
         var drawing = Drawing.layout(panel,local.locale(),local.measure(),local.resolve());
         var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,sprites);
+        if (sheet) renderer.onSheet();
         var page = renderer.compile(panel,drawing,LayoutHits.of(drawing,2,null),local,Component.text("Save"),s -> fail(s));
-        var image = new BufferedImage(320*scale,148*scale,BufferedImage.TYPE_INT_RGB);
+        var image = new BufferedImage(320*scale,178*scale,BufferedImage.TYPE_INT_RGB);
         rectangle(image,0,0,image.getWidth(),image.getHeight(),theme.background());
         for (int top : List.of(6,36)) {
             var skin = new ControlSkin(theme);
@@ -676,9 +722,14 @@ class LayoutRasterTest {
             rectangle(image,106*scale,top*scale,108*scale,20*scale,0);
             rectangle(image,107*scale,(top+1)*scale,106*scale,18*scale,INK);
         }
+        for (int top : List.of(126,156)) {
+            rectangle(image,21*scale,top*scale,278*scale,20*scale,0);
+            rectangle(image,22*scale,(top+1)*scale,276*scale,18*scale,INK);
+        }
         paintSubmit(image,page.actions().getFirst().label(),60,scale);
         paintSubmit(image,page.exit().label(),90,scale);
         paintSubmit(image,renderer.control(Controls.button(layout.title(),2),local,new ArrayList<>()),120,scale);
+        paintSubmit(image,renderer.control(Controls.button(layout.title(),null),local,new ArrayList<>()),150,scale);
         return image;
     }
 
