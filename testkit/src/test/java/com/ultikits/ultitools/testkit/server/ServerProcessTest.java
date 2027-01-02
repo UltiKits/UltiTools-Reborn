@@ -61,6 +61,22 @@ class ServerProcessTest {
     }
 
     @Test
+    void aLauncherThatOnlyWritesItsConfigurationIsStartedAgain() throws Exception {
+        var fixture = Fixture.create(temporary, "configure-first");
+        fixture.start(NORMAL).stop(NORMAL);
+        assertThat(fixture.work().resolve("console.log")).content()
+                .containsSubsequence("start the server again", "starting it again", "Done (", "Fixture stopped");
+    }
+
+    @Test
+    void aServerThatEndsWhileLoadingIsNotStartedAgain() throws Exception {
+        var fixture = Fixture.create(temporary, "exit-while-loading");
+        var failure = assertThrows(ServerDiagnostic.Failure.class, () -> fixture.start(NORMAL));
+        assertThat(failure.diagnostic()).isEqualTo(ServerDiagnostic.EXIT);
+        assertThat(fixture.work().resolve("console.log")).content().containsOnlyOnce("Fixture plugin ended the server");
+    }
+
+    @Test
     void stopTimeoutKillsTheChildEvenAfterItReceivesStop() throws Exception {
         var fixture = Fixture.create(temporary, "ignore-stop");
         RealServer server = fixture.start(NORMAL);

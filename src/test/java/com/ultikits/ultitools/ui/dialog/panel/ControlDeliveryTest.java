@@ -36,11 +36,45 @@ class ControlDeliveryTest {
 
     @Test void fixedOverlayFitsAlongsideMainPack() throws Exception {
         var pack = ControlDelivery.pack();
-        assertEquals("f9aa8e3216f3b834446e26b261f583e342a8ccb2",pack.sha1());
+        assertEquals("58961b42b4045a71802c376dab28be912fdff46c",pack.sha1());
         assertArrayEquals(pack.bytes(), ControlDelivery.pack().bytes());
-        assertArrayEquals(pack.bytes(), Files.readAllBytes(Path.of("target/ultitools-dialog-controls-1.zip")));
+        assertArrayEquals(pack.bytes(), Files.readAllBytes(Path.of("target/ultitools-dialog-controls-2.zip")));
         // Keep about 5% headroom, well below the combined 5 MB limit.
         assertTrue(pack.bytes().length + PanelPack.generate().bytes().length <= 2_220_000);
+    }
+
+    /** Java 26.3 and 26.4 load different core shaders, so each client must get only its own set. */
+    @Test void eachClientFormatHasOneCompleteShaderOverlay() throws Exception {
+        var files = new TreeMap<String,byte[]>();
+        try (var zip = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(ControlDelivery.pack().bytes()))) {
+            for (var entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) files.put(entry.getName(), zip.readAllBytes());
+        }
+        var meta = com.google.gson.JsonParser.parseString(new String(files.remove("pack.mcmeta"),
+                java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
+        assertEquals("[97,1]", meta.getAsJsonObject("pack").get("min_format").toString());
+        assertEquals("[104,0]", meta.getAsJsonObject("pack").get("max_format").toString());
+        var formats = new TreeMap<String,String>();
+        for (var value : meta.getAsJsonObject("overlays").getAsJsonArray("entries")) {
+            var entry = value.getAsJsonObject();
+            assertEquals(entry.get("min_format"), entry.get("max_format"));
+            formats.put(entry.get("directory").getAsString(), entry.get("min_format").toString());
+        }
+        assertEquals(Map.of("controls", "[97,1]", "controls_26_4", "[104,0]"), formats);
+        var shaders = List.of("gui.vsh","position_tex_color.fsh","position_tex_color.vsh","text.fsh","text.vsh");
+        var expected = new TreeSet<String>();
+        for (String overlay : formats.keySet()) for (String name : shaders) expected.add(overlay + "/assets/minecraft/shaders/core/" + name);
+        assertEquals(expected, files.keySet());
+
+        // Released in ultitools-dialog-controls-1.zip. A Java 26.3 client must keep getting these bytes.
+        var digest = java.security.MessageDigest.getInstance("SHA-256");
+        for (String name : shaders) digest.update(files.get("controls/assets/minecraft/shaders/core/" + name));
+        assertEquals("02576d7e89357e7d58fc252008a89515c549e93f4edb35418704e183f5b1e681", HexFormat.of().formatHex(digest.digest()));
+
+        // Java 26.4 no longer defines these names, so a shader testing them compiles but never changes GUI text.
+        for (String name : shaders) {
+            var source = new String(files.get("controls_26_4/assets/minecraft/shaders/core/" + name), java.nio.charset.StandardCharsets.UTF_8);
+            assertFalse(source.contains("IS_GUI") || source.contains("IS_SEE_THROUGH"), name);
+        }
     }
 
     @Test void unknownPackWarnsOnceUnlessAdministratorConfirmsCompatibility() {

@@ -50,7 +50,7 @@ JAVADOC = "UltiTools-API-%s-javadoc.jar" % VERSION
 GHP_POM = "UltiTools-API-%s-github-packages.pom" % VERSION
 MANIFEST = "UltiTools-API-%s-release-manifest.json" % VERSION
 PANEL = "ultitools-dialog-panel-3.zip"
-CONTROLS = "ultitools-dialog-controls-1.zip"
+CONTROLS = "ultitools-dialog-controls-2.zip"
 DEMO = "demo-module-%s.jar" % VERSION
 PAYLOADS = (JAVADOC, SOURCES, PRIMARY, POM, GHP_POM, CONTROLS, PANEL, DEMO)
 KIT_ARTIFACT = "ultitools-testkit"
@@ -162,12 +162,12 @@ if "verify" in argv:
                             "api-version: '26.3'\n" % plugin_version).encode()),
             ("com/ultikits/ultitools/UltiTools.class", b"\xca\xfe\xba\xbe" + stamp),
             ("com/ultikits/ultitools/Shaded.class", b"\xca\xfe\xba\xbe" + stamp)]
-    for name in ("ultitools-dialog-panel-3.zip", "ultitools-dialog-controls-1.zip"):
+    for name in ("ultitools-dialog-panel-3.zip", "ultitools-dialog-controls-2.zip"):
         jar(name, [("pack.mcmeta", name.encode())])
         digest = hashlib.sha256((target / name).read_bytes()).hexdigest()
         main.append(("META-INF/" + name + ".sha256", digest.encode()))
     if variant == "missing-pack":
-        (target / "ultitools-dialog-controls-1.zip").unlink()
+        (target / "ultitools-dialog-controls-2.zip").unlink()
     if variant == "wrong-pack":
         (target / "ultitools-dialog-panel-3.zip").write_bytes(b"changed")
     if variant == "extra-pack":
@@ -1313,7 +1313,7 @@ class TracerHandoffTests(HandoffTestCase):
         raw = self.prepared().read_bytes()
         golden = self.framework_manifest_golden_bytes(raw, self.fx, self.retain)
         # Includes the demo module, both dialog pack entries and the digests embedded in the fixture JAR.
-        self.assertEqual(sha256_bytes(golden), "c6e860be7d8c3c4ca90fccca81b20c1bfd6b380391916439a3a63194df8c57ca")
+        self.assertEqual(sha256_bytes(golden), "c11c161812d56a4af9a5caab291c8aa5a513e386c70ec378423848d80abd5a90")
 
     def test_prepare_never_selects_a_wildcard_neighbour(self):
         manifest = json.loads(self.prepared().read_text())

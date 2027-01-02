@@ -59,8 +59,25 @@ final class ServerProcess {
             throw server.cleanUp(ServerDiagnostic.SERVER_IO.failure("Could not launch Paper; log: " + log, failure), List.of());
         } catch (RuntimeException | Error failure) {
             server.cleanUp(failure, List.of());
-            throw failure;
+            if (!server.onlyWroteLauncherConfiguration(builder.directory().toPath())) {
+                throw failure;
+            }
         }
+        try {
+            Files.writeString(log, "----- UltiTools test kit: the launcher ended before the server began; starting it again -----"
+                    + System.lineSeparator(), CREATE, APPEND);
+        } catch (IOException unwritable) {
+            throw ServerDiagnostic.SERVER_IO.failure("Could not write to " + log, unwritable);
+        }
+        return start(builder, log, timeout, probeTimeoutSeconds);
+    }
+
+    /**
+     * Some launchers write their configuration on the first start in a directory and exit, so that the operator can read
+     * it. The server itself creates {@code logs} before it loads plugins. A second launch has earlier lines in the log.
+     */
+    private boolean onlyWroteLauncherConfiguration(Path directory) {
+        return earlierLines == 0 && !process.isAlive() && process.exitValue() == 0 && Files.notExists(directory.resolve("logs"));
     }
 
     private synchronized void launch(ProcessBuilder builder) throws IOException {

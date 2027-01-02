@@ -83,7 +83,7 @@ SIGNED = (PAYLOADS["pom"], PAYLOADS["primary"], PAYLOADS["sources"], PAYLOADS["j
 # The POM for GitHub Packages (coordinate com.ultikits:ultitools-api): retained and released, never signed or
 # sent to Central. PAYLOADS stays the four files Central publishes.
 GHP_POM = BASE + "-github-packages.pom"
-PACKS = ("ultitools-dialog-panel-3.zip", "ultitools-dialog-controls-1.zip")
+PACKS = ("ultitools-dialog-panel-3.zip", "ultitools-dialog-controls-2.zip")
 DEMO = "demo-module-" + VERSION + ".jar"
 RETAINED = list(PAYLOADS.values()) + [GHP_POM, *PACKS, DEMO]
 KIT = "ultitools-testkit"
@@ -294,14 +294,17 @@ class ReleaseValidationTests(unittest.TestCase):
                                 self.assertEqual(config["lookup-only"], "true")
                             elif (path.name, name) in pending:
                                 self.assertEqual(step.get("if"), pending.pop((path.name, name)))
+                                # The test kit job also fetches the API of every supported Paper.
+                                paper = (", 'src/main/resources/tested-paper.properties', "
+                                         "'.github/scripts/check_paper_api.py'") if name == "testkit" else ""
                                 self.assertEqual(config["key"], job_prefix + "${{ hashFiles('pom.xml', "
-                                                 "'testkit/pom.xml', '.github/scripts/setup-pinned-maven.sh') }}")
+                                                 f"'testkit/pom.xml', '.github/scripts/setup-pinned-maven.sh'{paper}) }}}}")
                                 self.assertEqual(config["restore-keys"].splitlines(), [job_prefix, prefix + "test-"])
                             else:
                                 self.assertIn("hashFiles('pom.xml', '.github/scripts/setup-pinned-maven.sh')",
                                               config["key"])
         self.assertFalse(pending, f"Missing explicit Maven cache steps: {pending}")
-        self.assertEqual(checked, 17)
+        self.assertEqual(checked, 20)
 
     def test_random_order_retries_provider_resolution_without_running_tests(self):
         ns = {"m": "http://maven.apache.org/POM/4.0.0"}
@@ -350,8 +353,11 @@ class ReleaseValidationTests(unittest.TestCase):
             ("maven-ci.yml", "warm"),  # Dependency cache version detection.
             ("maven-ci.yml", "test"),  # Verification, no staging or release probes.
             ("maven-ci.yml", "real-mysql"),  # Disposable database verification, no Central staging.
-            ("maven-ci.yml", "paper-1"), ("maven-ci.yml", "paper-2"),
+            ("maven-ci.yml", "paper-1"), ("maven-ci.yml", "paper-2"), ("maven-ci.yml", "paper-3"),
+            ("maven-ci.yml", "paper-4"), ("maven-ci.yml", "paper-5"), ("maven-ci.yml", "paper-6"),
+            ("maven-ci.yml", "paper-7"),
             ("maven-ci.yml", "unit-1"), ("maven-ci.yml", "unit-2"), ("maven-ci.yml", "unit-3"),
+            ("maven-ci.yml", "oldest-1"), ("maven-ci.yml", "oldest-2"), ("maven-ci.yml", "oldest-3"),
             ("maven-ci.yml", "demo-module"),  # Isolated local install and example verification, no staging.
             ("maven-ci.yml", "testkit"),  # Local install and independent verification, no Central staging.
             ("publish-packages.yml", "publish-github"),  # deploy-file, not Central staging.

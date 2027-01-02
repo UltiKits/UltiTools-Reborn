@@ -92,6 +92,12 @@ public final class ProbePlugin extends JavaPlugin implements BasicCommand {
             }
             case "player-status" -> reply(id, "OK", testPlayer(name).status(getServer().getPlayerExact(name) != null));
             case "player-offers" -> reply(id, "OK", Boolean.toString(testPlayer(name).offers(parts[1])));
+            case "player-dialogs" -> reply(id, "OK", Integer.toString(testPlayer(name).dialogs()));
+            case "player-complete" -> {
+                testPlayer(name).askSuggestions(parts[1]);
+                reply(id, "OK", "");
+            }
+            case "player-suggestions" -> reply(id, "OK", testPlayer(name).suggestions());
             case "player-command" -> testPlayer(name).command(parts[1], () -> reply(id, "OK", ""));
             case "player-click" -> {
                 testPlayer(name).click(Integer.parseInt(parts[1]));

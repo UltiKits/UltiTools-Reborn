@@ -88,7 +88,7 @@ class TestDialogsTest {
     @Test void drawnFormShowsLocalizedButtonsOnce(ServerMock server, TestDialogs dialogs) {
         var viewer = server.addPlayer();
         var form = Form.builder(Text.plain("Edit")).input(ToggleInput.of("gift", Text.plain("Gift"), true)).build();
-        var layout = FormPage.of(form, _ -> "saved")
+        var layout = FormPage.of(form, answers -> "saved")
                 .below("add", com.ultikits.ultitools.ui.layout.Controls.button(Text.plain("Add"), "add")).build();
         ui.show(viewer, layout);
         new TestTime(server).advanceTicks(4);
