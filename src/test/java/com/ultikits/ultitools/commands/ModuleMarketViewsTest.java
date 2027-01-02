@@ -178,10 +178,10 @@ class ModuleMarketViewsTest {
     }
 
     /** The game scrolls the text of a button of 150 pixels if it is wider than 146. */
-    static void assertFits(List<String> labels) throws IOException {
+    /** @return the labels that the client would scroll */
+    static List<String> tooLong(List<String> labels) throws IOException {
         byte[] widths = Files.readAllBytes(Path.of("src/main/dialog-assets/widths.bin"));
-        assertThat(labels).allSatisfy(label -> assertThat(label.chars().map(c -> c == ' ' ? 4 : Math.abs(widths[c])).sum())
-                .as(label).isLessThanOrEqualTo(146));
+        return labels.stream().filter(label -> label.chars().map(c -> c == ' ' ? 4 : Math.abs(widths[c])).sum() > 146).toList();
     }
 
     @ParameterizedTest
@@ -193,7 +193,7 @@ class ModuleMarketViewsTest {
         Stream.of(State.values()).forEach(state -> states.add(new LocalModule(null, null, change(Kind.INSTALL, state, "1.4.19"))));
         for (var state : states) {
             var listing = new Listing(new Query("kits", Sort.UPDATED, 2), new ModuleListings.Page(List.of(module), 12), Map.of("a.b", state), 12, 12, false);
-            assertFits(labels(text, plain(listing), Locale.of(language)));
+            assertThat(tooLong(labels(text, plain(listing), Locale.of(language)))).isEmpty();
         }
     }
 

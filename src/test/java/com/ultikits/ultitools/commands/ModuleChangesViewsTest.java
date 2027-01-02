@@ -199,7 +199,7 @@ class ModuleChangesViewsTest {
         var changes = pending(List.of(), IntStream.range(0, 9)
                 .mapToObj(i -> change("id" + i, "EvergreenKits", State.PENDING, ModuleContent.NONE, null, List.of())).toList());
         for (View view : List.of(updates, changes)) {
-            ModuleMarketViewsTest.assertFits(ModuleMarketViewsTest.labels(text, plain(view).getFirst(), Locale.of(language)));
+            assertThat(ModuleMarketViewsTest.tooLong(ModuleMarketViewsTest.labels(text, plain(view).getFirst(), Locale.of(language)))).isEmpty();
         }
     }
 

@@ -101,8 +101,8 @@ class ServerStatusViewsTest {
             var entries = IntStream.range(0, 9).mapToObj(i -> new Entry(kind, "EvergreenKits", "1." + i, Text.plain("why"), List.of(), null))
                     .toList();
             var listing = new Listing(entries, mock(CloudStatus.class), 2);
-            ModuleMarketViewsTest.assertFits(ModuleMarketViewsTest.labels(text,
-                    ModuleMarketViewsTest.plain(text, ServerStatusViews.draw(listing)).getFirst(), Locale.of(language)));
+            assertThat(ModuleMarketViewsTest.tooLong(ModuleMarketViewsTest.labels(text,
+                    ModuleMarketViewsTest.plain(text, ServerStatusViews.draw(listing)).getFirst(), Locale.of(language)))).isEmpty();
         }
     }
 

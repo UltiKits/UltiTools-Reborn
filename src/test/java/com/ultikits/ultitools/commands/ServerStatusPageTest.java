@@ -229,6 +229,7 @@ class ServerStatusPageTest {
         verify(shop).reloadWithReport();
     }
 
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // puts a module into the real manager without a JAR
     @Test void theResultOfReloadingEverythingIsInTheLanguageOfThePlayer() throws Exception {
         player.setLocale(Locale.SIMPLIFIED_CHINESE);
         var report = new ReloadReport();
