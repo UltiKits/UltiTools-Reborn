@@ -23,7 +23,8 @@ import java.util.logging.Level;
  * <p><b>What it holds.</b> Console lines arrive only from {@link UltiPanelLogTransmitter}, already redacted: the
  * arguments of registered sensitive commands are {@code ***} here too. The server's own log files are never read.
  * The files are created for their owner only, in the framework's state directory, which the panel's file manager
- * refuses; they are deleted when the server is unlinked. An unlinked server records nothing.</p>
+ * refuses. {@code /ulticloud logout} and a link to another server delete them. When UltiCloud rejects the credential,
+ * they stay for a new link to the same server. An unlinked server records nothing.</p>
  *
  * <p><b>Numbers.</b> Console lines and player events each have their own numbers. The first number of a run is the
  * last one saved plus one, or the start time in milliseconds times 1000 when that is larger, so numbers rise across
@@ -64,7 +65,7 @@ final class LocalHistory {
     private ScheduledThreadPoolExecutor worker;
     /** The linked server's id, or {@code null}. Written under {@code this}, or by the last task. */
     private volatile String server;
-    /** The id whose files are loaded; equal to {@link #server} while recording. */
+    /** The id whose entries are in memory; equal to {@link #server} while recording. Written by tasks only. */
     private volatile String loaded;
 
     /** @param clock milliseconds since the epoch */
@@ -78,7 +79,8 @@ final class LocalHistory {
 
     /**
      * Starts recording for a linked server. The files are read on the history thread; work given to {@link #run}
-     * afterwards finds them loaded. Does nothing when this server is already open.
+     * afterwards finds them loaded. Does nothing when this server is already open. After {@link #stop} the same
+     * server goes on with the entries in memory, and another server starts empty.
      *
      * @param directory where the files live, or {@code null} to keep the history in memory only
      * @param serverId  the linked server's id
@@ -88,8 +90,25 @@ final class LocalHistory {
             return;
         }
         if (server != null) {
-            discard();
+            discard(directory);
         }
+        startWorker();
+        server = serverId;
+        run(() -> {
+            if (serverId.equals(loaded)) {
+                return;
+            }
+            if (loaded != null) {
+                delete(directory);
+            }
+            for (HistoryJournal journal : List.of(lines, events, points, hours)) {
+                journal.load(directory, serverId, startSeq);
+            }
+            loaded = serverId;
+        });
+    }
+
+    private void startWorker() {
         if (worker == null) {
             worker = new ScheduledThreadPoolExecutor(1, task -> {
                 Thread thread = new Thread(task, "UltiTools-CloudHistory");
@@ -100,28 +119,30 @@ final class LocalHistory {
             worker.scheduleWithFixedDelay(guarded(this::flush), FLUSH_PERIOD_MS, FLUSH_PERIOD_MS,
                     TimeUnit.MILLISECONDS);
         }
-        server = serverId;
-        run(() -> {
-            for (HistoryJournal journal : List.of(lines, events, points, hours)) {
-                journal.load(directory, serverId, startSeq);
-            }
-            loaded = serverId;
-        });
     }
 
-    /** Forgets everything and deletes the files: the server is no longer linked. */
-    synchronized void discard() {
-        if (server == null) {
-            return;
-        }
+    /** Records nothing until the next {@link #open}. What was recorded stays in memory and is still written. */
+    synchronized void stop() {
         server = null;
-        run(() -> {
-            loaded = null;
-            lines.delete();
-            events.delete();
-            points.delete();
-            hours.delete();
-        });
+    }
+
+    /**
+     * Forgets everything and deletes the files, also those that an earlier run left for a server that is no longer
+     * linked.
+     *
+     * @param directory where the files live, or {@code null} if there are none
+     */
+    synchronized void discard(Path directory) {
+        server = null;
+        startWorker();
+        run(() -> delete(directory));
+    }
+
+    private void delete(Path directory) {
+        loaded = null;
+        for (HistoryJournal journal : List.of(lines, events, points, hours)) {
+            journal.delete(directory);
+        }
     }
 
     /** @return whether a server is linked; its files may still be loading */

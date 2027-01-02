@@ -240,15 +240,7 @@ public final class CloudFeatures {
      * @param serverId the linked server's id
      */
     void linked(String serverId) {
-        Path directory;
-        try {
-            directory = CredentialStore.stateDirectory().resolve(HISTORY_DIRECTORY);
-        } catch (RuntimeException failure) {
-            PanelConnectionLog.log(Level.WARNING, "UltiCloud: the local history has nowhere to live ("
-                    + failure.getMessage() + "). It is kept in memory only.");
-            directory = null;
-        }
-        outbound.historyOpened(directory, serverId);
+        outbound.historyOpened(historyDirectory("It is kept in memory only."), serverId);
         try {
             startMainTimer();
         } catch (RuntimeException failure) {
@@ -258,9 +250,25 @@ public final class CloudFeatures {
         }
     }
 
-    /** The server is no longer linked: the local history is deleted. */
+    /** The credential was rejected: recording stops, and the files stay for a new link to the same server. */
+    void credentialRejected() {
+        outbound.historyStopped();
+    }
+
+    /** The link was removed on this server: the local history is deleted. */
     void unlinked() {
-        outbound.historyDiscarded();
+        outbound.historyDiscarded(historyDirectory("Its files could not be deleted."));
+    }
+
+    /** @return where the history files live, or {@code null} after a warning that ends with {@code consequence} */
+    private static Path historyDirectory(String consequence) {
+        try {
+            return CredentialStore.stateDirectory().resolve(HISTORY_DIRECTORY);
+        } catch (RuntimeException failure) {
+            PanelConnectionLog.log(Level.WARNING, "UltiCloud: the local history has nowhere to live ("
+                    + failure.getMessage() + "). " + consequence);
+            return null;
+        }
     }
 
     /**

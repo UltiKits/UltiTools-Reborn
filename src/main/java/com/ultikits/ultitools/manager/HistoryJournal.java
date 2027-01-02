@@ -373,14 +373,18 @@ final class HistoryJournal {
         }
     }
 
-    /** Forgets every entry and removes the file. Numbers are not given out again. */
-    void delete() {
+    /**
+     * Forgets every entry and removes the file, loaded or not. Numbers are not given out again.
+     *
+     * @param directory the history directory, or {@code null} when there is no file
+     */
+    void delete(Path directory) {
         synchronized (this) {
             entries.clear();
             unwritten.clear();
             left = 0;
         }
-        Path stored = file;
+        Path stored = directory == null ? null : directory.resolve(fileName);
         file = null;
         if (stored == null) {
             return;
