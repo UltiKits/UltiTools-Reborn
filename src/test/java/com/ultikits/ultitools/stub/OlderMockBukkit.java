@@ -100,15 +100,16 @@ public final class OlderMockBukkit implements LauncherSessionListener {
     private static DynamicType.Builder<?> add(DynamicType.Builder<?> type, List<String> names) {
         // Not Answers.class: it would load the mock that is being loaded.
         var answers = TypePool.Default.ofSystemLoader().describe(OlderMockBukkit.class.getName() + "$Answers").resolve();
+        DynamicType.Builder<?> changed = type;
         for (String name : names) {
             ElementMatcher.Junction<MethodDescription> method = named(name);
             if ("getHolder".equals(name)) {
                 method = method.and(takesArguments(boolean.class));
             }
-            type = type.method(method).intercept(
+            changed = changed.method(method).intercept(
                     MethodDelegation.withDefaultConfiguration().filter(named(name)).to(answers));
         }
-        return type;
+        return changed;
     }
 
     /** One method for each of the same name above. */
