@@ -47,16 +47,42 @@ On Paper, the test checks that UltiTools loads `UltiToolsDemo`, registers
 `ultidemo`, lists the module in `ul list`, and returns the command help from
 `ul help`. The final `assertNoErrors()` runs before shutdown; later errors are
 not checked. This real-server test does not exercise storage or either scheduled task.
-It does not log in as a player, run the player-only greeting handler, or test a
-standalone Paper plugin that connects to UltiTools.
+It does not log in as a player, run the player-only greeting handler, or install the
+JAR in `plugins/`.
 
 For both in-process and real-server tests, review the logs and the `target`
 directory before publishing either, even when the tests pass. Output from modules,
 other plugins, or the server is not masked by the test kit or by this project.
 This applies to external plugin authors using the test kit as well as module authors.
 
-On a real server, UltiTools loads the built module JAR from
-`plugins/UltiTools/plugins/`; this JAR is not a standalone Paper plugin.
+## Install the JAR
+
+Put the built JAR in one of these folders, then restart the server:
+
+- `plugins/UltiTools/plugins/`, the modules folder. This also works with
+  UltiTools versions before 7.19.0, and `/upm` can update and uninstall the module.
+- `plugins/`, like an ordinary plugin. This needs UltiTools 7.19.0 or later.
+  `/upm` does not change files there, so replace or delete the JAR yourself while
+  the server is stopped.
+
+The configuration and data are the same in both. If the JAR is in both folders,
+the one in the modules folder runs, and the log and `/ul list` name the other.
+
+Two files make the second folder work. Without them, a module runs only from the
+modules folder:
+
+- `plugin/DemoPlugin.java`, an empty subclass of `ModulePlugin`. It is not in the
+  `demo` package, because UltiTools scans that package. UltiTools versions before
+  7.19.0 do not have `ModulePlugin` and would log a warning for the subclass there.
+- `paper-plugin.yml`, which names `DemoPlugin` as `main` and UltiTools as a
+  required dependency. Keep its `name` and `version` the same as in `plugin.yml`,
+  which still describes the module.
+
+If your module requires another module or uses classes of another plugin, list that
+plugin under `dependencies.server` in `paper-plugin.yml` too, with `load: BEFORE`
+and `join-classpath: true`. Modules that need each other have to be in the same
+folder. A module with a `bootstrapper:` in its `plugin.yml` runs only from the
+modules folder.
 
 ## Using a released framework version
 

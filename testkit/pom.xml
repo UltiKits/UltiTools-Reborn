@@ -367,6 +367,10 @@
                                     <fileset dir="${project.build.testOutputDirectory}" includes="example/holds/plugin/*.class"/>
                                     <fileset dir="src/test/resources/external-plugin-fixtures/holds" includes="plugin.yml"/>
                                 </jar>
+                                <jar destfile="${externalPluginFixtures}/in-plugins.jar">
+                                    <fileset dir="${project.build.testOutputDirectory}" includes="example/inplugins/**/*.class"/>
+                                    <fileset dir="src/test/resources/external-plugin-fixtures/in-plugins" includes="plugin.yml,paper-plugin.yml"/>
+                                </jar>
                                 <jar destfile="${externalPluginFixtures}/missing-dependency.jar">
                                     <fileset dir="${project.build.testOutputDirectory}" includes="example/externalplugin/*.class"/>
                                     <fileset dir="src/test/resources/external-plugin-fixtures/missing-dependency" includes="plugin.yml"/>
@@ -558,6 +562,18 @@
                             <summaryFile>${project.build.directory}/failsafe-reports/player-holds/failsafe-summary.xml</summaryFile>
                             <systemPropertyVariables>
                                 <ultitools.test.moduleJar>${additionalServerFixtures}/holds-module.jar</ultitools.test.moduleJar>
+                            </systemPropertyVariables>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>in-plugins</id>
+                        <goals><goal>integration-test</goal><goal>verify</goal></goals>
+                        <configuration>
+                            <includes><include>**/InPluginsServerIT.java</include></includes>
+                            <reportsDirectory>${project.build.directory}/failsafe-reports/in-plugins</reportsDirectory>
+                            <summaryFile>${project.build.directory}/failsafe-reports/in-plugins/failsafe-summary.xml</summaryFile>
+                            <systemPropertyVariables>
+                                <ultitools.test.moduleJar>${externalPluginFixtures}/in-plugins.jar</ultitools.test.moduleJar>
                             </systemPropertyVariables>
                         </configuration>
                     </execution>

@@ -122,7 +122,7 @@ def executions():
 
 def paper_keys(part):
     entries = executions()
-    weights = {"restart-plugin": 134, "restart-module": 57, "player-holds": 59, "test-player": 36, "demo": 80}
+    weights = {"restart-plugin": 134, "restart-module": 57, "player-holds": 59, "test-player": 36, "in-plugins": 75, "demo": 80}
     groups = split([*entries, "demo"], SIZES["paper"], weights, 23)
     groups.sort(key=lambda group: "demo" not in group)
     return [key for key in entries if key in groups[part - 1]]

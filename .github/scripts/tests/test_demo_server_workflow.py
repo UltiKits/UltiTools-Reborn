@@ -52,6 +52,7 @@ class DemoServerWorkflowTests(unittest.TestCase):
             'also-install-module': 'ModuleAServerIT', 'also-install-plugin': 'AdditionalPluginServerIT',
             'test-player': 'TestPlayerServerIT', 'restart-plugin': 'RestartServerIT',
             'restart-module': 'RestartModuleServerIT', 'player-holds': 'PlayerHoldsServerIT',
+            'in-plugins': 'InPluginsServerIT',
         }
         pairs = script['executions']()
         self.assertCountEqual(script['paper_keys'](1) + script['paper_keys'](2), list(pairs))
@@ -259,7 +260,7 @@ class DemoServerWorkflowTests(unittest.TestCase):
                             if not demo_status:
                                 expected += prefix + ['testkit/pom.xml']
                                 expected += [f'failsafe:{goal}@{execution}'
-                                             for execution in ('bukkit-external-plugin', 'also-install-module', 'test-player', 'player-holds')
+                                             for execution in ('bukkit-external-plugin', 'also-install-module', 'restart-module', 'in-plugins')
                                              for goal in ('integration-test', 'verify')]
                             self.assertEqual(args.read_text().splitlines(), expected)
                             args.unlink()
@@ -280,7 +281,8 @@ class DemoServerWorkflowTests(unittest.TestCase):
             self.assertEqual(result.returncode, 8)
             self.assertEqual(args.read_text().splitlines(), prefix + ['testkit/pom.xml'] + [
                 f'failsafe:{goal}@{execution}'
-                for execution in ('paper-external-plugin', 'also-install-plugin', 'restart-plugin', 'restart-module')
+                for execution in ('paper-external-plugin', 'also-install-plugin', 'test-player', 'restart-plugin',
+                                  'player-holds')
                 for goal in ('integration-test', 'verify')])
             args.unlink(missing_ok=True)
             pom.unlink()
