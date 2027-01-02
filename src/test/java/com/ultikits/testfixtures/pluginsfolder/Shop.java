@@ -39,6 +39,11 @@ public final class Shop {
     public static class ShopModule extends NotingModule {
     }
 
+    /** Has nothing to do with the shop. */
+    @EnableAutoRegister
+    public static class BankModule extends NotingModule {
+    }
+
     /** Starts the module in its JAR. */
     public static class ShopPlugin extends ModulePlugin {
     }

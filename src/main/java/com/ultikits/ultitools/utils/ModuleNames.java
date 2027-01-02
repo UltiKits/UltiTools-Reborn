@@ -8,6 +8,7 @@ import java.util.TreeSet;
 import java.util.function.Function;
 
 import org.jetbrains.annotations.ApiStatus;
+import org.jetbrains.annotations.Nullable;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 
@@ -65,6 +66,21 @@ public final class ModuleNames {
             }
         }
         return names;
+    }
+
+    /**
+     * Whether a JAR holds the module with these properties, as far as two copies must not run together. One of them
+     * is enough: versions of a module can have different main classes, and modules with one name share their files.
+     *
+     * @param main       the module's main class, or {@code null} if it is not known
+     * @param name       the module's name
+     * @param identifier the module's identifier as written, or {@code null}
+     */
+    public static boolean isSameModule(PluginYmlReader.PluginYmlInfo jar, @Nullable String main, @Nullable String name,
+                                       @Nullable String identifier) {
+        String normalized = normalize(identifier);
+        return main != null && main.equals(jar.getMain()) || name != null && name.equalsIgnoreCase(jar.getName())
+                || normalized != null && normalized.equals(normalize(jar.getIdentifyString()));
     }
 
     static String identifierOf(UltiToolsPlugin module) {

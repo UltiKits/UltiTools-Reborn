@@ -19,6 +19,9 @@ public final class ManagerKeys {
     static final MessageKey MODULE_IN_PLUGINS_DEPENDENCY_MISSING = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "module.in_plugins.dependency_missing");
     static final MessageKey MODULE_IN_PLUGINS_DEPENDENCY_UNREACHABLE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "module.in_plugins.dependency_unreachable");
     static final MessageKey MODULE_IN_PLUGINS_SOFT_DEPENDENCY_UNREACHABLE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "module.in_plugins.soft_dependency_unreachable");
+    static final MessageKey MODULE_IN_PLUGINS_SOFT_DEPENDENCY_NOT_STARTED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "module.in_plugins.soft_dependency_not_started");
+    static final MessageKey MODULE_IN_PLUGINS_DESCRIPTORS_DIFFER = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "module.in_plugins.descriptors_differ");
+    static final MessageKey MODULE_IN_PLUGINS_PLUGIN_NOT_LISTED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "module.in_plugins.plugin_not_listed");
     static final MessageKey MODULE_IN_PLUGINS_NEEDED_BY_FOLDER_MODULE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "module.in_plugins.needed_by_folder_module");
     public static final MessageKey RELOAD_PARTIAL = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "reload.partial");
     public static final MessageKey RELOAD_MODULE_DONE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "reload.module_done");

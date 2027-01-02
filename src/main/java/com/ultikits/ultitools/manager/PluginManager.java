@@ -460,7 +460,7 @@ public class PluginManager {
     /**
      * Which file in {@code plugins/} holds a module, whether or not it started.
      *
-     * @param identifier the module's normalized identifier, which decides if the file declares one too
+     * @param identifier the module's identifier
      * @param name       the module's name
      * @return the JAR, or {@code null} if there is none
      * @since 7.19.0

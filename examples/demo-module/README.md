@@ -68,6 +68,8 @@ Put the built JAR in one of these folders, then restart the server:
 
 The configuration and data are the same in both. If the JAR is in both folders,
 the one in the modules folder runs, and the log and `/ul list` name the other.
+This also holds for two versions of your module with different main classes, as long
+as the `name` or the `identify-string` in `plugin.yml` stays the same.
 
 Two files make the second folder work. Without them, a module runs only from the
 modules folder:

@@ -13,6 +13,7 @@ import com.ultikits.testfixtures.pluginsfolder.Shop;
 import com.ultikits.testfixtures.pluginsfolder.Shop.AdvertModule;
 import com.ultikits.testfixtures.pluginsfolder.Shop.AuctionByClassModule;
 import com.ultikits.testfixtures.pluginsfolder.Shop.AuctionModule;
+import com.ultikits.testfixtures.pluginsfolder.Shop.BankModule;
 import com.ultikits.testfixtures.pluginsfolder.Shop.NotingModule;
 import com.ultikits.testfixtures.pluginsfolder.Shop.ShopModule;
 import com.ultikits.testfixtures.pluginsfolder.Shop.ShopPlugin;
@@ -21,6 +22,8 @@ import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport;
 import com.ultikits.ultitools.api.ModulePlugin;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
+import com.ultikits.ultitools.utils.PluginYmlReader;
+import io.papermc.paper.plugin.configuration.PluginMeta;
 import java.io.File;
 import java.io.IOException;
 import java.net.URL;
@@ -42,6 +45,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 
@@ -55,6 +59,8 @@ class PluginsFolderModulesTest extends LiveReplacementTestBase {
         @Override public void close() { /* Nothing is open. */ }
     };
     private Logger serverLog;
+    /** Whether the server already disabled the plugin while its module was starting. */
+    private boolean endedItself;
     private CommandMessageTestSupport catalogue;
     private AutoCloseable messages;
 
@@ -172,6 +178,106 @@ class PluginsFolderModulesTest extends LiveReplacementTestBase {
         assertThat(only()).isSameAs(running);
     }
 
+    @ParameterizedTest
+    @CsvSource({"Shop, ''", "SHOP, ''", "Store, ' Shop-ID '"})
+    void aCopyWithAnotherMainClassIsStillTheSameModule(String name, String identifier) throws Exception {
+        UltiToolsPlugin running = inModulesFolder("Shop", "1.0", ShopModule.class, "identify-string: shop-id\n");
+        ModulePlugin plugin = plugin(jar("plugins/New.jar", name, "2.0", AdvertModule.class, "identify-string: '" + identifier + "'\n"));
+
+        plugin.onEnable();
+
+        assertThat(disabled).containsExactly(plugin);
+        assertThat(only()).isSameAs(running);
+        assertThat(Shop.events()).containsExactly("start Shop 1.0");
+        assertThat(log).filteredOn(line -> line.contains("installed twice")).singleElement().asString()
+                .contains(folder.resolve("modules/Shop.jar").toString(), folder.resolve("plugins/New.jar").toString());
+        assertThat(plugins.getStartProblems()).singleElement()
+                .satisfies(problem -> assertThat(problem.getKind()).isEqualTo(StartProblem.Kind.DUPLICATE));
+    }
+
+    @Test
+    void twoDifferentModulesBothRun() throws Exception {
+        inModulesFolder("Shop", "1.0", ShopModule.class, "identify-string: shop-id\n");
+
+        plugin(jar("plugins/Bank.jar", "Bank", "1.0", BankModule.class, "identify-string: bank-id\n")).onEnable();
+
+        assertThat(disabled).isEmpty();
+        assertThat(Shop.events()).containsExactly("start Shop 1.0", "start Bank 1.0");
+        assertThat(log).noneMatch(line -> line.contains("'Bank'"));
+    }
+
+    @Test
+    void aModuleThatDisablesItsPluginWhileItStartsIsEnded() throws Exception {
+        ModulePlugin plugin = plugin(jar("plugins/Shop.jar", "Shop", "1.0", ShopModule.class, ""));
+        onEvent("start", () -> {
+            endedItself = true;
+            plugin.onDisable();
+        });
+
+        plugin.onEnable();
+
+        assertThat(Shop.events()).containsExactly("start Shop 1.0", "end Shop 1.0");
+        assertThat(plugins.getPluginList()).isEmpty();
+    }
+
+    @Test
+    void aModuleBelongsToItsFileUntilItHasEnded() throws Exception {
+        Path jar = jar("plugins/Shop.jar", "Shop", "1.0", ShopModule.class, "");
+        ModulePlugin plugin = plugin(jar);
+        plugin.onEnable();
+        UltiToolsPlugin module = only();
+        List<File> whileEnding = new ArrayList<>();
+        onEvent("end", () -> whileEnding.add(plugins.pluginsFolderJar(module)));
+
+        plugin.onDisable();
+
+        assertThat(whileEnding).containsExactly(jar.toFile());
+        assertThat(plugins.pluginsFolderJar(module)).isNull();
+    }
+
+    @Test
+    void differencesBetweenTheTwoDescriptorsAreWarnedAbout() throws Exception {
+        ModulePlugin plugin = plugin(jar("plugins/Shop.jar", "Shop", "1.0", ShopModule.class,
+                "depend: [UltiTools, Vault]\nsoftdepend: [Maps, Absent]\n"));
+        when(plugin.getPluginMeta().getVersion()).thenReturn("0.9");
+        when(plugin.getPluginMeta().getPluginSoftDependencies()).thenReturn(List.of("Maps"));
+        for (String installed : List.of("UltiTools", "Vault", "Maps")) {
+            when(plugin.getServer().getPluginManager().getPlugin(installed)).thenReturn(mock(Plugin.class));
+        }
+
+        plugin.onEnable();
+
+        assertThat(log).filteredOn(line -> line.contains("paper-plugin.yml")).satisfiesExactly(
+                line -> assertThat(line).contains("'Shop' version 1.0", "'Shop' version 0.9"),
+                line -> assertThat(line).contains("'Vault'", "dependencies.server"));
+    }
+
+    @Test
+    void aNameThatPaperDoesNotAcceptMayDiffer() throws Exception {
+        ModulePlugin plugin = plugin(jar("plugins/Shop.jar", "\u5546\u5e97", "1.0", ShopModule.class, ""));
+        when(plugin.getPluginMeta().getName()).thenReturn("Shop");
+
+        plugin.onEnable();
+
+        assertThat(log).noneMatch(line -> line.contains("paper-plugin.yml"));
+    }
+
+    @Test
+    void anOptionalModuleThatStartsLaterIsWarnedAbout() throws Exception {
+        ModulePlugin shop = plugin(jar("plugins/Shop.jar", "Shop", "1.0", ShopModule.class, ""));
+        ModulePlugin advert = plugin(jar("plugins/Advert.jar", "Advert", "1.0", AdvertModule.class, ""));
+        var server = mock(org.bukkit.plugin.PluginManager.class);
+        when(server.getPlugins()).thenReturn(new Plugin[]{advert, shop});
+        try (var bukkit = Mockito.mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
+            bukkit.when(Bukkit::getPluginManager).thenReturn(server);
+            advert.onEnable();
+        }
+
+        assertThat(Shop.events()).containsExactly("start Advert 1.0");
+        assertThat(log).filteredOn(line -> line.contains("has not started")).singleElement().asString()
+                .contains("'Advert'", "'Shop'", "plugins/Shop.jar", "load: BEFORE");
+    }
+
     @Test
     void aModuleThatDoesNotStartLeavesAnEntryAndADisabledPlugin() throws Exception {
         ModulePlugin plugin = plugin(jar("plugins/Shop.jar", "Shop", "broken", ShopModule.class, ""));
@@ -206,6 +312,19 @@ class PluginsFolderModulesTest extends LiveReplacementTestBase {
     }
 
     @Test
+    void theFailedCopyIsNamedEvenWithAnotherMainClass() throws Exception {
+        Path broken = jar("modules/Old.jar", "Shop", "broken", AdvertModule.class, "");
+        Path other = jar("modules/Bank.jar", "Bank", "broken", BankModule.class, "");
+        plugins.getModuleJarIndex().record(AdvertModule.class.getName(), broken.toFile());
+        plugins.getModuleJarIndex().record(BankModule.class.getName(), other.toFile());
+
+        plugin(jar("plugins/Shop.jar", "Shop", "1.0", ShopModule.class, "")).onEnable();
+
+        assertThat(log).filteredOn(line -> line.contains("is running. Keep only one")).singleElement().asString()
+                .contains("did not start from " + broken + ",");
+    }
+
+    @Test
     void aModuleInPluginsIsFoundByItsIdentifierAndElseByItsName() throws Exception {
         Path named = jar("plugins/Shop.jar", "Shop", "1.0", ShopModule.class, "");
         Path identified = jar("plugins/Market.jar", "Market", "1.0", ShopModule.class, "identify-string: Market-Id\n");
@@ -216,7 +335,9 @@ class PluginsFolderModulesTest extends LiveReplacementTestBase {
             bukkit.when(Bukkit::getPluginManager).thenReturn(server);
             assertThat(plugins.pluginsFolderJar("shop-id", "Shop")).isEqualTo(named.toFile());
             assertThat(plugins.pluginsFolderJar("market-id", "Other")).isEqualTo(identified.toFile());
-            assertThat(plugins.pluginsFolderJar("other-id", "Market")).isNull();
+            // Both would use the folder and the database of this name.
+            assertThat(plugins.pluginsFolderJar("other-id", "market")).isEqualTo(identified.toFile());
+            assertThat(plugins.pluginsFolderJar("other-id", "Other")).isNull();
         }
     }
 
@@ -372,7 +493,11 @@ class PluginsFolderModulesTest extends LiveReplacementTestBase {
     }
 
     private UltiToolsPlugin inModulesFolder(String name, String version, Class<?> main) throws Exception {
-        Path jar = jar("modules/" + name + ".jar", name, version, main, "");
+        return inModulesFolder(name, version, main, "");
+    }
+
+    private UltiToolsPlugin inModulesFolder(String name, String version, Class<?> main, String more) throws Exception {
+        Path jar = jar("modules/" + name + ".jar", name, version, main, more);
         plugins.classLoader = keep(new JarLoader(jar));
         assertThat(plugins.register(plugins.classLoader.loadClass(main.getName()).asSubclass(UltiToolsPlugin.class))).isTrue();
         return plugins.getPluginList().getLast();
@@ -389,6 +514,13 @@ class PluginsFolderModulesTest extends LiveReplacementTestBase {
         when(server.getPluginManager()).thenReturn(manager);
         doReturn(server).when(plugin).getServer();
         doReturn(serverLog).when(plugin).getLogger();
+        doAnswer(call -> !endedItself).when(plugin).isEnabled();
+        var descriptor = PluginYmlReader.readFromJarFile(jar.toFile());
+        PluginMeta meta = mock(PluginMeta.class);
+        when(meta.getName()).thenReturn(descriptor.getName());
+        when(meta.getVersion()).thenReturn(descriptor.getVersion());
+        when(meta.getPluginDependencies()).thenReturn(List.of("UltiTools"));
+        doReturn(meta).when(plugin).getPluginMeta();
         setFile(plugin, jar.toFile());
         return plugin;
     }
@@ -398,6 +530,22 @@ class PluginsFolderModulesTest extends LiveReplacementTestBase {
         var field = org.bukkit.plugin.java.JavaPlugin.class.getDeclaredField("file");
         field.setAccessible(true);
         field.set(plugin, jar);
+    }
+
+    /** Runs the action right after the modules note this event. */
+    private static void onEvent(String event, Runnable action) {
+        System.getProperties().put(Shop.EVENTS, new ArrayList<>(Shop.events()) {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            public boolean add(String noted) {
+                boolean added = super.add(noted);
+                if (noted.startsWith(event)) {
+                    action.run();
+                }
+                return added;
+            }
+        });
     }
 
     private JarLoader keep(JarLoader loader) {
