@@ -147,10 +147,12 @@ final class FormPageInputs {
     private static DialogModel.Range anchoredSlider(DialogModel.Range range, Caption<?> caption, FormPage<?> root,
                                                     int index, Theme theme, BitSet anchors) {
         int width = root.width(index);
-        int right = width == 110 ? 146 : 96-width/2;
+        // In a long form the caption starts and the number ends just inside the two end positions of the handle.
+        boolean filled = width == FormPage.FILLED_TRACK;
+        int right = width == 110 ? 146 : filled ? width/2-10 : 96-width/2;
         var skin = new ControlSkin(theme);
         cover(skin,root,index,false,theme,anchors,-right);
-        skin.text(width == 110 ? -144-right : 4,caption.display(),caption.advance());
+        skin.text(width == 110 ? -144-right : filled ? -2*right : 4,caption.display(),caption.advance());
         int padding = 96;
         var label = skin.finish().append(ControlSkin.move(-2*right-4*padding));
         return new DialogModel.Range(range.key(),label,range.start(),range.end(),range.step(),range.initial(),

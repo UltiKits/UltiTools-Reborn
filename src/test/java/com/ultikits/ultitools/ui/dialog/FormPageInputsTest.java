@@ -219,6 +219,60 @@ class FormPageInputsTest {
         }
     }
 
+    /** Values at which the handle touches the number in a long form. All positions count from the middle of the track. */
+    private static List<Integer> coveredNumbers(int min, int max) {
+        var label = Component.text("Seats");
+        var name = Text.literal(label);
+        var scope = BuildScope.of(Theme.LIGHT,288,java.util.Locale.ENGLISH,LayoutFonts.INSTANCE,ignored -> label);
+        var submit = new DialogModel.Button(label,null,new ButtonRole.Submit());
+        var page = new PanelLayout.Page(label,label,300,List.of(new PanelLayout.Action(label,null,submit.role(),108)),
+                new PanelLayout.Action(label,null,submit.role(),108),1,true,false);
+        var form = Form.builder(name).input(SliderInput.builder("seats",name,min,max).step(1).build()).build();
+        var root = ((FormPage<Integer>)FormPage.of(form,ignored -> 1).build().root()).onSheet();
+        var model = new DialogModel(label,List.of(),DialogMapper.inputs(form,null,scope.resolve()),List.of(submit),
+                submit,DialogModel.Kind.MULTI_ACTION,true);
+        var range = (DialogModel.Range)FormPageInputs.packed(model,page,submit,Theme.LIGHT,root,scope,
+                new LayoutRenderer(LayoutFonts.INSTANCE,LayoutSprites.INSTANCE,false).onSheet(),new java.util.ArrayList<>()).inputs().getFirst();
+        verifyAnchor(range);
+        int left = -range.panelWidth()/2;
+        int advance = moves(range.label().children().getLast().children());
+        int padding = (range.labelFormat().length()-range.labelFormat().stripTrailing().length())*4;
+        var row = range.label().children();
+        int caption = 0;
+        while (!row.get(caption).equals(row.stream().filter(c -> plainText(c).contains("Seats")).findFirst().orElseThrow())) caption++;
+        var covered = new java.util.ArrayList<Integer>();
+        for (int value=min;value<=max;value++) {
+            // A digit takes six pixels with its shadow.
+            int width = 6*Integer.toString(value).length();
+            int number = -(2*width+advance+padding)/2;
+            // AbstractSliderButton: x + (int)(value * (width - 8)), and the handle is eight pixels wide.
+            int handle = left+(int)((value-min)/(double)(max-min)*(range.panelWidth()-8));
+            if (handle<number+width && handle+8>number) covered.add(value);
+            // The caption starts beside the handle at the lowest value and the number ends beside it at the highest.
+            assertEquals(left+10,number+width+moves(row.subList(0,caption)));
+            assertEquals(-left-10,number+width);
+        }
+        return covered;
+    }
+
+    private static String plainText(Component text) { return PlainTextComponentSerializer.plainText().serialize(text); }
+
+    private static int moves(List<Component> glyphs) {
+        return glyphs.stream().map(c -> ((net.kyori.adventure.text.TranslatableComponent)c).key())
+                .mapToInt(key -> Integer.parseInt(key.substring(key.lastIndexOf('.')+1))).sum()/4;
+    }
+
+    @Test void theHandleOfALongFormStaysClearOfTheNumberOnACoarseSlider() {
+        assertEquals(List.of(),coveredNumbers(1,4));
+        assertEquals(List.of(),coveredNumbers(0,10));
+        // compatibility/7.19.md names 92 to 99 percent for two digits and 89 percent for three.
+        assertEquals(List.of(37,38,39),coveredNumbers(1,40));
+        var percent = coveredNumbers(0,100);
+        assertEquals(List.of(92,99),List.of(percent.getFirst(),percent.getLast()));
+        var thousand = coveredNumbers(0,999);
+        assertEquals(List.of(894,991),List.of(thousand.getFirst(),thousand.getLast()));
+    }
+
     @Test void mixedFieldsUseTheNextFixedLabelForEachMask() {
         var title = Text.plain("Title");
         var line = TextInput.builder("line",title).build();
