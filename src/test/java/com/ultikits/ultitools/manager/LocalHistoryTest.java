@@ -258,7 +258,7 @@ class LocalHistoryTest {
         history.line(START, Level.INFO, "one", null, null);
         history.player("join", player("Notch"), START);
         settle(history);
-        history.discard();
+        history.discard(directory());
         assertThat(history.recording()).isFalse();
         assertThat(history.line(START, Level.INFO, "two", null, null)).isZero();
         history.shutdown();
@@ -274,7 +274,7 @@ class LocalHistoryTest {
         for (String name : List.of("logs.jsonl.tmp", "players.jsonl.tmp", "metrics.jsonl.tmp")) {
             Files.writeString(file(name), "Notch");
         }
-        history.discard();
+        history.discard(directory());
         history.shutdown();
         assertThat(directory()).isEmptyDirectory();
     }
@@ -283,11 +283,88 @@ class LocalHistoryTest {
     void anotherServerAfterDiscardStartsEmptyAndKeepsCounting() {
         LocalHistory history = open();
         long last = history.line(START, Level.INFO, "one", null, null);
-        history.discard();
+        history.discard(directory());
         history.open(directory(), "01JOTHERSERVER000000000000");
         settle(history);
         assertThat(history.lines()).isEmpty();
         assertThat(history.line(START, Level.INFO, "two", null, null)).isEqualTo(last + 1);
+    }
+
+    @Test
+    void stoppingKeepsTheEntriesForTheSameServer() throws IOException {
+        LocalHistory history = open();
+        long last = history.line(START, Level.INFO, "one", null, null);
+        history.stop();
+        assertThat(history.line(START, Level.INFO, "unlinked", null, null)).isZero();
+        history.player("join", player("Notch"), START);
+        settle(history);
+        assertThat(Files.readString(file("logs.jsonl"))).contains("one");
+
+        history.open(directory(), SERVER);
+        settle(history);
+        assertThat(history.line(START, Level.INFO, "two", null, null)).isEqualTo(last + 1);
+        settle(history);
+        assertThat(Files.readString(file("logs.jsonl"))).containsOnlyOnce("one").containsOnlyOnce("two")
+                .doesNotContain("unlinked");
+        assertThat(history.events()).isEmpty();
+    }
+
+    @Test
+    void stoppingKeepsAHistoryThatIsOnlyInMemory() {
+        LocalHistory history = new LocalHistory(now::get);
+        opened.add(history);
+        history.open(null, SERVER);
+        settle(history);
+        history.line(START, Level.INFO, "one", null, null);
+        history.stop();
+        history.open(null, SERVER);
+        settle(history);
+        assertThat(history.lines()).hasSize(1);
+    }
+
+    @Test
+    void anotherServerAfterStoppingFindsNothingOfTheFirst() {
+        LocalHistory history = open();
+        long last = history.line(START, Level.INFO, "one", null, null);
+        history.player("join", player("Notch"), START);
+        settle(history);
+        history.stop();
+        history.open(directory(), "01JOTHERSERVER000000000000");
+        settle(history);
+        assertThat(file("logs.jsonl")).doesNotExist();
+        assertThat(file("players.jsonl")).doesNotExist();
+        assertThat(history.lines()).isEmpty();
+        assertThat(history.line(START, Level.INFO, "two", null, null)).isEqualTo(last + 1);
+    }
+
+    @Test
+    void anotherServerAfterARestartRemovesTheOldEntriesFromDisk() throws IOException {
+        LocalHistory first = open();
+        first.line(START, Level.INFO, "one", null, null);
+        first.stop();
+        first.shutdown();
+        assertThat(Files.readString(file("logs.jsonl"))).contains("one");
+
+        LocalHistory second = new LocalHistory(now::get);
+        opened.add(second);
+        second.open(directory(), "01JOTHERSERVER000000000000");
+        settle(second);
+        assertThat(Files.readString(file("logs.jsonl"))).doesNotContain("one").doesNotContain(SERVER);
+    }
+
+    @Test
+    void discardingDeletesTheFilesOfAnEarlierRunWithoutALink() {
+        LocalHistory first = open();
+        first.line(START, Level.INFO, "one", null, null);
+        first.stop();
+        first.shutdown();
+        assertThat(file("logs.jsonl")).exists();
+
+        LocalHistory second = new LocalHistory(now::get);
+        opened.add(second);
+        second.discard(directory());
+        second.shutdown();
+        assertThat(file("logs.jsonl")).doesNotExist();
     }
 
     @Test

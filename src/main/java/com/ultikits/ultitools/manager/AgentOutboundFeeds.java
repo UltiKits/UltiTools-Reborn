@@ -421,9 +421,23 @@ public final class AgentOutboundFeeds {
         captureForHistory();
     }
 
-    /** The server is no longer linked: its history is deleted. */
+    /** The credential was rejected: nothing is recorded, and the history stays for a new link to the same server. */
+    public void historyStopped() {
+        history.stop();
+    }
+
+    /** The link was removed: the history opened in this run is deleted. */
     public void historyDiscarded() {
-        history.discard();
+        historyDiscarded(null);
+    }
+
+    /**
+     * The link was removed: the history is deleted, also when this run never opened it.
+     *
+     * @param directory where the history files live, or {@code null} for the directory it was opened in
+     */
+    public void historyDiscarded(Path directory) {
+        history.discard(directory);
     }
 
     /** Every plugin and module has loaded, so the start-up lines can be redacted and recorded. */
