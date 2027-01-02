@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.ui.dialog.panel;
 
+import com.ultikits.ultitools.stub.ObjectTexts;
 import static org.junit.jupiter.api.Assertions.*;
 import java.util.*;
 import io.papermc.paper.registry.data.dialog.*;
@@ -112,7 +113,7 @@ class PanelTest {
                     peak = Math.max(peak, x);
                     if (body) assertTrue(x <= width-8, "peak "+x+" limit "+(width-8));
                 }
-            } else if (c instanceof ObjectComponent) {
+            } else if (ObjectTexts.isObject(c)) {
                 x += 8;
             } else if (c instanceof TextComponent t && !t.content().isEmpty()) {
                 if (t.content().equals("\n")) {

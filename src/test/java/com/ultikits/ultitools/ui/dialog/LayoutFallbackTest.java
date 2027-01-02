@@ -19,7 +19,7 @@ class LayoutFallbackTest {
             (runs, size) -> runs.stream().mapToInt(run -> run.text().length()).sum(), text -> ((Text.Literal) text).component());
 
     @Test void componentFailureNamesTheAuthorClass() {
-        UiComponent<String> broken = _ -> null;
+        UiComponent<String> broken = ignored -> null;
         var layout = Layout.<String>builder(title).root(broken).build();
         var error = assertThrows(IllegalArgumentException.class, () -> LayoutFallback.pages(layout, scope));
         assertEquals("root/LayoutFallbackTest returned null from build", error.getMessage());

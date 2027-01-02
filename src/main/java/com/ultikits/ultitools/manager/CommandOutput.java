@@ -296,11 +296,12 @@ final class CommandOutput {
     }
 
     /** The click action in the contract's form, or {@code null} for one the panel cannot or must not offer. */
-    private JsonObject click(ClickEvent<?> event) {
+    private JsonObject click(ClickEvent event) {
         if (event == null || !(event.payload() instanceof ClickEvent.Payload.Text payload)) {
             return null;
         }
-        String action = event.action().name();
+        // Upper case before Adventure 5.
+        String action = event.action().name().toLowerCase(Locale.ROOT);
         String value = sensitive.redact(payload.value());
         boolean offered = switch (action) {
             case "open_url" -> WEB_ADDRESS.matcher(value).matches();

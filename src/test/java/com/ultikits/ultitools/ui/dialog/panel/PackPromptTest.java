@@ -86,7 +86,7 @@ class PackPromptTest {
             });
             return mock(ScheduledTask.class);
         });
-        delivery = new PanelDelivery(dir, "7.15.2", warnings::add, plain, _ -> panel, () -> {});
+        delivery = new PanelDelivery(dir, "7.15.2", warnings::add, plain, ignored -> panel, () -> {});
         delivery.controls.plugin = mock(Plugin.class);
         when(delivery.controls.plugin.getLogger()).thenReturn(mock(Logger.class));
         config.set("dialog-panel.self-host", false);
@@ -183,7 +183,7 @@ class PackPromptTest {
         var next = ui.show(viewer, notice);
         clock.advanceTicks(1);
         assertThat(next.wasShown()).isTrue();
-        var page = UiPage.of(1).view(_ -> notice).on((_, _) -> UiPage.end()).show(ui, viewer);
+        var page = UiPage.of(1).view(ignored -> notice).on((ignored, ignored2) -> UiPage.end()).show(ui, viewer);
         clock.advanceTicks(1);
         closed(next, CloseReason.REPLACED);
         assertThat(page.wasShown()).isTrue();
@@ -242,7 +242,7 @@ class PackPromptTest {
         var form = Form.builder(Text.plain("Order")).input(longText
                 ? TextInput.builder("name", Text.literal(Component.text("x".repeat(65_536)))).build()
                 : SliderInput.builder("amount", Text.plain("Amount"), 16_777_216, 16_777_217).step(1).build())
-                .check(_ -> true, Text.plain("Invalid")).build();
+                .check(ignored -> true, Text.plain("Invalid")).build();
         UiIntent<?> intent = layout ? com.ultikits.ultitools.ui.layout.FormPage.of(form, values -> values).build() : form;
         var session = ui.show(viewer, intent);
         clock.advanceTicks(1);
@@ -303,7 +303,7 @@ class PackPromptTest {
         var type = mock(MultiActionType.Builder.class, RETURNS_SELF);
         when(provider.multiAction(anyList())).thenReturn(type);
         var buttons = new ArrayList<ActionButton>();
-        when(provider.actionButtonBuilder(any())).thenAnswer(_ -> {
+        when(provider.actionButtonBuilder(any())).thenAnswer(ignored -> {
             var builder = mock(ActionButton.Builder.class, RETURNS_SELF);
             var button = mock(ActionButton.class);
             when(builder.build()).thenReturn(button);
@@ -314,7 +314,7 @@ class PackPromptTest {
         try (var factory = mockStatic(DialogInstancesProvider.class); var paper = mockStatic(Dialog.class)) {
             factory.when(DialogInstancesProvider::instance).thenReturn(provider);
             paper.when(() -> Dialog.create(any())).thenReturn(dialog);
-            UiSession<?> session = page ? UiPage.of(0).view(_ -> mapped).on((_, _) -> {
+            UiSession<?> session = page ? UiPage.of(0).view(ignored -> mapped).on((ignored, ignored2) -> {
                 throw new AssertionError("Escape must not submit an answer");
             }).show(ui, viewer) : ui.show(viewer, mapped);
             clock.advanceTicks(3);
@@ -395,7 +395,7 @@ class PackPromptTest {
     }
 
     @Test void imageBatchAfterAcceptanceDoesNotDelayDialogs() {
-        var image = new ImageRegistry.Entry("module:Harbor", (_, _) -> {});
+        var image = new ImageRegistry.Entry("module:Harbor", (ignored, ignored2) -> {});
         image.uri = java.net.URI.create("https://example.org/images.zip");
         image.id = UUID.randomUUID();
         image.hash = "a".repeat(40);
@@ -416,12 +416,12 @@ class PackPromptTest {
         clock.advanceTicks(1);
         var title = new AtomicReference<>("old");
         var views = new ArrayList<String>();
-        var next = UiPage.of(0).view(_ -> {
+        var next = UiPage.of(0).view(ignored -> {
             views.add(title.get());
             var text = Text.plain(title.get());
             return Layout.<Integer>builder(text).root(com.ultikits.ultitools.ui.layout.Node.text(text))
                     .fallback(Choice.<Integer>builder(text).option(1, text).build()).build();
-        }).on((_, _) -> UiPage.end()).show(ui, viewer);
+        }).on((ignored, ignored2) -> UiPage.end()).show(ui, viewer);
         clock.advanceTicks(1);
         closed(first, CloseReason.REPLACED);
         assertThat(first.wasShown()).isFalse();
@@ -444,7 +444,7 @@ class PackPromptTest {
             return null;
         }).when(plain).show(eq(viewer), any(), any());
         var session = UiPage.of(1).view(n -> Notice.builder(Text.plain("Page " + n)).build())
-                .onAsync((_, _) -> stage).show(ui, viewer);
+                .onAsync((ignored, ignored2) -> stage).show(ui, viewer);
         clock.advanceTicks(1);
         assertThat(session.wasShown()).isTrue();
         ticket.get().accept(new ButtonRole.Ack(), null, viewer);
@@ -464,7 +464,7 @@ class PackPromptTest {
     @ParameterizedTest @EnumSource(End.class)
     void cancelledPageNeverReappears(End end) {
         offer(PanelPack.ID);
-        var session = UiPage.of(1).view(_ -> notice).on((_, _) -> UiPage.end()).show(ui, viewer);
+        var session = UiPage.of(1).view(ignored -> notice).on((ignored, ignored2) -> UiPage.end()).show(ui, viewer);
         var results = new ArrayList<UiResult<Ack>>();
         session.result().thenAccept(results::add);
         clock.advanceTicks(1);

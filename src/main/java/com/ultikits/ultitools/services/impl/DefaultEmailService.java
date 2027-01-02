@@ -11,8 +11,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.concurrent.Semaphore;
-import java.util.concurrent.ThreadFactory;
 import java.util.function.BooleanSupplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -29,6 +29,7 @@ import javax.mail.internet.MimeMessage;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.annotations.Service;
+import com.ultikits.ultitools.compat.BackgroundThreads;
 import com.ultikits.ultitools.services.EmailService;
 import com.ultikits.ultitools.utils.FrameworkTls;
 
@@ -56,9 +57,8 @@ public class DefaultEmailService implements EmailService {
     private static final String HOST_MISMATCH = "the server's certificate is not valid for the name in "
             + "email.smtp.host. Set email.smtp.host to a DNS name that the certificate covers, then run /ul reload.";
 
-    /** One thread for each email of the asynchronous methods, which keeps them off the JVM's common pool. */
-    private static final ThreadFactory MAIL_THREADS = Thread.ofVirtual().name("UltiTools-Mail-", 0)
-            .inheritInheritableThreadLocals(false).factory();
+    /** Keeps the emails of the asynchronous methods off the JVM's common pool. */
+    private static final Executor MAIL_THREADS = BackgroundThreads.many("UltiTools-Mail-");
 
     /** The asynchronous emails that can be sent at the same time; the others wait. */
     private final Semaphore mailSlots = new Semaphore(4, true);
@@ -244,7 +244,7 @@ public class DefaultEmailService implements EmailService {
             } finally {
                 mailSlots.release();
             }
-        }, task -> MAIL_THREADS.newThread(task).start());
+        }, MAIL_THREADS);
     }
 
     @Override

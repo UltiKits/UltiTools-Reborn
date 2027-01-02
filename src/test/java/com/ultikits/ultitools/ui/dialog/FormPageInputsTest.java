@@ -65,13 +65,13 @@ class FormPageInputsTest {
         var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,LayoutSprites.INSTANCE,false);
         var scope = BuildScope.of(Theme.LIGHT,288,java.util.Locale.ENGLISH,LayoutFonts.INSTANCE,
                 t -> ((Text.Literal)t).component());
-        assertThrows(IllegalArgumentException.class,() -> FormPage.of(form,r -> r).style(note,FormPart.INPUT,(s,_) -> s.width(110)).build());
-        assertThrows(IllegalArgumentException.class,() -> FormPage.of(form,r -> r).style(qty,FormPart.TRACK,(s,_) -> s.width(194)).build());
+        assertThrows(IllegalArgumentException.class,() -> FormPage.of(form,r -> r).style(note,FormPart.INPUT,(s,ignored) -> s.width(110)).build());
+        assertThrows(IllegalArgumentException.class,() -> FormPage.of(form,r -> r).style(qty,FormPart.TRACK,(s,ignored) -> s.width(194)).build());
         for (int w : List.of(106,194,282)) for (int slider : List.of(110,178,266)) {
-            var layout = FormPage.of(form,r -> 1).style(note,FormPart.INPUT,(s,_) -> s.width(w))
-                    .style(qty,FormPart.LABEL,(s,_) -> s.bold(true).textColor(0xffce70))
-                    .style(qty,FormPart.TRACK,(s,_) -> s.width(slider)).render(note,FormPart.LABEL,_ -> Node.text(Text.literal(label)))
-                    .render(FormPart.SUBMIT,_ -> Node.text(Text.plain("Go"))).render(LayoutPart.LEAVE,_ -> Node.text(Text.plain("Back"))).build();
+            var layout = FormPage.of(form,r -> 1).style(note,FormPart.INPUT,(s,ignored) -> s.width(w))
+                    .style(qty,FormPart.LABEL,(s,ignored) -> s.bold(true).textColor(0xffce70))
+                    .style(qty,FormPart.TRACK,(s,ignored) -> s.width(slider)).render(note,FormPart.LABEL,ignored -> Node.text(Text.literal(label)))
+                    .render(FormPart.SUBMIT,ignored -> Node.text(Text.plain("Go"))).render(LayoutPart.LEAVE,ignored -> Node.text(Text.plain("Back"))).build();
             var drawing = com.ultikits.ultitools.ui.layout.Drawing.layout(layout,scope.locale(),LayoutFonts.INSTANCE,scope.resolve());
             var hits = com.ultikits.ultitools.ui.dialog.layout.LayoutHits.of(drawing,2,null);
             var page = renderer.compile(layout,drawing,hits,scope,label,s -> fail(s));
@@ -99,8 +99,8 @@ class FormPageInputsTest {
         var leave = new DialogModel.Button(label,null,new ButtonRole.Cancel());
         var model = new DialogModel(label,List.of(),List.of(new DialogModel.Text("i0",label,"abc",64,1),
                 new DialogModel.Range("i1",label,1,10,1,3)),List.of(submit),leave,DialogModel.Kind.MULTI_ACTION,true);
-        var theme = Theme.LIGHT.toBuilder().render(FormPart.LABEL,_ -> Node.text(Text.plain("Theme")))
-                .style(FormPart.TRACK,(s,_) -> s.width(178)).build();
+        var theme = Theme.LIGHT.toBuilder().render(FormPart.LABEL,ignored -> Node.text(Text.plain("Theme")))
+                .style(FormPart.TRACK,(s,ignored) -> s.width(178)).build();
         var scope = BuildScope.of(theme,288,java.util.Locale.ENGLISH,LayoutFonts.INSTANCE,t -> t instanceof Text.Literal literal ? literal.component() : label);
         var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,LayoutSprites.INSTANCE);
         DialogModel first = null;
@@ -108,7 +108,7 @@ class FormPageInputsTest {
             var layout = FormPage.of(form,r -> "save").theme(theme).appearance(mode)
                     .render(FormPart.INPUT,c -> c.content())
                     .render(slider,FormPart.TRACK,c -> Node.text(Text.plain(c.state().field().key())))
-                    .style(note,FormPart.INPUT,(s,_) -> s.width(282)).build();
+                    .style(note,FormPart.INPUT,(s,ignored) -> s.width(282)).build();
             var drawing = Drawing.layout(layout,scope.locale(),scope.measure(),scope.resolve());
             var hits = com.ultikits.ultitools.ui.dialog.layout.LayoutHits.of(drawing,2,null);
             var page = renderer.compile(layout,drawing,hits,scope,label,s -> fail(s));
@@ -131,7 +131,7 @@ class FormPageInputsTest {
     @Test void longSliderRunsOnlyReferenceRegisteredMasks() {
         var label = Component.text("X");
         var name = Text.literal(label);
-        var scope = BuildScope.of(Theme.LIGHT,288,java.util.Locale.ENGLISH,LayoutFonts.INSTANCE,_ -> label);
+        var scope = BuildScope.of(Theme.LIGHT,288,java.util.Locale.ENGLISH,LayoutFonts.INSTANCE,ignored -> label);
         var files = new java.util.HashMap<String,byte[]>();
         LayoutSprites.INSTANCE.write(files,new java.util.TreeMap<>());
         for (int lines : List.of(1,3,6)) for (int n=1;n<=13;n++) for (boolean text : List.of(false,true)) {
@@ -139,11 +139,11 @@ class FormPageInputsTest {
             for (int i=0;i<n;i++) form.input(SliderInput.builder("qty"+i,name,1,10).build());
             if (text) form.input(TextInput.builder("end",name).build());
             var original = form.build();
-            var panel = FormPage.of(original,_ -> 1).style(FormPart.TRACK,(s,_) -> s.width(text ? 266 : 110)).build();
+            var panel = FormPage.of(original,ignored -> 1).style(FormPart.TRACK,(s,ignored) -> s.width(text ? 266 : 110)).build();
             var drawing = Drawing.layout(panel,scope.locale(),scope.measure(),scope.resolve());
             var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,LayoutSprites.INSTANCE,false);
             var page = renderer.compile(panel,drawing,com.ultikits.ultitools.ui.dialog.layout.LayoutHits.of(drawing,2,null),
-                    scope,label,_ -> {});
+                    scope,label,ignored -> {});
             var leave = new DialogModel.Button(label,null,new ButtonRole.Cancel());
             var submit = new DialogModel.Button(label,null,new ButtonRole.Submit());
             var model = new DialogModel(label,List.of(),DialogMapper.inputs(original,null,scope.resolve()),List.of(submit),
@@ -176,7 +176,7 @@ class FormPageInputsTest {
     @Test void anchorFormatKeepsTheSecondNumberBeyondTheScrollClip() {
         var label = Component.text("X");
         var name = Text.literal(label);
-        var scope = BuildScope.of(Theme.LIGHT,288,java.util.Locale.ENGLISH,LayoutFonts.INSTANCE,_ -> label);
+        var scope = BuildScope.of(Theme.LIGHT,288,java.util.Locale.ENGLISH,LayoutFonts.INSTANCE,ignored -> label);
         var submit = new DialogModel.Button(label,null,new ButtonRole.Submit());
         var action = new PanelLayout.Action(label,null,submit.role(),108);
         var page = new PanelLayout.Page(label,label,300,List.of(action),action,1,true,false);
@@ -185,7 +185,7 @@ class FormPageInputsTest {
             var builder = Form.builder(name);
             for (int i=0;i<count;i++) builder.input(SliderInput.builder("s"+i,name,-100,100).step(.5).build());
             var form = builder.build();
-            var panel = FormPage.of(form,_ -> 1).style(FormPart.TRACK,(s,_) -> s.width(width)).build();
+            var panel = FormPage.of(form,ignored -> 1).style(FormPart.TRACK,(s,ignored) -> s.width(width)).build();
             var model = new DialogModel(label,List.of(),DialogMapper.inputs(form,null,scope.resolve()),List.of(submit),
                     submit,DialogModel.Kind.MULTI_ACTION,true);
             var packed = FormPageInputs.packed(model,page,submit,Theme.LIGHT,(FormPage<Integer>)panel.root(),scope,
@@ -234,15 +234,15 @@ class FormPageInputsTest {
                 org.mockito.ArgumentMatchers.eq(viewer))).thenReturn(label);
         var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,LayoutSprites.INSTANCE,false);
         var scope = BuildScope.of(Theme.LIGHT,288,java.util.Locale.ENGLISH,LayoutFonts.INSTANCE,
-                _ -> label);
+                ignored -> label);
         for (var mode : Layout.Appearance.values()) {
             var form = Form.builder(title).input(line).input(qty).input(gift).input(choice).build();
             var pageLayout = FormPage.of(form,r -> 1).appearance(mode)
-                    .style(LayoutPart.PLATE,(s,_) -> s.radius(4).borderWidth(2).shadow(true))
+                    .style(LayoutPart.PLATE,(s,ignored) -> s.radius(4).borderWidth(2).shadow(true))
                     .below("add",Controls.button(title,2)).below("more",Controls.button(title,3)).build();
             var drawing = Drawing.layout(pageLayout,scope.locale(),LayoutFonts.INSTANCE,scope.resolve());
             var page = renderer.compile(pageLayout,drawing,
-                    com.ultikits.ultitools.ui.dialog.layout.LayoutHits.of(drawing,17,null),scope,label,_ -> {});
+                    com.ultikits.ultitools.ui.dialog.layout.LayoutHits.of(drawing,17,null),scope,label,ignored -> {});
             var result = FormPageInputs.packed(new DialogMapper(messages).map(form,viewer,true),page,
                     new DialogModel.Button(label,null,new ButtonRole.Cancel()),Theme.LIGHT,
                     (FormPage<Integer>)pageLayout.root(),scope,renderer,new java.util.ArrayList<>());
@@ -290,11 +290,11 @@ class FormPageInputsTest {
         var renderer = new LayoutRenderer(LayoutFonts.INSTANCE, LayoutSprites.INSTANCE,false);
         for (var part : List.of(FormPart.TOGGLE,FormPart.CHOICE,FormPart.LABEL)) {
             assertThrows(IllegalArgumentException.class,() -> FormPage.of(form,r -> r.get(size))
-                    .style(part,(s,_) -> s.width(279)).build(),part.name());
+                    .style(part,(s,ignored) -> s.width(279)).build(),part.name());
         }
         for (String text : List.of("配送通知".repeat(30),"Delivery ".repeat(30))) {
             var root = (FormPage<Integer>) FormPage.of(form,r -> r.get(size))
-                    .render(gift,FormPart.LABEL,_ -> Node.text(Text.plain(text)))
+                    .render(gift,FormPart.LABEL,ignored -> Node.text(Text.plain(text)))
                     .render(gift,FormPart.TOGGLE,c -> Node.text(Text.plain("gift"+c.state().on())))
                     .render(size,FormPart.CHOICE,c -> c.state().value().equals(1) ? c.content()
                             : Node.text(Text.plain("size"+c.state().value()))).build().root();
@@ -315,10 +315,10 @@ class FormPageInputsTest {
     @Test void optionStylingKeepsTheSwitchAndCaptionBaseline() {
         var label = Component.text("Name");
         var base = packed(label);
-        var theme = Theme.DARK.toBuilder().style(FormPart.TOGGLE,(s,_) -> s).build();
+        var theme = Theme.DARK.toBuilder().style(FormPart.TOGGLE,(s,ignored) -> s).build();
         assertEquals(base,packed(label,theme));
-        var color = Theme.DARK.toBuilder().style(FormPart.LABEL,(s,_) -> s.textColor(123))
-                .style(FormPart.TOGGLE,(s,_) -> s.border(456)).build();
+        var color = Theme.DARK.toBuilder().style(FormPart.LABEL,(s,ignored) -> s.textColor(123))
+                .style(FormPart.TOGGLE,(s,ignored) -> s.border(456)).build();
         var result = (DialogModel.Single)packed(label,color).inputs().getFirst();
         var json = net.kyori.adventure.text.serializer.gson.GsonComponentSerializer.gson();
         assertTrue(json.serialize(result.options().getFirst().display()).contains("u2c60"));
@@ -341,8 +341,8 @@ class FormPageInputsTest {
     }
 
     @Test void styledLongLabelsKeepFullHint() {
-        var theme = Theme.LIGHT.toBuilder().style(FormPart.LABEL,(s,_) -> s.textColor(123))
-                .style(FormPart.TOGGLE,(s,_) -> s.fill(456)).build();
+        var theme = Theme.LIGHT.toBuilder().style(FormPart.LABEL,(s,ignored) -> s.textColor(123))
+                .style(FormPart.TOGGLE,(s,ignored) -> s.fill(456)).build();
         for (String name : List.of("配送通知".repeat(40),"Delivery ".repeat(40)))
             assertEquals(name,plain.serialize(packed(Component.text(name),theme).exit().tooltip()));
     }

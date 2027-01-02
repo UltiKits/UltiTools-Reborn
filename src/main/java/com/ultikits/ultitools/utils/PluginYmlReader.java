@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.utils;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.compat.ScopedValue;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import java.io.File;

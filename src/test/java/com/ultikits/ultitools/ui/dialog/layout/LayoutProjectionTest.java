@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.ui.dialog.layout;
 
+import com.ultikits.ultitools.stub.ObjectTexts;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Layout;
 import com.ultikits.ultitools.ui.dialog.panel.PanelLayout;
@@ -144,7 +145,7 @@ class LayoutProjectionTest {
                 new DrawCommand.Line(List.of(new DrawCommand.Run("front",0xffffff,false)),1,36,FontSize.BODY)),List.of(1),90);
         var body = compile(drawing,LayoutHits.of(drawing,10,null)).body();
         assertThat(body.children().stream().flatMap(c -> c.children().stream()))
-                .noneMatch(ObjectComponent.class::isInstance);
+                .noneMatch(ObjectTexts::isObject);
         assertThat(net.kyori.adventure.text.serializer.gson.GsonComponentSerializer.gson().serialize(body))
                 .contains("front").doesNotContain("behind");
     }

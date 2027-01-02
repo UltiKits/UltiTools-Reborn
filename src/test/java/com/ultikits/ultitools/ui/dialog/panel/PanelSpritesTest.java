@@ -3,7 +3,6 @@ package com.ultikits.ultitools.ui.dialog.panel;
 import com.ultikits.ultitools.ui.dialog.layout.LayoutSprites;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import java.util.*;
-import net.kyori.adventure.text.object.SpriteObjectContents;
 import org.bukkit.Material;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -26,10 +25,7 @@ class PanelSpritesTest {
                 if (material.isLegacy() || material == Material.AIR || !material.isItem()) continue;
                 checked++;
                 var name = material.name().toLowerCase(Locale.ROOT);
-                if (!(PanelLayout.sprite(name) instanceof SpriteObjectContents icon)) {
-                    missing.add(name);
-                    continue;
-                }
+                var icon = PanelLayout.tile(name);
                 if (material != Material.BARRIER) assertNotEquals("item/barrier",icon.sprite().value(),name);
                 String[] path = icon.sprite().value().split("/");
                 var large = LayoutSprites.INSTANCE.item16(name,4);

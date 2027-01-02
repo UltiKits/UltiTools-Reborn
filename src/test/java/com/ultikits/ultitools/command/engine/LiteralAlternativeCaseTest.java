@@ -229,7 +229,7 @@ class LiteralAlternativeCaseTest {
         assertThatThrownBy(() -> registeredDispatcher.execute("test secret", source))
                 .isInstanceOf(CommandSyntaxException.class);
         assertThat(replies).isEmpty();
-        var event = new UnknownCommandEvent(source, "test secret", Component.text("vanilla syntax error"));
+        var event = UnknownCommands.event(source, "test secret", Component.text("vanilla syntax error"));
         registeredListener.getValue().onUnknownCommand(event);
 
         assertThat(event.message()).isNull();

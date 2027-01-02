@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.ui.dialog.layout;
 
+import com.ultikits.ultitools.compat.SpriteText;
 import com.ultikits.ultitools.ui.Layout;
 import com.ultikits.ultitools.ui.TextInput;
 import com.ultikits.ultitools.ui.SliderInput;
@@ -18,7 +19,6 @@ import net.kyori.adventure.text.JoinConfiguration;
 import net.kyori.adventure.text.event.*;
 import net.kyori.adventure.text.format.*;
 import net.kyori.adventure.text.format.Style;
-import net.kyori.adventure.text.object.ObjectContents;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import org.jetbrains.annotations.ApiStatus;
 
@@ -512,7 +512,7 @@ public final class LayoutRenderer {
         var bounds = bounds(command);
         if (bounds != null && covered(bounds,later)) return 0;
         switch (command) {
-            case Hit _ -> { /* Clicks precede the plate. */ }
+            case Hit ignored -> { /* Clicks precede the plate. */ }
             case Curve c -> { return new CurvePaint(paint,rows,shift,control).shape(c,later); }
             case Box b -> {
                 if (scope.measure() instanceof TextMeasure.Curves && (b.topLeftRadius()>0 || b.topRightRadius()>0
@@ -545,7 +545,7 @@ public final class LayoutRenderer {
                     });
                 }
             }
-            case NativeControl _ -> throw new Failure("control","NativeControl needs a form page");
+            case NativeControl ignored -> throw new Failure("control","NativeControl needs a form page");
         }
         return 0;
     }
@@ -697,8 +697,9 @@ public final class LayoutRenderer {
         }
         Component image = switch (paint) {
             case LayoutSprites.Tile tile -> glyph(tile);
-            case LayoutSprites.ObjectTile obj -> Component.object(ObjectContents.sprite(obj.atlas(),obj.sprite()));
+            case LayoutSprites.ObjectTile obj -> SpriteText.sprite(obj.atlas(),obj.sprite());
         };
+        if (image == null) return; // The server cannot send it.
         if (id.startsWith("motion/scaled/")) {
             scaledMotion(paintOrder, s, id, y, image);
             return;
@@ -734,7 +735,7 @@ public final class LayoutRenderer {
     private void icon(LayoutPaint paint, Icon i, StringJoiner errors) {
         int y = i.y()+shift;
         int x = i.x()-144;
-        ObjectContents object;
+        Component object;
         if (i.icon() instanceof UiIcon.Item item) {
             String name = item.material().name().toLowerCase(Locale.ROOT);
             if (i.size() == 16) {
@@ -748,14 +749,14 @@ public final class LayoutRenderer {
                 }
             }
             object = PanelLayout.sprite(name);
-        } else object = ObjectContents.playerHead(((UiIcon.Head)i.icon()).playerId());
+        } else object = SpriteText.head(((UiIcon.Head)i.icon()).playerId());
         int pad = (i.size()-8)/2;
         int row = LayoutHits.objectRow(y+pad);
         int dy = row*9-1-y-pad;
         if (Math.abs(dy)>1) errors.add("("+i.x()+","+i.y()+") dy="+dy);
         if (object != null) paint.foreground(new Rect(i.x()+pad,row*9-1,8,8),row,() -> {
             rows[row].kind = "Icon";
-            rows[row].put((x+pad)*4,Component.object(object),32);
+            rows[row].put((x+pad)*4,object,32);
         });
     }
 

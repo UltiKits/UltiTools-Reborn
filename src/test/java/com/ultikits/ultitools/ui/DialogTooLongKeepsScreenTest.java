@@ -63,10 +63,10 @@ class DialogTooLongKeepsScreenTest {
         fixture.register(new DialogBackend(messages, new DialogPresenter() {
             @Override public void show(Player viewer, DialogModel model, DialogTicket ticket) { shown.add(model); }
             @Override public void dismiss(Player viewer) { /* No client in this test. */ }
-        }, mock(Logger.class), _ -> "Shop"));
+        }, mock(Logger.class), ignored -> "Shop"));
         box = ui.container(ContainerSpec.storage(1).disposition(Disposition.COMMIT)
-                .store(_ -> java.util.concurrent.CompletableFuture.completedFuture(new StoreAnswer.Written()))
-                .undelivered((_, _) -> { }).baseline(List.of(new ItemStack(Material.DIAMOND))).build());
+                .store(ignored -> java.util.concurrent.CompletableFuture.completedFuture(new StoreAnswer.Written()))
+                .undelivered((ignored, ignored2) -> { }).baseline(List.of(new ItemStack(Material.DIAMOND))).build());
         grid = ui.show(player, Grid.builder(TITLE, 1)
                 .bind(GridSlot.ofIndex(0), box, 0, BindingMode.EDITABLE).build());
         fixture.advanceTicks(2);
@@ -131,8 +131,8 @@ class DialogTooLongKeepsScreenTest {
     }
 
     @Test void refusedFirstPageLeavesTheChestAndItsContainer() {
-        var session = UiPage.of(1).view(_ -> Notice.builder(text(LIMIT + 1)).build())
-                .on((_, _) -> UiPage.end()).show(ui, player);
+        var session = UiPage.of(1).view(ignored -> Notice.builder(text(LIMIT + 1)).build())
+                .on((ignored, ignored2) -> UiPage.end()).show(ui, player);
         fixture.advanceTicks(2);
         assertThat(session.result().toCompletableFuture().getNow(null))
                 .isEqualTo(new UiResult.Closed<>(CloseReason.INTERRUPTED));
@@ -161,7 +161,7 @@ class DialogTooLongKeepsScreenTest {
     void eachTextIsRenderedOnce(boolean page) {
         var body = Text.plain("body");
         var notice = Notice.builder(TITLE).addBody(body).build();
-        if (page) UiPage.of(1).view(_ -> notice).on((_, _) -> UiPage.end()).show(ui, player);
+        if (page) UiPage.of(1).view(ignored -> notice).on((ignored, ignored2) -> UiPage.end()).show(ui, player);
         else ui.show(player, notice);
         fixture.advanceTicks(2);
         assertThat(shown).hasSize(1);
