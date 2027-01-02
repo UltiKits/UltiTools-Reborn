@@ -5,6 +5,7 @@ import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ForkJoinWorkerThread;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import org.jetbrains.annotations.ApiStatus;
 
 /**
@@ -30,7 +31,10 @@ public final class BackgroundThreads {
         return pinning ? Thread.ofPlatform().daemon().name(name) : Thread.ofVirtual().name(name);
     }
 
-    /** Runs any number of tasks that may wait for a long time. Platform threads take them in turn. */
+    /**
+     * Runs any number of tasks that block inside {@code synchronized}, like those of JavaMail. Platform threads take
+     * them in turn, so a task must not wait for another one, except through its {@code CompletableFuture}.
+     */
     public static Executor many(String prefix) {
         return many(prefix, PINNING);
     }
@@ -40,9 +44,10 @@ public final class BackgroundThreads {
             ThreadFactory threads = Thread.ofVirtual().name(prefix, 0).inheritInheritableThreadLocals(false).factory();
             return task -> threads.newThread(task).start();
         }
+        var started = new AtomicLong();
         ForkJoinPool.ForkJoinWorkerThreadFactory threads = pool -> {
             var thread = new ForkJoinWorkerThread(null, pool, false) { };
-            thread.setName(prefix + thread.getPoolIndex());
+            thread.setName(prefix + started.getAndIncrement());
             return thread;
         };
         // A task that waits for the future of another one must not hold the thread that one needs: while all threads
