@@ -9,8 +9,8 @@ stopped, or no open screen to click.
 ## How to fix
 
 If the message says that test players do not support this Paper version yet, it lists the server members that
-changed. `join` uses Paper's internal classes and may return one release later than the rest of the test kit.
-Tests that do not call `join` keep working; disable the ones that do until then.
+changed. `join` uses Paper's internal classes and works on the Paper versions the framework supports.
+Choose one of them with `ultitools.test.paperServer`. Tests that do not call `join` keep working.
 
 Otherwise, fix the reason in the message. Inspect `console.log` for login or plugin errors.
 

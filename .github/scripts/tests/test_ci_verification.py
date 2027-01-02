@@ -201,8 +201,9 @@ class CacheTests(unittest.TestCase):
                     self.assertNotIn("continue-on-error", clear)
                     self.assertFalse(any("mvn" in s.get("run", "") for s in later[:found[0]]))
                     covered.add(name)
-        self.assertEqual(covered, {"unit-1", "unit-2", "unit-3", "test", "real-mysql", "testkit", "demo-module",
-                                   "paper-1", "paper-2", "tooling-1", "tooling-2"})
+        self.assertEqual(covered, {"unit-1", "unit-2", "unit-3", "oldest-1", "oldest-2", "oldest-3", "test", "real-mysql", "testkit", "demo-module",
+                                   "paper-1", "paper-2", "paper-3", "paper-4", "paper-5", "paper-6", "paper-7",
+                                   "tooling-1", "tooling-2"})
 
     def test_only_ci_builds_clear_origin_records(self):
         users = {path.name for path in WORKFLOWS.iterdir() if "clear-maven-origins" in path.read_text(encoding="utf-8")}
@@ -244,6 +245,16 @@ class CacheTests(unittest.TestCase):
                         self.assertEqual(mock.called, key in ("test", "mysql", "kit", "demo")
                                          if name == "maven" else key == name)
                         mock.reset_mock()
+
+    def test_cold_kit_fetches_the_api_of_every_supported_paper(self):
+        prepare = runpy.run_path(str(SCRIPTS / "ci_cache.py"))["prepare"]
+        fetch = Mock()
+        with patch("subprocess.run"), patch.dict(prepare.__globals__["PAPER_API"], fetch=fetch):
+            prepare({key: {"outputs": {"cache-hit": str(key != "kit").lower()}}
+                     for key in ("test", "mysql", "kit", "demo", "paper", "codacy")})
+        versions = [call.args[0] for call in fetch.call_args_list]
+        self.assertEqual(versions, list(prepare.__globals__["PAPER_API"]["coordinates"]()))
+        self.assertIn("1.21.8-R0.1-SNAPSHOT", versions)
 
     def test_cold_demo_resolves_all_projects_and_copies_only_third_party_artifacts(self):
         prepare = runpy.run_path(str(SCRIPTS / "ci_cache.py"))["prepare"]
