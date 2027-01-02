@@ -67,10 +67,25 @@ class PluginsFolderModulesTest extends LiveReplacementTestBase {
     /** Finds its own classes first and then those of the plugins it joined, as the server's plugin class loader does. */
     private static final class JarLoader extends URLClassLoader {
         private final List<ClassLoader> joined;
+        private boolean closed;
 
         JarLoader(Path jar, ClassLoader... joined) throws IOException {
             super(new URL[]{jar.toUri().toURL()}, PluginsFolderModulesTest.class.getClassLoader());
             this.joined = List.of(joined);
+        }
+
+        @Override
+        public void close() throws IOException {
+            closed = true;
+            super.close();
+        }
+
+        @Override
+        protected Class<?> findClass(String name) throws ClassNotFoundException {
+            if (closed) {
+                throw new IllegalStateException("zip file closed"); // As the server's loader answers.
+            }
+            return super.findClass(name);
         }
 
         @Override
@@ -138,6 +153,23 @@ class PluginsFolderModulesTest extends LiveReplacementTestBase {
         assertThat(Shop.events()).containsExactly("start Shop 1.0", "end Shop 1.0");
         assertThat(plugins.getPluginList()).isEmpty();
         assertThat(plugins.pluginsFolderJar(module)).isNull();
+    }
+
+    /** The server closes the class loader of a plugin that it disables, and keeps using it when the plugin is enabled again. */
+    @Test
+    void aPluginThatIsEnabledAgainStartsItsModuleAgain() throws Exception {
+        ModulePlugin plugin = plugin(jar("plugins/Shop.jar", "Shop", "1.0", ShopModule.class, ""));
+        plugin.onEnable();
+        plugin.onDisable();
+        ((JarLoader) plugin.getClass().getClassLoader()).close();
+
+        plugin.onEnable();
+
+        assertThat(disabled).isEmpty();
+        assertThat(Shop.events()).containsExactly("start Shop 1.0", "end Shop 1.0", "start Shop 1.0");
+        assertThat(only().getPluginName()).isEqualTo("Shop");
+        assertThat(plugins.getStartProblems()).isEmpty();
+        assertThat(log).noneMatch(line -> line.contains("zip file closed") || line.contains("skipped"));
     }
 
     @Test
