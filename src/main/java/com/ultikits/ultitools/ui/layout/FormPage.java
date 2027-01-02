@@ -183,6 +183,7 @@ public final class FormPage<A> implements UiComponent<A> {
             return parts.node(scope,part,state,PageParts.EMPTY,content);
         }
         Style style = faceStyle(index,part,state);
+        if (sheet && part == FormPart.LABEL) style = fitted(style,scope.width());
         var source = local != null && local.renders(part) ? local : parts;
         if (part == FormPart.SUBMIT) return source.button(scope,part,state,style,content,form.submit());
         return source.node(scope,part,state,style,faceContent(scope,index,part,state,style,content));
@@ -211,6 +212,13 @@ public final class FormPage<A> implements UiComponent<A> {
         return toggle.build(scope);
     }
 
+    /** A label may fill the track that the module chose. The track of a long form can be narrower. */
+    private static Style fitted(Style style, int width) {
+        int room = width-style.marginLeft()-style.marginRight();
+        if (Math.max(style.width(),style.minWidth()) <= room) return style;
+        return style.toBuilder().width(Math.min(style.width(),room)).minWidth(Math.min(style.minWidth(),room)).build();
+    }
+
     private Style faceStyle(int index, FormPart part, State state) {
         Style base = parts.style(theme,part,state,form.submit());
         return index < 0 ? base : fields.get(index).apply(part,state,base.toBuilder());
@@ -219,7 +227,8 @@ public final class FormPage<A> implements UiComponent<A> {
     @ApiStatus.Internal public int captionWidth(int index) {
         return switch (form.inputs().get(index)) {
             case SliderInput ignored -> width(index)==110 ? 65 : width(index)-80;
-            case TextInput ignored -> width(index);
+            // In a long form the field itself is up to four pixels narrower.
+            case TextInput ignored -> nativeStyles.get(index).width();
             case ToggleInput ignored -> 206;
             case ChoiceInput<?> ignored -> 152;
         };

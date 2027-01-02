@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.invocation.Invocation;
 
@@ -296,6 +297,46 @@ public class FormScrollTest {
             assertThat(texts(titled.title())).isPositive();
             assertThat(texts(bare.title())).isZero();
             assertThat(texts(bare.body().getFirst())).isEqualTo(texts(titled.body().getFirst())).isPositive();
+        }
+    }
+
+    /** The controls shader recolors or hides text of exactly these colors, because the client writes typed text and counts in them. */
+    @ParameterizedTest
+    @ValueSource(ints = {0xe0e0e0, 0x383838, 0xa0a0a0, 0x282828})
+    void noDrawnFormUsesAColorThatTheShaderTakesForTextOfTheClient(int gray) {
+        var themes = List.of(Theme.LIGHT.toBuilder().accent(gray).build(), Theme.LIGHT.toBuilder().background(gray).build(),
+                Theme.DARK.toBuilder().text(gray).surface(gray).border(gray).muted(gray).build());
+        for (int protocol : List.of(777, 779)) for (String fields : List.of("tocs", "tmocst")) {
+            var form = form(fields);
+            try (var viewer = new Viewer(protocol, dir)) {
+                for (var theme : themes) {
+                    var page = FormPage.of(form, FormResponse::toString).theme(theme)
+                            .style(FormPart.LABEL, (style, state) -> style.textColor(gray))
+                            .below("extra", Controls.button(Text.plain("Extra"), "extra")).build();
+                    var frame = viewer.backend.prepare(viewer.session, page, UiPage.Labels.DEFAULT);
+                    assertThat(frame.drawing()).isNotNull();
+                    assertThat(serialized(frame.model()).toUpperCase(Locale.ROOT)).contains("\"#%06X\"".formatted(gray + 1))
+                            .doesNotContain("#%06X".formatted(gray));
+                }
+            }
+        }
+    }
+
+    /** A long form has narrower fields and tracks than the module set. */
+    @Test
+    void aLabelAsWideAsItsFieldStaysDrawnInALongForm() {
+        var form = form("tttts");
+        var text = (TextInput) form.inputs().getFirst();
+        var drawnText = (TextInput) form.inputs().get(1);
+        var slider = (SliderInput) form.inputs().getLast();
+        var page = FormPage.of(form, FormResponse::toString)
+                .style(text, FormPart.LABEL, (style, state) -> style.width(194))
+                .render(drawnText, FormPart.LABEL, part -> Node.box(Style.builder().width(194).build(), Node.text(LABEL)))
+                .style(slider, FormPart.TRACK, (style, state) -> style.width(266))
+                .style(slider, FormPart.LABEL, (style, state) -> style.width(170).marginLeft(10).marginRight(6)).build();
+        for (int protocol : List.of(777, 779)) try (var viewer = new Viewer(protocol, dir)) {
+            assertThat(viewer.backend.prepare(viewer.session, page, UiPage.Labels.DEFAULT).drawing()).as("protocol " + protocol).isNotNull();
+            assertThat(viewer.warnings()).isEmpty();
         }
     }
 

@@ -427,7 +427,7 @@ public final class LayoutRenderer {
         } else return;
         int end = r.y()+4+r.height();
         for (int y=r.y()+4+caption; y<end; y+=16)
-            band(row,-half,half,Math.min(y,end-16),16,ControlSkin.pigment(color));
+            band(row,-half,half,Math.min(y,end-16),16,color);
     }
 
     // The native 108x20 button starts 6px above the label line. Keep the top and side
@@ -696,8 +696,7 @@ public final class LayoutRenderer {
         return Component.text().append(ControlSkin.move(half),row.finish(),ControlSkin.move(-half)).build();
     }
 
-    private void roundBox(LayoutRow row, int half, int top, int height, int radius, int rgb) {
-        int color = ControlSkin.pigment(rgb);
+    private void roundBox(LayoutRow row, int half, int top, int height, int radius, int color) {
         var rim = new PlateRim();
         for (int i=0; i<radius; i++) {
             rim.line(top+i,-half,half,i,radius,radius,false);

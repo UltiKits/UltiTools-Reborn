@@ -60,8 +60,37 @@ final class FormPageInputs {
             buttons.add(new DialogModel.Button(face, null, role));
         }
         checkSize(inputs, page, buttons, exit);
-        return new DialogModel(page.title(), List.of(page.body()), inputs, buttons, exit,
-                DialogModel.Kind.MULTI_ACTION, plain.escapeCloses());
+        // Every drawn form leaves here, so this covers the plate, all faces and all text at once.
+        return new DialogModel(unreserved(page.title()), List.of(unreserved(page.body())),
+                inputs.stream().map(FormPageInputs::unreserved).toList(), buttons.stream().map(FormPageInputs::unreserved).toList(),
+                unreserved(exit), DialogModel.Kind.MULTI_ACTION, plain.escapeCloses());
+    }
+
+    /** The client writes typed text and character counts, and their shadows, in these colors. The controls shader recolors or hides them. */
+    private static final Set<Integer> RESERVED = Set.of(0xe0e0e0, 0x383838, 0xa0a0a0, 0x282828);
+
+    /** Moves each reserved color by one step of blue. */
+    private static Component unreserved(Component text) {
+        var color = text.color();
+        if (color != null && RESERVED.contains(color.value())) text = text.color(TextColor.color(color.value()+1));
+        if (text.hoverEvent() != null && text.hoverEvent().value() instanceof Component hint)
+            text = text.hoverEvent(unreserved(hint));
+        return text.children().isEmpty() ? text : text.children(text.children().stream().map(FormPageInputs::unreserved).toList());
+    }
+
+    private static DialogModel.Button unreserved(DialogModel.Button button) {
+        return new DialogModel.Button(unreserved(button.label()), button.tooltip() == null ? null : unreserved(button.tooltip()), button.role());
+    }
+
+    private static DialogModel.Input unreserved(DialogModel.Input input) {
+        return switch (input) {
+            case DialogModel.Text t -> new DialogModel.Text(t.key(),unreserved(t.label()),t.initial(),t.maxLength(),t.maxLines(),t.panelWidth());
+            case DialogModel.Toggle t -> new DialogModel.Toggle(t.key(),unreserved(t.label()),t.initial());
+            case DialogModel.Single s -> new DialogModel.Single(s.key(),unreserved(s.label()),s.options().stream()
+                    .map(o -> new DialogModel.Option(o.id(),unreserved(o.display()),o.initial())).toList());
+            case DialogModel.Range r -> new DialogModel.Range(r.key(),unreserved(r.label()),r.start(),r.end(),r.step(),r.initial(),
+                    r.panelWidth(),r.labelFormat());
+        };
     }
 
     private static void cover(ControlSkin skin, FormPage<?> root, int index, boolean text, Theme theme,

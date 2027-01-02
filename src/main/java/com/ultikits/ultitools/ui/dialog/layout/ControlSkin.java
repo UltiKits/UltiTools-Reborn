@@ -25,7 +25,7 @@ public final class ControlSkin {
 
     static int valueBackground(Theme theme) {
         // The client supplies white digits independently of the caption color.
-        int background = pigment(theme.text());
+        int background = theme.text();
         return PanelTheme.contrast(0xffffff, background) >= 4.5 ? background : 0x243651;
     }
 
@@ -103,18 +103,13 @@ public final class ControlSkin {
                 "height",height,"ascent",7+delta,"chars",List.of(chars)));
     }
 
-    // These two exact grays identify the client's input text and shadow.
-    static int pigment(int rgb) {
-        return rgb == 0xe0e0e0 || rgb == 0x383838 ? rgb+1 : rgb;
-    }
-
     private void mask(int n, int delta, int x, int width, int color) {
         mask(n,delta,x,width,color,20);
     }
 
     private void mask(int n, int delta, int x, int width, int color, int height) {
         var tile = new LayoutSprites.Tile(Key.key("ultitools",LayoutSprites.BASE+font(height,delta)),"u2c"+n,(width+1)*4,width,delta == 6 ? 20 : 7+delta);
-        row.paint(x*4,tile,TextColor.color(n >= 67 ? color : pigment(color)));
+        row.paint(x*4,tile,TextColor.color(color));
     }
 
     static boolean countOverlapsValue(FormPage<?> page, int slider) {
@@ -198,7 +193,7 @@ public final class ControlSkin {
             mask(58+i,6,x,139,theme.surface());
             // The inset corner is over the native fill. Match the face's 150/255 tint over black.
             // The overlay computes this tint along the whole curve and hides this bitmap.
-            mask(67+i,6,x,i == 0 ? 2 : 138,LayoutPaint.blend(0,pigment(theme.surface()),150,255));
+            mask(67+i,6,x,i == 0 ? 2 : 138,LayoutPaint.blend(0,theme.surface(),150,255));
         }
     }
 
