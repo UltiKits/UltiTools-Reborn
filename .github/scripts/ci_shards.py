@@ -9,10 +9,19 @@ import xml.etree.ElementTree as element_tree
 from collections import Counter
 from pathlib import Path
 
-SIZES = {"unit": 3, "paper": 2, "tooling": 2}
+# "oldest" runs the unit tests against the oldest supported Paper, with Java 21 and without coverage.
+SIZES = {"unit": 3, "oldest": 3, "tooling": 2}
 SCRIPTS = Path(__file__).resolve().parent
 TIMES = SCRIPTS / "unit-times.json"
 REPORTS = runpy.run_path(str(SCRIPTS / "check_testkit_integration_tests.py"))
+SERVERS = runpy.run_path(str(SCRIPTS / "ci_servers.py"))
+# Paper workers that share the full run on the newest server, and then on the oldest one, where every start takes longer.
+# The rest test the others briefly.
+NEWEST, OLDEST = 2, 3
+FULL = NEWEST + OLDEST
+# The first worker of each full run also tests the demo.
+DEMO = (1, NEWEST + 1)
+SIZES["paper"] = FULL + SERVERS["WORKERS"]
 TARGET = Path("target")
 SHARDS = TARGET / "shards"
 PROBE = "com.ultikits.ultitools.ui.dialog.panel.PackListenerPaperProbe"
@@ -60,11 +69,12 @@ def launcher_version():
     return version
 
 
-def select_unit(part):
+def select_unit(group_name, part):
     classes = json.loads((TARGET / "expected.json").read_text())
     history = json.loads(TIMES.read_text())
-    # Worker 1 also spends about 35 seconds packaging and running verification checks.
-    group = split(classes, SIZES["unit"], history["slow"], history["default"], first_overhead=35)[part - 1]
+    # Worker 1 of the main run also spends about 35 seconds packaging and running verification checks.
+    overhead = 35 if group_name == "unit" else 0
+    group = split(classes, SIZES[group_name], history["slow"], history["default"], first_overhead=overhead)[part - 1]
     if not group:
         raise ValueError("Empty unit shard")
     print(",".join(group))
@@ -121,14 +131,28 @@ def executions():
 
 
 def paper_keys(part):
+    if part > FULL:
+        return []
     entries = executions()
     weights = {"restart-plugin": 134, "restart-module": 57, "player-holds": 59, "test-player": 36, "demo": 80}
-    groups = split([*entries, "demo"], SIZES["paper"], weights, 23)
+    first, count = (1, NEWEST) if part <= NEWEST else (NEWEST + 1, OLDEST)
+    groups = split([*entries, "demo"], count, weights, 23)
     groups.sort(key=lambda group: "demo" not in group)
-    return [key for key in entries if key in groups[part - 1]]
+    return [key for key in entries if key in groups[part - first]]
+
+
+def paper_options(part):
+    if part <= NEWEST or part > FULL:
+        return []
+    oldest = SERVERS["oldest"]()
+    return SERVERS["options"](oldest, oldest.removeprefix("paper-"))
 
 
 def paper_record(part):
+    if part > FULL:
+        servers = SERVERS["smoke_servers"](part - FULL - 1)
+        publish(SERVERS["expected"](servers), [row for name in servers for row in SERVERS["rows"](name)])
+        return
     entries = executions()
     required = [entries[key] for key in paper_keys(part)]
     actual = reports(Path("testkit/target/failsafe-reports"))
@@ -137,12 +161,22 @@ def paper_record(part):
     if problems:
         raise ValueError(problems)
     record = [(folder + "/" + name, counts["tests"], counts["skipped"]) for name, folder, counts, _ in actual]
-    if part == 1:
-        for directory in (Path("examples/demo-module/target/failsafe-reports"), TARGET / "surefire-reports"):
-            record.extend((name, counts["tests"], counts["skipped"]) for name, _, counts, _ in reports(directory))
     expected = ["/".join(pair) for pair in required]
-    if part == 1:
-        expected.extend(demo_suites())
+    demo = Path("examples/demo-module")
+    if part in DEMO:
+        # Only the newest server runs the listener probe.
+        for directory in [demo / "target/failsafe-reports"] + [TARGET / "surefire-reports"] * (part == 1):
+            record.extend((name, counts["tests"], counts["skipped"]) for name, _, counts, _ in reports(directory))
+        expected.extend(demo_suites() if part == 1 else demo_suites()[:-1])
+    if part > NEWEST:
+        oldest = SERVERS["oldest"]()
+        SERVERS["check_version"](oldest, Path("testkit"), *[demo] * (part in DEMO))
+        expected = [f"{oldest}/{name}" for name in expected]
+        record = [(f"{oldest}/{name}", tests, skipped) for name, tests, skipped in record]
+    publish(expected, record)
+
+
+def publish(expected, record):
     reconcile(expected, record)
     print(json.dumps(record))
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
@@ -165,9 +199,9 @@ def verify(group, base=SHARDS):
     actual = []
     for part in range(1, SIZES[group] + 1):
         folder = base / f"{group}-{part}"
-        if group == "unit":
+        if group != "tooling":
             inventory = json.loads((folder / "expected.json").read_text())
-            if not (folder / "jacoco.exec").stat().st_size:
+            if group == "unit" and not (folder / "jacoco.exec").stat().st_size:
                 raise ValueError(f"No coverage for {folder}")
             rows = unit_rows(folder / "regular-surefire-reports")
         else:
@@ -177,8 +211,8 @@ def verify(group, base=SHARDS):
             raise ValueError(f"Empty reports or inconsistent inventory: {folder}")
         expected = inventory
         actual.extend(rows)
-    if group == "unit":
-        isolated = unit_rows(base / "unit-2/surefire-reports")
+    if group != "tooling":
+        isolated = unit_rows(base / f"{group}-2/surefire-reports")
         if not isolated:
             raise ValueError("Empty isolated reports")
         actual.extend(isolated)
@@ -200,7 +234,10 @@ def demo_suites():
 
 def verify_paper(needs):
     expected = ["/".join(pair) for pair in executions().values()]
-    expected.extend(demo_suites())
+    expected.extend(demo_suites()[:-1])
+    expected.extend([SERVERS["oldest"]() + "/" + name for name in expected])
+    expected.append(PROBE)
+    expected.extend(SERVERS["expected"]())
     actual = []
     for part in range(1, SIZES["paper"] + 1):
         rows = json.loads(needs[f"paper-{part}"]["outputs"]["record"])
@@ -218,18 +255,22 @@ def main(args):
         refresh(Path(args[1]))
     elif args == ["launcher-version"]:
         print(launcher_version())
-    elif args[0] == "unit":
-        select_unit(part)
+    elif args[0] in ("unit", "oldest"):
+        select_unit(args[0], part)
     elif args[0] == "tooling":
         tooling(part)
     elif args[0] == "goals":
         print(" ".join(f"failsafe:{goal}@{key}" for key in paper_keys(part) for goal in ("integration-test", "verify")))
+    elif args[0] == "smoke":
+        sys.exit(SERVERS["run"](args[1], part - FULL - 1))
+    elif args == ["options"]:
+        print(" ".join(paper_options(part)))
     elif args[0] == "paper":
         paper_record(part)
     elif args == ["verify", "paper"]:
         verify_paper(json.loads(os.environ["NEEDS"]))
-    elif args == ["verify", "unit"]:
-        verify("unit")
+    elif args in (["verify", "unit"], ["verify", "oldest"]):
+        verify(args[1])
     elif args == ["verify", "tooling"]:
         verify("tooling")
     else:

@@ -1,6 +1,7 @@
 """Run the CI shell with a stand-in Maven; never start Paper or grant consent."""
 import os
 import runpy
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
@@ -40,7 +41,7 @@ class DemoServerWorkflowTests(unittest.TestCase):
                 self.assertNotIn('continue-on-error', step)
                 condition = "steps.changes.outputs.build == 'true'"
                 if mode == 'ran' and step == steps[check]:
-                    condition += " && env.PART == '1'"
+                    condition += " && (env.PART == '1' || env.PART == '3')"
                 self.assertEqual(step.get('if'), condition)
 
     def test_each_execution_requires_its_own_server_report(self):
@@ -51,7 +52,7 @@ class DemoServerWorkflowTests(unittest.TestCase):
             'bukkit': 'ExternalPluginServerIT', 'paper': 'ExternalPluginServerIT',
             'also-install-module': 'ModuleAServerIT', 'also-install-plugin': 'AdditionalPluginServerIT',
             'test-player': 'TestPlayerServerIT', 'restart-plugin': 'RestartServerIT',
-            'restart-module': 'RestartModuleServerIT', 'player-holds': 'PlayerHoldsServerIT',
+            'restart-module': 'RestartModuleServerIT', 'smoke': 'SmokeServerIT', 'player-holds': 'PlayerHoldsServerIT',
         }
         pairs = script['executions']()
         self.assertCountEqual(script['paper_keys'](1) + script['paper_keys'](2), list(pairs))
@@ -93,7 +94,7 @@ class DemoServerWorkflowTests(unittest.TestCase):
                     self.assertIn('test', args)
 
     def test_documentation_changes_skip_demo_build_steps_without_suppressing_jobs(self):
-        for name in ('demo-module', 'paper-1', 'paper-2'):
+        for name in ('demo-module', 'paper-1', 'paper-2', 'paper-3', 'paper-4', 'paper-5', 'paper-6', 'paper-7'):
             with self.subTest(job=name):
                 job = self.jobs[name]
                 self.assertEqual(job['if'], "${{ !cancelled() && (github.event_name != 'push' || github.ref != 'refs/heads/main' || "
@@ -129,7 +130,8 @@ class DemoServerWorkflowTests(unittest.TestCase):
         self.assertEqual(self.job['outputs'], {'record': '${{ steps.evidence.outputs.record }}'})
         actions = [s for s in self.steps if 'uses' in s]
         self.assertEqual([s['uses'].split('@')[0] for s in actions],
-                         ['actions/checkout', 'actions/setup-java', 'actions/cache/restore', 'actions/cache'])
+                         ['actions/checkout', 'actions/setup-java', 'actions/cache/restore', 'actions/cache',
+                          'actions/cache/restore'])
         self.assertEqual(actions[0]['with']['persist-credentials'], 'false')
         self.assertNotIn('cache', actions[1]['with'])
         demo_cache, = [s['with'] for s in self.jobs['demo-module']['steps'] if s.get('uses', '').startswith('actions/cache@')]
@@ -138,9 +140,18 @@ class DemoServerWorkflowTests(unittest.TestCase):
                          ['~/.cache/ultitools-testkit/paper/*/*/paper.jar', '~/.cache/ultitools-testkit/paper/*/*/paper.sha256'])
         self.assertEqual(
             actions[3]['with']['key'],
-            "demo-paper-${{ runner.os }}-${{ hashFiles('src/main/resources/tested-paper.properties', "
-            "'testkit/src/main/buildtools/**/GeneratePaperTarget.java') }}")
+            "paper-servers-${{ runner.os }}-${{ hashFiles('src/main/resources/tested-paper.properties', "
+            "'.github/smoke-servers.properties') }}")
+        warm, = [s['with'] for s in self.jobs['warm']['steps'] if s.get('id') == 'paper']
+        self.assertEqual(warm, {**actions[3]['with'], 'lookup-only': 'true'})
         self.assertNotIn('restore-keys', actions[3]['with'])
+        # Only worker 1 may save the servers, and only after it has all of them.
+        self.assertEqual(actions[4]['with'], actions[3]['with'])
+        build = "steps.changes.outputs.build == 'true' && "
+        self.assertEqual([s['if'] for s in actions[3:]], [build + "env.PART == '1'", build + "env.PART != '1'"])
+        fetch = self.steps[self.steps.index(actions[3]) + 1]
+        self.assertEqual(fetch['run'], 'python3 -I .github/scripts/ci_cache.py paper')
+        self.assertEqual(fetch['if'], build + "env.PART == '1' && steps.servers.outputs.cache-hit != 'true'")
         for step in self.steps:
             run = step.get('run', '')
             for forbidden in ('secrets.', 'tee ', 'console.log', 'GITHUB_ENV', 'GITHUB_STEP_SUMMARY', '-X '):
@@ -164,7 +175,7 @@ class DemoServerWorkflowTests(unittest.TestCase):
                 self.assertNotIn('cache', step['with'])
             if action.startswith('actions/cache'):
                 paths = step['with']['path'].splitlines()
-                if action == 'actions/cache/restore':
+                if action == 'actions/cache/restore' and 'm2' in paths[0]:
                     self.assertEqual(paths, ['${{ runner.temp }}/m2/*', '!${{ runner.temp }}/m2/com',
                                              '${{ runner.temp }}/m2/com/*', '!${{ runner.temp }}/m2/com/ultikits'])
                 else:
@@ -187,7 +198,8 @@ class DemoServerWorkflowTests(unittest.TestCase):
                             'Check the real-server test skipped for lack of EULA consent',
                             'Verify the external plugin as a standalone Maven project', after, remove,
                             'Show recorded Maven download errors'],
-            'paper-1': ['Restore third-party Maven artifacts', 'Cache verified Paper distribution', reject,
+            'paper-1': ['Restore third-party Maven artifacts', 'Cache verified Paper distributions',
+                        'Fetch every server for the cache', 'Restore verified Paper distributions', reject,
                             origins, install, before, 'Run the demo and external plugin server tests',
                             'Check the real-server test passed and print startup/shutdown milliseconds',
                             'Check dialog pack listener order', 'Check test kit server tests ran', after],
@@ -259,7 +271,7 @@ class DemoServerWorkflowTests(unittest.TestCase):
                             if not demo_status:
                                 expected += prefix + ['testkit/pom.xml']
                                 expected += [f'failsafe:{goal}@{execution}'
-                                             for execution in ('bukkit-external-plugin', 'also-install-module', 'test-player', 'player-holds')
+                                             for execution in ('bukkit-external-plugin', 'also-install-module', 'test-player', 'smoke', 'player-holds')
                                              for goal in ('integration-test', 'verify')]
                             self.assertEqual(args.read_text().splitlines(), expected)
                             args.unlink()
@@ -283,6 +295,30 @@ class DemoServerWorkflowTests(unittest.TestCase):
                 for execution in ('paper-external-plugin', 'also-install-plugin', 'restart-plugin', 'restart-module')
                 for goal in ('integration-test', 'verify')])
             args.unlink(missing_ok=True)
+            # Worker 4 runs its share on the oldest supported server.
+            (root / 'src/main').mkdir(parents=True)
+            (root / 'src/main/resources').symlink_to(WORKFLOWS.parents[1] / 'src/main/resources')
+            result = subprocess.run(['bash', '-e', '-c', self.verify['run']], cwd=root,
+                                    env=dict(env, PART='4', TESTKIT_STATUS='0', JAVA_HOME='new', JAVA_HOME_21_X64='old'),
+                                    capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            passed = args.read_text().splitlines()
+            self.assertEqual(passed[-3:], ['failsafe:verify@restart-plugin', '-Dultitools.test.paperServer=1.21.8',
+                                           '-Dultitools.test.paperJava=old'])
+            args.unlink()
+            # The workers after that have no Failsafe goals of their own: they package the demo and start the other servers.
+            scripts = root / '.github/scripts'
+            scripts.unlink()
+            shutil.copytree(WORKFLOWS.parent / 'scripts', scripts, ignore=shutil.ignore_patterns('tests', '__pycache__'))
+            (scripts / 'ci_servers.py').write_text("WORKERS = 2\ndef run(version, worker):\n"
+                                                   "    open('args', 'a').write(f'servers {version} {worker}\\n')\n"
+                                                   "    return 9\n")
+            result = subprocess.run(['bash', '-e', '-c', self.verify['run']], cwd=root,
+                                    env=dict(env, PART='7', DEMO_STATUS='0'), capture_output=True)
+            self.assertEqual(result.returncode, 9, result.stderr)
+            self.assertEqual(args.read_text().splitlines(), prefix + [
+                'examples/demo-module/pom.xml', 'package', '-DskipTests', '-Dultitools.version=1.2-demo', 'servers 1.2-demo 1'])
+            args.unlink()
             pom.unlink()
             result = subprocess.run(['bash', '-e', '-c', self.verify['run']], cwd=root, env=env, capture_output=True)
             self.assertNotEqual(result.returncode, 0)

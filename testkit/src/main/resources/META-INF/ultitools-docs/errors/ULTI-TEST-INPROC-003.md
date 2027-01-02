@@ -12,3 +12,5 @@ In-process boot supports compiled class directories only. If a required module i
 ## Where to read
 
 See [In-process testing](../testing/in-process.md).
+
+If the cause is `IncompatiblePaperVersionException`, your project uses another Paper API than the simulated server. See "Compile against an older Paper API" in `testing/in-process.md`.

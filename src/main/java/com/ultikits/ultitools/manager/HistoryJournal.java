@@ -34,14 +34,15 @@ import java.util.logging.Level;
  * <p><b>File.</b> The first line is a header with the server id the entries belong to and the last number given out;
  * every other line is one entry. New entries are appended. Entries that left memory stay in the file until it is
  * rewritten from memory: when as many left as the journal may hold, once a day, and when the file is loaded. The file
- * is therefore bounded by a small multiple of what memory holds, and an expired entry is gone within a day.</p>
+ * is therefore bounded by a small multiple of what memory holds. While the server is linked, an expired entry is gone
+ * within a day; the file of a server that restarted without a link is not opened.</p>
  *
  * <p><b>Failures.</b> A line that cannot be read is skipped. After a write that failed, the file is rewritten from
  * memory on a later flush, at most once a minute, so a full disk or a deleted file loses history but nothing else.
  * One warning is logged per run of failures.</p>
  *
  * <p><b>Threads.</b> Adding and reading are safe on any thread and never touch the disk. {@link #load},
- * {@link #flush} and {@link #delete()} run on the history thread only.</p>
+ * {@link #flush} and {@link #delete(Path)} run on the history thread only.</p>
  */
 final class HistoryJournal {
 
@@ -373,14 +374,18 @@ final class HistoryJournal {
         }
     }
 
-    /** Forgets every entry and removes the file. Numbers are not given out again. */
-    void delete() {
+    /**
+     * Forgets every entry and removes the file, loaded or not. Numbers are not given out again.
+     *
+     * @param directory the history directory, or {@code null} for the one of the last {@link #load}
+     */
+    void delete(Path directory) {
         synchronized (this) {
             entries.clear();
             unwritten.clear();
             left = 0;
         }
-        Path stored = file;
+        Path stored = directory == null ? file : directory.resolve(fileName);
         file = null;
         if (stored == null) {
             return;

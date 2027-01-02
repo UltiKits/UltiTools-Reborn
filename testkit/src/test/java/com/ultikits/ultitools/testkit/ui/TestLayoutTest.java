@@ -83,13 +83,13 @@ class TestLayoutTest {
     @Test void formPreflightIncludesFieldCaptionsAndButtons() {
         var field = TextInput.builder("id", Text.plain("Name")).build();
         var form = Form.builder(Text.plain("Edit")).input(field).build();
-        var oversized = FormPage.of(form, _ -> "saved")
-                .render(FormPart.INPUT, _ -> Node.space(500, 10)).build();
-        var disabled = FormPage.of(form, _ -> "saved")
+        var oversized = FormPage.of(form, answers -> "saved")
+                .render(FormPart.INPUT, context -> Node.space(500, 10)).build();
+        var disabled = FormPage.of(form, answers -> "saved")
                 .below("extra", Controls.button(Text.plain("Add"), null)).build();
-        var invalid = FormPage.of(form, _ -> "saved").below("extra", Node.row(2,
+        var invalid = FormPage.of(form, answers -> "saved").below("extra", Node.row(2,
                 Controls.button(Text.plain("Add"), "add"), Controls.button(Text.plain("Reset"), "reset"))).build();
-        var valid = FormPage.of(form, _ -> "saved").below("extra", Controls.button(Text.plain("Add"), "add")).build();
+        var valid = FormPage.of(form, answers -> "saved").below("extra", Controls.button(Text.plain("Add"), "add")).build();
         var viewer = TestLayout.scope(valid, Locale.US, text -> text instanceof Text.Literal literal
                 ? literal.component() : net.kyori.adventure.text.Component.text("Default"));
         assertThat(TestLayout.record(valid, viewer).lines()).contains("Edit");

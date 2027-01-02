@@ -22,6 +22,7 @@ final class ProbeJar {
     }
 
     static void write(Path plugins) throws IOException {
+        // The oldest supported version, because a server refuses a plugin made for a newer one.
         try (var jar = new JarOutputStream(Files.newOutputStream(plugins.resolve(FILE_NAME),
                 CREATE_NEW, WRITE))) {
             jar.putNextEntry(new JarEntry("paper-plugin.yml"));
@@ -36,7 +37,7 @@ final class ProbeJar {
                           load: BEFORE
                           required: true
                           join-classpath: true
-                    """.formatted(ProbeProtocol.PLUGIN, MAIN, PaperTarget.VERSION).getBytes(StandardCharsets.UTF_8));
+                    """.formatted(ProbeProtocol.PLUGIN, MAIN, PaperTarget.BUILDS.sequencedKeySet().getFirst()).getBytes(StandardCharsets.UTF_8));
             jar.closeEntry();
             copyClass(jar, MAIN);
             copyClass(jar, ProbeProtocol.class.getName());
@@ -44,6 +45,9 @@ final class ProbeJar {
                     "PaperReflection$Call", "PaperReflection$Invocation")) {
                 copyClass(jar, PACKAGE + "." + testPlayerClass);
             }
+            jar.putNextEntry(new JarEntry(PlayerChannel.NAME.replace('.', '/') + ".class"));
+            jar.write(PlayerChannel.bytes());
+            jar.closeEntry();
         }
     }
 

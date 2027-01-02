@@ -3,8 +3,9 @@
 The experimental `ultitools-testkit` artifact runs real UltiTools on MockBukkit.
 Declare it in test scope and use it with UltiTools-API on the same major.minor line.
 Keep the explicit `provided` Paper API dependency; the test kit does not
-supply it transitively. In Gradle, add the same `io.papermc.paper:paper-api`
-version to both `compileOnly` and `testImplementation`. Without Paper, a test
+supply it transitively. In Gradle, add `io.papermc.paper:paper-api` to both
+`compileOnly` and `testImplementation`, in the same version unless you
+[compile against an older one](#compile-against-an-older-paper-api). Without Paper, a test
 with a `ServerMock` parameter can fail to compile or JUnit discovery can report
 `NoClassDefFoundError: org/bukkit/Server` before [error 018](../errors/ULTI-TEST-INPROC-018.md)
 can run. Both errors have the same dependency fix.
@@ -61,6 +62,50 @@ class MyModuleTest {
 - The test kit includes the registry mapping for its pinned MockBukkit and Paper
   versions. In Maven, declare `ultitools-testkit` before any direct MockBukkit
   dependency, or remove that dependency and use the one the kit brings.
+
+## Compile against an older Paper API
+
+The in-process server simulates only the newest supported Minecraft version. If your project compiles against an older
+Paper API, such as 1.21.8, startup fails with [error 003](../errors/ULTI-TEST-INPROC-003.md) and the cause
+`IncompatiblePaperVersionException` or a missing Paper class or field. Keep compiling against the old API and give only
+the test run the new one. In Maven, this needs Surefire 3.2 or later; older versions ignore the second list and run
+without Paper:
+
+```xml
+<plugin>
+    <groupId>org.apache.maven.plugins</groupId>
+    <artifactId>maven-surefire-plugin</artifactId>
+    <configuration>
+        <classpathDependencyExcludes>
+            <classpathDependencyExclude>io.papermc.paper:paper-api</classpathDependencyExclude>
+            <classpathDependencyExclude>net.kyori:*</classpathDependencyExclude>
+        </classpathDependencyExcludes>
+        <additionalClasspathDependencies>
+            <additionalClasspathDependency>
+                <groupId>io.papermc.paper</groupId>
+                <artifactId>paper-api</artifactId>
+                <version>26.3.build.258-stable</version>
+            </additionalClasspathDependency>
+        </additionalClasspathDependencies>
+    </configuration>
+</plugin>
+```
+
+In Gradle, use the old version for `compileOnly` and the new one for `testImplementation`. Gradle also keeps resources
+apart from classes, but the test kit looks for `plugin.yml` beside the main class, so the last line puts them together:
+
+```groovy
+dependencies {
+    compileOnly 'io.papermc.paper:paper-api:1.21.8-R0.1-SNAPSHOT'
+    testImplementation 'io.papermc.paper:paper-api:26.3.build.258-stable'
+}
+tasks.named('compileJava') { options.release = 21 }
+sourceSets.main.output.resourcesDir = sourceSets.main.java.destinationDirectory
+```
+
+This shows that your code works on the newest version, not on the old one. To test the old version, run
+`@UltiToolsServerTest` classes with `ultitools.test.paperServer`; see "Choose the server" in
+[server-tests.md](../server-tests.md).
 
 ## External plugins
 

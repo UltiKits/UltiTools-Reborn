@@ -655,12 +655,21 @@ final class CloudSession {
     /**
      * Forgets this session's reliable-delivery state for good (S-12, S-32): the 30 s task is
      * cancelled, the store is detached and its file deleted under the store's write lock, the
-     * in-memory buffer and command-id set are cleared, and the local history is deleted. Every later flush of that store is a no-op,
-     * so neither the tick, nor {@link #invalidate()}, nor the shutdown flush can bring
+     * in-memory buffer and command-id set are cleared, and the local history is deleted. Every later flush of that
+     * store is a no-op, so neither the tick, nor {@link #invalidate()}, nor the shutdown flush can bring
      * {@code cloud-outbox.json} back for an identity that no longer exists. A new credential
      * adopted afterwards starts from a fresh store and an empty file.
      */
     synchronized void discardCloudState() {
+        discardDeliveryState();
+        CloudFeatures features = CloudFeatures.installed();
+        if (features != null) {
+            features.unlinked();
+        }
+    }
+
+    /** {@link #discardCloudState()} without the local history. The caller holds this session's monitor. */
+    private void discardDeliveryState() {
         cancelStateFlushTask();
         ledgerTarget = null;
         CloudStateStore store = cloudState;
@@ -684,10 +693,6 @@ final class CloudSession {
         }
         if (dedupe != null) {
             dedupe.clear();
-        }
-        CloudFeatures features = CloudFeatures.installed();
-        if (features != null) {
-            features.unlinked();
         }
     }
 
@@ -1017,7 +1022,12 @@ final class CloudSession {
                             + "Cloud features are stopped. Check credentials.json and run /ulticloud login again.";
                 } finally {
                     // S-12: the buffered state belongs to the credential that was just revoked.
-                    discardCloudState();
+                    discardDeliveryState();
+                    // #2478: the owner may link the same server again, so its history is kept.
+                    CloudFeatures features = CloudFeatures.installed();
+                    if (features != null) {
+                        features.credentialRejected();
+                    }
                     credential = null;
                     updateErrorReportScope(null);
                 }
