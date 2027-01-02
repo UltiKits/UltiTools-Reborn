@@ -12,6 +12,12 @@ public final class ManagerKeys {
     public static final MessageKey MODULE_API_VERSION_INVALID = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "module.api_version.invalid");
     public static final MessageKey MODULE_API_VERSION_TOO_LOW = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "module.api_version.too_low");
     public static final MessageKey MODULE_BOOTSTRAP_FAILED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "module.bootstrap.failed");
+    static final MessageKey MODULE_MISSING_ON_SERVER = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "module.missing_on_server.warning");
+    static final MessageKey MODULE_MISSING_BUILT_WITH = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "module.missing_on_server.built_with");
+    static final MessageKey MODULE_MISSING_ADVICE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "module.missing_on_server.advice");
+    static final MessageKey MODULE_MISSING_ADVICE_ULTITOOLS = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "module.missing_on_server.advice_ultitools");
+    static final MessageKey MODULE_NEEDS_NEWER_JAVA = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "module.newer_java.advice");
+    static final MessageKey MODULE_SKIPPED_NEWER_JAVA = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "module.newer_java.skipped");
     static final MessageKey MODULE_BOOTSTRAP_RAN_BEFORE_REFUSAL = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "module.bootstrap.ran_before_refusal");
     static final MessageKey MODULE_IN_PLUGINS_DUPLICATE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "module.in_plugins.duplicate");
     static final MessageKey MODULE_IN_PLUGINS_INSTEAD_OF_FAILED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "module.in_plugins.instead_of_failed");

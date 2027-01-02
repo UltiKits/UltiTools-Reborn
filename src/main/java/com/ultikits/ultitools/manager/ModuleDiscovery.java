@@ -17,6 +17,7 @@ import java.util.TreeSet;
 import java.util.function.IntSupplier;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -119,6 +120,7 @@ final class ModuleDiscovery {
                 String.format("[UltiTools-API] Succeeded loaded %d, Failed %d.", success,
                         manager.discoveryRefusals + manager.pluginClassList.size() - success)
         );
+        manager.referenceCheck.start(List.copyOf(manager.pluginList), UnaryOperator.identity());
     }
 
     /** Records each module that dependency resolution left out; one log paragraph names them all together. */

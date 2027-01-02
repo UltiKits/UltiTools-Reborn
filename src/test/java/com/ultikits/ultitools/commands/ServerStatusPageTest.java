@@ -250,6 +250,12 @@ class ServerStatusPageTest {
         assertThat(probe.screen()).contains("It does not load a", "It runs from Shop-1.0.jar in the plugins folder");
     }
 
+    @Test void aModuleTellsWhatTheServerDoesNotHave() throws Exception {
+        when(probe.manager.missingOnServer(shop)).thenReturn(com.ultikits.ultitools.text.Text.plain("It uses Note.isLater."));
+        openShop();
+        assertThat(probe.screen()).contains("It uses Note.isLater.", "It does not load a");
+    }
+
     @Test void aConnectedPluginReloadsLikeAModule() throws Exception {
         var towns = MockBukkit.createMockPlugin("MyTowns", "4.2");
         when(probe.manager.getPluginList()).thenReturn(List.of());

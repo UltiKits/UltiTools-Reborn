@@ -28,6 +28,7 @@ import java.io.File;
 import java.io.IOException;
 import java.net.URL;
 import java.net.URLClassLoader;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -41,6 +42,7 @@ import java.util.logging.Logger;
 import org.bukkit.Bukkit;
 import org.bukkit.Server;
 import org.bukkit.plugin.Plugin;
+import org.bukkit.plugin.PluginDescriptionFile;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -78,6 +80,12 @@ class PluginsFolderModulesTest extends LiveReplacementTestBase {
         public void close() throws IOException {
             closed = true;
             super.close();
+        }
+
+        /** As with the server's loader, only files of its own JAR, although it loads classes of the server. */
+        @Override
+        public URL getResource(String name) {
+            return findResource(name);
         }
 
         @Override
@@ -170,6 +178,26 @@ class PluginsFolderModulesTest extends LiveReplacementTestBase {
         assertThat(only().getPluginName()).isEqualTo("Shop");
         assertThat(plugins.getStartProblems()).isEmpty();
         assertThat(log).noneMatch(line -> line.contains("zip file closed") || line.contains("skipped"));
+    }
+
+    @Test
+    void whatTheServerDoesNotHaveIsNamedHereToo() throws Exception {
+        plugins.referenceCheck = new ReferenceCheck(plugins, Runnable::run);
+        when(framework.getDescription()).thenReturn(new PluginDescriptionFile("UltiTools", "7.19.0", "unused.Main"));
+        plugin(jar("plugins/Bank.jar", "Bank", "1.0", BankModule.class, "")).onEnable();
+        assertThat(log).noneMatch(line -> line.contains("does not have"));
+        Path jar = jar("plugins/Shop.jar", "Shop", "1.0", ShopModule.class, "");
+        String name = Shop.class.getPackageName();
+        var later = NewerServer.compile(folder, "package " + name + "; class Later { void use(org.bukkit.Note note) { note.isLater(); } }");
+        try (var files = FileSystems.newFileSystem(jar)) {
+            Files.write(files.getPath(name.replace('.', '/'), "Later.class"), later.values().iterator().next());
+        }
+
+        plugin(jar).onEnable();
+
+        assertThat(plugins.getPluginList()).hasSize(2);
+        assertThat(log).filteredOn(line -> line.contains("does not have")).singleElement().asString()
+                .startsWith("[UltiTools-API] Module 'Shop' 1.0 uses 1 class, method or field").contains("(Note.isLater)");
     }
 
     @Test

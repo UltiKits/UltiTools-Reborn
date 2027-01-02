@@ -42,6 +42,7 @@ import com.ultikits.ultitools.exceptions.CommandException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.manager.StartProblem;
+import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.utils.ModuleFileTransactions;
 import com.ultikits.ultitools.utils.PendingChanges;
 import com.ultikits.ultitools.utils.TestHelper;
@@ -114,6 +115,40 @@ class UltiToolsCommandsTest {
 
         assertThat(player.nextMessage()).startsWith("Shop 1.0.0").contains("Shop-1.0.0.jar");
         assertThat(player.nextMessage()).isNull();
+    }
+
+    @Test
+    @DisplayName("What a running module misses on this server follows its line, indented")
+    void listRepeatsWhatTheServerDoesNotHave() {
+        UltiToolsPlugin shop = mock(UltiToolsPlugin.class);
+        when(shop.getPluginName()).thenReturn("Shop");
+        when(shop.getVersion()).thenReturn("1.0.0");
+        when(mockPluginManager.getPluginList()).thenReturn(List.of(shop));
+        when(mockPluginManager.missingOnServer(shop)).thenReturn(Text.plain("Module 'Shop' uses Note.isLater"));
+
+        CommandTestSupport.dispatch(executor, player, mockCommand, "ul", new String[]{"list"});
+        server.getScheduler().performOneTick();
+
+        assertThat(player.nextMessage()).isEqualTo("Shop 1.0.0");
+        assertThat(player.nextMessage()).isEqualTo("    Module 'Shop' uses Note.isLater");
+        assertThat(player.nextMessage()).isNull();
+    }
+
+    @Test
+    @DisplayName("A problem with an advice of its own shows that one")
+    void listShowsTheAdviceOfTheProblem() {
+        StartProblem problem = problem("Arena", "1.0", "arena.jar", StartProblem.Kind.JAVA, "[ULTI-6012] boom");
+        when(problem.getAdvice()).thenReturn(Text.plain("It needs Java 25."));
+        when(mockPluginManager.getStartProblems()).thenReturn(List.of(problem));
+
+        CommandTestSupport.dispatch(executor, player, mockCommand, "ul", new String[]{"list"});
+        server.getScheduler().performOneTick();
+
+        List<String> lines = new java.util.ArrayList<>();
+        for (String line = player.nextMessage(); line != null; line = player.nextMessage()) {
+            lines.add(line);
+        }
+        assertThat(lines).last().asString().endsWith("How to fix: It needs Java 25.");
     }
 
     @Test

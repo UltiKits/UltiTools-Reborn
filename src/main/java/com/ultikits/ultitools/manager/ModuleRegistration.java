@@ -255,8 +255,8 @@ final class ModuleRegistration {
      * @param thrown     the throwable caught at the registration boundary
      */
     void logPluginInitializationFailure(String moduleName, Throwable thrown) {
-        why(Diagnostic.fromFailure(ErrorCode.PLUGIN_LOAD_FAILED, "Cannot initialize plugin for " + moduleName, thrown), thrown)
-                .log(logger.get(), Level.WARNING, thrown);
+        StartProblems.log(Diagnostic.fromFailure(ErrorCode.PLUGIN_LOAD_FAILED, "Cannot initialize plugin for " + moduleName, thrown),
+                thrown, logger.get(), Level.WARNING);
     }
 
     /**
@@ -505,9 +505,8 @@ final class ModuleRegistration {
     }
 
     void logModuleRegistrationFailure(UltiToolsPlugin plugin, Throwable failure) {
-        why(Diagnostic.fromFailure(ErrorCode.PLUGIN_LOAD_FAILED,
-                "Module '" + plugin.getPluginName() + "' failed during registration", failure), failure)
-                .log(logger.get(), Level.WARNING, failure);
+        StartProblems.log(Diagnostic.fromFailure(ErrorCode.PLUGIN_LOAD_FAILED,
+                "Module '" + plugin.getPluginName() + "' failed during registration", failure), failure, logger.get(), Level.WARNING);
         logger.get().log(Level.WARNING, "Module '" + plugin.getPluginName()
                 + "' was not loaded; see the preceding registration diagnostic.");
     }

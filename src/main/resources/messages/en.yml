@@ -107,6 +107,14 @@ module:
   bootstrap:
     failed: "Module '<module>' is not loaded because its bootstrap phase failed at this start; see the earlier bootstrap error."
     ran_before_refusal: "This module's early hook already ran; anything it registered remains until the next restart."
+  missing_on_server:
+    warning: "Module '<module>' <version> uses <count:choice:'1#<count> class, method or field|1<<count> classes, methods or fields'> that this server (<server>, UltiTools <ultitools>) does not have, so parts of it may not work (<examples>). <built_with><advice>"
+    built_with: "It was built with the Paper <version> API. "
+    advice: "Use a version of it that supports <server>, or a server version that it supports, then restart the server."
+    advice_ultitools: "Update UltiTools or the module, whichever is older, then restart the server."
+  newer_java:
+    skipped: "Module '<module>' is not loaded, because it was built for a newer Java than this server runs on."
+    advice: "It needs Java <needed>, but this server runs on Java <running>. Run the server on Java <needed>, or ask the author for a version built for Java <running>, then restart the server."
   in_plugins:
     instead_of_failed: "Module '<module>' did not start from <failed_files>, so version <version> from <file> is running. Keep only one of these files, then restart the server."
     duplicate: "Module '<module>' is installed twice. Version <running_version> is running from <running_file>, so version <version> from <file> is not loaded. They have the same main class, name or identifier, so only one of them can run. Keep only one of the two files, then restart the server."
@@ -278,7 +286,7 @@ ul:
       fix:
         file: "    How to fix: this file is damaged or is not a module. Download it again, replace it, then restart the server."
         version: "    How to fix: the module and the installed UltiTools version do not fit together. Update whichever is older, then restart the server."
-        java: "    How to fix: the module was built for a newer Java than this server runs on. Update Java, then restart the server."
+        advice: "    How to fix: <advice>"
         dependency: "    How to fix: first install the module or plugin the reason names and make sure it starts, then restart the server."
         cycle: "    How to fix: the modules in the loop the reason names wait for each other, so none of them starts. Update them; if the loop stays, send the reason to their authors."
         after_cycle: "    How to fix: this module itself is fine. Fix the loop the reason names, then restart the server."

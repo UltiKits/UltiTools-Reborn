@@ -37,6 +37,7 @@ import com.ultikits.ultitools.exceptions.CommandException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.manager.StartProblem;
+import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.utils.ModuleFileTransactions;
 
 /**
@@ -230,6 +231,10 @@ public class UltiToolsCommands extends BaseCommandExecutor {
                 CommandRuntime.messages().send(sender, UL_LIST_IN_PLUGINS, Arg.string("module", plugin.getPluginName()),
                         Arg.string("version", String.valueOf(plugin.getVersion())), Arg.string("file", jar.getName()));
             }
+            Text missing = manager.missingOnServer(plugin);
+            if (missing != null) {
+                sender.sendMessage("    " + FrameworkMessages.plain(missing));
+            }
         }
         for (JavaPlugin plugin : connectedExternalPlugins()) {
             CommandRuntime.messages().send(sender, UL_LIST_EXTERNAL, Arg.string("plugin", plugin.getName()),
@@ -258,16 +263,18 @@ public class UltiToolsCommands extends BaseCommandExecutor {
     }
 
     static Text howToFix(StartProblem problem) {
+        if (problem.getAdvice() != null) {
+            return Text.of(UL_LIST_FAILED_FIX_ADVICE, Arg.text("advice", problem.getAdvice()));
+        }
         return Text.of(switch (problem.getKind()) {
             case FILE -> UL_LIST_FAILED_FIX_FILE;
             case VERSION -> UL_LIST_FAILED_FIX_VERSION;
-            case JAVA -> UL_LIST_FAILED_FIX_JAVA;
             case DEPENDENCY -> UL_LIST_FAILED_FIX_DEPENDENCY;
             case CYCLE -> UL_LIST_FAILED_FIX_CYCLE;
             case AFTER_CYCLE -> UL_LIST_FAILED_FIX_AFTER_CYCLE;
             case CONFIG -> UL_LIST_FAILED_FIX_CONFIG;
             case DUPLICATE -> UL_LIST_FAILED_FIX_DUPLICATE;
-            case ERROR -> UL_LIST_FAILED_FIX_ERROR;
+            case ERROR, JAVA, SERVER -> UL_LIST_FAILED_FIX_ERROR;
         });
     }
 
