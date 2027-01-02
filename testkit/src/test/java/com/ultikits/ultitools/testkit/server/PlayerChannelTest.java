@@ -48,6 +48,7 @@ class PlayerChannelTest {
                 }
             }).connect(server.localAddress()).sync().channel();
             Channel real = next(accepted);
+            // nosemgrep: java_ssrf_rule-SSRF -- A label on the in-memory channel; nothing connects to it.
             var address = new InetSocketAddress(InetAddress.getLoopbackAddress(), 1);
             Channel addressed = wrap(real, address);
 
