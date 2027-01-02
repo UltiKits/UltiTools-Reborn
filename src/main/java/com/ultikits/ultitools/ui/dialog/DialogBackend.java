@@ -129,7 +129,7 @@ public final class DialogBackend implements UiBackend {
         boolean sheet = scrollsAway(viewer, root, drawing);
         if (sheet) {
             if (!onSheet(owner, layout)) return null;
-            layout = layout.toBuilder().root(root.withFilledTracks()).build();
+            layout = layout.toBuilder().root(root.onSheet()).build();
             root = (FormPage<FormResponse>) layout.root();
             drawing = Drawing.layout(layout, scope.locale(), scope.measure(), scope.resolve());
         }
@@ -533,7 +533,7 @@ public final class DialogBackend implements UiBackend {
             sheet = scrollsAway(viewer, root, drawing);
             if (sheet) {
                 if (!onSheet(owner, layout)) return null;
-                layout = layout.toBuilder().root(root.withFilledTracks()).build();
+                layout = layout.toBuilder().root(root.onSheet()).build();
                 root = (FormPage<A>) layout.root();
                 drawing = Drawing.layout(layout, scope.locale(), scope.measure(), scope.resolve());
             }

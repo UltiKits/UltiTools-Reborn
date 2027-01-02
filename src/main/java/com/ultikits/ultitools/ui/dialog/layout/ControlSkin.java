@@ -127,11 +127,11 @@ public final class ControlSkin {
         int width = page.width(index);
         int left = center-width/2;
         // Three passes of the existing 205/255 border leave under 1% of the native rim.
-        int passes = page.border(index,-1)<0 ? 1 : 3;
+        int passes = page.border(index,-1)<0 && !page.sheet() ? 1 : 3;
         textCorners(delta, page, index, height, width, left, passes);
         int strip = height == 20 ? 88 : 22;
         for (int x=left+9; x<left+width-9; x+=strip) {
-            mask(62,delta,x,strip,page.background(index,theme.accent()),height);
+            if (!page.sheet()) mask(62,delta,x,strip,page.background(index,theme.accent()),height);
             for (int pass=0; pass<passes; pass++) mask(63,delta,x,strip,page.border(index,theme.border()),height);
         }
         // The native character count starts four pixels below the box. The next
@@ -149,7 +149,7 @@ public final class ControlSkin {
         for (int i=0; i<2; i++) {
             int x = left+(width-9)*i;
             int n = radius*6+i;
-            mask(n,delta,x,9-i,page.background(index,theme.accent()),height);
+            if (!page.sheet()) mask(n,delta,x,9-i,page.background(index,theme.accent()),height);
             for (int pass=0; pass<passes; pass++) mask(n+2,delta,x,9,page.border(index,theme.border()),height);
             if (radius > 0) mask(n+4,delta,x,cut == 0 ? 0 : i == 0 ? cut : 9,theme.background(),height);
         }
@@ -159,7 +159,7 @@ public final class ControlSkin {
                                   int width, int left, int strip) {
         // A narrower slider leaves part of the count exposed beside its right edge.
         var fields = page.form().inputs();
-        if (index+1 < fields.size() && width == 282 && (fields.get(index+1) instanceof com.ultikits.ultitools.ui.ToggleInput
+        if (index+1 < fields.size() && width >= 280 && (fields.get(index+1) instanceof com.ultikits.ultitools.ui.ToggleInput
                 || fields.get(index+1) instanceof com.ultikits.ultitools.ui.ChoiceInput<?>))
             mask(66,delta,center+139,8,theme.background(),height);
         if (index+1 < fields.size() && fields.get(index+1) instanceof com.ultikits.ultitools.ui.SliderInput) {

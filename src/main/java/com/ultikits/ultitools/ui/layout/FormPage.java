@@ -108,14 +108,23 @@ public final class FormPage<A> implements UiComponent<A> {
     private final boolean discard;
     private final Set<String> discardKeys;
     private final @Nullable Text error;
-    private final boolean filledTracks;
+    private final boolean sheet;
 
-    /** No module can choose this slider width. The Java 26.4 controls shader fills such a track instead of leaving it open. */
+    /** No module can choose these widths. The Java 26.4 controls shader fills such a track and removes such a field's own frame. */
     @ApiStatus.Internal public static final int FILLED_TRACK = 264;
+    private static final int FRAMELESS = 2;
 
     @ApiStatus.Internal public int width(int index) {
-        return filledTracks && form.inputs().get(index) instanceof SliderInput ? FILLED_TRACK : nativeStyles.get(index).width();
+        int width = nativeStyles.get(index).width();
+        if (!sheet) return width;
+        return switch (form.inputs().get(index)) {
+            case SliderInput ignored -> FILLED_TRACK;
+            case TextInput ignored -> width-FRAMELESS;
+            default -> width;
+        };
     }
+
+    @ApiStatus.Internal public boolean sheet() { return sheet; }
 
     private static FormPart kind(FormInput<?> input) {
         return switch (input) {
@@ -300,15 +309,15 @@ public final class FormPage<A> implements UiComponent<A> {
         discard = builder.discard;
         discardKeys = Set.copyOf(builder.discardKeys);
         error = message;
-        filledTracks = false;
+        sheet = false;
         top = builder.noTitle ? 0 : FontSize.TITLE.pixels() + 4;
         checkHeader(header);
     }
 
     @ApiStatus.Internal public Node<A> header() { return header; }
 
-    private FormPage(FormPage<A> source, @Nullable Text message, boolean filledTracks) {
-        this.filledTracks = filledTracks;
+    private FormPage(FormPage<A> source, @Nullable Text message, boolean sheet) {
+        this.sheet = sheet;
         theme = source.theme;
         top = source.top;
         form = source.form;
@@ -371,11 +380,11 @@ public final class FormPage<A> implements UiComponent<A> {
 
     /** @since 7.15.0 */
     @ApiStatus.Internal
-    public FormPage<A> withError(Text message) { return new FormPage<>(this, Objects.requireNonNull(message), filledTracks); }
+    public FormPage<A> withError(Text message) { return new FormPage<>(this, Objects.requireNonNull(message), sheet); }
 
-    /** The same page with sliders that do not need a background from another widget. */
+    /** The same page with controls that do not need the form header behind them. */
     @ApiStatus.Internal
-    public FormPage<A> withFilledTracks() { return new FormPage<>(this, error, true); }
+    public FormPage<A> onSheet() { return new FormPage<>(this, error, true); }
 
     private void checkHeader(Node<?> node) {
         switch (node) {

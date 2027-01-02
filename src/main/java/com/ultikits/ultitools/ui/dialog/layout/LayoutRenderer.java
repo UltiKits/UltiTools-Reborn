@@ -27,7 +27,9 @@ import static com.ultikits.ultitools.ui.dialog.layout.LayoutRow.glyph;
 /** Compiles one dialog completely before publishing any actions. */
 @ApiStatus.Internal
 public final class LayoutRenderer {
-    /** Leaves room for the gap and the warning button on the 306px plate. */
+    /** Half of the plate. It reaches past the scroll bar, 160px from the center. */
+    private static final int SHEET = 162;
+    /** Leaves room for the gap and the warning button. */
     private static final int SHEET_TITLE = 270;
     /** From the top of a caption to its text field. */
     private static final int CAPTION = 13;
@@ -666,10 +668,10 @@ public final class LayoutRenderer {
         row.kind = "plate";
         for (int i=0; i<6; i++) {
             var tile = sprites.tile("full/"+i,0);
-            for (int x : new int[]{-154,154-tile.width()}) row.paint((center+x)*4,tile,TextColor.color(theme.border()));
-            for (int x : new int[]{-153,153-tile.width()}) row.paint((center+x)*4,tile,TextColor.color(theme.background()));
+            for (int x : new int[]{-SHEET,SHEET-tile.width()}) row.paint((center+x)*4,tile,TextColor.color(theme.border()));
+            for (int x : new int[]{1-SHEET,-tile.width()/2,SHEET-1-tile.width()}) row.paint((center+x)*4,tile,TextColor.color(theme.background()));
         }
-        band(row,center-153,center+153,19,1,theme.border());
+        band(row,center-SHEET+1,center+SHEET-1,19,1,theme.border());
         var result = Component.text().append(row.finish());
         if (width > 0) result.append(ControlSkin.move(144-left),paintControl(heading,scope,10,true),ControlSkin.move(left-144+width));
         return result.build();
@@ -684,13 +686,16 @@ public final class LayoutRenderer {
         };
     }
 
-    /** A caption is drawn before its text field, so it can carry the background that shows through the field. */
-    public Component fieldBackground(FormPage<?> root, int index, Theme theme, int height) {
-        var row = new LayoutRow(sprites,0,false);
-        int color = ControlSkin.pigment(root.background(index,root.band(theme)<16 ? 0xffffff : 0));
-        int end = CAPTION+height;
-        for (int y=CAPTION; y<end; y+=16) band(row,0,root.width(index),Math.min(y,end-16),16,color);
-        return row.finish();
+    /** A caption is drawn before its text field, so it can carry the whole box. The next widget repeats only the border. */
+    public Component fieldBackground(FormPage<?> root, int index, BuildScope scope, int height) {
+        var theme = scope.theme();
+        int width = root.width(index);
+        int fill = root.background(index,root.band(theme)<16 ? 0xffffff : 0);
+        var box = new Box(new Rect(144-width/2,6+CAPTION,width,height),
+                LayoutPaint.blend(fill,root.background(index,theme.accent()),38,255),
+                root.border(index,theme.border()),root.radius(index),false);
+        return Component.text().append(ControlSkin.move(width/2),paintControl(List.of(box),scope,20,true),
+                ControlSkin.move(-width/2)).build();
     }
 
     private void fullBackground(LayoutRow row, BuildScope scope) {

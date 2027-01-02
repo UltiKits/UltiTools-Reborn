@@ -96,7 +96,7 @@ final class FormPageInputs {
             var skin = new ControlSkin(theme);
             cover(skin,root,index,true,theme,anchors,0);
             if (renderer.sheet())
-                label = renderer.fieldBackground(root,index,theme,FormPage.boxHeight(text.maxLines())).append(label);
+                label = renderer.fieldBackground(root,index,scope,FormPage.boxHeight(text.maxLines())).append(label);
             return new DialogModel.Text(text.key(),skin.finish().append(label),text.initial(),text.maxLength(),text.maxLines(),width);
         }
         if (field instanceof DialogModel.Range range) {
