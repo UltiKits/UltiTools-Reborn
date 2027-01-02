@@ -239,8 +239,8 @@ class PanelDeliveryTest {
                 }
                 verify(logger).info(anyString());
                 verify(logger).info(language.equals("en")
-                        ? "Players will now be offered the optional dialog resource pack when they join. Players already online need to reconnect."
-                        : "从现在起，玩家进服时可选择下载对话框资源包。已在线的玩家需要重新进服才能收到提示。");
+                        ? "From now on, players with a Minecraft 26.3 or 26.4 client are offered the optional dialog resource pack when they join. Players already online need to reconnect."
+                        : "从现在起，用 Minecraft 26.3 或 26.4 客户端的玩家进服时可选择下载对话框资源包。已在线的玩家需要重新进服才能收到提示。");
             }
         }
     }
