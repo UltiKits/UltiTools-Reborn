@@ -4,7 +4,7 @@
 <p align="center"><strong>A Java framework for Paper plugins</strong><br>You write the feature. UltiTools registers commands, stores data and sends each player messages in their own language.</p>
 
 <p align="center"><strong><a href="#write-a-module">Write a module</a> &nbsp;·&nbsp; <a href="#use-it-in-your-own-plugin">Use it in your own plugin</a></strong><br>
-<a href="https://central.sonatype.com/artifact/com.ultikits/UltiTools-API/7.18.0">Maven Central</a> · Paper 1.21.8 to 26.3 · Java 21 or newer · MIT · <a href="https://dev.ultikits.com/guide/introduction">Docs</a> · <a href="README.zh-CN.md">简体中文</a></p>
+<a href="https://central.sonatype.com/artifact/com.ultikits/UltiTools-API/7.19.0">Maven Central</a> · Paper 1.21.8 to 26.3 · Java 21 or newer · MIT · <a href="https://dev.ultikits.com/guide/introduction">Docs</a> · <a href="README.zh-CN.md">简体中文</a></p>
 
 ## A player report system, start to finish
 
@@ -107,7 +107,7 @@ Add `messages/zh.yml` and Chinese players read Chinese.
 
 **Player features.** Put an inventory aside for a minigame and give it back, even after a crash. Show all on/off choices on one `/settings` page. Offer PlaceholderAPI values. → [Player holds](https://dev.ultikits.com/guide/advanced/player-holds) · [Toggles](https://dev.ultikits.com/guide/advanced/player-toggles) · [Placeholders](https://dev.ultikits.com/guide/advanced/placeholders)
 
-**[Tests](https://dev.ultikits.com/guide/advanced/testing).** `@UltiToolsTest` starts the framework inside JUnit, so a test can run `/report` and read the reply. No server needed. The test kit, `com.ultikits:ultitools-testkit:7.18.0`, is experimental.
+**[Tests](https://dev.ultikits.com/guide/advanced/testing).** `@UltiToolsTest` starts the framework inside JUnit, so a test can run `/report` and read the reply. No server needed. The test kit, `com.ultikits:ultitools-testkit:7.19.0`, is experimental and needs JDK 25.
 
 ## Screens players can click
 
@@ -132,7 +132,7 @@ Commands, data, messages, settings, tasks and screens work the same in a module 
 | JAR goes in | `plugins/UltiTools/plugins/` | `plugins/` |
 | Get stored data | `plugin.getDataOperator(Report.class)` | `UltiToolsAPI.getDataOperator(plugin, Report.class)` |
 
-Both need two dependencies, UltiTools-API and the Paper API, and JDK 25 with UltiTools 7.18.0.
+Both need two dependencies, UltiTools-API and the Paper API, and JDK 21 or newer.
 
 <details><summary><strong>pom.xml</strong>: dependencies to copy</summary>
 
@@ -143,19 +143,18 @@ Both need two dependencies, UltiTools-API and the Paper API, and JDK 25 with Ult
 <dependencies>
     <dependency>
         <groupId>com.ultikits</groupId><artifactId>UltiTools-API</artifactId>
-        <version>7.18.0</version><scope>provided</scope>
+        <version>7.19.0</version><scope>provided</scope>
     </dependency>
     <dependency>
         <groupId>io.papermc.paper</groupId><artifactId>paper-api</artifactId>
-        <version>26.3.build.258-stable</version><scope>provided</scope>
+        <version>1.21.8-R0.1-SNAPSHOT</version><scope>provided</scope>
     </dependency>
 </dependencies>
 ```
 
-Set `<maven.compiler.release>25</maven.compiler.release>` in `<properties>`. With Gradle, use `compileOnly` for both. Do not pack them into your JAR.
+Set `<maven.compiler.release>21</maven.compiler.release>` in `<properties>`. With Gradle, use `compileOnly` for both. Do not pack them into your JAR.
 
-From UltiTools 7.19.0, one JAR can run on every supported Paper version: use `paper-api` `1.21.8-R0.1-SNAPSHOT` and release `21`.
-A JAR built as above still works on Paper 26.1 and newer, if it uses nothing that only 26.3 has.
+A JAR built this way runs on every supported Paper version. If yours only has to run on Paper 26.3, you can use `paper-api` `26.3.build.258-stable` and release `25` instead.
 
 </details>
 
@@ -184,6 +183,8 @@ A JAR built as above still works on Paper 26.1 and newer, if it uses nothing tha
 3. Add the two report classes to the same package, and the messages as `src/main/resources/messages/en.yml`.
 4. Run `mvn package` and put the JAR in `plugins/UltiTools/plugins/` on a [server with UltiTools](#for-server-owners). Restart and run `/report`.
 
+Want server owners to put your JAR straight into `plugins/`, like an ordinary plugin? Add two small files. → [Modules in `plugins/`](https://dev.ultikits.com/guide/advanced/modules-in-plugins)
+
 Prefer a generator? `npm install -g @ultikits/cli`, then `ultikits create`. → [Full guide](https://dev.ultikits.com/guide/quick-start)
 
 ### Use it in your own plugin
@@ -199,8 +200,8 @@ UltiTools then finds the commands and services in your main class's package and 
 ## For server owners
 
 1. Use one of these **Paper** versions: 1.21.8, 1.21.10 or 1.21.11 with **Java 21 or newer**, or 26.1.2, 26.2 or 26.3 with **Java 25**. → [Tested builds](COMPATIBILITY.md#support-matrix)
-   UltiTools 7.18.0 and older run only on Paper 26.3 build 258. Spigot is not supported.
-2. Put [`UltiTools-API-7.18.0.jar`](https://github.com/UltiKits/UltiTools-Reborn/releases/tag/v7.18.0) in `plugins/` and start the server. The first start downloads libraries.
+   Spigot is not supported.
+2. Put [`UltiTools-API-7.19.0.jar`](https://github.com/UltiKits/UltiTools-Reborn/releases/tag/v7.19.0) in `plugins/` and start the server. The first start downloads libraries.
 3. Put modules in `plugins/UltiTools/plugins/` and restart. `/ul list` shows what loaded and why something did not.
 
 Always restart after changing a JAR. `/ul reload` only reloads settings and messages. → [Browse modules](https://doc.ultikits.com/en/module/)
@@ -213,7 +214,7 @@ Always restart after changing a JAR. `/ul reload` only reloads settings and mess
 
 ## Compatibility
 
-A public API is deprecated for at least one minor version before it is removed. Experimental APIs are marked and can change sooner. → [Compatibility policy](COMPATIBILITY.md) · [Coming from 6.x](https://dev.ultikits.com/guide/advanced/upgrading-to-7) · [Release notes](https://dev.ultikits.com/guide/release-notes/7.18.0)
+A public API is deprecated for at least one minor version before it is removed. Experimental APIs are marked and can change sooner. → [Compatibility policy](COMPATIBILITY.md) · [Coming from 6.x](https://dev.ultikits.com/guide/advanced/upgrading-to-7) · [Release notes](https://dev.ultikits.com/guide/release-notes/7.19.0)
 
 ## Community
 

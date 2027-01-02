@@ -12,18 +12,13 @@
         <!-- The test kit needs Java 25. Only the tests run on it. -->
         <maven.compiler.testRelease>25</maven.compiler.testRelease>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <ultitools.version>7.19.0-SNAPSHOT</ultitools.version>
+        <ultitools.version>7.19.0</ultitools.version>
     </properties>
 
     <repositories>
         <repository>
             <id>papermc</id>
             <url>https://repo.papermc.io/repository/maven-public/</url>
-        </repository>
-        <repository>
-            <id>central-snapshots</id>
-            <url>https://central.sonatype.com/repository/maven-snapshots/</url>
-            <releases><enabled>false</enabled></releases>
         </repository>
     </repositories>
 
