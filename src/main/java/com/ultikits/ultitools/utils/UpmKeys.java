@@ -247,6 +247,8 @@ public final class UpmKeys {
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.reason.no_download");
     public static final MessageKey REASON_NO_IDENTIFY_STRING =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.reason.no_identify_string");
+    public static final MessageKey REASON_IN_PLUGINS_FOLDER =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.reason.in_plugins_folder");
     public static final MessageKey REASON_NOT_IN_MODULES_FOLDER =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.reason.not_in_modules_folder");
     public static final MessageKey REASON_NOT_LOADED =
@@ -385,6 +387,8 @@ public final class UpmKeys {
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.cancelled_install");
     public static final MessageKey UNINSTALL_FOLDER_UNREADABLE =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.folder_unreadable");
+    public static final MessageKey UNINSTALL_IN_PLUGINS_FOLDER =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.in_plugins_folder");
     public static final MessageKey UNINSTALL_MODULE_NOT_FOUND =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.module_not_found");
     public static final MessageKey UNINSTALL_NO_JAR =

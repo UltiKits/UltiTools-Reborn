@@ -13,31 +13,37 @@ import com.ultikits.ultitools.utils.PendingChanges.PendingChange;
 import com.ultikits.ultitools.utils.PendingChanges.State;
 import com.ultikits.ultitools.utils.PluginInstallUtils;
 import com.ultikits.ultitools.utils.VersionComparatorUtil;
+import java.io.File;
 import java.util.List;
 
 /**
  * What this server has of one catalogue module.
  *
  * @param installed the running version, or {@code null}
- * @param argument  what names the running module in a command, or {@code null}
+ * @param argument  what names the running module in {@code /upm uninstall}, or {@code null} if that cannot remove it
  * @param pending   the change waiting for a restart, or {@code null}
  * @param name      the name that the module itself declares, or {@code null} if it is not known
+ * @param inPlugins the name of its file in {@code plugins/}, which {@code /upm} does not change, or {@code null} if it does
+ *                  not run from there
  */
-record LocalModule(String installed, String argument, PendingChange pending, String name) {
-    LocalModule(String installed, String argument, PendingChange pending) { this(installed, argument, pending, null); }
+record LocalModule(String installed, String argument, PendingChange pending, String name, String inPlugins) {
+    LocalModule(String installed, String argument, PendingChange pending) { this(installed, argument, pending, null, null); }
 
     /** Reads the pending record from disk, so call it off the server thread. */
     static LocalModule of(ModuleListings.Module module) {
         var entry = new PluginEntity();
         entry.setIdentifyString(module.identifier());
         entry.setName(module.name());
-        var modules = UltiTools.getInstance().getPluginManager().getPluginList();
+        var manager = UltiTools.getInstance().getPluginManager();
+        var modules = manager.getPluginList();
         var running = modules.stream()
                 .filter(loaded -> PluginInstallCommands.isSameModule(loaded, entry)).findFirst();
+        var inPlugins = running.map(manager::pluginsFolderJar);
         var pending = PluginInstallUtils.pendingChanges().findByModule(module.identifier());
         return new LocalModule(running.map(UltiToolsPlugin::getVersion).orElse(null),
-                running.map(loaded -> argument(loaded, modules)).orElse(null), pending,
-                running.map(UltiToolsPlugin::getPluginName).orElse(pending == null ? null : pending.module()));
+                inPlugins.isPresent() ? null : running.map(loaded -> argument(loaded, modules)).orElse(null), pending,
+                running.map(UltiToolsPlugin::getPluginName).orElse(pending == null ? null : pending.module()),
+                inPlugins.map(File::getName).orElse(null));
     }
 
     /** The identifier, or the runtime name if there is no identifier or another module is named like it. */

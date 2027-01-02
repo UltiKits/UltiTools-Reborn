@@ -216,7 +216,9 @@ final class ModuleMarketViews {
         facts.add(small(Text.plain(module.identifier()), Theme::muted));
         facts.add(small(Text.of(MarketKeys.LATEST, version(module.latestVersion() == null ? "-" : module.latestVersion()),
                 Arg.text("downloads", downloads(module))), Theme::text));
-        boolean other = view.version() != null && !view.version().equals(module.latestVersion());
+        // Nothing can be installed over a file in plugins/, so there is no version to choose.
+        boolean replaceable = view.local().inPlugins() == null;
+        boolean other = replaceable && view.version() != null && !view.version().equals(module.latestVersion());
         if (other) {
             facts.add(small(Text.of(MarketKeys.CHOSEN, version(view.version())), Theme::accent));
         }
@@ -231,8 +233,11 @@ final class ModuleMarketViews {
             body.add(Node.<Action>text(Text.of(UpmKeys.VERSIONS_NONE_INSTALLABLE, Arg.string("module", module.name()),
                     Arg.number("level", level), Arg.number("floor", ModuleApiLevels.MIN_INSTALLABLE_API_LEVEL),
                     Arg.number("max", level))).size(FontSize.SMALL));
+        } else if (!replaceable) {
+            body.add(Node.<Action>text(Text.of(StatusKeys.IN_PLUGINS, Arg.string("file", view.local().inPlugins()))).size(FontSize.SMALL));
         }
-        body.add(AdminPages.reader(scope -> view.introduction(), view.starts(), view.version() == null ? 64 : other ? 78 : 88,
+        body.add(AdminPages.reader(scope -> view.introduction(), view.starts(),
+                view.version() == null || !replaceable ? 64 : other ? 78 : 88,
                 starts -> new Show(view.starts(starts))));
         var buttons = new ArrayList<Node<Action>>();
         buttons.add(Node.fill(Controls.button(BACK, new Load(view.from()))));
@@ -241,10 +246,10 @@ final class ModuleMarketViews {
                     new Leave(new ModuleChangesPage.OpenUninstall(view.local().argument()),
                             new Open(view.from(), module.identifier(), module.name())))));
         }
-        if (view.module().versions().size() > 1) {
+        if (replaceable && view.module().versions().size() > 1) {
             buttons.add(Node.fill(Controls.button(Text.of(MarketKeys.OTHER_VERSIONS), new Show(new Versions(view, 1)))));
         }
-        if (view.version() != null && !view.local().settled(view.version())) {
+        if (replaceable && view.version() != null && !view.local().settled(view.version())) {
             buttons.add(Node.fill(Controls.button(Text.of(view.local().updatedBy(view.version()) ? MarketKeys.UPDATE
                     : MarketKeys.INSTALL, version(view.version())), new Install(view), Tone.PRIMARY)));
         }

@@ -20,6 +20,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import org.jetbrains.annotations.ApiStatus;
+import org.jetbrains.annotations.Nullable;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
@@ -43,6 +44,20 @@ public class PluginInstallUtils {
     /** How the uninstall asks a loaded module which JAR it came from; a test passes its own. */
     static final Function<UltiToolsPlugin, File> DEFAULT_MODULE_CODE_SOURCE =
             module -> moduleUninstall().codeSourceLocationOf(module.getClass());
+
+    /**
+     * The file in {@code plugins/} that holds the module, which {@code /upm} leaves alone and does not add a second copy to.
+     *
+     * @param module the loaded module, or {@code null} to look for one that did not start
+     */
+    static @Nullable File pluginsFolderJar(@Nullable UltiToolsPlugin module, String identifier, String name) {
+        UltiTools framework = UltiTools.getInstance();
+        PluginManager manager = framework == null ? null : framework.getPluginManager();
+        if (manager == null) {
+            return null;
+        }
+        return module == null ? manager.pluginsFolderJar(identifier, name) : manager.pluginsFolderJar(module);
+    }
 
     /**
      * The UltiCloud catalogue, as the update transaction asks it. Versions exist but none this

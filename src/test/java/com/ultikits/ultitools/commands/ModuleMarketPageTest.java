@@ -198,6 +198,22 @@ class ModuleMarketPageTest {
         assertThat(probe.screen()).startsWith("HarborWarps\n").doesNotContain("Harbor Warps");
     }
 
+    @Test void aModuleInThePluginsFolderSaysHowToReplaceItInsteadOfOfferingAnUpdate() throws Exception {
+        var loaded = ModuleUpdateFixtures.loadedModule("HarborWarps", "0.1.0", StubCatalogue.MODULE);
+        when(probe.manager.getPluginList()).thenReturn(List.of(loaded));
+        when(probe.manager.pluginsFolderJar(loaded)).thenReturn(new File("plugins/HarborWarps-0.1.0.jar"));
+        openList();
+        probe.click(moduleButton());
+        probe.untilShows("[Back]");
+
+        assertThat(probe.screen()).startsWith("HarborWarps\n").contains("Installed 0.1.0", "Latest version: ")
+                .doesNotContain("Chosen version");
+        assertThat(probe.screen().replace('\n', ' ')).contains("It runs from HarborWarps-0.1.0.jar in the plugins folder",
+                "replace or delete it yourself while the server is stopped");
+        assertThat(probe.buttons()).noneMatch(label -> label.startsWith("Update") || label.startsWith("Install")
+                || label.equals("Uninstall") || label.equals("Other versions"));
+    }
+
     @Test void aQueuedVersionHasNoInstallButton() throws Exception {
         openModule();
         probe.click("Install " + StubCatalogue.VERSION);

@@ -195,6 +195,50 @@ class ServerStatusPageTest {
         assertThat(probe.buttons()).containsOnlyOnce("Kits (Not applied)");
     }
 
+    @Test void aChangeBelongsToTheCopyInTheModulesFolderAndNotToTheOneInPlugins() throws Exception {
+        problems(problem("Shop", "installed twice", false));
+        lastStart(new StartOutcome(PendingChanges.Kind.UPDATE, "Shop", "2.1.0", "2.2.0", StartOutcome.Result.NOT_APPLIED));
+        openList();
+
+        assertThat(probe.screen()).contains("Problems: 2 · Running: 1");
+        assertThat(probe.buttons()).startsWith("Shop (Not started)", "Shop (Not applied)");
+        probe.click("Shop (Not applied)");
+        probe.untilShows("[Reload]");
+        assertThat(probe.buttons()).contains("Pending changes");
+    }
+
+    @Test void aRestoredVersionIsToldAtTheCopyThatFailedWhileTheOneInPluginsRuns() throws Exception {
+        problems(problem("Shop", "boom", false));
+        when(probe.manager.pluginsFolderJar(shop)).thenReturn(new java.io.File("plugins/Shop-2.1.jar"));
+        lastStart(new StartOutcome(PendingChanges.Kind.UPDATE, "Shop", "1.3", "1.4", StartOutcome.Result.ROLLED_BACK));
+        openList();
+
+        assertThat(probe.screen()).contains("Problems: 1 · Running: 1");
+        assertThat(probe.buttons()).startsWith("Shop (Not started)", "Shop", "UltiCloud: not linked");
+        probe.click("Shop (Not started)");
+        probe.untilShows("[Pending changes]");
+        assertThat(probe.screen().replace('\n', ' ')).containsSubsequence("Reason: boom", "1.3 was restored", "one more restart");
+    }
+
+    @Test void anUnappliedChangeIsToldBeforeTheFileInPlugins() throws Exception {
+        when(probe.manager.pluginsFolderJar(shop)).thenReturn(new java.io.File("plugins/Shop-2.1.jar"));
+        lastStart(new StartOutcome(PendingChanges.Kind.UPDATE, "Shop", "2.1.0", "2.2.0", StartOutcome.Result.NOT_APPLIED));
+        openList();
+        probe.click("Shop (Not applied)");
+        probe.untilShows("[Pending changes]");
+
+        assertThat(probe.screen().replace('\n', ' ')).containsSubsequence("could not be applied", "It runs from Shop-2.1.jar");
+    }
+
+    @Test void aModuleInPluginsCountsInTheReloadOfEverything() throws Exception {
+        var kits = module("Kits", "1.0");
+        when(probe.manager.getPluginList()).thenReturn(List.of(shop, kits));
+        when(probe.manager.pluginsFolderJar(kits)).thenReturn(new java.io.File("plugins/Kits-1.0.jar"));
+        confirmAll();
+
+        assertThat(probe.screen().replace('\n', ' ')).contains("all loaded modules (2)", "external plugins (0)");
+    }
+
     private void lastStart(StartOutcome... outcomes) {
         var transactions = mock(ModuleFileTransactions.class);
         when(transactions.startOutcomes()).thenReturn(List.of(outcomes));
@@ -335,6 +379,12 @@ class ServerStatusPageTest {
         probe.untilShows("Reload failed");
 
         assertThat(probe.screen()).contains("broken on purpose", "[Reload again]");
+    }
+
+    @Test void aModuleInThePluginsFolderNamesItsFile() throws Exception {
+        when(probe.manager.pluginsFolderJar(shop)).thenReturn(new java.io.File("plugins/Shop-1.0.jar"));
+        openShop();
+        assertThat(probe.screen()).contains("It does not load a", "It runs from Shop-1.0.jar in the plugins folder");
     }
 
     @Test void aConnectedPluginReloadsLikeAModule() throws Exception {

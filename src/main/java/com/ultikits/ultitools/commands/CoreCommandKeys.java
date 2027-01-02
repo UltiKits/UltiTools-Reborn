@@ -13,6 +13,7 @@ public final class CoreCommandKeys {
     static final MessageKey UL_RELOAD_EXTERNAL_DONE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.reload.external_done");
     static final MessageKey UL_RELOAD_EXTERNAL_PARTIAL = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "reload.external.partial");
     public static final MessageKey UL_HELP = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.help");
+    static final MessageKey UL_LIST_IN_PLUGINS = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.list.in_plugins");
     static final MessageKey UL_LIST_EXTERNAL = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.list.external");
     static final MessageKey UL_LIST_CHANGES = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.list.changes");
     static final MessageKey UL_LIST_FAILED_TITLE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.list.failed.title");

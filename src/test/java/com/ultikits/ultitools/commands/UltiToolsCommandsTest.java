@@ -101,6 +101,22 @@ class UltiToolsCommandsTest {
     }
 
     @Test
+    @DisplayName("A module from the plugins folder keeps its one line, which names the file")
+    void listMarksAModuleFromThePluginsFolder() {
+        UltiToolsPlugin shop = mock(UltiToolsPlugin.class);
+        when(shop.getPluginName()).thenReturn("Shop");
+        when(shop.getVersion()).thenReturn("1.0.0");
+        when(mockPluginManager.getPluginList()).thenReturn(List.of(shop));
+        when(mockPluginManager.pluginsFolderJar(shop)).thenReturn(new java.io.File("plugins/Shop-1.0.0.jar"));
+
+        CommandTestSupport.dispatch(executor, player, mockCommand, "ul", new String[]{"list"});
+        server.getScheduler().performOneTick();
+
+        assertThat(player.nextMessage()).startsWith("Shop 1.0.0").contains("Shop-1.0.0.jar");
+        assertThat(player.nextMessage()).isNull();
+    }
+
+    @Test
     @DisplayName("Should list all plugins")
     void testListPlugins() {
         UltiToolsPlugin plugin1 = mock(UltiToolsPlugin.class);

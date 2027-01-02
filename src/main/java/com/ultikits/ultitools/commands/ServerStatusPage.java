@@ -8,6 +8,7 @@ import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.api.UltiToolsAPI;
 import com.ultikits.ultitools.commands.AdminPages.Background;
 import com.ultikits.ultitools.commands.AdminPages.Waiting;
+import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.manager.ReloadLines;
 import com.ultikits.ultitools.manager.StartProblem;
 import com.ultikits.ultitools.text.Arg;
@@ -17,6 +18,7 @@ import com.ultikits.ultitools.ui.UiPage;
 import com.ultikits.ultitools.utils.CloudAuthManager;
 import com.ultikits.ultitools.utils.CloudAuthManager.CloudStatus;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.StartOutcome;
+import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.ref.WeakReference;
@@ -216,13 +218,22 @@ final class ServerStatusPage {
         String name = label(outcome.module());
         Entry known = entries.stream().filter(entry -> entry.name().equals(name)
                         && (entry.changed() || entry.kind().what.equals(Kind.MODULE.what)))
-                .findFirst().orElse(null);
+                .min(Comparator.comparingInt(ServerStatusPage::distanceFromChanges)).orElse(null);
         Text change = PluginInstallCommands.describe(outcome);
         if (known == null) {
             entries.add(new Entry(Kind.CHANGE, name, null, change, List.of(), null).with(change));
         } else {
             entries.set(entries.indexOf(known), known.with(change));
         }
+    }
+
+    /** A module can also have a copy in {@code plugins/}, and {@code /upm} only changes the one in the modules folder. */
+    private static int distanceFromChanges(Entry entry) {
+        if (entry.changed()) {
+            return 0;
+        }
+        return !entry.runs() ? 2 : entry.host().get() instanceof UltiToolsPlugin module
+                && UltiTools.getInstance().getPluginManager().pluginsFolderJar(module) != null ? 3 : 1;
     }
 
     private static Entry failed(StartProblem problem) {
@@ -238,16 +249,22 @@ final class ServerStatusPage {
 
     /** The loaded modules and the connected external plugins. Call it on the server thread. */
     private static List<Entry> running() {
+        PluginManager manager = UltiTools.getInstance().getPluginManager();
         return Stream.concat(
-                UltiTools.getInstance().getPluginManager().getPluginList().stream()
-                        .map(module -> running(Kind.MODULE, module.getPluginName(), module.getVersion(), module)),
+                manager.getPluginList().stream().map(module -> running(module, manager.pluginsFolderJar(module))),
                 UltiToolsCommands.connectedExternalPlugins().stream()
-                        .map(plugin -> running(Kind.PLUGIN, plugin.getName(), plugin.getPluginMeta().getVersion(), plugin))).toList();
+                        .map(plugin -> running(Kind.PLUGIN, plugin.getName(), plugin.getPluginMeta().getVersion(), plugin,
+                                List.of(Text.of(StatusKeys.RELOAD_HINT))))).toList();
     }
 
-    private static Entry running(Kind kind, String name, String version, Object host) {
-        return new Entry(kind, label(String.valueOf(name)), version(version), kind.what,
-                List.of(Text.of(StatusKeys.RELOAD_HINT)), new WeakReference<>(host));
+    private static Entry running(UltiToolsPlugin module, @Nullable File inPlugins) {
+        Text reload = Text.of(StatusKeys.RELOAD_HINT);
+        return running(Kind.MODULE, module.getPluginName(), module.getVersion(), module, inPlugins == null ? List.of(reload)
+                : List.of(reload, Text.of(StatusKeys.IN_PLUGINS, Arg.string("file", inPlugins.getName()))));
+    }
+
+    private static Entry running(Kind kind, String name, String version, Object host, List<Text> lines) {
+        return new Entry(kind, label(String.valueOf(name)), version(version), kind.what, lines, new WeakReference<>(host));
     }
 
     private static @Nullable String version(@Nullable String value) {

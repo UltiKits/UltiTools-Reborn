@@ -2,6 +2,7 @@ package com.ultikits.ultitools.manager;
 
 import static com.ultikits.ultitools.manager.StartProblems.why;
 
+import java.io.File;
 import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -49,10 +50,16 @@ final class ModuleRegistration {
     }
 
     boolean register(PluginManager manager, Class<? extends UltiToolsPlugin> pluginClass) {
-        return manager.startProblems.register(pluginClass, null, () -> registerDescribed(manager, pluginClass));
+        return manager.startProblems.register(pluginClass, null, () -> registerDescribed(manager, pluginClass, manager.classLoader));
     }
 
-    private boolean registerDescribed(PluginManager manager, Class<? extends UltiToolsPlugin> pluginClass) {
+    /** For a module whose classes come from a JAR outside the modules folder. */
+    boolean register(PluginManager manager, Class<? extends UltiToolsPlugin> pluginClass, ClassLoader loader, File jar) {
+        return manager.startProblems.register(StartProblems.idOf(jar), pluginClass, null,
+                () -> registerDescribed(manager, pluginClass, loader));
+    }
+
+    private boolean registerDescribed(PluginManager manager, Class<? extends UltiToolsPlugin> pluginClass, ClassLoader loader) {
         // #483: before construction only the class is known; a module's name is its plugin.yml
         // name: (the no-argument constructor refuses a module without one, D-16).
         PluginYmlReader.PluginYmlInfo pluginYml = PluginYmlReader.Startup.read(pluginClass);
@@ -73,14 +80,14 @@ final class ModuleRegistration {
         Map.Entry<String, Class<? extends UltiToolsPlugin>> previous = beginRegistration(manager,
                 name != null ? name : pluginClass.getSimpleName(), pluginClass);
         try {
-            return registerClass(manager, pluginClass, pluginYml);
+            return registerClass(manager, pluginClass, pluginYml, loader);
         } finally {
             endRegistration(manager, previous);
         }
     }
 
     private boolean registerClass(PluginManager manager, Class<? extends UltiToolsPlugin> pluginClass,
-            PluginYmlReader.PluginYmlInfo descriptor) {
+            PluginYmlReader.PluginYmlInfo descriptor, ClassLoader loader) {
         try (var ignored = ConfigManager.beginModuleInitialization(pluginClass)) {
             UltiToolsPlugin plugin;
             try {
@@ -89,7 +96,7 @@ final class ModuleRegistration {
                 logPluginInitializationFailure(pluginClass, pluginClass.getName(), failure);
                 return false;
             }
-            return manager.registerModule(plugin, pluginClass, manager.classLoader, true, descriptor);
+            return manager.registerModule(plugin, pluginClass, loader, true, descriptor);
         }
     }
 

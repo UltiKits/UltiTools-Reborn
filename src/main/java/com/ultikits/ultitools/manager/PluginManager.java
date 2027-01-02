@@ -117,6 +117,8 @@ public class PluginManager {
 
     final StartProblems startProblems = new StartProblems();
 
+    private final PluginsFolderModules pluginsFolderModules = new PluginsFolderModules(this);
+
     /**
      * What the start-up scan read: per declared main class, every JAR in the modules folder that
      * declares it, and the JAR its class was loaded from (#516). {@code /upm uninstall} reads it to
@@ -424,6 +426,47 @@ public class PluginManager {
     public boolean register(UltiToolsPlugin plugin) {
         return moduleRegistration().register(this, plugin);
     }
+
+    /**
+     * Starts the module in a JAR that the server loaded from {@code plugins/}. Called by {@code ModulePlugin}.
+     *
+     * @param plugin the plugin the server loaded
+     * @param jar    its file
+     * @return whether the module runs; the reason is logged and listed when it does not
+     * @since 7.19.0
+     */
+    @ApiStatus.Internal
+    public boolean startFromPluginsFolder(JavaPlugin plugin, File jar) { return pluginsFolderModules.start(plugin, jar); }
+
+    /**
+     * Ends the module {@link #startFromPluginsFolder} started for this plugin, if it still runs.
+     *
+     * @param plugin the plugin being disabled
+     * @since 7.19.0
+     */
+    @ApiStatus.Internal
+    public void stopFromPluginsFolder(JavaPlugin plugin) { pluginsFolderModules.stop(plugin); }
+
+    /**
+     * Which file in {@code plugins/} a module runs from.
+     *
+     * @param module a loaded module
+     * @return the JAR, or {@code null} for a module from the modules folder
+     * @since 7.19.0
+     */
+    @ApiStatus.Internal
+    public @Nullable File pluginsFolderJar(UltiToolsPlugin module) { return pluginsFolderModules.jarOf(module); }
+
+    /**
+     * Which file in {@code plugins/} holds a module, whether or not it started.
+     *
+     * @param identifier the module's identifier
+     * @param name       the module's name
+     * @return the JAR, or {@code null} if there is none
+     * @since 7.19.0
+     */
+    @ApiStatus.Internal
+    public @Nullable File pluginsFolderJar(String identifier, String name) { return PluginsFolderModules.find(identifier, name); }
 
     final boolean registerModule(UltiToolsPlugin plugin, Class<? extends UltiToolsPlugin> type, ClassLoader loader,
             boolean constructedHere, PluginYmlReader.PluginYmlInfo descriptor) {
@@ -751,6 +794,21 @@ public class PluginManager {
      * @return Plugin main class, or {@code null} if the module is refused
      */
     final Class<? extends UltiToolsPlugin> loadPluginMainClass(ClassLoader classLoader, File pluginJar) { // NOPMD - classLoader used implicitly by Class.forName
+        return loadPluginMainClass(pluginJar, moduleJarIndex, ClassLoaderUtils::loadClass);
+    }
+
+    @FunctionalInterface
+    interface MainClassLoader {
+        Class<?> load(String name) throws ClassNotFoundException;
+    }
+
+    /**
+     * @param index  where the files of this main class are noted; {@code /upm uninstall} deletes what {@link
+     *               #moduleJarIndex} names, so a JAR outside the modules folder must come with an index of its own
+     * @param loader how the declared main class is found
+     */
+    @SuppressWarnings("PMD.NPathComplexity") // Each refusal is checked and reported separately.
+    final Class<? extends UltiToolsPlugin> loadPluginMainClass(File pluginJar, ModuleJarIndex index, MainClassLoader loader) {
         String bootstrapHint = moduleDiscovery().bootstrapRefusalHint(this, pluginJar, false);
         // Validate jar file security
         if (!SecurityPolicy.isValidModuleJar(pluginJar)) {
@@ -770,7 +828,7 @@ public class PluginManager {
         }
         // #516: kept per main class, whether or not the class loads, so an uninstall can find every
         // JAR that declares a loaded module -- the loader's own read, not a second scan.
-        moduleJarIndex.record(mainClassName, pluginJar);
+        index.record(mainClassName, pluginJar);
         if (!admission.isApiAllowed()) {
             UltiTools framework = UltiTools.getInstance();
             String frameworkVersion = framework.getDescription().getVersion();
@@ -809,7 +867,7 @@ public class PluginManager {
         try {
             // Validate the main class name format, then check the module hierarchy below.
             // Do not use loadPluginClass: its com.ultikits. prefix check would reject third-party modules.
-            Class<?> aClass = ClassLoaderUtils.loadClass(mainClassName);
+            Class<?> aClass = loader.load(mainClassName);
             if (!UltiToolsPlugin.class.isAssignableFrom(aClass)
                     || aClass.isInterface()
                     || Modifier.isAbstract(aClass.getModifiers())) {
@@ -834,13 +892,13 @@ public class PluginManager {
             // mismatch is a confirmed cross-jar class and is refused.
             File actualJarFile = ModuleEntityDiscovery.resolveOwnJarFile(aClass);
             if (actualJarFile != null && !ModuleEntityDiscovery.canonicalPath(actualJarFile).equals(ModuleEntityDiscovery.canonicalPath(pluginJar))) {
-                if (ModuleDiscovery.isDuplicateCopy(this, pluginJar, actualJarFile, mainClassName)) {
+                if (index == moduleJarIndex && ModuleDiscovery.isDuplicateCopy(this, pluginJar, actualJarFile, mainClassName)) {
                     // UltiTools-Dev-Doc#96: another copy of the same module -- the JAR the class
                     // came from declares this very main: too. It is still not loaded twice, and it
                     // is reported once for every copy together after the scan
                     // (warnOnDuplicateModuleJars), not here once per copy.
-                    moduleJarIndex.record(mainClassName, actualJarFile);
-                    moduleJarIndex.recordSupplier(mainClassName, actualJarFile);
+                    index.record(mainClassName, actualJarFile);
+                    index.recordSupplier(mainClassName, actualJarFile);
                     // Not a refusal: the load summary does not count it as failed (18-41).
                     duplicateCopiesSkipped++;
                     Bukkit.getLogger().log(Level.FINE, "[UltiTools-API] Module '" + pluginJar.getName()
@@ -855,7 +913,7 @@ public class PluginManager {
                 return null;
             }
             if (actualJarFile != null) {
-                moduleJarIndex.recordSupplier(mainClassName, actualJarFile);
+                index.recordSupplier(mainClassName, actualJarFile);
             }
             return aClass.asSubclass(UltiToolsPlugin.class);
         } catch (ClassNotFoundException | LinkageError e) {

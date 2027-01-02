@@ -75,6 +75,12 @@ public final class ModuleJarIndex {
         return result;
     }
 
+    /** Every recorded JAR, in file-name order. */
+    synchronized List<File> jars() {
+        return List.of(ModuleFileTransactions.sortedByName(jarsByMainClass.values().stream()
+                .flatMap(jars -> jars.values().stream()).toArray(File[]::new)));
+    }
+
     /**
      * The JAR the class {@code mainClass} was loaded from, or {@code null} when it is not known.
      *

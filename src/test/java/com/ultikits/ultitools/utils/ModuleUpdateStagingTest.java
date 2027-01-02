@@ -8,6 +8,9 @@ import static com.ultikits.ultitools.utils.ModuleUpdateFixtures.moduleJar;
 import static com.ultikits.ultitools.utils.ModuleUpdateFixtures.namesIn;
 import static com.ultikits.ultitools.utils.ModuleUpdateFixtures.treeOf;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.when;
 
 import java.io.File;
 import java.io.IOException;
@@ -27,9 +30,12 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
+import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.bootstrap.BootstrapFixtures;
+import com.ultikits.ultitools.manager.PluginManager;
 
 /**
  * Staging an update while the server runs (#505): what {@code /upm update} may change (only the
@@ -188,6 +194,36 @@ class ModuleUpdateStagingTest {
 
         assertThat(result.getOutcome()).isEqualTo(ModuleFileTransactions.StageResult.Outcome.FAILED);
         assertThat(result.getReasonKey()).isEqualTo(UpmKeys.REASON_NOT_IN_MODULES_FOLDER);
+        assertThat(downloads).isEmpty();
+        assertThat(snapshot()).isEqualTo(before);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @DisplayName("a module in the plugins folder, running or not, is neither updated nor installed a second time")
+    void moduleInThePluginsFolder_isRefused(boolean running) throws IOException {
+        File inPlugins = moduleJar(new File(serverRoot, "plugins/demo.jar"), "Demo", "1.0", "demo");
+        var framework = mock(UltiTools.class);
+        var manager = mock(PluginManager.class);
+        when(framework.getPluginManager()).thenReturn(manager);
+        if (running) {
+            when(manager.pluginsFolderJar(loadedOld)).thenReturn(inPlugins);
+        } else {
+            when(manager.pluginsFolderJar("demo", "Demo")).thenReturn(inPlugins);
+        }
+        Map<String, String> before = snapshot();
+        List<String> downloads = new ArrayList<>();
+
+        ModuleFileTransactions.StageResult result;
+        try (var singleton = mockStatic(UltiTools.class)) {
+            singleton.when(UltiTools::getInstance).thenReturn(framework);
+            result = new ModuleFileTransactions(dataFolder).stageChange("demo", "1.1", "Demo", null,
+                    () -> running ? List.of(loadedOld) : List.of(), new ModuleUpdateFixtures.CodeSources().with(loadedOld, inPlugins),
+                    catalogue("demo", "1.1"), (link, name, folder) -> downloads.add(name), module -> null);
+        }
+
+        assertThat(result.getReasonKey()).isEqualTo(UpmKeys.REASON_IN_PLUGINS_FOLDER);
+        assertThat(PendingTestValues.values(List.of(result.getReasonArgs()))).containsExactly(inPlugins.getAbsolutePath());
         assertThat(downloads).isEmpty();
         assertThat(snapshot()).isEqualTo(before);
     }
