@@ -1,0 +1,4 @@
+name: TestKitInPlugins
+main: example.inplugins.module.InPluginsFixtureModule
+version: '1.0'
+api-version: 700

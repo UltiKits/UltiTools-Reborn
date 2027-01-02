@@ -134,7 +134,7 @@ def paper_keys(part):
     if part > FULL:
         return []
     entries = executions()
-    weights = {"restart-plugin": 134, "restart-module": 57, "player-holds": 59, "test-player": 36, "demo": 80}
+    weights = {"restart-plugin": 134, "restart-module": 57, "player-holds": 59, "test-player": 36, "in-plugins": 75, "demo": 80}
     first, count = (1, NEWEST) if part <= NEWEST else (NEWEST + 1, OLDEST)
     groups = split([*entries, "demo"], count, weights, 23)
     groups.sort(key=lambda group: "demo" not in group)

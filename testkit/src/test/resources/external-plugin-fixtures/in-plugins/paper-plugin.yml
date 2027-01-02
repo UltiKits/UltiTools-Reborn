@@ -1,0 +1,7 @@
+name: TestKitInPlugins
+main: example.inplugins.plugin.InPluginsFixturePlugin
+version: '1.0'
+api-version: '1.21.8'
+dependencies:
+  server:
+    UltiTools: {load: BEFORE, required: true, join-classpath: true}

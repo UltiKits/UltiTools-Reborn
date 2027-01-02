@@ -26,6 +26,7 @@ final class StatusKeys {
     static final MessageKey RELOAD_ALL = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "status.reload.all");
     static final MessageKey RELOADING = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "status.reload.running");
     static final MessageKey STILL_RELOADING = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "status.reload.still_running");
+    static final MessageKey IN_PLUGINS = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "status.in_plugins");
     static final MessageKey RELOAD_HINT = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "status.reload.hint");
     static final MessageKey CONFIRM_ALL = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "status.reload.confirm");
     static final MessageKey CONFIRM_PAUSE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "status.reload.confirm_pause");

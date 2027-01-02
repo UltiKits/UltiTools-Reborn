@@ -18,7 +18,7 @@ import java.util.List;
  * What this server has of one catalogue module.
  *
  * @param installed the running version, or {@code null}
- * @param argument  what names the running module in a command, or {@code null}
+ * @param argument  what names the running module in {@code /upm uninstall}, or {@code null} if that cannot remove it
  * @param pending   the change waiting for a restart, or {@code null}
  */
 record LocalModule(String installed, String argument, PendingChange pending) {
@@ -28,11 +28,13 @@ record LocalModule(String installed, String argument, PendingChange pending) {
         var entry = new PluginEntity();
         entry.setIdentifyString(module.identifier());
         entry.setName(module.name());
-        var modules = UltiTools.getInstance().getPluginManager().getPluginList();
+        var manager = UltiTools.getInstance().getPluginManager();
+        var modules = manager.getPluginList();
         var running = modules.stream()
                 .filter(loaded -> PluginInstallCommands.isSameModule(loaded, entry)).findFirst();
         return new LocalModule(running.map(UltiToolsPlugin::getVersion).orElse(null),
-                running.map(loaded -> argument(loaded, modules)).orElse(null),
+                running.filter(loaded -> manager.pluginsFolderJar(loaded) == null)
+                        .map(loaded -> argument(loaded, modules)).orElse(null),
                 PluginInstallUtils.pendingChanges().findByModule(module.identifier()));
     }
 
