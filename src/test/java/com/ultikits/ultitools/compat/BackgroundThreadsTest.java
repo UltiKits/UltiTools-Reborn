@@ -74,8 +74,8 @@ class BackgroundThreadsTest {
             });
         }
         Thread.sleep(200);
-        assertThat(Thread.getAllStackTraces().keySet()).filteredOn(thread -> thread.getName().startsWith("blocked-"))
-                .hasSizeBetween(2, 32);
+        assertThat(Thread.getAllStackTraces().keySet()).extracting(Thread::getName)
+                .filteredOn(name -> name.startsWith("blocked-")).hasSizeBetween(2, 32).doesNotHaveDuplicates();
         release.countDown();
         assertThat(done.await(20, TimeUnit.SECONDS)).isTrue();
     }
