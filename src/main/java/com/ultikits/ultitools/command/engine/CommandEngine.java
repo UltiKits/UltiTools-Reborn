@@ -95,7 +95,9 @@ public final class CommandEngine {
      * @param executor the skipped executor
      */
     public void expectManualRegistration(Object owner, String ownerName, BaseCommandExecutor executor) {
-        bindings.expectManualRegistration(owner, ownerName, executor);
+        CmdExecutor annotation = MergedAnnotationResolver.find(executor.getClass(), CmdExecutor.class);
+        String label = annotation == null || annotation.alias().length == 0 ? null : annotation.alias()[0].toLowerCase(Locale.ROOT);
+        bindings.expectManualRegistration(owner, ownerName, executor, label);
     }
 
     /**
