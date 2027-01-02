@@ -62,8 +62,9 @@ public final class BackgroundThreads {
 
     /**
      * Runs thousands of tasks at once, of which some may wait for anything. Before Java 24, up to 64 waiting tasks
-     * have a platform thread. Further ones wait on virtual threads, which is free unless they hold a monitor: then as
-     * many of those as there are processors stop the tasks after them until one ends.
+     * have a platform thread, which ends after 5 idle seconds. Further ones wait on virtual threads, which is free
+     * unless they hold a monitor: with more than 64 plus the number of processors of those, all waiting for the server
+     * thread, that thread and they can still wait for each other.
      */
     public static Executor each(String name) {
         return each(name, PINNING);
