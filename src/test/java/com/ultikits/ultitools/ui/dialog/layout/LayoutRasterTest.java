@@ -428,7 +428,7 @@ class LayoutRasterTest {
         for (int width : List.of(106,194,282)) for (int lines : List.of(1,3,5)) for (int radius : List.of(0,1,4,7,8)) {
             var text = TextInput.builder("note",layout.title()).maxLines(lines).build();
             var panel = FormPage.of(Form.builder(layout.title()).input(text).build(),r -> 1)
-                    .style(text,FormPart.INPUT,(s,_) -> s.width(width).fill(INK).border(EDGE).radius(radius)).build();
+                    .style(text,FormPart.INPUT,(s,state) -> s.width(width).fill(INK).border(EDGE).radius(radius)).build();
             var page = ((FormPage<Integer>)panel.root()).onSheet();
             int height = FormPage.boxHeight(lines);
             // A little narrower than the module's width. The shader knows these fields by their width.
