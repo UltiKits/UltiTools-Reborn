@@ -78,7 +78,7 @@ public final class ServerInternals {
     public static CommandContext<Object> completing(CommandContext<CommandSourceStack> context) {
         var same = (CommandContext<Object>) (CommandContext<?>) context;
         CommandSourceStack source = context.getSource();
-        if (source != null) {
+        if (COMPLETION_SOURCE == null || !COMPLETION_SOURCE.getParameterTypes()[1].isInstance(source)) {
             return same;
         }
         try {
