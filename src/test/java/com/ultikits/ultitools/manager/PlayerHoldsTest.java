@@ -1100,7 +1100,8 @@ class PlayerHoldsTest {
         assertThat(count(alice, Material.WOODEN_SWORD)).isEqualTo(1);
         assertThat(count(alice, Material.PAPER)).isZero();
         assertThat(alice.getPersistentDataContainer().has(HOLD)).isTrue();
-        assertThat(logged(Level.SEVERE)).singleElement().asString().contains(reason, "Nothing was changed", alice.getUniqueId() + ".dat");
+        assertThat(logged(Level.SEVERE)).singleElement().asString().contains(reason, "Nothing was changed",
+                "players/data/" + alice.getUniqueId() + ".dat", "before Minecraft 26.1: playerdata/" + alice.getUniqueId() + ".dat");
         ArenaModule module = attachModule("1.0.0");
         assertThat(refusal(module.arena().holds, alice, Part.INVENTORY)).isEqualTo("ultitools:hold.unreadable");
         assertThat(module.arena().ui.canDeliver(alice, List.of(new ItemStack(Material.STONE))))
