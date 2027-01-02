@@ -444,6 +444,9 @@
                              that still exists.
                              When removing public API, add its exact exclusion together with its removal ledger record. -->
                         <excludes>
+                            <!-- Framework-internal (@ApiStatus.Internal). Returns the finished text instead of Adventure's
+                                 ObjectContents since 7.19.0, because that type is missing on Paper 1.21.8. -->
+                            <exclude>com.ultikits.ultitools.ui.dialog.panel.PanelLayout#sprite(java.lang.String)</exclude>
                         </excludes>
                     </parameter>
                 </configuration>
