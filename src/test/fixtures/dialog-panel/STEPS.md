@@ -155,7 +155,7 @@ dialog-panel:
   colors: {}
 ```
 
-Make the player an operator. Run `harborx route-en Alex`, click Go and reconnect. Accept the prompt and wait for two `SUCCESSFULLY_LOADED` lines, panel `34a5b37c-78cd-4705-bb56-9050bda39764` and controls `1b932d31-dc5a-45c7-82d0-951cd7e11cf4`. Search the client log for `shader` and keep the lines. A failed compilation names the file.
+Make the player an operator. Run `harborx route-en Alex`, click Go and reconnect. Accept the prompt and wait for two `SUCCESSFULLY_LOADED` lines, panel `34a5b37c-78cd-4705-bb56-9050bda39764` and controls `1b932d31-dc5a-45c7-82d0-951cd7e11cf4`. Then do the same once more on the 26.4.1 client with an empty download cache, and add the server by its IP address, for example `127.0.0.1:25565`, instead of a host name. That client appends the typed address to the host name that it sends. Expect the same two lines, and no `No GitHub panel pack on snapshot builds.` Search the client log for `shader` and keep the lines. A failed compilation names the file.
 
 Set the window to 1280×800 and GUI scale 3. On each client take the captures below with the pointer in the same place, and name them `<client>-<number>.png`. Move the pointer off all controls unless a step says otherwise.
 

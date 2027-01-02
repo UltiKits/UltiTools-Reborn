@@ -122,6 +122,46 @@ class SelfHostTest {
         status(p,controls,SUCCESSFULLY_LOADED);
         assertThat(delivery.curves(p)).isFalse();
     }
+    /** A Java 26.4 client appends the address that the player typed, and Paper 26.4.1 passes it on. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "localhost, http://localhost:24444",
+            "192.0.2.7, http://192.0.2.7:24444",
+            "2001:db8::1, http://[2001:db8::1]:24444",
+            "bad_host, ''",
+            "localhost?_o=127.0.0.1%3A25599, http://localhost:24444",
+            "192.0.2.7?_o=play.example.com, http://192.0.2.7:24444",
+            "Node.example.net.?_o=play.example.com%3A25565, http://node.example.net:24444",
+            "localhost?, http://localhost:24444",
+            "localhost?a=b?c=d&e=_/%3F., http://localhost:24444",
+            "2001:db8::1?_o=%5B2001%3Adb8%3A%3A1%5D, http://[2001:db8::1]:24444",
+            "[2001:db8::1]?_o=x, http://[2001:db8::1]:24444",
+            "?_o=play.example.com, ''",
+            ".?_o=play.example.com, ''",
+            "bad_host?_o=play.example.com, ''"})
+    void theTypedAddressIsNotPartOfTheHostName(String host, String site) {
+        assertThat(PackRoutes.address(InetSocketAddress.createUnresolved(host,24444))).isEqualTo(site);
+    }
+
+    @Test void onlyTheHostNameCountsTowardsTheLengthLimit() {
+        String host = ("a".repeat(60)+".").repeat(4)+"example";
+        assertThat(PackRoutes.address(InetSocketAddress.createUnresolved(host+"?_o="+"x".repeat(200),24444)))
+                .isEqualTo("http://"+host+":24444");
+        assertThat(PackRoutes.address(InetSocketAddress.createUnresolved("a.".repeat(127)+"?_o=x",24444))).isNotEmpty();
+        assertThat(PackRoutes.address(InetSocketAddress.createUnresolved("a.".repeat(127)+"a?_o=x",24444))).isEmpty();
+    }
+
+    @Test void joiningByIpAddressOnJava264LoadsBothPacksFromThisServer() throws Exception {
+        start(true);
+        var p = player("srv.example.org?_o=127.0.0.1%3A24444",UUID.randomUUID());
+        when(p.getProtocolVersion()).thenReturn(779);
+        enter(p);
+        sent(p,main,SITE+PANEL);
+        success(p,main);
+        sent(p,controls,SITE+EXTRA);
+        assertThat(warnings).isEmpty();
+    }
+
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings={"off","false","on","true","OFF","TRUE"})
     void quotedSwitchControlsListenerAndOffer(String value) throws Exception {
@@ -190,7 +230,7 @@ class SelfHostTest {
             sent(enter(player(host,UUID.randomUUID())),main,
                     "http://"+(host.contains(":") ? "[::1]" : host)+":24444"+PANEL);
         }
-        for (String host : List.of("","a@b","a/b","a:55","a#b","a..b","bad host","[::1%lo]","a?b","a\nb","_srv")) {
+        for (String host : List.of("","a@b","a/b","a:55","a#b","a..b","bad host","[::1%lo]","?b","a\nb","_srv")) {
             sent(enter(player(host,UUID.randomUUID())),main,PanelSettings.RELEASE+PanelPack.FILE_NAME);
         }
         var proxy = player("proxy",UUID.randomUUID());
