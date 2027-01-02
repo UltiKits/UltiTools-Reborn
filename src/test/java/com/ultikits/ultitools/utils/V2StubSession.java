@@ -13,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -43,6 +44,7 @@ import com.ultikits.ultitools.manager.RemoteActionLog;
 import com.ultikits.ultitools.manager.RemoteFileTransfers;
 import com.ultikits.ultitools.manager.RemoteRequestHandlers;
 import com.ultikits.ultitools.manager.ServerPropertiesManager;
+import com.ultikits.ultitools.stub.StubGateway;
 import com.ultikits.ultitools.stub.UltiCloudStub;
 import com.ultikits.ultitools.websocket.PanelResponderRegistry;
 import com.ultikits.ultitools.scheduling.Scheduler;
@@ -388,6 +390,31 @@ public final class V2StubSession implements AutoCloseable {
     public JsonObject reply(String type, int count) throws InterruptedException {
         await(() -> stub.gateway().received(type).size() >= count, type);
         return stub.gateway().received(type).get(count - 1);
+    }
+
+    /** @return the gateway's number of the connection that said hello last; a later connection has a higher one */
+    public int connection() {
+        return stub.gateway().frames().stream().filter(frame -> "in".equals(frame.direction())
+                && "hello".equals(frame.type())).mapToInt(StubGateway.Frame::connection).max().orElse(0);
+    }
+
+    /**
+     * Waits for the first frame of {@code type} on a connection opened after {@code connection}. Counting all frames of
+     * a type does not find it: one that the earlier connection sent can still arrive after the count.
+     *
+     * @param connection a number from {@link #connection()}
+     * @param type       the type
+     * @return that frame
+     * @throws InterruptedException when interrupted
+     */
+    public JsonObject replyAfterReconnect(int connection, String type) throws InterruptedException {
+        await(() -> firstAfter(connection, type).isPresent(), type + " on the next connection");
+        return firstAfter(connection, type).orElseThrow().frame();
+    }
+
+    private Optional<StubGateway.Frame> firstAfter(int connection, String type) {
+        return stub.gateway().frames().stream().filter(frame -> frame.connection() > connection
+                && "in".equals(frame.direction()) && type.equals(frame.type())).findFirst();
     }
 
     /**
