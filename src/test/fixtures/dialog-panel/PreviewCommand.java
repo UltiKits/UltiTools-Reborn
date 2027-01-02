@@ -135,7 +135,7 @@ record Screens(boolean zh) {
                         Shape.polyline().width(48).height(32).point(0,31).point(47,0).lineWidth(2).color(0xb03a48).build(),
                         Shape.spinner().size(24).build(), Shape.shimmer().width(101).height(17).build()),
                 Chart.pie(parts),
-                Controls.toggle(t("夜航提醒","Night alerts"), true, _ -> "toggle"))).build();
+                Controls.toggle(t("夜航提醒","Night alerts"), true, on -> "toggle"))).build();
     }
 
     /** Long enough to scroll. Each native control type appears once above and once below the fold. */
