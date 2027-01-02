@@ -18,7 +18,8 @@ while IFS=$'\t' read -r POM _ ARTIFACT_ID MANIFEST GITHUB_ID; do
     ASSETS=(--pattern "$BASE.jar" --pattern "$BASE.pom"
             --pattern "$BASE-sources.jar" --pattern "$BASE-javadoc.jar")
     if [ "$GITHUB_ID" != - ]; then
-        ASSETS+=(--pattern "$BASE-github-packages.pom" --pattern 'ultitools-dialog-*.zip')
+        ASSETS+=(--pattern "$BASE-github-packages.pom" --pattern 'ultitools-dialog-*.zip'
+                 --pattern "demo-module-$VERSION.jar")
     else
         ASSETS+=(--pattern "$MANIFEST")
     fi

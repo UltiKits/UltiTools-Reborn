@@ -124,6 +124,40 @@ jobs:
           printf '\n> For Maven Central, use `%s` (original case).\n' "$ARTIFACT_ID" >> "$GITHUB_STEP_SUMMARY"
         done < "$INPUTS/plan.tsv"
 
+  publish-hangar:
+    name: 🛩️ Hangar
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    needs: [validate, publish-github]
+    # publish-central can be skipped, and a skipped job would also skip this one without a status check.
+    if: ${{ !cancelled() && needs.publish-github.result == 'success' }}
+    permissions:
+      contents: read
+
+    steps:
+    - name: 📥 Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: 📥 Download and verify the retained release files
+      id: retained
+      env:
+        VERSION: ${{ needs.validate.outputs.version }}
+        GH_TOKEN: ${{ github.token }}
+      run: bash .github/scripts/download-release-artifacts.sh
+
+    - name: 🛩️ Upload the retained JAR to Hangar
+      # Skips with one line for a prerelease and when the secret or the project is not set.
+      env:
+        VERSION: ${{ needs.validate.outputs.version }}
+        INPUTS: ${{ steps.retained.outputs.inputs }}
+        HANGAR_PROJECT: ${{ vars.HANGAR_PROJECT }}
+        HANGAR_API_TOKEN: ${{ secrets.HANGAR_API_TOKEN }}
+      run: |
+        python3 -I .github/scripts/hangar_upload.py \
+          --manifest "$INPUTS/UltiTools-API/UltiTools-API-$VERSION-release-manifest.json"
+
   publish-central:
     name: 📤 Maven Central
     # Allow 60 minutes per phase (validation, then publication), plus setup, signing and re-check.

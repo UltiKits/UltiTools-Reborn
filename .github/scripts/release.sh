@@ -417,12 +417,18 @@ build_candidate() {
     mvn -B -Pcentral-publishing clean verify
     check_build_checkout
 
-    [ "$FRAMEWORK_ONLY" = 0 ] || return 0
     # Install only those already-built bytes into a private local repository. An unpublished formal
     # version cannot be resolved from Central, and prepare must not pollute the user's Maven cache with it.
     mvn -B org.apache.maven.plugins:maven-install-plugin:3.1.4:install-file \
         -Dfile="target/UltiTools-API-${VERSION}.jar" -DpomFile=.flattened-pom.xml -DgeneratePom=false \
         -DlocalRepositoryPath="$WORK_DIR/maven-repo"
+    # CI has run the demo's tests. They need the test kit, which a framework-only release does not build.
+    echo "▶ Building the demo module for the GitHub release"
+    mvn -B -f examples/demo-module/pom.xml "-Dmaven.repo.local=$WORK_DIR/maven-repo" "-Dultitools.version=$VERSION" \
+        clean process-classes org.apache.maven.plugins:maven-jar-plugin:3.5.1:jar
+    check_build_checkout
+
+    [ "$FRAMEWORK_ONLY" = 0 ] || return 0
     echo "▶ Verifying and building the standalone test kit and its attachments"
     mvn -B -f testkit/pom.xml "-Dmaven.repo.local=$WORK_DIR/maven-repo" clean verify \
         org.apache.maven.plugins:maven-source-plugin:3.4.0:jar-no-fork \
