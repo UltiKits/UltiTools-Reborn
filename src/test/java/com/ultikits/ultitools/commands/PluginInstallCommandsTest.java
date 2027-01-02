@@ -1584,7 +1584,7 @@ class PluginInstallCommandsTest {
 
         private void collectRunCommands(Component node, List<String> out) {
             ClickEvent click = node.clickEvent();
-            if (click != null && click.action() == ClickEvent.Action.RUN_COMMAND) {
+            if (click != null && "run_command".equalsIgnoreCase(click.action().name())) {
                 out.add(((ClickEvent.Payload.Text) click.payload()).value());
             }
             for (Component child : node.children()) {

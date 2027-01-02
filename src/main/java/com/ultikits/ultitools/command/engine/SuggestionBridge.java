@@ -25,7 +25,9 @@ import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.commands.tabcomplete.MethodInvocationCompleter;
 import com.ultikits.ultitools.commands.tabcomplete.TabCompletionContext;
 import com.ultikits.ultitools.commands.tabcomplete.TabCompletionManager;
+import com.ultikits.ultitools.compat.ServerInternals;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
+import io.papermc.paper.command.brigadier.argument.CustomArgumentType;
 import org.bukkit.command.CommandSender;
 
 /** Bridges the existing provider registry, method providers and executor hook to Brigadier. */
@@ -128,8 +130,12 @@ final class SuggestionBridge {
         List<String> custom = executor.suggestions(context.getSource().getSender(), input.completionLabel(), args);
         if (custom != null) return complete(custom, builder, start, singleElement);
         if (parser != null) return complete(suggestions(parser, context.getSource().getSender()), builder, start, singleElement);
-        return nativeType.listSuggestions(context, nativeType instanceof OfflinePlayerArgumentType
-                ? builder.createOffset(start) : builder);
+        if (nativeType instanceof OfflinePlayerArgumentType) {
+            return nativeType.listSuggestions(context, builder.createOffset(start));
+        }
+        // A custom type is written for Paper's command source. The server's own types want what the server gives them.
+        CommandContext<?> asked = nativeType instanceof CustomArgumentType<?, ?> ? context : ServerInternals.completing(context);
+        return nativeType.listSuggestions(asked, builder);
     }
 
     /**

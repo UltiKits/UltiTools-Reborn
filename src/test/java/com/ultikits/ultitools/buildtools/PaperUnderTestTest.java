@@ -6,11 +6,15 @@ import java.io.File;
 import java.io.IOException;
 import java.lang.module.ModuleDescriptor.Version;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.TreeMap;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -44,6 +48,26 @@ class PaperUnderTestTest {
                 .anyMatch(version -> version.compareTo(Version.parse(library.getValue().getFirst())) > 0)).isEmpty();
     }
 
+    /** Maven picks an older version than Paper asks for when a nearer library declares one. */
+    @Test
+    @DisplayName("Every library is at least as new as the one Paper brings")
+    void librariesMatchPaper() throws IOException {
+        Path paper = classPath().filter(entry -> entry.getFileName().toString().startsWith("paper-api-")).findFirst().orElseThrow();
+        String pom = Files.readString(Path.of(paper.toString().replaceFirst("\\.jar$", ".pom")));
+        var wanted = new TreeMap<String, String>();
+        var dependency = Pattern.compile("<artifactId>([^<]+)</artifactId>\\s*<version>([^<]+)</version>\\s*<scope>").matcher(pom);
+        while (dependency.find()) {
+            wanted.put(dependency.group(1), dependency.group(2));
+        }
+        // Only the library loader of a server uses it.
+        wanted.remove("maven-resolver-provider");
+        assertThat(wanted).containsKeys("slf4j-api", "gson", "guava", "brigadier");
+        TreeMap<String, List<String>> libraries = libraries();
+        assertThat(wanted.entrySet()).filteredOn(library -> libraries.containsKey(library.getKey()))
+                .allSatisfy(library -> assertThat(Version.parse(libraries.get(library.getKey()).getFirst())).as(library.getKey())
+                        .isGreaterThanOrEqualTo(Version.parse(library.getValue())));
+    }
+
     private static String newestSupported() {
         try (var file = PaperUnderTestTest.class.getResourceAsStream("/tested-paper.properties")) {
             return new String(file.readAllBytes(), StandardCharsets.UTF_8).lines()
@@ -56,12 +80,12 @@ class PaperUnderTestTest {
     /** The versions of each library in the order of the class path. */
     private static TreeMap<String, List<String>> libraries() {
         var found = new TreeMap<String, List<String>>();
-        for (String entry : System.getProperty("java.class.path").split(File.pathSeparator)) {
-            var name = JAR.matcher(Path.of(entry).getFileName().toString());
-            if (name.matches()) {
-                found.computeIfAbsent(name.group(1), library -> new ArrayList<>()).add(name.group(2));
-            }
-        }
+        classPath().map(entry -> JAR.matcher(entry.getFileName().toString())).filter(Matcher::matches)
+                .forEach(name -> found.computeIfAbsent(name.group(1), library -> new ArrayList<>()).add(name.group(2)));
         return found;
+    }
+
+    private static Stream<Path> classPath() {
+        return Arrays.stream(System.getProperty("java.class.path").split(File.pathSeparator)).map(Path::of);
     }
 }
