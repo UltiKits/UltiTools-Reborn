@@ -50,7 +50,7 @@ JAVADOC = "UltiTools-API-%s-javadoc.jar" % VERSION
 GHP_POM = "UltiTools-API-%s-github-packages.pom" % VERSION
 MANIFEST = "UltiTools-API-%s-release-manifest.json" % VERSION
 PANEL = "ultitools-dialog-panel-3.zip"
-CONTROLS = "ultitools-dialog-controls-1.zip"
+CONTROLS = "ultitools-dialog-controls-2.zip"
 PAYLOADS = (JAVADOC, SOURCES, PRIMARY, POM, GHP_POM, CONTROLS, PANEL)
 KIT_ARTIFACT = "ultitools-testkit"
 KIT_BASENAME = "%s-%s" % (KIT_ARTIFACT, VERSION)
@@ -148,12 +148,12 @@ if "verify" in argv:
                             "api-version: '26.3'\n" % plugin_version).encode()),
             ("com/ultikits/ultitools/UltiTools.class", b"\xca\xfe\xba\xbe" + stamp),
             ("com/ultikits/ultitools/Shaded.class", b"\xca\xfe\xba\xbe" + stamp)]
-    for name in ("ultitools-dialog-panel-3.zip", "ultitools-dialog-controls-1.zip"):
+    for name in ("ultitools-dialog-panel-3.zip", "ultitools-dialog-controls-2.zip"):
         jar(name, [("pack.mcmeta", name.encode())])
         digest = hashlib.sha256((target / name).read_bytes()).hexdigest()
         main.append(("META-INF/" + name + ".sha256", digest.encode()))
     if variant == "missing-pack":
-        (target / "ultitools-dialog-controls-1.zip").unlink()
+        (target / "ultitools-dialog-controls-2.zip").unlink()
     if variant == "wrong-pack":
         (target / "ultitools-dialog-panel-3.zip").write_bytes(b"changed")
     if variant == "extra-pack":

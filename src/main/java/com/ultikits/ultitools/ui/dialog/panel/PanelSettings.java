@@ -10,7 +10,7 @@ import org.jetbrains.annotations.Nullable;
 /** Read-only snapshot. The release tag follows the asset, independently of the running plugin. */
 record PanelSettings(String mode, @Nullable String url, PanelTheme theme, boolean animations) {
     static final String NO_RELEASE = "No GitHub panel pack on snapshot builds. Set dialog-panel.url or use merged.";
-    static final String RELEASE = "https://github.com/UltiKits/UltiTools-Reborn/releases/download/v7.16.0/";
+    static final String RELEASE = "https://github.com/UltiKits/UltiTools-Reborn/releases/download/v7.19.0/";
 
     static PanelSettings read(ConfigurationSection config, String version, Consumer<String> warn) {
         return read(config,version,warn,false);

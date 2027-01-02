@@ -23,6 +23,9 @@ import com.ultikits.ultitools.ui.dialog.DialogTicket;
 import com.ultikits.ultitools.ui.dialog.DialogTextLimit;
 import io.papermc.paper.event.player.PlayerClientLoadedWorldEvent;
 import io.papermc.paper.plugin.configuration.PluginMeta;
+import java.lang.reflect.Proxy;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -36,6 +39,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Logger;
+import javax.tools.ToolProvider;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Server;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -52,6 +56,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -460,7 +465,7 @@ class PanelDeliveryTest {
         join(next);
         load(next);
         verify(next).addResourcePack(eq(PanelPack.ID),
-                eq("https://github.com/UltiKits/UltiTools-Reborn/releases/download/v7.16.0/ultitools-dialog-panel-3.zip"),
+                eq("https://github.com/UltiKits/UltiTools-Reborn/releases/download/v7.19.0/ultitools-dialog-panel-3.zip"),
                 eq(HexFormat.of().parseHex(PanelPack.generate().sha1())), isNull(), eq(false));
         verify(next, never()).removeResourcePacks();
         verify(next, never()).removeResourcePack(any());
@@ -833,5 +838,42 @@ class PanelDeliveryTest {
         when(plugins.getPlugin("ViaVersion")).thenReturn(via);
         when(via.isEnabled()).thenReturn(true);
         assertThat(PanelClient.supported(player())).isFalse();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"776,false", "777,true", "778,true", "779,true", "780,false"})
+    void sameProtocolsQualifyDirectlyAndThroughViaVersion(int protocol, boolean supported) throws Exception {
+        var viewer = player();
+        when(viewer.getProtocolVersion()).thenReturn(protocol);
+        assertThat(PanelClient.supported(viewer)).as("direct").isEqualTo(supported);
+
+        // ViaVersion reports the client's own protocol. The server sees only the translated one.
+        when(viewer.getProtocolVersion()).thenReturn(supported ? 776 : 777);
+        try (var loader = viaVersion(protocol)) {
+            var via = (Plugin) Proxy.newProxyInstance(loader, new Class<?>[]{Plugin.class},
+                    (proxy, method, args) -> method.getName().equals("isEnabled") ? true : null);
+            when(plugins.getPlugin("ViaVersion")).thenReturn(via);
+            assertThat(PanelClient.supported(viewer)).as("through ViaVersion").isEqualTo(supported);
+        }
+    }
+
+    /** The three ViaVersion API types that PanelClient looks up by name. */
+    private URLClassLoader viaVersion(int protocol) throws Exception {
+        Path api = Files.createDirectories(dir.resolve("via/com/viaversion/viaversion/api"));
+        Files.createDirectories(api.resolve("protocol/version"));
+        String name = "com.viaversion.viaversion.api";
+        Files.writeString(api.resolve("ViaAPI.java"), "package " + name + "; public interface ViaAPI { "
+                + name + ".protocol.version.ProtocolVersion getPlayerProtocolVersion(java.util.UUID id); }");
+        Files.writeString(api.resolve("Via.java"), "package " + name + "; public final class Via { "
+                + "public static ViaAPI getAPI() { return new Api(); } public static final class Api implements ViaAPI { "
+                + "public " + name + ".protocol.version.ProtocolVersion getPlayerProtocolVersion(java.util.UUID id) { "
+                + "return new " + name + ".protocol.version.ProtocolVersion(); } } }");
+        Files.writeString(api.resolve("protocol/version/ProtocolVersion.java"), "package " + name
+                + ".protocol.version; public class ProtocolVersion { public int getVersion() { return " + protocol + "; } }");
+        int result = ToolProvider.getSystemJavaCompiler().run(null, null, null, "-proc:none",
+                api.resolve("ViaAPI.java").toString(), api.resolve("Via.java").toString(),
+                api.resolve("protocol/version/ProtocolVersion.java").toString());
+        assertThat(result).isZero();
+        return new URLClassLoader(new URL[]{dir.resolve("via").toUri().toURL()}, getClass().getClassLoader());
     }
 }

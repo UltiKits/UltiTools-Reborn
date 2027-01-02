@@ -1,12 +1,14 @@
 package com.ultikits.ultitools.ui.dialog.panel;
 
+import java.util.Set;
 import java.util.UUID;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 
 /** Known Java clients only. A translating proxy can hide the original protocol from the backend. */
 final class PanelClient {
-    private static final int JAVA_26_3 = 777;
+    /** 26.3, 26.4 and 26.4.1. {@link ControlDelivery} needs a shader set for each resource pack format. */
+    private static final Set<Integer> PROTOCOLS = Set.of(777, 778, 779);
 
     private PanelClient() {}
 
@@ -15,8 +17,8 @@ final class PanelClient {
             UUID id = player.getUniqueId();
             if (id.getMostSignificantBits() == 0 || "Geyser".equals(player.getClientBrandName())) return false;
             Plugin via = player.getServer().getPluginManager().getPlugin("ViaVersion");
-            if (via == null) return player.getProtocolVersion() == JAVA_26_3;
-            return via.isEnabled() && protocol(via.getClass().getClassLoader(), id) == JAVA_26_3;
+            if (via == null) return PROTOCOLS.contains(player.getProtocolVersion());
+            return via.isEnabled() && PROTOCOLS.contains(protocol(via.getClass().getClassLoader(), id));
         } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
             return false;
         }
