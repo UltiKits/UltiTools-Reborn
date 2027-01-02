@@ -130,17 +130,18 @@ test and `SmokeServerIT` on each: the supported versions between the oldest and 
 in `tested-paper.properties`, and the builds pinned in `.github/smoke-servers.properties`.
 All workers restore the same cache with every one of these servers. When the list changed,
 worker 1 fetches them all and saves it, so an ordinary pull request downloads no server.
-Minecraft 1.21 servers run on Java 21. A worker fails if a server log names another
-Minecraft version, and the aggregate fails if a listed server has no report. A newly
-supported version between the oldest and the newest gets only this short test, and the
-servers always come from these two files: do not add a job for each version. If a worker
-becomes too slow, raise `WORKERS` in `ci_servers.py`, or `NEWEST` or `OLDEST` in
-`ci_shards.py` for the full runs, and add one more copy of the Paper job to
-`maven-ci.yml`. The aggregate checks execution directories as well as class names because
-two runs share a test class. Only suite identifiers and counts leave the workers. Python
-workers split discovered tests by module to keep fixtures together and report the
-individual test IDs actually run. Each aggregate checks every worker result, even on the
-documentation fast path.
+If a server cannot be downloaded, worker 1 fails: run it again, and if its site has
+removed the build, pin another one in `.github/smoke-servers.properties`. Minecraft 1.21
+servers run on Java 21. A worker fails if a server log names another Minecraft version or
+Java, and the aggregate fails if a listed server has no report. A newly supported version
+between the oldest and the newest gets only this short test, and the servers always come
+from these two files: do not add a job for each version. If a worker becomes too slow,
+raise `WORKERS` in `ci_servers.py`, or `NEWEST` or `OLDEST` in `ci_shards.py` for the full
+runs, and add one more copy of the Paper job to `maven-ci.yml`. The aggregate checks
+execution directories as well as class names because two runs share a test class. Only
+suite identifiers and counts leave the workers. Python workers split discovered tests by
+module to keep fixtures together and report the individual test IDs actually run. Each
+aggregate checks every worker result, even on the documentation fast path.
 
 The normal workflow defines 23 jobs. After queue classification, at most 18
 workers run together. Each aggregate replaces at least two finished workers.

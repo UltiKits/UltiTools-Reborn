@@ -118,6 +118,20 @@ class PaperDownloadTest {
     }
 
     @Test
+    void aCachedJarMustMatchTheChecksumOfItsChoiceNotOnlyTheOneBesideIt() throws Exception {
+        Path pinned = ServerFixtures.paperJar(temporary.resolve("pinned.jar"));
+        var choice = new ServerChoice(null, 0, pinned.toUri(), PaperDownload.sha256(pinned));
+        try (var fill = new FillStub(new byte[0], "")) {
+            var downloader = downloader(fill, PaperDownload.DEFAULT_CONTACT);
+            Path cached = downloader.resolve(choice);
+            Files.writeString(cached, "another server");
+            Files.writeString(cached.resolveSibling("paper.sha256"), PaperDownload.sha256(cached));
+            assertThat(downloader.resolve(choice)).isEqualTo(cached).hasSameBinaryContentAs(pinned);
+            assertThat(fill.paths).isEmpty();
+        }
+    }
+
+    @Test
     void concurrentMissesPublishOnlyOneDownload() throws Exception {
         Path paper = ServerFixtures.paperJar(temporary.resolve("fixture.jar"));
         try (var fill = new FillStub(Files.readAllBytes(paper), PaperDownload.sha256(paper));

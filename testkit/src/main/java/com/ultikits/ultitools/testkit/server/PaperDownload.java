@@ -86,7 +86,8 @@ final class PaperDownload {
             }
             try (var channel = FileChannel.open(lockPath, CREATE, WRITE);
                  var lock = awaitFileLock(channel, lockPath, deadline)) {
-                String expected = Files.isRegularFile(checksum) ? Files.readString(checksum).strip() : "";
+                String expected = choice.sha256() != null ? choice.sha256()
+                        : Files.isRegularFile(checksum) ? Files.readString(checksum).strip() : "";
                 if (!SHA256.matcher(expected).matches() || !Files.isRegularFile(jar)
                         || !sha256(jar).equalsIgnoreCase(expected)) {
                     expected = fetch(choice, jar, checksum);

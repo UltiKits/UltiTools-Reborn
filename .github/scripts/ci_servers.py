@@ -44,9 +44,13 @@ def smoke_servers(worker=None):
     return servers if worker is None else dict(list(servers.items())[worker::WORKERS])
 
 
-def java_home(name):
+def java(name):
     """Minecraft 1.21 servers run on the Java they require, not on the newer one that runs the tests."""
-    return os.environ["JAVA_HOME_21_X64" if re.match(r"(\w+-)?1\.", name) else "JAVA_HOME"]
+    return 21 if re.match(r"(\w+-)?1\.", name) else 25
+
+
+def java_home(name):
+    return os.environ["JAVA_HOME_21_X64" if java(name) == 21 else "JAVA_HOME"]
 
 
 def options(name, server):
@@ -55,12 +59,13 @@ def options(name, server):
 
 
 def check_version(name, *projects):
-    """Each server must report the Minecraft version of its name: an ignored option would test the newest one."""
-    wanted = "Starting minecraft server version " + name.rsplit("-", 1)[1]
+    """Each server must report its Java and the Minecraft version of its name, or an option was ignored."""
+    wanted = [f"Running Java {java(name)}", "Starting minecraft server version " + name.rsplit("-", 1)[1]]
     logs = [log for project in projects for log in project.glob("target/ultitools-server/*/run-*/console.log")]
-    wrong = [str(log) for log in logs if not re.search(re.escape(wanted) + r"\s", log.read_text(errors="replace"))]
+    wrong = [str(log) for log in logs
+             if not all(re.search(re.escape(text) + r"\s", log.read_text(errors="replace")) for text in wanted)]
     if wrong or not logs:
-        raise ValueError(f"Expected {name} in every one of {len(logs)} server logs, not in: {wrong}")
+        raise ValueError(f"Expected {name} on Java {java(name)} in every one of {len(logs)} server logs, not in: {wrong}")
 
 
 def smoke(name, server, version):

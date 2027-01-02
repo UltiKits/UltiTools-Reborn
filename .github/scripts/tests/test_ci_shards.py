@@ -157,7 +157,7 @@ class Shards(unittest.TestCase):
         wanted = ["-Dultitools.test.paperServer=" + game, "-Dultitools.test.paperJava=old"]
         self.assertEqual(chosen, {1: [], 2: [], 3: wanted, 4: wanted, 5: wanted, 6: [], 7: []})
 
-    def test_a_server_of_another_version_fails(self):
+    def test_a_server_of_another_version_or_java_fails(self):
         check = self.script["SERVERS"]["check_version"]
         with tempfile.TemporaryDirectory() as temp:
             project = Path(temp)
@@ -165,11 +165,17 @@ class Shards(unittest.TestCase):
                 check("paper-1.21.1", project)
             log = project / "target/ultitools-server/SampleIT/run-1/console.log"
             log.parent.mkdir(parents=True)
-            log.write_text("[07:00:00 INFO]: Starting minecraft server version 1.21.1\n")
+            lines = ("[07:00:00 INFO]: [bootstrap] Running Java {} (OpenJDK 64-Bit Server VM)\n"
+                     "[07:00:00 INFO]: Starting minecraft server version {}\n")
+            log.write_text(lines.format(21, "1.21.1"))
             check("paper-1.21.1", project)
-            log.write_text("[07:00:00 INFO]: Starting minecraft server version 1.21.11\n")
-            with self.assertRaisesRegex(ValueError, "console.log"):
-                check("paper-1.21.1", project)
+            # Another game version, the Java of the tests, and a log that names no Java.
+            for text in (lines.format(21, "1.21.11"), lines.format(25, "1.21.1"), lines.format(21, "1.21.1").split("\n", 1)[1]):
+                log.write_text(text)
+                with self.assertRaisesRegex(ValueError, "console.log"):
+                    check("paper-1.21.1", project)
+            log.write_text(lines.format(25, "26.3"))
+            check("leaf-26.3", project)
 
     def test_paper_report_directory_is_part_of_identity(self):
         executions = self.script["executions"]()

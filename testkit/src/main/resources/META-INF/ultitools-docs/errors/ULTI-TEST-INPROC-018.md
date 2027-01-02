@@ -12,6 +12,6 @@ add the PaperMC repository, following the Maven example in the
 [UltiTools-API README](https://github.com/UltiKits/UltiTools-Reborn#readme).
 Use the Paper API version documented for your UltiTools-API version. Do not
 bundle Paper API in your module or plugin JAR. For Gradle, keep `compileOnly` for main sources and
-add the same Paper API coordinate to `testImplementation` for test compilation and execution.
+add Paper API to `testImplementation` too, for test compilation and execution.
 
 **Where to read:** [In-process testing](../testing/in-process.md).

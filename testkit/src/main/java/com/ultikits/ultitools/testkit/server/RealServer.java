@@ -313,9 +313,8 @@ public final class RealServer {
      * covered. The server treats it as an offline-mode player, so its UUID is derived from the name, and its address
      * is the loopback address. It does not move, acknowledge teleports or answer resource pack requests.
      *
-     * <p>Test players use Paper's internal classes. After a framework release moves to another Paper version,
-     * {@code join} may return one release later than the rest of the real-server test kit; until then it fails with a
-     * list of the missing server members. Tests that do not call it are unaffected.
+     * <p>Test players use Paper's internal classes. They can join every Paper version the framework supports. On another
+     * version this method can fail with a list of the missing server members. Tests that do not call it are unaffected.
      *
      * @param name 1 to 16 letters, digits or underscores; must not be online yet
      * @throws IllegalStateException if the player cannot join, for example because a login listener refuses it
