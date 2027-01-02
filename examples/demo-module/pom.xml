@@ -59,6 +59,19 @@
                 <version>3.6.1</version>
                 <configuration>
                     <failIfNoTests>true</failIfNoTests>
+                    <!-- The JAR also runs on Paper 1.21.8, so it is compiled against that API. Tests with @UltiToolsTest
+                         simulate the newest server and need its API. -->
+                    <classpathDependencyExcludes>
+                        <classpathDependencyExclude>io.papermc.paper:paper-api</classpathDependencyExclude>
+                        <classpathDependencyExclude>net.kyori:*</classpathDependencyExclude>
+                    </classpathDependencyExcludes>
+                    <additionalClasspathDependencies>
+                        <additionalClasspathDependency>
+                            <groupId>io.papermc.paper</groupId>
+                            <artifactId>paper-api</artifactId>
+                            <version>26.3.build.258-stable</version>
+                        </additionalClasspathDependency>
+                    </additionalClasspathDependencies>
                 </configuration>
             </plugin>
             <plugin>
