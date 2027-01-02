@@ -109,6 +109,13 @@ Three more workers (`oldest-1` to `oldest-3`) run the same unit tests with Java 
 against the oldest supported Paper (`mvn -Pminimum-paper test`). The same aggregate
 requires them and checks their reports, but their coverage does not count.
 
+The `Test kit build` job also runs `check_paper_api.py`. It reads the compiled framework and checks
+that the API of every version in `tested-paper.properties`, and of the 26.4.1 beta, has the classes,
+methods and fields the framework uses. It does not see reflection or server behavior; the server tests
+cover those. If it fails, each line names what is missing and the framework class that uses it. Use
+something that every version has, or look it up at run time in `com.ultikits.ultitools.compat` with a
+fallback, and run the script again after `mvn compile`. Its downloads are in the Maven cache of that job.
+
 To update the 100 slowest classes, unpack a complete `test-results` artifact and run
 `python3 -I .github/scripts/ci_shards.py refresh path/to/unpacked/test-results`
 from the repository root. Review the changes to `unit-times.json`. Other classes

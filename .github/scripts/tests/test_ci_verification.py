@@ -246,6 +246,16 @@ class CacheTests(unittest.TestCase):
                                          if name == "maven" else key == name)
                         mock.reset_mock()
 
+    def test_cold_kit_fetches_the_api_of_every_supported_paper(self):
+        prepare = runpy.run_path(str(SCRIPTS / "ci_cache.py"))["prepare"]
+        fetch = Mock()
+        with patch("subprocess.run"), patch.dict(prepare.__globals__["PAPER_API"], fetch=fetch):
+            prepare({key: {"outputs": {"cache-hit": str(key != "kit").lower()}}
+                     for key in ("test", "mysql", "kit", "demo", "paper", "codacy")})
+        versions = [call.args[0] for call in fetch.call_args_list]
+        self.assertEqual(versions, list(prepare.__globals__["PAPER_API"]["coordinates"]()))
+        self.assertIn("1.21.8-R0.1-SNAPSHOT", versions)
+
     def test_cold_demo_resolves_all_projects_and_copies_only_third_party_artifacts(self):
         prepare = runpy.run_path(str(SCRIPTS / "ci_cache.py"))["prepare"]
         with tempfile.TemporaryDirectory() as temp, patch("subprocess.run") as run, \

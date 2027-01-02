@@ -293,8 +293,11 @@ class ReleaseValidationTests(unittest.TestCase):
                                 self.assertEqual(config["lookup-only"], "true")
                             elif (path.name, name) in pending:
                                 self.assertEqual(step.get("if"), pending.pop((path.name, name)))
+                                # The test kit job also fetches the API of every supported Paper.
+                                paper = (", 'src/main/resources/tested-paper.properties', "
+                                         "'.github/scripts/check_paper_api.py'") if name == "testkit" else ""
                                 self.assertEqual(config["key"], job_prefix + "${{ hashFiles('pom.xml', "
-                                                 "'testkit/pom.xml', '.github/scripts/setup-pinned-maven.sh') }}")
+                                                 f"'testkit/pom.xml', '.github/scripts/setup-pinned-maven.sh'{paper}) }}}}")
                                 self.assertEqual(config["restore-keys"].splitlines(), [job_prefix, prefix + "test-"])
                             else:
                                 self.assertIn("hashFiles('pom.xml', '.github/scripts/setup-pinned-maven.sh')",

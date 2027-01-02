@@ -9,6 +9,7 @@ import subprocess
 import xml.etree.ElementTree as element_tree
 
 SERVERS = runpy.run_path(str(Path(__file__).resolve().parent / "ci_servers.py"))
+PAPER_API = runpy.run_path(str(Path(__file__).resolve().parent / "check_paper_api.py"))
 
 
 def fetch(url):
@@ -73,6 +74,9 @@ def maven(pom, missing):
                "-DexcludeGroupIds=com.ultikits"]
     if missing & {"kit", "demo"}:
         resolve("-f", "testkit/pom.xml", *offline)
+    if "kit" in missing:
+        for version in PAPER_API["coordinates"]():
+            PAPER_API["fetch"](version)
     if "demo" in missing:
         for example in ("demo-module", "external-plugin"):
             resolve("-f", f"examples/{example}/pom.xml", *offline)

@@ -78,8 +78,8 @@ jobs:
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.m2/repository
-        # Include the pinned Maven version in the dependency hash.
-        key: maven-${{ runner.os }}-${{ runner.arch }}-testkit-${{ hashFiles('pom.xml', 'testkit/pom.xml', '.github/scripts/setup-pinned-maven.sh') }}
+        # Include the pinned Maven version and the Paper APIs to check in the dependency hash.
+        key: maven-${{ runner.os }}-${{ runner.arch }}-testkit-${{ hashFiles('pom.xml', 'testkit/pom.xml', '.github/scripts/setup-pinned-maven.sh', 'src/main/resources/tested-paper.properties', '.github/scripts/check_paper_api.py') }}
         lookup-only: true
     - name: Look up tools cache
       id: tools
@@ -638,8 +638,8 @@ jobs:
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.m2/repository
-        # Include the pinned Maven version in the dependency hash.
-        key: maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('pom.xml', 'testkit/pom.xml', '.github/scripts/setup-pinned-maven.sh') }}
+        # Include the pinned Maven version and the Paper APIs to check in the dependency hash.
+        key: maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('pom.xml', 'testkit/pom.xml', '.github/scripts/setup-pinned-maven.sh', 'src/main/resources/tested-paper.properties', '.github/scripts/check_paper_api.py') }}
         restore-keys: |
           maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-
           maven-${{ runner.os }}-${{ runner.arch }}-test-
@@ -655,6 +655,10 @@ jobs:
     - name: Install framework for standalone test kit build
       if: steps.changes.outputs.build == 'true'
       run: mvn -B install -DskipTests
+
+    - name: Check the framework against the API of every supported Paper
+      if: steps.changes.outputs.build == 'true'
+      run: python3 -I .github/scripts/check_paper_api.py
 
     - name: Verify standalone test kit
       if: steps.changes.outputs.build == 'true'
