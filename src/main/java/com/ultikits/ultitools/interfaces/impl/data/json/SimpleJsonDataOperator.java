@@ -380,8 +380,31 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
                 && EntityJsonReader.jsonNames(field).stream().noneMatch(row::has);
     }
 
-    /** Whether the row stores, for an earlier mapping of the same column, exactly the value that this class reads for the
-     * absent field. Completing the field then loses nothing.
+    /** Whether this class reads the value that the row stores for an earlier mapping of the same column. It does not if the
+     * field is absent, or if it reads a member that another class left there and that holds another value.
+     * @since 7.19.0
+     */
+    @org.jetbrains.annotations.ApiStatus.Internal
+    @org.jetbrains.annotations.ApiStatus.Experimental
+    public boolean currentForStep(Object key, Field earlier, Field field) {
+        var row = GSON.fromJson(table.text(Objects.requireNonNull(current(key))), JsonObject.class);
+        var newest = member(row, earlier);
+        var own = member(row, field);
+        if (type.isAnnotationPresent(com.google.gson.annotations.JsonAdapter.class) || newest == null) {
+            return true;
+        }
+        return own == null ? newest.getValue().isJsonNull()
+                : own.getKey().equals(newest.getKey()) || sameJson(own.getValue(), newest.getValue());
+    }
+
+    /** The member that is read into the field: the last one, if the row has several of its names. */
+    private static Map.Entry<String, JsonElement> member(JsonObject row, Field field) {
+        var names = EntityJsonReader.jsonNames(field);
+        return row.entrySet().stream().filter(each -> names.contains(each.getKey())).reduce((first, next) -> next).orElse(null);
+    }
+
+    /** Whether the row stores, for an earlier mapping of the same column, exactly the initial value of the field in this
+     * class. Storing that value for the field then loses nothing.
      * @since 7.18.0
      */
     @org.jetbrains.annotations.ApiStatus.Internal
@@ -389,10 +412,17 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     public boolean sameForStep(Object key, Field earlier, Field field) {
         var stored = Objects.requireNonNull(current(key));
         T row = Objects.requireNonNull(view(key, stored));
-        JsonElement own = TREES.toJsonTree(row).getAsJsonObject().get(EntityJsonReader.jsonName(field));
-        var members = GSON.fromJson(table.text(stored), JsonObject.class);
-        return EntityJsonReader.jsonNames(earlier).stream().map(members::get)
-                .allMatch(value -> value == null || value.isJsonNull() || sameJson(value, own));
+        JsonElement own = TREES.toJsonTree(absentForStep(key, field) ? row : initial(row, field)).getAsJsonObject()
+                .get(EntityJsonReader.jsonName(field));
+        var value = member(GSON.fromJson(table.text(stored), JsonObject.class), earlier);
+        return value == null || value.getValue().isJsonNull() || sameJson(value.getValue(), own);
+    }
+
+    /** A copy of {@code row} in which the field has the value that this class gives it if the row lacks it. */
+    private T initial(T row, Field field) {
+        JsonObject members = TREES.toJsonTree(row).getAsJsonObject();
+        members.remove(EntityJsonReader.jsonName(field));
+        return entityReader.read(STORED, members);
     }
 
     /**
@@ -427,6 +457,20 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
                 return null;
             });
         }
+    }
+
+    /** Replaces the value that this class reads for a field with the initial one, as if the row lacked the field.
+     * @since 7.19.0
+     */
+    @org.jetbrains.annotations.ApiStatus.Internal
+    @org.jetbrains.annotations.ApiStatus.Experimental
+    public void resetForStep(Object key, Field field) {
+        write(transaction -> {
+            var stored = current(key);
+            T row = Objects.requireNonNull(view(key, stored));
+            store(key, initial(row, field), stored, row, EntityJsonReader.jsonName(field));
+            return null;
+        });
     }
 
     private File fileOf(Object key) {

@@ -11,8 +11,10 @@ import java.lang.reflect.Field;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiPredicate;
@@ -80,6 +82,8 @@ final class DataConversion<O extends BaseDataEntity<String>, N extends BaseDataE
     private boolean convert(O row, DataOperator<N> target, Connection db) throws SQLException {
         String key = Objects.requireNonNull(row.getId());
         var json = target instanceof SimpleJsonDataOperator<?> operator ? operator : null;
+        Set<Field> renamed = new HashSet<>();
+        Map<Field, Field> uncopied = new HashMap<>();
         if (json != null) {
             for (Field field : history) {
                 Field earlier = field.getDeclaringClass().isAssignableFrom(from) ? earlierName(json, key, field) : null;
@@ -87,6 +91,18 @@ final class DataConversion<O extends BaseDataEntity<String>, N extends BaseDataE
                     throw otherName(earlier, field);
                 }
             }
+            // Before any write, which can change a member that another mapping reads: two fields can exchange their names.
+            for (Field field : fields) {
+                Field earlier = earlierName(json, key, field);
+                if (earlier != null) {
+                    renamed.add(field);
+                    if (!json.sameForStep(key, earlier, field)) {
+                        uncopied.put(field, earlier);
+                    }
+                }
+            }
+            // An older class left a value under the name of the field. Without it, every renamed field starts alike.
+            renamed.stream().filter(field -> !json.absentForStep(key, field)).forEach(field -> json.resetForStep(key, field));
         }
         N next = Objects.requireNonNull(target.getById(key));
         boolean write = change.test(row, next);
@@ -97,11 +113,12 @@ final class DataConversion<O extends BaseDataEntity<String>, N extends BaseDataE
             return false;
         }
         N original = Objects.requireNonNull(target.getById(key));
-        Set<Field> renamed = new HashSet<>();
-        if (json != null) {
-            // Before any write, which can change a member that another mapping reads.
-            fields.stream().filter(field -> !write || same(next, original, field))
-                    .filter(field -> renamed(json, key, field)).forEach(renamed::add);
+        for (Field field : fields) {
+            // SQL reads such a value through the column. JSON would lose it, and storing the initial one would hide that.
+            // A callback that assigned the initial value looks like one that assigned nothing, so only the values decide.
+            if (uncopied.containsKey(field) && (!write || same(next, original, field))) {
+                throw otherName(uncopied.get(field), field);
+            }
         }
         boolean changed = false;
         for (Field field : fields) {
@@ -128,27 +145,14 @@ final class DataConversion<O extends BaseDataEntity<String>, N extends BaseDataE
     }
 
     /**
-     * Whether the row lacks the field and stores the same value, its initial one, under an earlier name. Refuses another
-     * value there: SQL reads it through the column. JSON would read nothing, and completing the row would hide that.
-     * A callback that assigned the initial value looks like one that assigned nothing, so only the values can decide.
+     * The newest earlier mapping of this column that the row has a member for, if the field does not read its value. Only
+     * that mapping has the current value: a member that an older class left under the name of the field is out of date.
      */
-    private boolean renamed(SimpleJsonDataOperator<?> json, String key, Field field) {
-        Field earlier = earlierName(json, key, field);
-        if (earlier != null && !json.sameForStep(key, earlier, field)) {
-            throw otherName(earlier, field);
-        }
-        return earlier != null;
-    }
-
-    /** The newest earlier mapping of this column that the row has a value for, if it lacks the field itself. */
     private Field earlierName(SimpleJsonDataOperator<?> json, String key, Field field) {
-        if (!json.absentForStep(key, field)) {
-            return null;
-        }
         String column = field.getAnnotation(Column.class).value();
         for (Field known : history.reversed()) {
             if (column.equalsIgnoreCase(known.getAnnotation(Column.class).value()) && !json.absentForStep(key, known)) {
-                return json.missingForStep(key, known) ? null : known;
+                return json.currentForStep(key, known, field) ? null : known;
             }
         }
         return null;
