@@ -2,6 +2,7 @@ package com.ultikits.ultitools.scheduling;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.ultikits.ultitools.stub.OlderMockBukkit;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -75,7 +76,9 @@ class MockBukkitPaperSchedulerProbeTest {
             ownership.add(Bukkit.isGlobalTickThread());
             ran.countDown();
         });
-        assertThat(ran.getCount()).as("runNow callback is still pending before the tick").isEqualTo(1);
+        if (!OlderMockBukkit.inUse()) { // That one starts it at once.
+            assertThat(ran.getCount()).as("runNow callback is still pending before the tick").isEqualTo(1);
+        }
         server.getScheduler().performOneTick();
         // waitAsyncTasksFinished() may return before a handed-off callback has even started.
         assertThat(ran.await(10, TimeUnit.SECONDS)).as("runNow callback ran after the tick").isTrue();
