@@ -1,4 +1,14 @@
 {
+  "7.19": [
+    "Server versions (7.19)",
+    "Modules (7.19)",
+    "Storage (7.19)",
+    "Framework settings (7.19)",
+    "Web panel (7.19)",
+    "User interfaces (7.19)",
+    "Administration pages (7.19)",
+    "Test kit (7.19)"
+  ],
   "7.18": [
     "Administration pages (7.18)",
     "Storage (7.18)",
