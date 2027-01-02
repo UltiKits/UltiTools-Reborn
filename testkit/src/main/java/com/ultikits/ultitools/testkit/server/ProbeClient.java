@@ -153,7 +153,11 @@ final class ProbeClient {
 
     /**
      * The in-memory channel drops the server's last packet, the one with the reason, if this side is writing when the
-     * server closes. The server's connection keeps the reason too, and stores it just after it closed the channel.
+     * server closes. The server's connection keeps the reason too. For a kick, its network thread stores it just after it
+     * closed the channel, so it is there once that thread has finished its queued work. That does not hold for a player
+     * refused in {@code AsyncPlayerPreLoginEvent}, whose reason the login thread stores; this side writes nothing at that
+     * stage, so the packet is not dropped. If this side closed by itself, for example because it could not decode a
+     * packet, only its own connection has the reason.
      */
     private String closeReason() {
         if (closeReason == null) {
@@ -163,6 +167,9 @@ final class ProbeClient {
             return closeReason;
         }
         Object details = paper.disconnectionDetails.on(serverSide);
+        if (details == null) {
+            details = paper.disconnectionDetails.on(connection);
+        }
         return details == null ? "the connection was closed" : (String) paper.plainText.on(paper.detailsReason.on(details));
     }
 
