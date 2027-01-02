@@ -5,6 +5,7 @@ import java.io.InputStreamReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import com.ultikits.ultitools.compat.FileChecks;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.exceptions.PluginModuleException;
 import org.bukkit.configuration.InvalidConfigurationException;
@@ -36,7 +37,7 @@ public final class DirectoryModuleDescriptor {
     /** Applies the search of {@link #find(Class, Path)} to another descriptor name, such as {@code paper-plugin.yml}. */
     public static @Nullable Path find(Class<?> moduleClass, Path classes, String descriptorName) throws IOException {
         Path descriptor = classes.resolve(descriptorName);
-        if (!Files.notExists(descriptor)) {
+        if (!FileChecks.notExists(descriptor)) {
             return descriptor;
         }
 

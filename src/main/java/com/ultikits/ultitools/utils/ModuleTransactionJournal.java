@@ -24,6 +24,7 @@ import java.util.stream.Stream;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
+import com.ultikits.ultitools.compat.FileChecks;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.CrashPoints;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.Record;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.RecordRefused;
@@ -176,7 +177,7 @@ final class ModuleTransactionJournal {
         File[] files;
         try {
             files = transactions.transactionsFolder.listFiles((dir, name) -> name.endsWith(RECORD_SUFFIX));
-            if (files == null && Files.notExists(transactions.transactionsFolder.toPath())) {
+            if (files == null && FileChecks.notExists(transactions.transactionsFolder.toPath())) {
                 return Collections.emptyList();
             }
         } catch (SecurityException e) {
@@ -369,7 +370,7 @@ final class ModuleTransactionJournal {
     boolean confirmed(Record record) throws RecordRefused {
         refuseLinkedFolders(record);
         var marker = workFolder(record).toPath().resolve("confirmed-" + record.stepBackup);
-        if (Files.notExists(marker, LinkOption.NOFOLLOW_LINKS)) {
+        if (FileChecks.notExists(marker, LinkOption.NOFOLLOW_LINKS)) {
             return false;
         }
         if (!Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS)) {
@@ -453,7 +454,7 @@ final class ModuleTransactionJournal {
             return names.length > 0;
         }
         try {
-            return !Files.notExists(folder.toPath());
+            return !FileChecks.notExists(folder.toPath());
         } catch (SecurityException e) {
             return true;
         }

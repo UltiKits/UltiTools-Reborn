@@ -135,9 +135,10 @@ class ScheduleAdminTest {
 
             clearInvocations(player);
             ScheduledTasks.Refusal notStored = refusal("write_denied");
-            when(tasks.disableAll()).thenReturn(CompletableFuture.supplyAsync(() -> {
+            CompletableFuture<Integer> failed = CompletableFuture.supplyAsync(() -> {
                 throw notStored;
-            }, Runnable::run));
+            }, Runnable::run);
+            when(tasks.disableAll()).thenReturn(failed);
             new UltiToolsCommands().disableScheduledTasks(player);
             assertColour(assertLines(player, "The scheduled tasks are stopped, but this could not be saved: they are enabled "
                     + "again after the next restart. See the console for details.").getFirst(), NamedTextColor.RED);

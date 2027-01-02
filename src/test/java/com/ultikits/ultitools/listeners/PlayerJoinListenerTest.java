@@ -379,8 +379,8 @@ class PlayerJoinListenerTest {
                 default -> false;
             });
             Method download = bridge.getDeclaredMethod("download", String.class, manager, String.class);
-            download.setAccessible(true);
-            return download.invoke(null, "math", cloud, null) == transfer;
+            download.setAccessible(true); // NOPMD - this loader defines the class again, outside the package of the test
+            return transfer.equals(download.invoke(null, "math", cloud, null));
         }
 
         @Override

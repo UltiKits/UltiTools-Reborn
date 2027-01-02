@@ -25,6 +25,7 @@ import java.util.function.Consumer;
 import java.util.logging.Logger;
 
 import com.google.gson.JsonObject;
+import com.ultikits.ultitools.compat.FileChecks;
 import com.ultikits.ultitools.config.document.AtomicConfigWriter;
 import com.ultikits.ultitools.entities.AccessDecision;
 import com.ultikits.ultitools.entities.Capability;
@@ -369,7 +370,7 @@ final class RemoteFileChanges implements CloudRequestHandler {
     }
 
     private static BasicFileAttributes attributes(Path path) throws IOException {
-        return Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+        return FileChecks.attributes(path, LinkOption.NOFOLLOW_LINKS);
     }
 
     /** What the panel is told: a refusal as it is, any other failure by its kind. */

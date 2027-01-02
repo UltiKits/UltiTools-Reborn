@@ -107,7 +107,7 @@ public final class Platform {
                     case "getExecutor" -> executor;
                     case "getLocation" -> executor == null ? Bukkit.getWorlds().getFirst().getSpawnLocation()
                             : executor.getLocation();
-                    case "equals" -> proxy == arguments[0];
+                    case "equals" -> proxy == arguments[0]; // NOPMD - each one is its own
                     case "hashCode" -> System.identityHashCode(proxy);
                     case "toString" -> "source of " + sender.getName();
                     default -> throw new UnsupportedOperationException(method.getName());

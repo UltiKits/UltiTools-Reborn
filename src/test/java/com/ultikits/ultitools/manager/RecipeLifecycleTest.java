@@ -148,9 +148,15 @@ class RecipeLifecycleTest {
             calls.add("save");
         }
         @Override public boolean addRecipe(Recipe recipe) {
-            if (recipe == refused) { throw new IllegalStateException("recipe refused"); }
+            if (recipe.equals(refused)) { throw new IllegalStateException("recipe refused"); }
             calls.add("add");
-            return inherited("addRecipe", Recipe.class, recipe);
+            boolean refusing = refusesBatches;
+            refusesBatches = false; // An older MockBukkit adds a single recipe with the method for batches.
+            try {
+                return inherited("addRecipe", Recipe.class, recipe);
+            } finally {
+                refusesBatches = refusing;
+            }
         }
 
         // The batches of newer servers, which an older MockBukkit does not declare.

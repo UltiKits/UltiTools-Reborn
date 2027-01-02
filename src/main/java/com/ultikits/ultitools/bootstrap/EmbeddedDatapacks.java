@@ -24,6 +24,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 
+import com.ultikits.ultitools.compat.FileChecks;
 import com.ultikits.ultitools.utils.ModuleContentKind;
 
 /**
@@ -140,11 +141,11 @@ final class EmbeddedDatapacks {
 
     private static void prune(Path directory, Set<Path> keep, Logger logger) {
         try {
-            if (Files.notExists(directory.getParent(), NOFOLLOW_LINKS)) {
+            if (FileChecks.notExists(directory.getParent(), NOFOLLOW_LINKS)) {
                 return;
             }
             BootstrapFiles.requireDirectory(directory.getParent());
-            if (Files.notExists(directory, NOFOLLOW_LINKS)) {
+            if (FileChecks.notExists(directory, NOFOLLOW_LINKS)) {
                 return;
             }
             BootstrapFiles.requireDirectory(directory);

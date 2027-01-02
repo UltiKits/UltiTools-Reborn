@@ -28,7 +28,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class SkippedBeanDiagnosticsTest implements Opcodes {
     private static final String BEAN = "fixture.skip.OptionalListener";
     private static final String BASE = "fixture.skip.BaseListener";
-    private static final String MISSING = "io.papermc.paper.event.player.PlayerSwapWithEquipmentSlotEvent";
+    private static final String MISSING = "io.papermc.paper.event.player.PlayerInventorySlotChangeEvent";
     @TempDir Path temporary;
     private final List<LogRecord> captured = new ArrayList<>();
     private Logger logger;
