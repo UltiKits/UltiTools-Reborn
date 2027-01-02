@@ -65,7 +65,7 @@ class ControlDeliveryTest {
         for (String overlay : formats.keySet()) for (String name : shaders) expected.add(overlay + "/assets/minecraft/shaders/core/" + name);
         assertEquals(expected, files.keySet());
 
-        // Released in ultitools-dialog-controls-2.zip. A Java 26.3 client must keep getting these bytes.
+        // Released in ultitools-dialog-controls-1.zip. A Java 26.3 client must keep getting these bytes.
         var digest = java.security.MessageDigest.getInstance("SHA-256");
         for (String name : shaders) digest.update(files.get("controls/assets/minecraft/shaders/core/" + name));
         assertEquals("02576d7e89357e7d58fc252008a89515c549e93f4edb35418704e183f5b1e681", HexFormat.of().formatHex(digest.digest()));

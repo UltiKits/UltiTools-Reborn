@@ -5,7 +5,7 @@ Needs glslangValidator on PATH.
 """
 import json
 import re
-import subprocess
+import subprocess  # Runs only glslangValidator.  # nosec B404
 import sys
 import tempfile
 import zipfile
@@ -43,10 +43,46 @@ def source(client, overlay, name, defines):
 
 
 def run(*args, cwd):
-    result = subprocess.run(['glslangValidator', *args], cwd=cwd, capture_output=True, text=True)
+    result = subprocess.run(['glslangValidator', *args], cwd=cwd, capture_output=True, text=True)  # Fixed program, no shell.  # nosec B603
     if result.returncode:
         raise SystemExit(result.stdout + result.stderr)
     return result.stdout
+
+
+def statements(text):
+    return re.sub(r'\s', '', text)
+
+
+# Skips the panel changes in any other projection. Nothing may return before it.
+GUARD = 'if(ProjMat[3][3]!=1.0||ProjMat[0][0]<=0.0||!(GameTime<0.0))return;'
+
+
+def reaches(code, *expected):
+    """The statements follow each other in main, with no return before the first one."""
+    head, *rest = code.split('voidmain(){', 1)[1].split(expected[0])
+    at = [code.find(e) for e in expected]
+    return len(rest) == 1 and 'return' not in head and -1 not in at and at == sorted(at)
+
+
+def check_statements(shader, major, case, vertex, fragment):
+    """Known ways to lose a change in a shader that still compiles. This does not run the shader."""
+    where = (major, shader, case)
+    if shader == 'gui':
+        assert reaches(vertex, GUARD, 'vertexColor.rgb=ink[band/4]/255.0;'), where
+    elif shader == 'position_tex_color':
+        assert reaches(vertex, GUARD, 'bounds=vec4(p,p*p);', 'bodyDistance=min('), where
+    elif case.startswith('world'):
+        if not case.endswith(('bounds', 'transmittance')):
+            assert 'ink=apply_fog(ink,' in fragment, where
+    elif case == 'gui':
+        assert 'boolcurveFragment(inoutvec4color){vec2uv=texCoord0*256.0;' in fragment, where
+        assert 'if(curveFragment(ink)){' in fragment, where
+    if major == 104 and shader == 'text' and case.startswith('gui'):
+        # See-through world text shares this variant. Only the projection tells it apart.
+        assert reaches(vertex, 'motion=ivec2(0,-1);if(ProjMat[3][3]!=1.0)return;motion.y=0;',
+                       'if(expandMotion(curveLow))return;'), where
+        if case == 'gui':
+            assert 'if(motion.y<0)returnfalse;' in fragment, where
 
 
 def check(client, overlay, major, tmp):
@@ -57,9 +93,12 @@ def check(client, overlay, major, tmp):
                 Path(tmp, name).write_text(source(client, overlay, shader + suffix, defines))
             run('-V', '--auto-map-bindings', '-l', 'a.vert', 'a.frag', cwd=tmp)
             count += 1
-            if overlay and shader == 'text':
-                # Compiling is not enough. A client that renames its defines would silently drop the changes.
-                vertex, fragment = (run('-E', name, cwd=tmp) for name in ('a.vert', 'a.frag'))
+            if not overlay:
+                continue
+            # Compiling is not enough. A client that renames its defines would silently drop the changes.
+            vertex, fragment = (run('-E', name, cwd=tmp) for name in ('a.vert', 'a.frag'))
+            check_statements(shader, major, case, statements(vertex), statements(fragment))
+            if shader == 'text':
                 gui = case.startswith(('gui', 'see_through') if major == 104 else 'gui')
                 assert ('expandMotion' in vertex) == gui, (major, case, 'vertex')
                 assert ('curveFragment' in fragment) == (case == 'gui'), (major, case, 'fragment')
