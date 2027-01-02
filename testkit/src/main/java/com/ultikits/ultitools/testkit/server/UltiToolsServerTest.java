@@ -53,6 +53,13 @@ import java.lang.annotation.Target;
  * default is {@code ${user.home}/.cache/ultitools-testkit/paper}. Relative paths resolve against the test JVM's
  * working directory. Invalid path strings are rejected before creating a run directory or downloading Paper.
  *
+ * <p>As of 7.19.0, two experimental properties choose the server without a change to the test code.
+ * {@code ultitools.test.paperServer} takes a Minecraft version the framework supports ({@code 1.21.8}), a version
+ * with a Paper build ({@code 26.3-258}), {@code https://host/server.jar#sha256=<64 hex digits>}, or the path of a
+ * JAR, resolved against the project directory. The default is the newest supported Paper build.
+ * {@code ultitools.test.paperJava} takes the installation directory of the Java that runs the server; the default is
+ * the Java of the test JVM. Invalid values are rejected before creating a run directory or downloading a server.
+ *
  * <p>Use {@code ultitools.test.paperJvmArgs} for whitespace-separated arguments such as
  * {@code -Xms512m -Xmx1g -Dexample.flag=true} on the Paper server JVM. No arguments are added by default.
  * Shell quoting and arguments containing whitespace are not supported. This does not configure the test JVM

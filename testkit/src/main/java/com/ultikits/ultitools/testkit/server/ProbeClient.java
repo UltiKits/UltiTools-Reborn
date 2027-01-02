@@ -45,19 +45,26 @@ final class ProbeClient {
     private volatile String screen = NO_SCREEN;
     private volatile int screenId;
     private volatile int screenState;
+    private volatile int dialogs;
+    /** What the server suggested for the last request, or null until it answers. */
+    private volatile List<String> suggestions;
 
     ProbeClient(Server bukkit, String name) {
         this.name = name;
         paper = new PaperInternals(bukkit.getClass().getClassLoader(), bukkit.getVersion());
-        Object game = listener("game.ClientGamePacketListener", Map.of(
-                "handleLogin", packet -> send(paper.playerLoaded.on(null)),
-                "handleKeepAlive", packet -> send(paper.keepAlive.on(null, paper.keepAliveId.on(packet))),
-                "handleCommands", this::readCommands,
-                "handleOpenScreen", this::openScreen,
-                "handleContainerContent", packet -> screenState = (int) paper.screenState.on(packet),
-                "handleContainerClose", packet -> screen = NO_SCREEN,
-                "handleDisconnect", packet -> closed(paper.disconnectReason.on(packet))));
+        Object game = listener("game.ClientGamePacketListener", Map.ofEntries(
+                Map.entry("handleLogin", packet -> send(paper.playerLoaded.on(null))),
+                Map.entry("handleKeepAlive", this::answerKeepAlive),
+                Map.entry("handleCommands", this::readCommands),
+                Map.entry("handleCommandSuggestions", this::readSuggestions),
+                Map.entry("handleOpenScreen", this::openScreen),
+                Map.entry("handleContainerContent", packet -> screenState = (int) paper.screenState.on(packet)),
+                Map.entry("handleContainerClose", packet -> screen = NO_SCREEN),
+                Map.entry("handleShowDialog", packet -> dialogs++),
+                Map.entry("handleDisconnect", packet -> closed(paper.disconnectReason.on(packet)))));
         Object configuration = listener("configuration.ClientConfigurationPacketListener", Map.of(
+                // A slow join lasts longer than the server's interval. An unanswered check makes the next answer fail.
+                "handleKeepAlive", this::answerKeepAlive,
                 "handleSelectKnownPacks", packet -> send(paper.selectPacks.on(null, paper.offeredPacks.on(packet))),
                 "handleConfigurationFinished", packet -> startPlaying(game),
                 "handleDisconnect", packet -> closed(paper.disconnectReason.on(packet))));
@@ -80,9 +87,18 @@ final class ProbeClient {
                 .findFirst().orElse(null));
         // Login events expect an IP address, which an in-memory channel does not have.
         // nosemgrep: java_ssrf_rule-SSRF -- A label on the in-memory channel; nothing connects to it.
-        paper.address.on(serverSide, new InetSocketAddress(InetAddress.getLoopbackAddress(), 1));
+        var address = new InetSocketAddress(InetAddress.getLoopbackAddress(), 1);
+        paper.address.on(serverSide, address);
+        if (readsChannelAddress(bukkit.getMinecraftVersion())) {
+            paper.channel.on(serverSide, paper.addressedChannel(paper.channel.on(serverSide), address));
+        }
         paper.initiateLogin.on(connection, "localhost", 0, login);
         send(paper.hello.on(null, name, UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8))));
+    }
+
+    /** Paper before 26.3 also reads the address of the channel itself, with the same expectation. */
+    static boolean readsChannelAddress(String minecraft) {
+        return minecraft.matches("(1|26\\.[12])(\\..*)?");
     }
 
     /** The connection state, a line break, then "-" or "+" and the plain title of the open screen. */
@@ -102,6 +118,26 @@ final class ProbeClient {
     boolean offers(String label) {
         requireConnected();
         return commandLabels.contains(label);
+    }
+
+    /** How many dialogs this client received. */
+    int dialogs() {
+        requireConnected();
+        return dialogs;
+    }
+
+    /** Asks the server to complete the command line, as a client does while its player types. */
+    void askSuggestions(String line) {
+        requireConnected();
+        suggestions = null;
+        send(paper.askSuggestions.on(null, 0, line));
+    }
+
+    /** "-" until the server answers, then "+" and the suggestions, one per line. */
+    String suggestions() {
+        requireConnected();
+        List<String> answer = suggestions;
+        return answer == null ? "-" : "+" + String.join("\n", answer);
     }
 
     /** Runs the action on the server thread between this tick's scheduler tasks and its connection phase. */
@@ -130,7 +166,7 @@ final class ProbeClient {
                 paper.slotMap.on(null), paper.emptyStack.on(null)));
         awaitDelivered();
         // The server drops queued packets of a closed connection, so handle the click before anyone can leave.
-        paper.processQueuedPackets.on(paper.packetProcessor.on(server));
+        paper.processQueuedPackets.on(server);
     }
 
     /**
@@ -211,6 +247,10 @@ final class ProbeClient {
         paper.setupOutbound.on(connection, paper.configurationOutbound.on(null));
     }
 
+    private void answerKeepAlive(Object packet) {
+        send(paper.keepAlive.on(null, paper.keepAliveId.on(packet)));
+    }
+
     private void startPlaying(Object listener) {
         phase = "play";
         Object buffers = paper.registryBuffers.on(null, paper.registryAccess.on(server));
@@ -225,6 +265,11 @@ final class ProbeClient {
         var nodes = (List<?>) paper.commandNodes.on(packet);
         commandLabels = IntStream.of((int[]) paper.commandChildren.on(nodes.get((int) paper.commandRoot.on(packet))))
                 .mapToObj(node -> (String) paper.commandLabel.on(paper.commandNode.on(nodes.get(node)))).toList();
+    }
+
+    private void readSuggestions(Object packet) {
+        suggestions = ((List<?>) paper.suggestions.on(packet)).stream()
+                .map(entry -> (String) paper.suggestionText.on(entry)).toList();
     }
 
     private void openScreen(Object packet) {

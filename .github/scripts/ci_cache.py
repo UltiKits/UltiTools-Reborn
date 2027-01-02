@@ -1,12 +1,16 @@
-"""Fill cold main-branch caches without running tests or starting a server."""
+"""Fill cold main-branch caches, or with "paper" only the servers, without running tests or starting a server."""
 import hashlib
 import json
 import os
 from pathlib import Path
-import re
+import runpy
 import shutil
 import subprocess
+import sys
 import xml.etree.ElementTree as element_tree
+
+SERVERS = runpy.run_path(str(Path(__file__).resolve().parent / "ci_servers.py"))
+PAPER_API = runpy.run_path(str(Path(__file__).resolve().parent / "check_paper_api.py"))
 
 
 def fetch(url):
@@ -26,19 +30,23 @@ def download(url, target, sha):
     target.write_bytes(data)
 
 
-def paper():
-    # The last line is the newest supported version, which the test kit starts by default.
-    newest = Path("src/main/resources/tested-paper.properties").read_text(encoding="ascii").splitlines()[-1]
-    game, build = re.fullmatch(r"([0-9.]+)=(\d+)", newest).groups()
-    url = f"https://fill.papermc.io/v3/projects/paper/versions/{game}/builds/{build}"
-    metadata = json.loads(fetch(url))
-    if metadata["id"] != int(build):
-        raise ValueError("Wrong Paper build")
-    artifact = metadata["downloads"]["server:default"]
-    sha = artifact["checksums"]["sha256"].lower()
-    folder = Path.home() / ".cache/ultitools-testkit/paper" / game / build
-    download(artifact["url"], folder / "paper.jar", sha)
+def save_server(entry, url, sha):
+    """Use the layout of the test kit's own server cache."""
+    folder = Path.home() / ".cache/ultitools-testkit/paper" / entry
+    download(url, folder / "paper.jar", sha)
     (folder / "paper.sha256").write_text(sha + "\n", encoding="ascii")
+
+
+def paper():
+    for game, build in SERVERS["supported"]().items():
+        metadata = json.loads(fetch(f"https://fill.papermc.io/v3/projects/paper/versions/{game}/builds/{build}"))
+        if metadata["id"] != int(build):
+            raise ValueError("Wrong Paper build")
+        artifact = metadata["downloads"]["server:default"]
+        save_server(f"{game}/{build}", artifact["url"], artifact["checksums"]["sha256"].lower())
+    for server in SERVERS["pinned"]().values():
+        url, sha = server.split("#sha256=")
+        save_server(f"jar/{sha}", url, sha)
 
 
 def codacy():
@@ -67,6 +75,9 @@ def maven(pom, missing):
                "-DexcludeGroupIds=com.ultikits"]
     if missing & {"kit", "demo"}:
         resolve("-f", "testkit/pom.xml", *offline)
+    if "kit" in missing:
+        for version in PAPER_API["coordinates"]():
+            PAPER_API["fetch"](version)
     if "demo" in missing:
         for example in ("demo-module", "external-plugin"):
             resolve("-f", f"examples/{example}/pom.xml", *offline)
@@ -89,4 +100,7 @@ def prepare(steps):
 
 
 if __name__ == "__main__":
-    prepare(json.loads(os.environ["CACHE_HITS"]))
+    if sys.argv[1:] == ["paper"]:
+        paper()
+    else:
+        prepare(json.loads(os.environ["CACHE_HITS"]))

@@ -39,6 +39,8 @@
         <!-- Kept aligned with the framework Log4j pin by check-testkit-version.sh. -->
         <log4j.version>2.26.0</log4j.version>
         <maven.compiler.release>25</maven.compiler.release>
+        <!-- The fixture plugins also run on Minecraft 1.21 servers with Java 21. -->
+        <maven.compiler.testRelease>21</maven.compiler.testRelease>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <argLine></argLine>
         <mockito.version>5.25.0</mockito.version>
@@ -168,6 +170,13 @@
             <groupId>org.junit.platform</groupId>
             <artifactId>junit-platform-launcher</artifactId>
             <version>6.1.3</version>
+            <scope>test</scope>
+        </dependency>
+        <!-- The same version as in the framework's POM; a server brings its own. -->
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-transport</artifactId>
+            <version>4.2.16.Final</version>
             <scope>test</scope>
         </dependency>
         <dependency>
@@ -371,6 +380,10 @@
                                     <fileset dir="${project.build.testOutputDirectory}" includes="example/inplugins/**/*.class"/>
                                     <fileset dir="src/test/resources/external-plugin-fixtures/in-plugins" includes="plugin.yml,paper-plugin.yml"/>
                                 </jar>
+                                <jar destfile="${externalPluginFixtures}/smoke.jar">
+                                    <fileset dir="${project.build.testOutputDirectory}" includes="example/smoke/*.class"/>
+                                    <fileset dir="src/test/resources/external-plugin-fixtures/smoke" includes="plugin.yml"/>
+                                </jar>
                                 <jar destfile="${externalPluginFixtures}/missing-dependency.jar">
                                     <fileset dir="${project.build.testOutputDirectory}" includes="example/externalplugin/*.class"/>
                                     <fileset dir="src/test/resources/external-plugin-fixtures/missing-dependency" includes="plugin.yml"/>
@@ -554,6 +567,18 @@
                         </configuration>
                     </execution>
                     <execution>
+                        <id>smoke</id>
+                        <goals><goal>integration-test</goal><goal>verify</goal></goals>
+                        <configuration>
+                            <includes><include>**/SmokeServerIT.java</include></includes>
+                            <reportsDirectory>${project.build.directory}/failsafe-reports/smoke</reportsDirectory>
+                            <summaryFile>${project.build.directory}/failsafe-reports/smoke/failsafe-summary.xml</summaryFile>
+                            <systemPropertyVariables>
+                                <ultitools.test.moduleJar>${externalPluginFixtures}/smoke.jar</ultitools.test.moduleJar>
+                            </systemPropertyVariables>
+                        </configuration>
+                    </execution>
+                    <execution>
                         <id>player-holds</id>
                         <goals><goal>integration-test</goal><goal>verify</goal></goals>
                         <configuration>
@@ -591,6 +616,36 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
                 <version>3.16.0</version>
+                <executions>
+                    <!-- These classes run inside the test server, whose Java can be older than the one the kit needs. -->
+                    <execution>
+                        <id>compile-probe</id>
+                        <phase>process-resources</phase>
+                        <goals><goal>compile</goal></goals>
+                        <configuration>
+                            <release>21</release>
+                            <includes>
+                                <include>com/ultikits/ultitools/testkit/server/ProbePlugin.java</include>
+                                <include>com/ultikits/ultitools/testkit/server/ProbeProtocol.java</include>
+                                <include>com/ultikits/ultitools/testkit/server/ProbeClient.java</include>
+                                <include>com/ultikits/ultitools/testkit/server/PaperInternals.java</include>
+                                <include>com/ultikits/ultitools/testkit/server/PaperReflection.java</include>
+                            </includes>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>default-compile</id>
+                        <configuration>
+                            <excludes>
+                                <exclude>com/ultikits/ultitools/testkit/server/ProbePlugin.java</exclude>
+                                <exclude>com/ultikits/ultitools/testkit/server/ProbeProtocol.java</exclude>
+                                <exclude>com/ultikits/ultitools/testkit/server/ProbeClient.java</exclude>
+                                <exclude>com/ultikits/ultitools/testkit/server/PaperInternals.java</exclude>
+                                <exclude>com/ultikits/ultitools/testkit/server/PaperReflection.java</exclude>
+                            </excludes>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
         </plugins>
     </build>

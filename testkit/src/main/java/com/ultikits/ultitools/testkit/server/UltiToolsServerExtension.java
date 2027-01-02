@@ -78,6 +78,9 @@ final class UltiToolsServerExtension implements BeforeAllCallback, AfterAllCallb
         int probeTimeoutSeconds = ServerProperties.probeTimeoutSeconds();
         Path paperCacheDirectory = ServerProperties.paperCacheDirectory();
         Path project = projectDirectory.get().toAbsolutePath().normalize();
+        // Report an unusable server or Java before creating a run directory.
+        ServerChoice.fromProperty(project);
+        ServerProperties.javaExecutable();
         var run = ServerRun.create(project, testClass);
         context.getStore(namespace(context)).put(ServerRun.class, run);
         try {
@@ -105,7 +108,7 @@ final class UltiToolsServerExtension implements BeforeAllCallback, AfterAllCallb
                 System.getProperty(ServerArtifacts.MODULE_JAR_PROPERTY), kind,
                 options.map(annotation -> List.of(annotation.alsoInstall())).orElseGet(List::of));
         var allowedErrors = options.map(annotation -> List.of(annotation.allowedErrors())).orElseGet(List::of);
-        Path paper = PaperDownload.defaults(paperCacheDirectory).resolve();
+        Path paper = PaperDownload.defaults(paperCacheDirectory).resolve(ServerChoice.fromProperty(projectDirectory));
         return RealServer.start(runDirectory, artifacts, paper, startup, allowedErrors, probeTimeoutSeconds, seed);
     }
 
