@@ -74,14 +74,14 @@ public final class BootstrapFixtures {
 
     private static ClassWriter type(String name, String parent) {
         ClassWriter writer = new ClassWriter(0);
-        writer.visit(Opcodes.V25, Opcodes.ACC_PUBLIC, name.replace('.', '/'), null, parent, null);
+        writer.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, name.replace('.', '/'), null, parent, null);
         writer.visitEnd();
         return writer;
     }
 
     public static byte[] dependencyProbe(String name) {
         ClassWriter writer = new ClassWriter(0);
-        writer.visit(Opcodes.V25, Opcodes.ACC_PUBLIC, name.replace('.', '/'), null,
+        writer.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, name.replace('.', '/'), null,
                 "com/ultikits/ultitools/abstracts/UltiToolsPlugin", null);
         MethodVisitor method = writer.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC,
                 "dependency", "()Ljava/lang/Class;", null, new String[] {"java/lang/ClassNotFoundException"});
@@ -157,7 +157,7 @@ public final class BootstrapFixtures {
         String owner = name.replace('.', '/');
         String context = "Lcom/ultikits/ultitools/bootstrap/ModuleBootstrapContext;";
         ClassWriter writer = new ClassWriter(0);
-        writer.visit(Opcodes.V25, Opcodes.ACC_PUBLIC, owner, null, "java/lang/Object",
+        writer.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, owner, null, "java/lang/Object",
                 new String[] {"com/ultikits/ultitools/bootstrap/ModuleBootstrap"});
         writer.visitField(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "context", context, null, null).visitEnd();
         writer.visitField(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "threadLoader", "Ljava/lang/ClassLoader;", null, null).visitEnd();
