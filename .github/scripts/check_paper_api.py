@@ -147,15 +147,14 @@ def inherited(classes, use):
                for parent in ancestors(classes, use[0]))
 
 
-def java_members(name, known={}):
-    if name not in known:
-        output = subprocess.run(["javap", "-public", name.replace("/", ".")], capture_output=True, text=True, check=False)
-        members = set(re.findall(r"(\w+)\(", output.stdout))
-        for parent in re.findall(r"java(?:x)?\.[\w.$]+", output.stdout.split("{")[0]):
-            if parent.replace(".", "/") != name:
-                members |= java_members(parent.replace(".", "/"))
-        known[name] = members
-    return known[name]
+@functools.lru_cache(maxsize=None)
+def java_members(name):
+    output = subprocess.run(["javap", "-public", name.replace("/", ".")], capture_output=True, text=True, check=False)
+    members = set(re.findall(r"(\w+)\(", output.stdout))
+    for parent in re.findall(r"java(?:x)?\.[\w.$]+", output.stdout.split("{")[0]):
+        if parent.replace(".", "/") != name:
+            members |= java_members(parent.replace(".", "/"))
+    return members
 
 
 def read(paths):

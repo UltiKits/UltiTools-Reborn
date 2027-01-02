@@ -109,7 +109,7 @@ already published to Maven remain available.
 
 ## Build and verify
 
-Use JDK 25 and Maven. The Paper version is in the
+Use JDK 25 and Maven. The supported Paper versions are in the
 [support matrix](COMPATIBILITY.md#support-matrix). Run the following from the
 repository root:
 
@@ -125,6 +125,21 @@ one test class or only build the JAR:
 ```sh
 mvn test -Dtest=ClassName
 mvn clean package
+```
+
+Code in `src/main` compiles against the oldest supported Paper version and Java
+21, but tests run against the newest one. To run them against the oldest one,
+add `-Pminimum-paper`; JDK 21 is enough for that:
+
+```sh
+mvn -Pminimum-paper test -Dtest=ClassName
+```
+
+To check that every supported Paper version has the classes and methods that the
+compiled framework uses, run this after `mvn compile`:
+
+```sh
+python3 .github/scripts/check_paper_api.py
 ```
 
 The JAR is `target/UltiTools-API-<version>.jar`. `package` does not run the

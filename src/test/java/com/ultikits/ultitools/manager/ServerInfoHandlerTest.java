@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.io.IOException;
+import java.util.Properties;
 import com.google.gson.Gson;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -71,15 +73,26 @@ class ServerInfoHandlerTest {
                 .isEqualTo("{\"minecraftVersion\":\"" + minecraft + "\",\"build\":" + tested + "}");
     }
 
-    @Test
-    void theSupportedVersionsAreOrderedAndIncludeTheApiOfThisTestRun() throws Exception {
-        URL api = Bukkit.class.getClassLoader().getResource("apiVersioning.json");
+    private static String apiVersion() throws IOException {
+        ClassLoader loader = Bukkit.class.getClassLoader();
+        URL api = loader.getResource("apiVersioning.json");
+        if (api == null) { // Paper 1.21.8 has only what Maven writes.
+            var maven = new Properties();
+            try (InputStream in = loader.getResourceAsStream("META-INF/maven/io.papermc.paper/paper-api/pom.properties")) {
+                maven.load(in);
+            }
+            return maven.getProperty("version");
+        }
         assertThat(api.toString()).contains("paper-api");
-        String version;
         try (InputStream in = api.openStream()) {
-            version = new Gson().fromJson(new InputStreamReader(in, StandardCharsets.UTF_8), JsonObject.class)
+            return new Gson().fromJson(new InputStreamReader(in, StandardCharsets.UTF_8), JsonObject.class)
                     .get("version").getAsString();
         }
+    }
+
+    @Test
+    void theSupportedVersionsAreOrderedAndIncludeTheApiOfThisTestRun() throws Exception {
+        String version = apiVersion();
         var supported = ServerInfoHandler.supportedPaper();
         assertThat(List.copyOf(supported.keySet())).isSortedAccordingTo(Comparator.comparing(Runtime.Version::parse));
         assertThat(supported).containsKey(version.replaceAll("(\\.build|-R0).*", ""));

@@ -4,7 +4,8 @@ This project is an ordinary Paper plugin, not an UltiTools module. Its `plugin.y
 `depend: [UltiTools]`. The plugin connects in `onEnable()` and disconnects in `onDisable()`.
 Paper and the UltiTools API are provided by the server; the published UltiTools test kit is a test dependency only.
 
-With JDK 25, run from this directory:
+The plugin compiles against Paper 1.21.8 and Java 21, so its JAR runs on every Paper version that UltiTools
+supports. Its test uses the newest one, which needs JDK 25. With JDK 25, run from this directory:
 
 ```sh
 mvn -B clean verify -Dultitools.test.failOnSkip=true

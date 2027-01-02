@@ -50,6 +50,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
+import com.ultikits.ultitools.compat.FileChecks;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.utils.WindowsMoveRetry;
 import com.ultikits.ultitools.exceptions.ErrorCode;
@@ -656,7 +657,7 @@ final class JsonJournal {
     // skipping an unreadable record could let truncation leave an older commit for recovery.
     private static Optional<BasicFileAttributes> attributes(Path path) throws IOException {
         try {
-            return Optional.of(Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS));
+            return Optional.of(FileChecks.attributes(path, LinkOption.NOFOLLOW_LINKS));
         } catch (NoSuchFileException absent) {
             return Optional.empty();
         }
@@ -837,7 +838,7 @@ final class JsonJournal {
 
     /** Moves an entity file into place atomically, replacing the old one. */
     private void moveReplacing(Path source, Path target) throws IOException {
-        if (!Files.notExists(target, LinkOption.NOFOLLOW_LINKS) && !isRegularFile(target)) {
+        if (!FileChecks.notExists(target, LinkOption.NOFOLLOW_LINKS) && !isRegularFile(target)) {
             throw new IOException("Cannot replace a non-regular JSON table entry: " + target);
         }
         try {
