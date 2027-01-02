@@ -46,7 +46,7 @@ public class RecipeRegistrar {
 
     @PreDestroy
     public void destroy() {
-        observe(Bukkit.hasRecipe(COMPASS));
+        observe(Bukkit.getRecipe(COMPASS) != null);
     }
 
     private static void observe(boolean present) {

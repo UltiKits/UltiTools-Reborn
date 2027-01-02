@@ -11,9 +11,9 @@ import net.kyori.adventure.text.event.ClickEvent;
 public final class ClickCallbacks implements ClickCallback.Provider {
     private record Stored(ClickCallback<Audience> action, ClickCallback.Options options) { }
 
-    private static final Map<ClickEvent<?>, Stored> CALLBACKS = new ConcurrentHashMap<>();
+    private static final Map<ClickEvent, Stored> CALLBACKS = new ConcurrentHashMap<>();
 
-    @Override public ClickEvent<?> create(ClickCallback<Audience> callback, ClickCallback.Options options) {
+    @Override public ClickEvent create(ClickCallback<Audience> callback, ClickCallback.Options options) {
         var event = ClickEvent.suggestCommand("callback " + CALLBACKS.size());
         CALLBACKS.put(event, new Stored(callback, options));
         return event;

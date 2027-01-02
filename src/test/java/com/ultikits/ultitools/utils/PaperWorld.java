@@ -1,6 +1,12 @@
 package com.ultikits.ultitools.utils;
 
-import io.papermc.paper.world.WorldClock;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.withSettings;
+
+import com.mojang.brigadier.arguments.ArgumentType;
+import com.mojang.brigadier.builder.RequiredArgumentBuilder;
+import com.ultikits.ultitools.compat.Platform;
+import java.lang.reflect.Constructor;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -9,18 +15,17 @@ import org.bukkit.Bukkit;
 import org.bukkit.Difficulty;
 import org.bukkit.GameRule;
 import org.bukkit.NamespacedKey;
-import org.bukkit.event.world.ClockTimeSkipEvent;
 import org.bukkit.event.world.TimeSkipEvent;
 import org.mockbukkit.mockbukkit.world.WorldMock;
+import org.mockito.MockMakers;
 
 /**
  * A MockBukkit world with the parts of Paper 26.3 the world settings need and MockBukkit 4.123.0 lacks: world clocks and time,
  * dimension properties set apart from the environment, {@code save}, the range check and the cancellation of a game
- * rule change, and hard difficulty in hardcore. Each follows {@code CraftWorld} of build 258.
+ * rule change, and hard difficulty in hardcore. Each follows {@code CraftWorld} of build 258. Create it with
+ * {@link #named}, which adds the clock methods that the oldest supported API does not declare.
  */
 class PaperWorld extends WorldMock {
-
-    private static final WorldClock CLOCK = () -> NamespacedKey.minecraft("overworld");
 
     boolean clock = true;
     private long fullTime;
@@ -36,8 +41,28 @@ class PaperWorld extends WorldMock {
     Object replaceRule;
     /** The highest integer the server's codec takes, or null for any; null while the super constructor runs. */
     Integer highest;
-    /** Rules this world has beside MockBukkit's, by id; null while the super constructor runs. */
-    final Map<String, GameRule<?>> added = new HashMap<>();
+    /** The defaults of the rules this world has beside MockBukkit's, by id. */
+    final Map<String, Object> added = new HashMap<>();
+    private final Map<String, Object> changed = new HashMap<>();
+    /** What {@code /gamerule} takes for each rule, which the world tells before 1.21.11. */
+    final Map<String, RuleType> ruleTypes = new HashMap<>();
+
+    static PaperWorld named(String name) {
+        return mock(PaperWorld.class, withSettings().mockMaker(MockMakers.SUBCLASS).useConstructor(name)
+                .extraInterfaces(WithRuleTypes.class).stubOnly().defaultAnswer(call -> {
+            Object[] clocks = call.getArguments();
+            return switch (call.getMethod().getName()) {
+                case "getDefaultClock" -> ((PaperWorld) call.getMock()).clock ? mock(call.getMethod().getReturnType()) : null;
+                case "getGameRuleDefinitions" -> ((PaperWorld) call.getMock()).ruleTypes;
+                case "getFullTime" -> ((PaperWorld) call.getMock()).fullTime();
+                case "setFullTime" -> {
+                    ((PaperWorld) call.getMock()).fullTime = (long) clocks[clocks.length - 1];
+                    yield null;
+                }
+                default -> call.callRealMethod();
+            };
+        }));
+    }
 
     PaperWorld(String name) {
         setName(name);
@@ -49,38 +74,8 @@ class PaperWorld extends WorldMock {
     }
 
     @Override
-    public WorldClock getDefaultClock() {
-        return clock ? CLOCK : null;
-    }
-
-    @Override
-    public long getFullTime(WorldClock which) {
-        return getFullTime();
-    }
-
-    @Override
-    public void setFullTime(WorldClock which, long time) {
-        setFullTime(time);
-    }
-
-    @Override
-    public boolean isClockPaused(WorldClock which) {
-        return false;
-    }
-
-    @Override
-    public void setClockPaused(WorldClock which, boolean paused) {
-        throw new UnsupportedOperationException();
-    }
-
-    @Override
-    public float getClockRate(WorldClock which) {
-        return 1F;
-    }
-
-    @Override
-    public void setClockRate(WorldClock which, float rate) {
-        throw new UnsupportedOperationException();
+    public boolean isFixedTime() {
+        return !clock;
     }
 
     @Override
@@ -89,21 +84,33 @@ class PaperWorld extends WorldMock {
             throw new IllegalArgumentException("Cannot set time in world without world clock");
         }
         long skip = Math.floorMod(time - fullTime, 24_000L);
-        TimeSkipEvent event = new TimeSkipEvent(this, CLOCK, ClockTimeSkipEvent.SkipReason.CUSTOM, skip);
+        TimeSkipEvent event = timeSkip(skip);
         Bukkit.getPluginManager().callEvent(event);
         if (!event.isCancelled()) {
             fullTime += event.getSkipAmount();
         }
     }
 
-    /** MockBukkit's own setter calls an event constructor this Paper version does not have. */
-    @Override
-    public void setFullTime(long time) {
-        fullTime = time;
+    /** Newer servers also name the clock. */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private TimeSkipEvent timeSkip(long skip) {
+        try {
+            Constructor<?> constructor = TimeSkipEvent.class.getConstructors()[0];
+            Object[] arguments = new Object[constructor.getParameterCount()];
+            arguments[0] = this;
+            if (arguments.length == 4) {
+                arguments[1] = mock(constructor.getParameterTypes()[1]);
+            }
+            arguments[arguments.length - 2] = Enum.valueOf(
+                    (Class) constructor.getParameterTypes()[arguments.length - 2], "CUSTOM");
+            arguments[arguments.length - 1] = skip;
+            return (TimeSkipEvent) constructor.newInstance(arguments);
+        } catch (ReflectiveOperationException changed) {
+            throw new AssertionError(changed);
+        }
     }
 
-    @Override
-    public long getFullTime() {
+    private long fullTime() {
         return clock ? fullTime : 0;
     }
 
@@ -153,6 +160,11 @@ class PaperWorld extends WorldMock {
         if (cancelRules) {
             return false;
         }
+        String id = Platform.ruleId(rule);
+        if (added != null && added.containsKey(id)) { // null while the super constructor runs
+            changed.put(id, value);
+            return true;
+        }
         return super.setGameRule(rule, replaceRule == null ? value : rule.getType().cast(replaceRule));
     }
 
@@ -162,13 +174,35 @@ class PaperWorld extends WorldMock {
     }
 
     @Override
+    @SuppressWarnings("unchecked")
     public <T> T getGameRuleValue(GameRule<T> rule) {
-        return added.containsKey(rule.getKey().toString()) ? rule.getDefaultValue() : super.getGameRuleValue(rule);
+        String id = Platform.ruleId(rule);
+        Object value = changed.getOrDefault(id, added.get(id));
+        return value == null ? super.getGameRuleValue(rule) : (T) value;
+    }
+
+    /** An older MockBukkit has no defaults, but a new world of it has them as its values. */
+    @Override
+    @SuppressWarnings("unchecked")
+    public <T> T getGameRuleDefault(GameRule<T> rule) {
+        Object initial = added.get(Platform.ruleId(rule));
+        return initial == null ? new WorldMock().getGameRuleValue(rule) : (T) initial;
     }
 
     @Override
     public void save(boolean flush) {
         whileSaving.run();
         saves.add(flush);
+    }
+
+    public interface WithRuleTypes {
+        Map<String, RuleType> getGameRuleDefinitions();
+    }
+
+    /** Shaped like {@code GameRules$Type}. */
+    public record RuleType(ArgumentType<?> type) {
+        public RequiredArgumentBuilder<Object, ?> createArgument(String name) {
+            return RequiredArgumentBuilder.argument(name, type);
+        }
     }
 }

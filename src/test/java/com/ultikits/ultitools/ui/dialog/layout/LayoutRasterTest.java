@@ -1,5 +1,7 @@
 package com.ultikits.ultitools.ui.dialog.layout;
 
+import com.ultikits.ultitools.compat.NeedsSprites;
+import com.ultikits.ultitools.stub.ObjectTexts;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.ultikits.ultitools.text.Text;
@@ -159,7 +161,7 @@ class LayoutRasterTest {
                         glyph.paint(page,x/4,row*9+17,color);
                         x += glyph.advance();
                     }
-                } else if (child instanceof ObjectComponent) {
+                } else if (ObjectTexts.isObject(child)) {
                     rectangle(page,x/4,row*9+9,8,8,color);
                     x += 32;
                 } else {
@@ -372,14 +374,14 @@ class LayoutRasterTest {
             form.input(lines==0 ? SliderInput.builder("s"+i,layout.title(),1,10).build()
                     : TextInput.builder("t"+i,layout.title()).maxLength(2).maxLines(lines).build());
         }
-        var builder = FormPage.of(form.build(),_ -> 1).theme(theme);
+        var builder = FormPage.of(form.build(),ignored -> 1).theme(theme);
         if (plate>0) builder.below("add",Controls.button(layout.title(),2)).below("reset",Controls.button(layout.title(),3));
-        if (plate==2) builder.style(LayoutPart.PLATE,(s,_) -> s.fill(INK).border(EDGE).borderWidth(2).radius(6).shadow(true));
+        if (plate==2) builder.style(LayoutPart.PLATE,(s,ignored) -> s.fill(INK).border(EDGE).borderWidth(2).radius(6).shadow(true));
         var panel = builder.build();
-        var local = BuildScope.of(theme,288,Locale.ENGLISH,LayoutFonts.INSTANCE,_ -> Component.text("X"));
+        var local = BuildScope.of(theme,288,Locale.ENGLISH,LayoutFonts.INSTANCE,ignored -> Component.text("X"));
         var drawing = Drawing.layout(panel,local.locale(),local.measure(),local.resolve());
         var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,sprites);
-        var page = renderer.compile(panel,drawing,LayoutHits.of(drawing,2,null),local,Component.text("Leave"),_ -> {});
+        var page = renderer.compile(panel,drawing,LayoutHits.of(drawing,2,null),local,Component.text("Leave"),ignored -> {});
         var image = raster(page.body(),2);
         int top = drawing.height()+18;
         var buttons = new ArrayList<Component>();
@@ -404,11 +406,11 @@ class LayoutRasterTest {
                         : TextInput.builder(key,layout.title()).maxLines(lines).build());
             }
             var panel = FormPage.of(builder.build(),r -> 1).header(Node.text(layout.title()),19)
-                    .style(LayoutPart.PLATE,(s,_) -> s.fill(INK).border(EDGE).radius(6).shadow(true))
+                    .style(LayoutPart.PLATE,(s,ignored) -> s.fill(INK).border(EDGE).radius(6).shadow(true))
                     .below("add",Controls.button(layout.title(),2)).build();
             var drawing = Drawing.layout(panel,scope.locale(),scope.measure(),scope.resolve());
             var page = new LayoutRenderer(LayoutFonts.INSTANCE,sprites).compile(panel,drawing,
-                    LayoutHits.of(drawing,2,null),scope,Component.text("Leave"),_ -> {});
+                    LayoutHits.of(drawing,2,null),scope,Component.text("Leave"),ignored -> {});
             var image = raster(page.body(),4);
             for (int y=20;y<drawing.height()+18;y++) {
                 assertEquals(EDGE,image.getRGB(6,6+y)&0xffffff,"edge "+y);
@@ -506,8 +508,8 @@ class LayoutRasterTest {
             var slider = SliderInput.builder("slider",layout.title(),1,10).build();
             int track = width == 106 ? 110 : width == 194 ? 178 : 266;
             var form = Form.builder(layout.title()).input(text).input(slider).build();
-            var panel = FormPage.of(form,r -> 1).style(text,FormPart.INPUT,(s,_) -> s.width(width).fill(INK))
-                    .style(slider,FormPart.TRACK,(s,_) -> s.width(track).fill(EDGE)).build();
+            var panel = FormPage.of(form,r -> 1).style(text,FormPart.INPUT,(s,ignored) -> s.width(width).fill(INK))
+                    .style(slider,FormPart.TRACK,(s,ignored) -> s.width(track).fill(EDGE)).build();
             var drawing = Drawing.layout(panel,scope.locale(),scope.measure(),scope.resolve());
             var page = new LayoutRenderer(LayoutFonts.INSTANCE,sprites).compile(panel,drawing,
                     LayoutHits.of(drawing,2,null),scope,Component.text("Leave"),s -> fail(s));
@@ -527,7 +529,7 @@ class LayoutRasterTest {
             var text = TextInput.builder("note",layout.title()).build();
             var slider = SliderInput.builder("qty",layout.title(),1,10).build();
             var form = Form.builder(layout.title()).input(text).input(slider).build();
-            var panel = FormPage.of(form,r -> 1).theme(theme).style(slider,FormPart.TRACK,(s,_) -> s.width(width)).build();
+            var panel = FormPage.of(form,r -> 1).theme(theme).style(slider,FormPart.TRACK,(s,ignored) -> s.width(width)).build();
             var local = BuildScope.of(theme,288,Locale.ENGLISH,LayoutFonts.INSTANCE,scope.resolve());
             var drawing = Drawing.layout(panel,local.locale(),local.measure(),local.resolve());
             var page = new LayoutRenderer(LayoutFonts.INSTANCE,sprites).compile(panel,drawing,
@@ -565,7 +567,7 @@ class LayoutRasterTest {
             var note = TextInput.builder("note",layout.title()).maxLength(2).maxLines(lines).build();
             var qty = SliderInput.builder("qty",layout.title(),1,10).build();
             var form = Form.builder(layout.title()).input(note).input(qty).build();
-            var panel = FormPage.of(form,r -> 1).style(note,FormPart.INPUT,(s,_) -> s.width(width)).build();
+            var panel = FormPage.of(form,r -> 1).style(note,FormPart.INPUT,(s,ignored) -> s.width(width)).build();
             var drawing = Drawing.layout(panel,scope.locale(),scope.measure(),scope.resolve());
             var page = new LayoutRenderer(LayoutFonts.INSTANCE,sprites).compile(panel,drawing,
                     LayoutHits.of(drawing,2,null),scope,Component.text("Leave"),s -> fail(s));
@@ -593,7 +595,7 @@ class LayoutRasterTest {
     private BufferedImage customFace(int scale,Node<Integer> submit) {
         var field = TextInput.builder("note",layout.title()).build();
         var form = Form.builder(layout.title()).input(field).build();
-        var panel = FormPage.of(form,r -> 1).render(FormPart.SUBMIT,_ -> submit).render(LayoutPart.LEAVE,_ -> face(108,20)).build();
+        var panel = FormPage.of(form,r -> 1).render(FormPart.SUBMIT,ignored -> submit).render(LayoutPart.LEAVE,ignored -> face(108,20)).build();
         var local = BuildScope.of(panel.theme(),288,Locale.ENGLISH,LayoutFonts.INSTANCE,t -> Component.text("Save"));
         var drawing = Drawing.layout(panel,local.locale(),local.measure(),local.resolve());
         var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,sprites);
@@ -630,7 +632,7 @@ class LayoutRasterTest {
         for (int lines : List.of(1,3,5)) for (int width : List.of(106,194,282)) {
             var field = TextInput.builder("note",layout.title()).maxLines(lines).build();
             var form = Form.builder(layout.title()).input(field).build();
-            var panel = FormPage.of(form,r -> 1).style(field,FormPart.INPUT,(s,_) -> s.width(width)).build();
+            var panel = FormPage.of(form,r -> 1).style(field,FormPart.INPUT,(s,ignored) -> s.width(width)).build();
             int height = FormPage.boxHeight(lines);
             var skin = new ControlSkin(panel.theme());
             skin.previousText(height+10,0,(FormPage<?>)panel.root(),0,height);
@@ -826,7 +828,7 @@ class LayoutRasterTest {
     @org.junit.jupiter.params.provider.ValueSource(booleans={true,false})
     void submitWithExtraButtonOrWithoutPlateHasNoAddedLine(boolean plate) {
         var form = Form.builder(layout.title()).input(ToggleInput.of("gift",layout.title(),false)).build();
-        var builder = FormPage.of(form,_ -> 1).contentFill(plate);
+        var builder = FormPage.of(form,ignored -> 1).contentFill(plate);
         if (plate) builder.below("add",Controls.button(layout.title(),2));
         var model = builder.build();
         var drawing = Drawing.layout(model,scope.locale(),scope.measure(),scope.resolve());
@@ -848,8 +850,8 @@ class LayoutRasterTest {
             for (int extra=0;extra<=2;extra++) {
                 var form = Form.builder(layout.title()).input(TextInput.builder("note",layout.title()).maxLines(lines).build())
                         .input(ToggleInput.of("gift",layout.title(),false)).build();
-                var builder = FormPage.of(form,_ -> 1).appearance(mode).style(LayoutPart.PLATE,
-                        (s,_) -> s.fill(INK).border(EDGE).radius(4).borderWidth(2).shadow(true));
+                var builder = FormPage.of(form,ignored -> 1).appearance(mode).style(LayoutPart.PLATE,
+                        (s,ignored) -> s.fill(INK).border(EDGE).radius(4).borderWidth(2).shadow(true));
                 for (int i=0;i<extra;i++) builder.below("add"+i,Controls.button(layout.title(),extra == 2 && i == 0 ? null : 2));
                 var model = builder.build();
                 var drawing = Drawing.layout(model,scope.locale(),scope.measure(),scope.resolve());
@@ -1057,7 +1059,7 @@ class LayoutRasterTest {
     @Test void plateStyleControlsEveryEdgeOnShortAndTallPages() {
         for (var mode : Layout.Appearance.values()) {
             var model = Layout.<Integer>builder(layout.title()).root(layout.root()).appearance(mode)
-                    .style(LayoutPart.PLATE,(s,_) -> s.fill(INK).border(EDGE).borderWidth(2)
+                    .style(LayoutPart.PLATE,(s,ignored) -> s.fill(INK).border(EDGE).borderWidth(2)
                             .radius(4).shadowColor(0x456789)).build();
             for (int n : List.of(2,8,17,18)) {
                 var image = render(List.of(),n,model);
@@ -1224,6 +1226,7 @@ class LayoutRasterTest {
         assertPixels(List.of(fill(0,2,24,24,PAPER),new Line(List.of(new Run("中",INK,false)),2,12,FontSize.TITLE)),2,12,6,10,INK);
     }
 
+    @NeedsSprites
     @Test void animationStaysInsideItsPhysicalRow() {
         assertPixels(List.of(fill(0,1,24,16,PAPER),new Sprite("spinner",new Rect(2,4,8,8),INK)),2,0,8,7,INK);
     }
@@ -1248,6 +1251,7 @@ class LayoutRasterTest {
         }
     }
 
+    @NeedsSprites
     @Test void badgeCoversTheUpperCornerOfTheHeadEvenAboveTheRowOrigin() {
         var commands = List.<DrawCommand>of(fill(0,0,30,32,EDGE),
                 new Icon(UiIcon.head(UUID.randomUUID()),3,8,8),fill(8,8,4,4,INK));
@@ -1557,10 +1561,10 @@ class LayoutRasterTest {
     void styledPlateCoversFocusAndJoinsSubmit(int radius) {
         var form = Form.builder(layout.title()).input(ToggleInput.of("gift",layout.title(),false)).build();
         for (int border : List.of(1,5,10)) for (int shadow : List.of(-4,0,4)) {
-            var model = FormPage.of(form,_ -> 1).style(LayoutPart.PLATE,(s,_) ->
+            var model = FormPage.of(form,ignored -> 1).style(LayoutPart.PLATE,(s,ignored) ->
                     s.radius(radius).borderWidth(border).shadowOffsetY(shadow).fill(INK).border(EDGE)).build();
             for (int rows : List.of(3,9,18)) {
-                var image = render(List.of(),rows,layout.toBuilder().style(LayoutPart.PLATE,(s,_) ->
+                var image = render(List.of(),rows,layout.toBuilder().style(LayoutPart.PLATE,(s,ignored) ->
                         s.radius(radius).borderWidth(border).shadowOffsetY(shadow).fill(INK).border(EDGE)).build());
                 for (int x=10;x<310;x++) {
                     assertNotEquals(PAPER,image.getRGB(x,6)&0xffffff);

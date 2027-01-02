@@ -137,7 +137,8 @@ class ProxyFactoryLookupTest {
                 failure.getMessage());
         assertTrue(failure.getMessage().contains("Failed to define"), failure.getMessage());
         assertEquals(IncompatibleClassChangeError.class, failure.getCause().getClass());
-        assertTrue(failure.getCause().getMessage().contains("permitted subclass"),
+        // Java 21 says "cannot inherit from sealed class", later versions "is not a permitted subclass".
+        assertTrue(failure.getCause().getMessage().matches(".*(sealed class|permitted subclass).*"),
                 failure.getCause().getMessage());
     }
 

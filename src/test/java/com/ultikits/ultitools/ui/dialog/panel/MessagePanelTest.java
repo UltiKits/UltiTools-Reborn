@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.ui.dialog.panel;
 
+import com.ultikits.ultitools.compat.NeedsSprites;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Tone;
 import com.ultikits.ultitools.ui.UiIcon;
@@ -111,6 +112,7 @@ class MessagePanelTest {
         }
     }
 
+    @NeedsSprites
     @Test void bothRoutesKeepModelOrderAndUseThePagePlateAndFonts() {
         for (boolean page : List.of(false,true)) {
             for (boolean confirm : List.of(false,true)) {

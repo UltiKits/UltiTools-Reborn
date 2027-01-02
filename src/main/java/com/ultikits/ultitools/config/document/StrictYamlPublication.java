@@ -29,6 +29,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Logger;
 
+import com.ultikits.ultitools.compat.FileChecks;
 import com.ultikits.ultitools.config.OperatorFiles;
 
 /**
@@ -337,7 +338,7 @@ final class StrictYamlPublication {
 
     interface Operations {
         default BasicFileAttributes basic(Path path) throws IOException {
-            return Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            return FileChecks.attributes(path, LinkOption.NOFOLLOW_LINKS);
         }
 
         default PosixFileAttributes posix(Path path) throws IOException {

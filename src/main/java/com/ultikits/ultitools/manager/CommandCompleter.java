@@ -4,12 +4,14 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.ParseResults;
 import com.mojang.brigadier.context.CommandContextBuilder;
 import com.mojang.brigadier.suggestion.Suggestion;
+import com.ultikits.ultitools.compat.ServerInternals;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Function;
 import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandMap;
@@ -50,9 +52,6 @@ final class CommandCompleter {
         }
     }
 
-    /** Paper's live dispatcher and the sender as Brigadier sees it. */
-    record Brigadier(CommandDispatcher<Object> dispatcher, Object source) { }
-
     /** Names the registered command whose completer failed; the cause's text can quote the input. */
     static final class CompleterFailure extends RuntimeException {
         private static final long serialVersionUID = 1L;
@@ -89,7 +88,7 @@ final class CommandCompleter {
             return CompletableFuture.completedFuture(Found.none(line));
         }
         if (isBrigadier(command)) {
-            return complete(line, brigadier());
+            return complete(line, ServerInternals.commandParser(sender, asVanilla()));
         }
         try {
             List<String> texts = command.tabComplete(sender, label, line.substring(space + 1).split(" ", -1), null);
@@ -100,12 +99,12 @@ final class CommandCompleter {
     }
 
     /** Asks Brigadier; a command line nested by {@code execute ... run} is completed, and refused, as its own line. */
-    CompletableFuture<Found> complete(String typed, Brigadier brigadier) throws ReflectiveOperationException {
+    CompletableFuture<Found> complete(String typed, Function<String, ParseResults<Object>> brigadier) throws ReflectiveOperationException {
         // The command map ignores the case of a command name, Brigadier does not.
         int name = Math.max(0, typed.indexOf(' '));
         String line = typed.substring(0, name).toLowerCase(Locale.ROOT) + typed.substring(name);
-        CommandDispatcher<Object> dispatcher = brigadier.dispatcher();
-        ParseResults<Object> parsed = dispatcher.parse(line, brigadier.source());
+        ParseResults<Object> parsed = brigadier.apply(line);
+        CommandDispatcher<Object> dispatcher = parsed.getContext().getDispatcher();
         int nested = 0;
         for (CommandContextBuilder<Object> context = parsed.getContext(); context != null; context = context.getChild()) {
             if (context.getRootNode() == dispatcher.getRoot()) {
@@ -193,14 +192,7 @@ final class CommandCompleter {
      * Paper's API offers no way to complete vanilla commands with their replacement range, so the public accessors
      * of the server itself are used, as its console does.
      */
-    @SuppressWarnings("unchecked")
-    private Brigadier brigadier() throws ReflectiveOperationException {
-        Object server = call(Bukkit.getServer(), "getServer");
-        Object dispatcher = call(call(server, "getCommands"), "getDispatcher");
-        return new Brigadier((CommandDispatcher<Object>) dispatcher, call(sender, "asVanilla"));
-    }
-
-    private static Object call(Object target, String method) throws ReflectiveOperationException {
-        return target.getClass().getMethod(method).invoke(target);
+    private Object asVanilla() throws ReflectiveOperationException {
+        return sender.getClass().getMethod("asVanilla").invoke(sender);
     }
 }

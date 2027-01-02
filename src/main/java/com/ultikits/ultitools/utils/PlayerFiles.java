@@ -30,8 +30,11 @@ import java.util.zip.GZIPInputStream;
  */
 final class PlayerFiles {
 
+    /** The folders of Minecraft 26.1 and later, and those before it. */
     private static final String DATA = "players/data";
     private static final String STATISTICS = "players/stats";
+    private static final String OLD_DATA = "playerdata";
+    private static final String OLD_STATISTICS = "stats";
     private static final String SUFFIX = ".dat";
     /** The only values kept in memory, whatever else a file holds. */
     private static final Set<String> KEYS = Set.of("lastKnownName", "firstPlayed", "lastPlayed", "LastSeen");
@@ -59,7 +62,7 @@ final class PlayerFiles {
     /** @return the ids that have a player file */
     List<UUID> ids() throws IOException {
         List<UUID> ids = new ArrayList<>();
-        try (DirectoryStream<Path> files = Files.newDirectoryStream(levelDirectory.get().resolve(DATA), "*" + SUFFIX)) {
+        try (DirectoryStream<Path> files = Files.newDirectoryStream(folder(DATA, OLD_DATA), "*" + SUFFIX)) {
             for (Path file : files) {
                 String name = file.getFileName().toString();
                 String id = name.substring(0, name.length() - SUFFIX.length());
@@ -110,7 +113,7 @@ final class PlayerFiles {
      *         {@code stats} section is one from before Minecraft 1.13, which the server converts when the player joins
      */
     Statistics statistics(UUID id) {
-        Path file = levelDirectory.get().resolve(STATISTICS).resolve(id + ".json");
+        Path file = folder(STATISTICS, OLD_STATISTICS).resolve(id + ".json");
         try (Reader reader = Files.newBufferedReader(file)) {
             JsonObject stats = JsonParser.parseReader(reader).getAsJsonObject().getAsJsonObject("stats");
             if (stats == null) {
@@ -129,7 +132,13 @@ final class PlayerFiles {
     }
 
     private Path dataFile(UUID id) {
-        return levelDirectory.get().resolve(DATA).resolve(id + SUFFIX);
+        return folder(DATA, OLD_DATA).resolve(id + SUFFIX);
+    }
+
+    /** The server creates its player folder when it starts, and Minecraft 26.1 moves the old one. */
+    private Path folder(String name, String oldName) {
+        Path level = levelDirectory.get();
+        return level.resolve(Files.isDirectory(level.resolve(DATA)) ? name : oldName);
     }
 
     private static long count(JsonObject custom, String name) {

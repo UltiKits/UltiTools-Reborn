@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.ui.dialog.panel;
 
+import com.ultikits.ultitools.compat.SpriteText;
 import com.ultikits.ultitools.ui.Tone;
 import com.ultikits.ultitools.ui.layout.BuildScope;
 import com.ultikits.ultitools.ui.UiIcon;
@@ -9,7 +10,6 @@ import java.util.function.IntUnaryOperator;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.*;
 import net.kyori.adventure.text.format.*;
-import net.kyori.adventure.text.object.ObjectContents;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
@@ -106,20 +106,28 @@ public record PanelLayout(PanelTheme theme, IntUnaryOperator widths) {
         return sprites;
     }
 
-    public static @Nullable ObjectContents sprite(String name) {
+    /** The image of an item, or {@code null} for air and where the server cannot send images. */
+    public static @Nullable Component sprite(String name) {
+        var tile = tile(name);
+        return tile == null ? null : SpriteText.sprite(tile.atlas(), tile.sprite());
+    }
+
+    record Tile(Key atlas, Key sprite) {}
+
+    static @Nullable Tile tile(String name) {
         if ("air".equals(name)) return null;
         name = PanelSprites.texture(name,SPRITES);
         String type = SPRITES.getProperty(name);
-        return ObjectContents.sprite(Key.key("minecraft:" + type + "s"), Key.key("minecraft:" + type + "/" + name));
+        return new Tile(Key.key("minecraft:" + type + "s"), Key.key("minecraft:" + type + "/" + name));
     }
 
     Component icon(UiIcon icon) {
         if (icon == null) return Component.empty();
         var object = switch (icon) {
-            case UiIcon.Head head -> ObjectContents.playerHead(head.playerId());
+            case UiIcon.Head head -> SpriteText.head(head.playerId());
             case UiIcon.Item item -> sprite(item.material().name().toLowerCase(Locale.ROOT));
         };
-        return object == null ? Component.empty() : Component.object(object).append(Component.space());
+        return object == null ? Component.empty() : object.append(Component.space());
     }
 
     PanelText read(Component component) { return PanelText.read(component, widths); }

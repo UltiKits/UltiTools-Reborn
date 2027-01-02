@@ -35,7 +35,7 @@ updates:
       # check-testkit-version.sh requires matching versions; bump both POMs by hand.
       - dependency-name: "io.papermc.paper:paper-api"
       # check-testkit-version.sh requires matching versions; bump both POMs by hand.
-      - dependency-name: "org.mockbukkit.mockbukkit:mockbukkit-v26.3"
+      - dependency-name: "org.mockbukkit.mockbukkit:*"
       # check-testkit-version.sh binds junit-jupiter-api; bump all JUnit artifacts together by hand in both POMs.
       - dependency-name: "org.junit.jupiter:*"
       # check-testkit-version.sh requires matching versions; bump both POMs by hand.

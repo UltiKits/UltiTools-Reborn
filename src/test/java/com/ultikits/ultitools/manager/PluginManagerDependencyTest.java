@@ -6,11 +6,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
-import java.lang.classfile.ClassFile;
-import java.lang.classfile.ClassModel;
-import java.lang.classfile.Opcode;
-import java.lang.classfile.instruction.FieldInstruction;
-import java.lang.classfile.instruction.InvokeInstruction;
 import java.lang.invoke.MethodHandles;
 import java.util.ArrayList;
 import java.util.List;
@@ -20,6 +15,11 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import javax.sql.DataSource;
+
+import net.bytebuddy.jar.asm.ClassReader;
+import net.bytebuddy.jar.asm.ClassVisitor;
+import net.bytebuddy.jar.asm.MethodVisitor;
+import net.bytebuddy.jar.asm.Opcodes;
 
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -49,25 +49,34 @@ class PluginManagerDependencyTest {
     }
 
     private static void assertOnlyConstructs(Class<?> owner, String member, Class<?> constructed) throws IOException {
-        var methods = bytecodeOf(owner).methods().stream()
-                .filter(method -> method.methodName().equalsString(member))
-                .toList();
-        assertThat(methods).as("%s#%s", owner.getSimpleName(), member).hasSize(1);
-        var eagerAccesses = methods.getFirst().code().orElseThrow().elementList().stream()
-                .filter(element -> switch (element) {
-                    case InvokeInstruction call -> !call.name().equalsString("<init>")
-                            || !call.owner().asInternalName().equals(constructed.getName().replace('.', '/'));
-                    case FieldInstruction access -> access.opcode() != Opcode.PUTFIELD;
-                    default -> false;
-                })
-                .toList();
-        assertThat(eagerAccesses).as("eager dependency access in %s#%s", owner.getSimpleName(), member).isEmpty();
-    }
-
-    private static ClassModel bytecodeOf(Class<?> owner) throws IOException {
+        var methods = new ArrayList<String>();
+        var eagerAccesses = new ArrayList<String>();
+        var calls = new MethodVisitor(Opcodes.ASM9) {
+            @Override public void visitMethodInsn(int opcode, String type, String name, String descriptor, boolean ofInterface) {
+                if (!name.equals("<init>") || !type.equals(constructed.getName().replace('.', '/'))) {
+                    eagerAccesses.add(type + "." + name);
+                }
+            }
+            @Override public void visitFieldInsn(int opcode, String type, String name, String descriptor) {
+                if (opcode != Opcodes.PUTFIELD) {
+                    eagerAccesses.add(type + "." + name);
+                }
+            }
+        };
         try (var input = Objects.requireNonNull(owner.getResourceAsStream(owner.getSimpleName() + ".class"))) {
-            return ClassFile.of().parse(input.readAllBytes());
+            new ClassReader(input).accept(new ClassVisitor(Opcodes.ASM9) {
+                @Override public MethodVisitor visitMethod(int access, String name, String descriptor, String signature,
+                        String[] exceptions) {
+                    if (!name.equals(member)) {
+                        return null;
+                    }
+                    methods.add(descriptor);
+                    return calls;
+                }
+            }, 0);
         }
+        assertThat(methods).as("%s#%s", owner.getSimpleName(), member).hasSize(1);
+        assertThat(eagerAccesses).as("eager dependency access in %s#%s", owner.getSimpleName(), member).isEmpty();
     }
 
     @Test

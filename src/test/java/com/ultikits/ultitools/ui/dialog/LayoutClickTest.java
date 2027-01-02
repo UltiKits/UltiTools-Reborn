@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.ui.dialog;
 
+import com.ultikits.ultitools.compat.NeedsSprites;
 import com.ultikits.ultitools.text.*;
 import com.ultikits.ultitools.text.internal.ConfiguredLocaleResolver;
 import com.ultikits.ultitools.text.internal.TextEngine;
@@ -576,6 +577,7 @@ class LayoutClickTest {
         assertThat(answers).isEmpty();
     }
 
+    @NeedsSprites
     @Test void denseCurvesAndOverlappingMotionRetryAsPackedPixels() {
         var messages = mock(Messages.class);
         when(messages.render(any(Text.class),any(Audience.class))).thenReturn(Component.text("Read"));
@@ -610,6 +612,7 @@ class LayoutClickTest {
         }
     }
 
+    @NeedsSprites
     @Test void motionSettingIsReadAtEveryOpenWithoutChangingTargets() {
         var messages = mock(Messages.class);
         when(messages.render(any(Text.class),any(Audience.class))).thenReturn(Component.text("Read"));
