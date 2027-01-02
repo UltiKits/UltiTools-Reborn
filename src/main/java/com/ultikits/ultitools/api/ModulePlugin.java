@@ -27,7 +27,8 @@ import com.ultikits.ultitools.UltiTools;
  *       join-classpath: true
  * }</pre>
  * The same JAR then works in {@code plugins/} and in {@code plugins/UltiTools/plugins/}, with the same configuration
- * and data. In {@code plugins/UltiTools/plugins/} this class is not used.
+ * and data. Keep the subclass empty: {@code plugins/UltiTools/plugins/} does not use it, so code in it would run only
+ * in {@code plugins/}.
  * <p>
  * Put the subclass into a package that the module does not scan, for example {@code org.example.shop.plugin} next to
  * {@code org.example.shop.module}. UltiTools before 7.19.0 does not have this class: there the module still starts from
@@ -40,6 +41,12 @@ import com.ultikits.ultitools.UltiTools;
  */
 @ApiStatus.Experimental
 public abstract class ModulePlugin extends JavaPlugin {
+
+    /** Does nothing: what the module does belongs in its {@code UltiToolsPlugin} class, which runs from both folders. */
+    @Override
+    public final void onLoad() {
+        // The module starts in onEnable.
+    }
 
     /** Starts the module in this JAR. */
     @Override

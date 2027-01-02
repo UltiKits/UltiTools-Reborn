@@ -284,6 +284,21 @@ class PluginsFolderModulesTest extends LiveReplacementTestBase {
     }
 
     @Test
+    void aLaterStartForgetsWhyTheFirstOneWasRefused() throws Exception {
+        ModulePlugin shop = plugin(jar("plugins/Shop.jar", "Shop", "1.0", ShopModule.class, ""));
+        ModulePlugin auction = plugin(jar("plugins/Auction.jar", "Auction", "1.0", AuctionModule.class, ""),
+                shop.getClass().getClassLoader());
+        auction.onEnable();
+        assertThat(plugins.getStartProblems()).hasSize(1);
+        shop.onEnable();
+
+        auction.onEnable();
+
+        assertThat(Shop.events()).containsExactly("start Shop 1.0", "start Auction 1.0");
+        assertThat(plugins.getStartProblems()).isEmpty();
+    }
+
+    @Test
     void anOptionalModuleOutOfReachIsOnlyWarnedAbout() throws Exception {
         inModulesFolder("Shop", "1.0", ShopModule.class);
 

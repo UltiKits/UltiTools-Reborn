@@ -140,9 +140,13 @@ final class StartProblems {
         });
     }
 
+    static String idOf(File jar) {
+        return "jar " + jar.getAbsolutePath();
+    }
+
     /** @param descriptor what the JAR declares, or {@code null} when it was refused before it was read */
     void jarFailed(File jar, @Nullable PluginYmlReader.PluginYmlInfo descriptor, Refusal refusal) {
-        put("jar " + jar.getAbsolutePath(), false, descriptor == null ? null : descriptor.getName(),
+        put(idOf(jar), false, descriptor == null ? null : descriptor.getName(),
                 descriptor == null ? null : descriptor.getVersion(), jar, refusal);
     }
 

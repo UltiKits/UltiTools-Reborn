@@ -55,7 +55,7 @@ final class ModuleRegistration {
 
     /** For a module whose classes come from a JAR outside the modules folder. */
     boolean register(PluginManager manager, Class<? extends UltiToolsPlugin> pluginClass, ClassLoader loader, File jar) {
-        return manager.startProblems.register(pluginClass.getName() + " " + jar.getAbsolutePath(), pluginClass, null,
+        return manager.startProblems.register(StartProblems.idOf(jar), pluginClass, null,
                 () -> registerDescribed(manager, pluginClass, loader));
     }
 
