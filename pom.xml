@@ -44,7 +44,7 @@
         <argLine></argLine>
         <!-- Unit test JVMs: one per CPU core. Pass -Dsurefire.forkCount=1 to run them in a single JVM. -->
         <surefire.forkCount>1C</surefire.forkCount>
-        <mockito.version>5.24.0</mockito.version>
+        <mockito.version>5.25.0</mockito.version>
         <!-- Default API URL for production; override with -Dultitools.api.url=http://localhost:8787 for dev -->
         <ultitools.api.url>https://api.ultikits.com</ultitools.api.url>
         <!--
@@ -80,7 +80,7 @@
             <plugin>
                 <groupId>org.codehaus.mojo</groupId>
                 <artifactId>flatten-maven-plugin</artifactId>
-                <version>1.8.0</version>
+                <version>1.10.2</version>
                 <configuration>
                     <flattenMode>ossrh</flattenMode>
                     <pomElements>
@@ -264,7 +264,7 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
-                <version>3.6.1</version>
+                <version>3.7.0</version>
                 <configuration>
                     <argLine>@{argLine} "-javaagent:${session.localRepository.basedir}/org/mockito/mockito-core/${mockito.version}/mockito-core-${mockito.version}.jar"</argLine>
                     <!-- Exclude tests tagged as 'isolated' - they must run separately -->
@@ -317,7 +317,7 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-failsafe-plugin</artifactId>
-                <version>3.6.1</version>
+                <version>3.7.0</version>
                 <configuration>
                     <includes>
                         <include>**/PackagedRuntimeLibraryIT.java</include>
@@ -476,7 +476,7 @@
             <plugin>
                 <groupId>org.codehaus.mojo</groupId>
                 <artifactId>exec-maven-plugin</artifactId>
-                <version>3.6.4</version>
+                <version>3.8.0</version>
                 <configuration>
                     <mainClass>com.ultikits.ultitools.buildtools.deprecation.DeprecationRegistryGenerator</mainClass>
                     <classpathScope>compile</classpathScope>
@@ -643,7 +643,7 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-clean-plugin</artifactId>
-                <version>3.4.1</version>
+                <version>3.5.0</version>
                 <executions>
                     <execution>
                         <id>clear-staged-docs-bundle</id>
@@ -675,7 +675,7 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-source-plugin</artifactId>
-                <version>3.4.0</version>
+                <version>3.5.0</version>
                 <executions>
                     <execution>
                         <id>attach-sources</id>
@@ -814,25 +814,25 @@
         <dependency>
             <groupId>io.netty</groupId>
             <artifactId>netty-transport</artifactId>
-            <version>4.2.16.Final</version>
+            <version>4.2.22.Final</version>
             <scope>provided</scope>
         </dependency>
         <dependency>
             <groupId>io.netty</groupId>
             <artifactId>netty-codec-base</artifactId>
-            <version>4.2.16.Final</version>
+            <version>4.2.22.Final</version>
             <scope>provided</scope>
         </dependency>
         <dependency>
             <groupId>io.netty</groupId>
             <artifactId>netty-buffer</artifactId>
-            <version>4.2.16.Final</version>
+            <version>4.2.22.Final</version>
             <scope>provided</scope>
         </dependency>
         <dependency>
             <groupId>io.netty</groupId>
             <artifactId>netty-common</artifactId>
-            <version>4.2.16.Final</version>
+            <version>4.2.22.Final</version>
             <scope>provided</scope>
         </dependency>
         <!-- Paper exposes the resolver API to plugin library loaders. -->
@@ -956,7 +956,7 @@
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
-            <version>2.22.4</version>
+            <version>2.23.1</version>
             <scope>test</scope>
         </dependency>
         <!-- The Adventure modules of the oldest supported server. -->
@@ -1040,7 +1040,7 @@
         <dependency>
             <groupId>com.h2database</groupId>
             <artifactId>h2</artifactId>
-            <version>2.5.252</version>
+            <version>2.6.260</version>
             <scope>test</scope>
         </dependency>
         <!-- SQLite is provided by Paper; compile against its BusyHandler API without shading
