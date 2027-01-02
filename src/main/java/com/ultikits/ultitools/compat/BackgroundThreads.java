@@ -1,9 +1,9 @@
 package com.ultikits.ultitools.compat;
 
 import java.util.concurrent.Executor;
-import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.ForkJoinWorkerThread;
 import java.util.concurrent.ThreadFactory;
-import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import org.jetbrains.annotations.ApiStatus;
 
@@ -16,8 +16,8 @@ import org.jetbrains.annotations.ApiStatus;
 public final class BackgroundThreads {
 
     private static final boolean PINNING = Runtime.version().feature() < 24;
-    /** Containers often limit the number of threads, so there is never one for each waiting task. */
-    private static final int MOST_PLATFORM_THREADS = 32;
+    /** Containers often limit the number of threads, so there is not one for each waiting task. */
+    private static final int PLATFORM_THREADS = 32;
 
     private BackgroundThreads() { }
 
@@ -40,10 +40,14 @@ public final class BackgroundThreads {
             ThreadFactory threads = Thread.ofVirtual().name(prefix, 0).inheritInheritableThreadLocals(false).factory();
             return task -> threads.newThread(task).start();
         }
-        var pool = new ThreadPoolExecutor(MOST_PLATFORM_THREADS, MOST_PLATFORM_THREADS, 5, TimeUnit.SECONDS,
-                new LinkedBlockingQueue<>(),
-                Thread.ofPlatform().daemon().name(prefix, 0).inheritInheritableThreadLocals(false).factory());
-        pool.allowCoreThreadTimeOut(true);
-        return pool;
+        ForkJoinPool.ForkJoinWorkerThreadFactory threads = pool -> {
+            var thread = new ForkJoinWorkerThread(null, pool, false) { };
+            thread.setName(prefix + thread.getPoolIndex());
+            return thread;
+        };
+        // A task that waits for the future of another one must not hold the thread that one needs: while all threads
+        // wait in that way, the pool adds one.
+        return new ForkJoinPool(PLATFORM_THREADS, threads, null, true, 0, Short.MAX_VALUE, 1, pool -> true,
+                5, TimeUnit.SECONDS);
     }
 }

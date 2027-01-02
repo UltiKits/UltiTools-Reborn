@@ -14,13 +14,14 @@ import org.jetbrains.annotations.ApiStatus;
 public final class LimitedBody<T> implements BodySubscriber<T> {
 
     private final BodySubscriber<T> body;
-    private long left;
+    private final long limit;
+    private long received;
     private Flow.Subscription download;
-    private boolean refused;
+    private boolean ended;
 
     private LimitedBody(BodySubscriber<T> body, long limit) {
         this.body = body;
-        this.left = limit;
+        this.limit = limit;
     }
 
     public static <T> BodyHandler<T> of(BodyHandler<T> handler, long limit) {
@@ -34,37 +35,42 @@ public final class LimitedBody<T> implements BodySubscriber<T> {
 
     @Override
     public void onSubscribe(Flow.Subscription subscription) {
+        if (download != null) {
+            subscription.cancel();
+            return;
+        }
         download = subscription;
         body.onSubscribe(subscription);
     }
 
     @Override
     public void onNext(List<ByteBuffer> buffers) {
-        if (refused) {
+        if (ended) {
             return;
         }
         for (ByteBuffer buffer : buffers) {
-            left -= buffer.remaining();
+            received += buffer.remaining();
         }
-        if (left < 0) {
-            refused = true;
-            download.cancel();
-            body.onError(new IOException("The answer is longer than allowed"));
-        } else {
+        if (received <= limit) {
             body.onNext(buffers);
+        } else {
+            onError(new IOException("body exceeds capacity: " + limit));
+            download.cancel();
         }
     }
 
     @Override
     public void onError(Throwable failure) {
-        if (!refused) {
+        if (!ended) {
+            ended = true;
             body.onError(failure);
         }
     }
 
     @Override
     public void onComplete() {
-        if (!refused) {
+        if (!ended) {
+            ended = true;
             body.onComplete();
         }
     }

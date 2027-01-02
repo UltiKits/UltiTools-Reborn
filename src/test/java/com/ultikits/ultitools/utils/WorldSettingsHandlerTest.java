@@ -112,7 +112,10 @@ class WorldSettingsHandlerTest {
             assertThat(ticks.get("default").getAsInt()).isEqualTo(3);
             assertThat(pvpIsARule()).as("PvP is a rule where rules have a namespace").isEqualTo(KEEP.startsWith("minecraft:"));
             assertThat(rule(data, "minecraft:pvp")).isNull();
-            assertThat(data.getAsJsonArray("rules")).hasSize(rules.size() - (pvpIsARule() ? 1 : 0));
+            // The MockBukkit of an older version has a world with a part of the rules.
+            long known = rules.stream().filter(rule -> world.isGameRule(Platform.ruleId(rule))).count();
+            assertThat(known).isGreaterThan(20);
+            assertThat(data.getAsJsonArray("rules")).hasSize((int) known - (pvpIsARule() ? 1 : 0));
             assertThat(data.getAsJsonArray("managed")).isEmpty();
             assertThat(audit).as("reads are not recorded").isEmpty();
         }
