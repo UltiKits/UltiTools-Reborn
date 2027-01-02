@@ -9,10 +9,13 @@ import xml.etree.ElementTree as element_tree
 from collections import Counter
 from pathlib import Path
 
-SIZES = {"unit": 3, "paper": 2, "tooling": 2}
+# Two Paper workers share the full run; the last one tests the other servers briefly.
+SIZES = {"unit": 3, "paper": 3, "tooling": 2}
 SCRIPTS = Path(__file__).resolve().parent
 TIMES = SCRIPTS / "unit-times.json"
 REPORTS = runpy.run_path(str(SCRIPTS / "check_testkit_integration_tests.py"))
+SERVERS = runpy.run_path(str(SCRIPTS / "ci_servers.py"))
+SMOKE = SIZES["paper"]
 TARGET = Path("target")
 SHARDS = TARGET / "shards"
 PROBE = "com.ultikits.ultitools.ui.dialog.panel.PackListenerPaperProbe"
@@ -123,12 +126,16 @@ def executions():
 def paper_keys(part):
     entries = executions()
     weights = {"restart-plugin": 134, "restart-module": 57, "player-holds": 59, "test-player": 36, "demo": 80}
-    groups = split([*entries, "demo"], SIZES["paper"], weights, 23)
+    groups = split([*entries, "demo"], SMOKE - 1, weights, 23)
     groups.sort(key=lambda group: "demo" not in group)
     return [key for key in entries if key in groups[part - 1]]
 
 
 def paper_record(part):
+    if part == SMOKE:
+        record = [row for name in SERVERS["smoke_servers"]() for row in SERVERS["rows"](name)]
+        publish(SERVERS["expected"](), record)
+        return
     entries = executions()
     required = [entries[key] for key in paper_keys(part)]
     actual = reports(Path("testkit/target/failsafe-reports"))
@@ -143,6 +150,10 @@ def paper_record(part):
     expected = ["/".join(pair) for pair in required]
     if part == 1:
         expected.extend(demo_suites())
+    publish(expected, record)
+
+
+def publish(expected, record):
     reconcile(expected, record)
     print(json.dumps(record))
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
@@ -201,6 +212,7 @@ def demo_suites():
 def verify_paper(needs):
     expected = ["/".join(pair) for pair in executions().values()]
     expected.extend(demo_suites())
+    expected.extend(SERVERS["expected"]())
     actual = []
     for part in range(1, SIZES["paper"] + 1):
         rows = json.loads(needs[f"paper-{part}"]["outputs"]["record"])

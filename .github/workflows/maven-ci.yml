@@ -713,7 +713,10 @@ jobs:
       if: steps.changes.outputs.build == 'true'
       uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
       with:
-        java-version: '25'
+        # Old servers run on 21. The last one listed runs Maven and the tests.
+        java-version: |
+          21
+          25
         distribution: 'temurin'
 
     - name: Read Maven version for the cache key
@@ -747,7 +750,7 @@ jobs:
         path: |
           ~/.cache/ultitools-testkit/paper/*/*/paper.jar
           ~/.cache/ultitools-testkit/paper/*/*/paper.sha256
-        key: demo-paper-${{ runner.os }}-${{ hashFiles('pom.xml', 'testkit/src/main/buildtools/**/GeneratePaperTarget.java') }}
+        key: demo-paper-${{ runner.os }}-${{ env.PART == '3' && hashFiles('pom.xml', 'src/main/resources/tested-paper.properties', '.github/smoke-servers.properties') || hashFiles('pom.xml', 'testkit/src/main/buildtools/**/GeneratePaperTarget.java') }}
 
     - name: Reject restored UltiKits artifacts
       if: steps.changes.outputs.build == 'true'
@@ -789,6 +792,11 @@ jobs:
         printf '::stop-commands::%s\n' "$token"
         goals=$(python3 -I .github/scripts/ci_shards.py goals)
         read -ra args <<< "$goals"
+        if [[ "$PART" == 3 ]]; then
+          run_maven -f examples/demo-module/pom.xml package -DskipTests -Dultitools.version="$version"
+          python3 -I .github/scripts/ci_servers.py "$version"
+          exit
+        fi
         if [[ "$PART" == 1 ]]; then
           run_maven -f examples/demo-module/pom.xml verify \
             -Dultitools.version="$version" -Dultitools.test.failOnSkip=true
@@ -841,9 +849,23 @@ jobs:
       PART: '2'
     steps: *paper_steps
 
+  paper-3:
+    name: Paper shard 3
+    needs: queue
+    if: ${{ !cancelled() && (github.event_name != 'push' || github.ref != 'refs/heads/main' || needs.queue.result != 'success' || needs.queue.outputs.skip != 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    outputs:
+      record: ${{ steps.evidence.outputs.record }}
+    env:
+      PART: '3'
+    steps: *paper_steps
+
   demo-server:
     name: ${{ needs.queue.result == 'success' && needs.queue.outputs.skip == 'true' && 'Reused / ' || '' }}Demo module on real Paper
-    needs: [queue, paper-1, paper-2]
+    needs: [queue, paper-1, paper-2, paper-3]
     if: ${{ always() && !cancelled() && (github.event_name != 'push' || github.ref != 'refs/heads/main' || needs.queue.result != 'success' || needs.queue.outputs.skip != 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
