@@ -40,6 +40,16 @@ class SmokeServerIT {
     }
 
     @Test
+    void aPlayerIsOfferedCompletionsForAnArgument(RealServer server) throws InterruptedException {
+        TestPlayer player = server.join("Typist");
+        player.askSuggestions(COMMAND + " meet ");
+        await("the suggestions", () -> player.suggestions().startsWith("+"));
+        server.assertNoErrors();
+        assertThat(player.suggestions().substring(1).lines()).contains("Typist");
+        player.disconnect();
+    }
+
+    @Test
     void aPlayerIsSentADialog(RealServer server) throws InterruptedException {
         TestPlayer player = server.join("Reader");
         assertThat(player.dialogsReceived()).isZero();

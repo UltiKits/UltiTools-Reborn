@@ -42,6 +42,12 @@ public class SmokeFixtureCommand extends BaseCommandExecutor {
         sender.sendMessage(config.greeting() + " " + name);
     }
 
+    /** A player parameter has its suggestions from the server itself. */
+    @CmdMapping(format = "meet <player>")
+    public void meet(@CmdSender CommandSender sender, @CmdParam("player") Player player) {
+        sender.sendMessage("Met " + player.getName());
+    }
+
     @CmdMapping(format = "store <label>")
     public void store(@CmdSender CommandSender sender, @CmdParam("label") String label) {
         var notes = UltiToolsAPI.getDataOperator(plugin, SmokeFixtureNote.class);
@@ -90,6 +96,6 @@ public class SmokeFixtureCommand extends BaseCommandExecutor {
 
     @Override
     protected void handleHelp(CommandSender sender) {
-        sender.sendMessage("Usage: /testkitsmokefixture greet|store|runs|chest|dialog|overflow|events");
+        sender.sendMessage("Usage: /testkitsmokefixture greet|meet|store|runs|chest|dialog|overflow|events");
     }
 }

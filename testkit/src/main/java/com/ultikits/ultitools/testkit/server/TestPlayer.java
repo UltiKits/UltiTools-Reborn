@@ -85,6 +85,16 @@ public final class TestPlayer {
         }
     }
 
+    /** For the kit's own tests: requests completions for a command line without its slash. */
+    void askSuggestions(String line) {
+        run("complete", line);
+    }
+
+    /** For the kit's own tests: "-" until the server answers, then "+" and the suggestions, one per line. */
+    String suggestions() {
+        return run("suggestions", "");
+    }
+
     /** For the kit's own tests; test players cannot read or answer a dialog. */
     int dialogsReceived() {
         return Integer.parseInt(run("dialogs", ""));

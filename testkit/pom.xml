@@ -39,6 +39,8 @@
         <!-- Kept aligned with the framework Log4j pin by check-testkit-version.sh. -->
         <log4j.version>2.26.0</log4j.version>
         <maven.compiler.release>25</maven.compiler.release>
+        <!-- The fixture plugins also run on Minecraft 1.21 servers with Java 21. -->
+        <maven.compiler.testRelease>21</maven.compiler.testRelease>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <argLine></argLine>
         <mockito.version>5.25.0</mockito.version>

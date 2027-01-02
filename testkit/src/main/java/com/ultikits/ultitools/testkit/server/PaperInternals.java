@@ -85,6 +85,10 @@ final class PaperInternals extends PaperReflection {
     final Call commandLabel = method(COMMANDS + "$LiteralNodeStub", "id", 0);
     final Call runCommand = constructor(PACKETS + "game.ServerboundChatCommandPacket", "String");
 
+    final Call askSuggestions = constructor(PACKETS + "game.ServerboundCommandSuggestionPacket", "int", "String");
+    final Call suggestions = method(PACKETS + "game.ClientboundCommandSuggestionsPacket", "suggestions", 0);
+    final Call suggestionText = method(PACKETS + "game.ClientboundCommandSuggestionsPacket$Entry", "text", 0);
+
     final Call screenId = method(PACKETS + "game.ClientboundOpenScreenPacket", "getContainerId", 0);
     final Call screenTitle = method(PACKETS + "game.ClientboundOpenScreenPacket", "getTitle", 0);
     final Call screenState = method(PACKETS + "game.ClientboundContainerSetContentPacket", "stateId", 0);

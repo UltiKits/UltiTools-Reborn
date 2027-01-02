@@ -62,9 +62,8 @@ def smoke(name, server, version):
                               text=True, errors="replace", timeout=900, check=False)
         if done.returncode:
             output.append(done.stdout)
-            output.extend("\n".join(log.read_text(errors="replace").splitlines()[-80:])
-                          for log in root.glob("**/target/ultitools-server/*/run-*/console.log"))
-            break
+            logs = Path(command[command.index("-f") + 1]).parent.glob("target/ultitools-server/*/run-*/console.log")
+            output.extend("\n".join(log.read_text(errors="replace").splitlines()[:600]) for log in logs)
     return "\n".join(output)
 
 

@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
-import java.lang.classfile.ClassFile;
+import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -46,8 +46,8 @@ class ProbePluginTest {
             assertThat(classes).isNotEmpty();
             for (var entry : classes) {
                 try (var bytes = jar.getInputStream(entry)) {
-                    assertThat(ClassFile.of().parse(bytes.readAllBytes()).majorVersion()).as(entry.getName())
-                            .isEqualTo(ClassFile.JAVA_21_VERSION);
+                    // A class file starts with its magic number, minor version and major version; 65 is Java 21.
+                    assertThat(ByteBuffer.wrap(bytes.readAllBytes()).getShort(6)).as(entry.getName()).isEqualTo((short) 65);
                 }
             }
         }

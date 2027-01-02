@@ -45,19 +45,22 @@ final class ProbeClient {
     private volatile int screenId;
     private volatile int screenState;
     private volatile int dialogs;
+    /** What the server suggested for the last request, or null until it answers. */
+    private volatile List<String> suggestions;
 
     ProbeClient(Server bukkit, String name) {
         this.name = name;
         paper = new PaperInternals(bukkit.getClass().getClassLoader(), bukkit.getVersion());
-        Object game = listener("game.ClientGamePacketListener", Map.of(
-                "handleLogin", packet -> send(paper.playerLoaded.on(null)),
-                "handleKeepAlive", packet -> send(paper.keepAlive.on(null, paper.keepAliveId.on(packet))),
-                "handleCommands", this::readCommands,
-                "handleOpenScreen", this::openScreen,
-                "handleContainerContent", packet -> screenState = (int) paper.screenState.on(packet),
-                "handleContainerClose", packet -> screen = NO_SCREEN,
-                "handleShowDialog", packet -> dialogs++,
-                "handleDisconnect", packet -> closed(paper.disconnectReason.on(packet))));
+        Object game = listener("game.ClientGamePacketListener", Map.ofEntries(
+                Map.entry("handleLogin", packet -> send(paper.playerLoaded.on(null))),
+                Map.entry("handleKeepAlive", packet -> send(paper.keepAlive.on(null, paper.keepAliveId.on(packet)))),
+                Map.entry("handleCommands", this::readCommands),
+                Map.entry("handleCommandSuggestions", this::readSuggestions),
+                Map.entry("handleOpenScreen", this::openScreen),
+                Map.entry("handleContainerContent", packet -> screenState = (int) paper.screenState.on(packet)),
+                Map.entry("handleContainerClose", packet -> screen = NO_SCREEN),
+                Map.entry("handleShowDialog", packet -> dialogs++),
+                Map.entry("handleDisconnect", packet -> closed(paper.disconnectReason.on(packet)))));
         Object configuration = listener("configuration.ClientConfigurationPacketListener", Map.of(
                 "handleSelectKnownPacks", packet -> send(paper.selectPacks.on(null, paper.offeredPacks.on(packet))),
                 "handleConfigurationFinished", packet -> startPlaying(game),
@@ -110,6 +113,20 @@ final class ProbeClient {
     int dialogs() {
         requireConnected();
         return dialogs;
+    }
+
+    /** Asks the server to complete the command line, as a client does while its player types. */
+    void askSuggestions(String line) {
+        requireConnected();
+        suggestions = null;
+        send(paper.askSuggestions.on(null, 0, line));
+    }
+
+    /** "-" until the server answers, then "+" and the suggestions, one per line. */
+    String suggestions() {
+        requireConnected();
+        List<String> answer = suggestions;
+        return answer == null ? "-" : "+" + String.join("\n", answer);
     }
 
     /** Runs the action on the server thread between this tick's scheduler tasks and its connection phase. */
@@ -211,6 +228,11 @@ final class ProbeClient {
         var nodes = (List<?>) paper.commandNodes.on(packet);
         commandLabels = IntStream.of((int[]) paper.commandChildren.on(nodes.get((int) paper.commandRoot.on(packet))))
                 .mapToObj(node -> (String) paper.commandLabel.on(paper.commandNode.on(nodes.get(node)))).toList();
+    }
+
+    private void readSuggestions(Object packet) {
+        suggestions = ((List<?>) paper.suggestions.on(packet)).stream()
+                .map(entry -> (String) paper.suggestionText.on(entry)).toList();
     }
 
     private void openScreen(Object packet) {
