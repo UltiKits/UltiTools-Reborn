@@ -52,7 +52,19 @@ public final class BackgroundThreads {
         };
         // A task that waits for the future of another one must not hold the thread that one needs: while all threads
         // wait in that way, the pool adds one.
-        return new ForkJoinPool(PLATFORM_THREADS, threads, null, true, 0, Short.MAX_VALUE, 1, pool -> true,
+        var platform = new ForkJoinPool(PLATFORM_THREADS, threads, null, true, 0, Short.MAX_VALUE, 1, pool -> true,
                 5, TimeUnit.SECONDS);
+        return task -> platform.execute(() -> keepingClassLoader(task));
+    }
+
+    /** The thread runs other tasks after this one. */
+    private static void keepingClassLoader(Runnable task) {
+        Thread thread = Thread.currentThread();
+        ClassLoader loader = thread.getContextClassLoader();
+        try {
+            task.run();
+        } finally {
+            thread.setContextClassLoader(loader);
+        }
     }
 }

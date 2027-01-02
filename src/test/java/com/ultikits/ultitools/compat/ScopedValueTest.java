@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.util.NoSuchElementException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
@@ -60,21 +62,24 @@ class ScopedValueTest {
     @Test
     void valuesAreIndependent() {
         ScopedValue<String> second = ScopedValue.newInstance();
+        List<Object> seen = new ArrayList<>();
         ScopedValue.where(value, "first").run(() -> {
-            assertThat(second.isBound()).isFalse();
-            ScopedValue.where(second, "second").run(() -> assertThat(value.get()).isEqualTo("first"));
+            seen.add(second.isBound());
+            ScopedValue.where(second, "second").run(() -> seen.add(value.get()));
         });
+        assertThat(seen).containsExactly(false, "first");
     }
 
     @Test
     void otherThreadsDoNotSeeIt() {
+        var platform = new CompletableFuture<Boolean>();
+        var virtual = new CompletableFuture<Boolean>();
         ScopedValue.where(value, "here").run(() -> {
-            var started = new CompletableFuture<Boolean>();
-            Thread.ofPlatform().start(() -> started.complete(value.isBound()));
-            var virtual = new CompletableFuture<Boolean>();
+            Thread.ofPlatform().start(() -> platform.complete(value.isBound()));
             Thread.ofVirtual().start(() -> virtual.complete(value.isBound()));
-            assertThat(started.orTimeout(10, TimeUnit.SECONDS).join()).isFalse();
-            assertThat(virtual.orTimeout(10, TimeUnit.SECONDS).join()).isFalse();
+            CompletableFuture.allOf(platform, virtual).orTimeout(10, TimeUnit.SECONDS).join();
         });
+        assertThat(platform.join()).isFalse();
+        assertThat(virtual.join()).isFalse();
     }
 }

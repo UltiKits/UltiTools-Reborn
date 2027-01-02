@@ -58,6 +58,21 @@ class BackgroundThreadsTest {
         assertThat(outer).extracting(CompletableFuture::join).containsExactlyElementsOf(IntStream.range(0, 100).boxed().toList());
     }
 
+    /** A virtual thread ends with its task. A platform thread runs the next one. */
+    @Test
+    void theNextTaskDoesNotGetTheClassLoaderOfTheLast() throws Exception {
+        var ran = new CompletableFuture<Thread>();
+        BackgroundThreads.many("loader-", true).execute(() -> {
+            Thread.currentThread().setContextClassLoader(new ClassLoader() { });
+            ran.complete(Thread.currentThread());
+        });
+        Thread thread = ran.get(10, TimeUnit.SECONDS);
+        for (int i = 0; i < 100 && thread.getContextClassLoader() != ClassLoader.getSystemClassLoader(); i++) {
+            Thread.sleep(20);
+        }
+        assertThat(thread.getContextClassLoader()).isSameAs(ClassLoader.getSystemClassLoader());
+    }
+
     @Test
     void fewPlatformThreadsForManyBlockedTasks() throws Exception {
         var executor = BackgroundThreads.many("blocked-", true);
