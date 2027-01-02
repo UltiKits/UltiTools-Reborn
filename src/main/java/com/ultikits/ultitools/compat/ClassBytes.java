@@ -139,8 +139,12 @@ public final class ClassBytes {
         }
     }
 
-    /** The classes, fields and methods in the constant pool, and so also those of method references. */
-    public static Set<Use> uses(byte[] bytes) {
+    /**
+     * The classes, fields and methods in the constant pool, and so also those of method references.
+     *
+     * @param wanted which classes matter
+     */
+    public static Set<Use> uses(byte[] bytes, Predicate<String> wanted) {
         ClassReader reader = OpenedClassReader.of(bytes);
         char[] buffer = new char[reader.getMaxStringLength()];
         var uses = new LinkedHashSet<Use>();
@@ -149,14 +153,13 @@ public final class ClassBytes {
             int tag = at == 0 ? 0 : bytes[at - 1];
             if (tag == CLASS) {
                 String element = elementType(reader.readUTF8(at, buffer));
-                if (element != null) {
+                if (element != null && wanted.test(element)) {
                     uses.add(new Use(element, null, null));
                 }
             } else if (tag >= FIELD && tag <= INTERFACE_METHOD) {
                 String owner = reader.readClass(at, buffer);
                 int member = reader.getItem(reader.readUnsignedShort(at + 2));
-                // The members of an array are those of Object.
-                if (owner.charAt(0) != '[') {
+                if (wanted.test(owner)) {
                     uses.add(new Use(owner, reader.readUTF8(member, buffer), reader.readUTF8(member + 2, buffer)));
                 }
             }

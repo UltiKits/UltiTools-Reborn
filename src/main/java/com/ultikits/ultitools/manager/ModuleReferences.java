@@ -7,8 +7,11 @@ import com.ultikits.ultitools.compat.ClassBytes.Use;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -75,11 +78,10 @@ final class ModuleReferences {
             var reader = new Reader(jar);
             String own = ownPackage(main);
             Set<Use> missing = new TreeSet<>(ModuleReferences::compare);
-            for (JarEntry entry : (Iterable<JarEntry>) jar.stream()::iterator) {
-                String name = entry.getName();
+            for (String name : reader.files.keySet()) {
                 if (name.startsWith(own) && name.endsWith(".class") && !name.startsWith("META-INF/")
                         && !LIBRARIES.matcher(name.substring(Math.max(0, own.length() - 1))).find()) {
-                    byte[] code = reader.read(entry);
+                    byte[] code = reader.read(name);
                     Set<Use> absent = reader.absent(code);
                     missing.addAll(absent.isEmpty() ? absent : reader.absent(rewritten.apply(code)));
                 }
@@ -129,7 +131,7 @@ final class ModuleReferences {
                         return Optional.of(ClassBytes.shape(in.readAllBytes()));
                     }
                 } catch (IOException unreadable) {
-                    throw new java.io.UncheckedIOException(unreadable);
+                    throw new UncheckedIOException(unreadable);
                 }
             }
             return Optional.empty();
@@ -139,14 +141,18 @@ final class ModuleReferences {
     /** One module. */
     private final class Reader {
         private final JarFile jar;
-        private final Map<String, Optional<Shape>> packed = new HashMap<>();
+        private final Map<String, JarEntry> files = new LinkedHashMap<>();
+        private final Map<String, Shape> packed = new HashMap<>();
+        /** What another class of the module uses too. */
+        private final Set<Use> present = new HashSet<>();
 
         Reader(JarFile jar) {
             this.jar = jar;
+            jar.stream().forEach(entry -> files.put(entry.getName(), entry));
         }
 
-        byte[] read(JarEntry entry) throws IOException {
-            try (InputStream in = jar.getInputStream(entry)) {
+        byte[] read(String file) throws IOException {
+            try (InputStream in = jar.getInputStream(files.get(file))) {
                 return in.readAllBytes();
             }
         }
@@ -154,10 +160,15 @@ final class ModuleReferences {
         /** What this class uses and its module cannot get. */
         Set<Use> absent(byte[] code) {
             Set<Use> absent = new TreeSet<>(ModuleReferences::compare);
-            for (Use use : ClassBytes.uses(code)) {
+            for (Use use : ClassBytes.uses(code, type -> isProvided(type) || files.containsKey(type + ".class"))) {
+                if (present.contains(use)) {
+                    continue;
+                }
                 if (use.member() == null) {
                     addIfAbsent(use.owner(), absent);
-                } else if ((isProvided(use.owner()) || jar.getJarEntry(use.owner() + ".class") != null) && lacks(use.owner(), use)) {
+                } else if (!lacks(use.owner(), use)) {
+                    present.add(use);
+                } else {
                     String provided = firstProvided(use.owner());
                     if (provided != null) {
                         absent.add(new Use(provided, use.member(), use.descriptor()));
@@ -188,20 +199,15 @@ final class ModuleReferences {
 
         /** As the loaders do, the server comes before the JAR. */
         private @Nullable Shape resolve(String type) {
-            JarEntry entry = jar.getJarEntry(type + ".class");
-            if (entry == null || isProvided(type)) {
-                Shape found = find(type);
-                if (found != null || entry == null) {
-                    return found;
-                }
-            }
-            return packed.computeIfAbsent(type, name -> {
+            String file = type + ".class";
+            Shape found = files.containsKey(file) && !isProvided(type) ? null : find(type);
+            return found != null || !files.containsKey(file) ? found : packed.computeIfAbsent(file, name -> {
                 try {
-                    return Optional.of(ClassBytes.shape(read(entry)));
+                    return ClassBytes.shape(read(name));
                 } catch (IOException unreadable) {
-                    throw new java.io.UncheckedIOException(unreadable);
+                    throw new UncheckedIOException(unreadable);
                 }
-            }).orElseThrow();
+            });
         }
 
         /** Whether the class and all its parents are known and none of them declares the member. */
@@ -224,9 +230,11 @@ final class ModuleReferences {
         /** Maven packs the pom.xml of the module and of each library; a version they disagree on tells nothing. */
         private @Nullable String builtWith() throws IOException {
             Set<String> versions = new TreeSet<>();
-            for (JarEntry entry : jar.stream().filter(candidate -> candidate.getName().startsWith("META-INF/maven/")
-                    && candidate.getName().endsWith("/pom.xml")).toList()) {
-                String pom = new String(read(entry), StandardCharsets.UTF_8);
+            for (String file : files.keySet()) {
+                if (!file.startsWith("META-INF/maven/") || !file.endsWith("/pom.xml")) {
+                    continue;
+                }
+                String pom = new String(read(file), StandardCharsets.UTF_8);
                 Matcher api = PAPER_API.matcher(pom);
                 while (api.find()) {
                     Matcher game = GAME_VERSION.matcher(property(pom, api.group(1)));
