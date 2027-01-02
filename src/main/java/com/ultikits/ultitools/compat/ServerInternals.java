@@ -2,6 +2,8 @@ package com.ultikits.ultitools.compat;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.ParseResults;
+import com.mojang.brigadier.context.CommandContext;
+import io.papermc.paper.command.brigadier.CommandSourceStack;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.function.Function;
@@ -10,10 +12,14 @@ import org.bukkit.Server;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.jetbrains.annotations.ApiStatus;
+import org.jetbrains.annotations.Nullable;
 
 /** What the framework reads from the server itself because Paper has no API for it, or dropped it. */
 @ApiStatus.Internal
 public final class ServerInternals {
+
+    /** Makes the source for completions of a sender and its command source; {@code null} before 26.4. */
+    private static final @Nullable Method COMPLETION_SOURCE = completionSource();
 
     private ServerInternals() { }
 
@@ -64,11 +70,40 @@ public final class ServerInternals {
         return line -> dispatcher.parse(line, source);
     }
 
+    /**
+     * The context to ask an argument type of the server for completions with. From 26.4 those types refuse the command
+     * source and want the one the server makes for completions.
+     */
+    @SuppressWarnings("unchecked")
+    public static CommandContext<Object> completing(CommandContext<CommandSourceStack> context) {
+        var same = (CommandContext<Object>) (CommandContext<?>) context;
+        CommandSourceStack source = context.getSource();
+        if (COMPLETION_SOURCE == null || !COMPLETION_SOURCE.getParameterTypes()[1].isInstance(source)) {
+            return same;
+        }
+        try {
+            return same.copyFor(COMPLETION_SOURCE.invoke(null, source.getSender(), source));
+        } catch (ReflectiveOperationException changed) {
+            throw new IllegalStateException(changed);
+        }
+    }
+
+    private static @Nullable Method completionSource() {
+        try {
+            return two(Class.forName("io.papermc.paper.command.brigadier.CommandSourceStackSuggestionContext"), "from",
+                    CommandSender.class);
+        } catch (ReflectiveOperationException older) {
+            return null;
+        }
+    }
+
     @SuppressWarnings("unchecked")
     private static Function<String, ParseResults<Object>> completionParser(Object tree, CommandSender sender,
             Object source) throws ReflectiveOperationException {
-        Object context = two(Class.forName("io.papermc.paper.command.brigadier.CommandSourceStackSuggestionContext"),
-                "from", CommandSender.class).invoke(null, sender, source);
+        if (COMPLETION_SOURCE == null) {
+            throw new NoSuchMethodException("CommandSourceStackSuggestionContext.from");
+        }
+        Object context = COMPLETION_SOURCE.invoke(null, sender, source);
         Method parse = two(tree.getClass(), "parse", String.class);
         return line -> {
             try {

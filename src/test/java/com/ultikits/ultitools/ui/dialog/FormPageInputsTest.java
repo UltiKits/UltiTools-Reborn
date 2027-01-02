@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.ui.dialog;
 
+import com.ultikits.ultitools.ui.dialog.layout.LayoutHits;
 import com.ultikits.ultitools.ui.layout.Controls;
 import com.ultikits.ultitools.ui.*;
 import com.ultikits.ultitools.text.Text;
@@ -73,7 +74,7 @@ class FormPageInputsTest {
                     .style(qty,FormPart.TRACK,(s,ignored) -> s.width(slider)).render(note,FormPart.LABEL,ignored -> Node.text(Text.literal(label)))
                     .render(FormPart.SUBMIT,ignored -> Node.text(Text.plain("Go"))).render(LayoutPart.LEAVE,ignored -> Node.text(Text.plain("Back"))).build();
             var drawing = com.ultikits.ultitools.ui.layout.Drawing.layout(layout,scope.locale(),LayoutFonts.INSTANCE,scope.resolve());
-            var hits = com.ultikits.ultitools.ui.dialog.layout.LayoutHits.of(drawing,2,null);
+            var hits = LayoutHits.of(drawing,2,null);
             var page = renderer.compile(layout,drawing,hits,scope,label,s -> fail(s));
             var result = FormPageInputs.packed(model,page,leave,Theme.LIGHT,(FormPage<Integer>)layout.root(),
                     scope,renderer,new java.util.ArrayList<>());
@@ -110,7 +111,7 @@ class FormPageInputsTest {
                     .render(slider,FormPart.TRACK,c -> Node.text(Text.plain(c.state().field().key())))
                     .style(note,FormPart.INPUT,(s,ignored) -> s.width(282)).build();
             var drawing = Drawing.layout(layout,scope.locale(),scope.measure(),scope.resolve());
-            var hits = com.ultikits.ultitools.ui.dialog.layout.LayoutHits.of(drawing,2,null);
+            var hits = LayoutHits.of(drawing,2,null);
             var page = renderer.compile(layout,drawing,hits,scope,label,s -> fail(s));
             var packed = FormPageInputs.packed(model,page,leave,theme,(FormPage<String>)layout.root(),
                     scope,renderer,new java.util.ArrayList<>());
@@ -142,7 +143,7 @@ class FormPageInputsTest {
             var panel = FormPage.of(original,ignored -> 1).style(FormPart.TRACK,(s,ignored) -> s.width(text ? 266 : 110)).build();
             var drawing = Drawing.layout(panel,scope.locale(),scope.measure(),scope.resolve());
             var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,LayoutSprites.INSTANCE,false);
-            var page = renderer.compile(panel,drawing,com.ultikits.ultitools.ui.dialog.layout.LayoutHits.of(drawing,2,null),
+            var page = renderer.compile(panel,drawing,LayoutHits.of(drawing,2,null),
                     scope,label,ignored -> {});
             var leave = new DialogModel.Button(label,null,new ButtonRole.Cancel());
             var submit = new DialogModel.Button(label,null,new ButtonRole.Submit());
@@ -242,7 +243,7 @@ class FormPageInputsTest {
                     .below("add",Controls.button(title,2)).below("more",Controls.button(title,3)).build();
             var drawing = Drawing.layout(pageLayout,scope.locale(),LayoutFonts.INSTANCE,scope.resolve());
             var page = renderer.compile(pageLayout,drawing,
-                    com.ultikits.ultitools.ui.dialog.layout.LayoutHits.of(drawing,17,null),scope,label,ignored -> {});
+                    LayoutHits.of(drawing,17,null),scope,label,ignored -> {});
             var result = FormPageInputs.packed(new DialogMapper(messages).map(form,viewer,true),page,
                     new DialogModel.Button(label,null,new ButtonRole.Cancel()),Theme.LIGHT,
                     (FormPage<Integer>)pageLayout.root(),scope,renderer,new java.util.ArrayList<>());
@@ -260,7 +261,7 @@ class FormPageInputsTest {
             var layout = FormPage.of(form,r -> 1).theme(Theme.LIGHT)
                     .below("more",Controls.button(title,2)).build();
             var drawing = com.ultikits.ultitools.ui.layout.Drawing.layout(layout,scope.locale(),LayoutFonts.INSTANCE,scope.resolve());
-            var hits = com.ultikits.ultitools.ui.dialog.layout.LayoutHits.of(drawing,2,null);
+            var hits = LayoutHits.of(drawing,2,null);
             var page = renderer.compile(layout,drawing,hits,scope,label,s -> fail(s));
             var model = new DialogMapper(messages).map(form,viewer,true);
             var leave = new DialogModel.Button(label,null,new ButtonRole.Cancel());

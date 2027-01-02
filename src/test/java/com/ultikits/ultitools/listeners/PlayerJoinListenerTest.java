@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 
 import java.io.File;
 import java.io.IOException;
+import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -30,7 +31,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
+import net.bytebuddy.jar.asm.ClassReader;
+import net.bytebuddy.jar.asm.ClassVisitor;
+import net.bytebuddy.jar.asm.ClassWriter;
+import net.bytebuddy.jar.asm.MethodVisitor;
+import net.bytebuddy.jar.asm.Opcodes;
 
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
@@ -335,6 +343,89 @@ class PlayerJoinListenerTest {
         assertThat(PlaceholderApiBridge.download("math", cloud, null)).isSameAs(transfer);
         when(cloud.isDownloading(expansion)).thenReturn(true);
         assertThat(PlaceholderApiBridge.download("math", cloud, null).resultNow()).isNull();
+    }
+
+    /** PlaceholderAPI 2.11 has the mark on the expansion; its versions have none. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void anOlderPlaceholderApiSaysWhetherTheExpansionIsVerified(boolean verified) throws Exception {
+        assertThat(new OlderPlaceholderApi(verified).download()).isEqualTo(verified);
+    }
+
+    /** The real classes of PlaceholderAPI, with {@code isVerified} moved back to where 2.11 has it. */
+    private static final class OlderPlaceholderApi extends ClassLoader {
+        private static final String EXPANSION = "me/clip/placeholderapi/expansion/cloud/CloudExpansion";
+        private final boolean verified;
+
+        OlderPlaceholderApi(boolean verified) {
+            super(PlayerJoinListenerTest.class.getClassLoader());
+            this.verified = verified;
+        }
+
+        boolean download() throws Exception {
+            Class<?> bridge = loadClass(PlaceholderApiBridge.class.getName());
+            Class<?> type = loadClass(EXPANSION.replace('/', '.'));
+            Class<?> versions = loadClass(EXPANSION.replace('/', '.') + "$Version");
+            Object expansion = type.getConstructor().newInstance();
+            Object version = versions.getConstructor().newInstance();
+            versions.getMethod("setVersion", String.class).invoke(version, "1");
+            type.getMethod("setLatestVersion", String.class).invoke(expansion, "1");
+            type.getMethod("setVersions", List.class).invoke(expansion, List.of(version));
+            var transfer = new CompletableFuture<File>();
+            Class<?> manager = loadClass(CloudExpansionManager.class.getName());
+            Object cloud = mock(manager, call -> switch (call.getMethod().getName()) {
+                case "findCloudExpansionByName" -> Optional.of(expansion);
+                case "downloadExpansion" -> transfer;
+                default -> false;
+            });
+            Method download = bridge.getDeclaredMethod("download", String.class, manager, String.class);
+            download.setAccessible(true);
+            return download.invoke(null, "math", cloud, null) == transfer;
+        }
+
+        @Override
+        protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+            if (!name.startsWith("me.clip.") && !name.equals(PlaceholderApiBridge.class.getName())) {
+                return super.loadClass(name, resolve);
+            }
+            Class<?> loaded = findLoadedClass(name);
+            if (loaded != null) {
+                return loaded;
+            }
+            try (var in = getResourceAsStream(name.replace('.', '/') + ".class")) {
+                byte[] old = older(name.replace('.', '/'), in.readAllBytes());
+                return defineClass(name, old, 0, old.length);
+            } catch (IOException unreadable) {
+                throw new ClassNotFoundException(name, unreadable);
+            }
+        }
+
+        private byte[] older(String name, byte[] bytes) {
+            if (!name.startsWith(EXPANSION)) {
+                return bytes;
+            }
+            var writer = new ClassWriter(0);
+            new ClassReader(bytes).accept(new ClassVisitor(Opcodes.ASM9, writer) {
+                @Override
+                public MethodVisitor visitMethod(int access, String method, String type, String signature, String[] thrown) {
+                    return method.equals("isVerified") ? null : super.visitMethod(access, method, type, signature, thrown);
+                }
+
+                @Override
+                public void visitEnd() {
+                    if (name.equals(EXPANSION)) {
+                        var mark = super.visitMethod(Opcodes.ACC_PUBLIC, "isVerified", "()Z", null, null);
+                        mark.visitCode();
+                        mark.visitInsn(verified ? Opcodes.ICONST_1 : Opcodes.ICONST_0);
+                        mark.visitInsn(Opcodes.IRETURN);
+                        mark.visitMaxs(1, 1);
+                        mark.visitEnd();
+                    }
+                    super.visitEnd();
+                }
+            }, 0);
+            return writer.toByteArray();
+        }
     }
 
     @Test

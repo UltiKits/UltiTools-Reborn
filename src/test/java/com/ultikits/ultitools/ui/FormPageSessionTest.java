@@ -339,7 +339,7 @@ class FormPageSessionTest implements DialogPresenter.Capture {
         if (full) builder.appearance(Layout.Appearance.FULL);
         if (oversized) builder.header(Node.space(300, 8), 8);
         var session = UiPage.of(0).view(i -> repeat ? FormPage.of(form, r -> r.get(note) + r.get(gift))
-                .header(Node.text(title),10).below(i < 5 ? "plus" : "different", com.ultikits.ultitools.ui.layout.Controls.toggle(title, i % 2 == 0, ignored -> i.toString())).build() : builder.build()).on((i, a) -> {
+                .header(Node.text(title),10).below(i < 5 ? "plus" : "different", Controls.toggle(title, i % 2 == 0, ignored -> i.toString())).build() : builder.build()).on((i, a) -> {
             actions.add(a);
             if (repeat && i < 5) return UiPage.next(i+1);
             return UiPage.end();
