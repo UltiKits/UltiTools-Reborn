@@ -24,10 +24,11 @@ void main() {
     if (sampleColor.a==0.0) discard;
     bool multiline = abs(halfSquared.y-81.0)<0.3;
     if (bodyDistance>0.0 && (multiline || abs(halfSquared.y-100.0)<0.3 || abs(halfSquared.y-0.25)<0.1)) {
-        // Forms that scroll their header away use fields of 104, 192 and 280px. The caption draws the whole box.
+        // Forms that scroll their header away use fields of 102, 192 and 280px. The caption draws the whole box.
+        // No other widget of a form is cut into parts of these sizes.
         vec2 tile = vec2(abs(mid.x),halfSquared.x);
-        const vec2 tiles[7] = vec2[7](vec2(0,2601),vec2(0,9025),vec2(40,9801),vec2(99,1600),
-            vec2(51.5,0.25),vec2(95.5,0.25),vec2(139.5,0.25));
+        const vec2 tiles[7] = vec2[7](vec2(0,2500),vec2(0,9025),vec2(40,9801),vec2(99,1600),
+            vec2(50.5,0.25),vec2(95.5,0.25),vec2(139.5,0.25));
         for (int i=0; i<7; i++)
             if (all(lessThan(abs(tile-tiles[i]),vec2(0.1,i<4 ? 0.5 : 0.1)))) discard;
     }

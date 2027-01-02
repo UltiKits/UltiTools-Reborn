@@ -685,15 +685,31 @@ public final class LayoutRenderer {
     }
 
     /** A caption is drawn before its text field, so it can carry the whole box. The next widget repeats only the border. */
-    public Component fieldBackground(FormPage<?> root, int index, BuildScope scope, int height) {
-        var theme = scope.theme();
-        int width = root.width(index);
+    public Component fieldBackground(FormPage<?> root, int index, Theme theme, int height) {
+        int half = root.width(index)/2;
         int fill = root.background(index,root.band(theme)<16 ? 0xffffff : 0);
-        var box = new Box(new Rect(144-width/2,6+CAPTION,width,height),
-                LayoutPaint.blend(fill,root.background(index,theme.accent()),38,255),
-                root.border(index,theme.border()),root.radius(index),false);
-        return Component.text().append(ControlSkin.move(width/2),paintControl(List.of(box),scope,20,true),
-                ControlSkin.move(-width/2)).build();
+        var row = new LayoutRow(sprites,0,false);
+        int radius = root.radius(index);
+        roundBox(row,half,CAPTION,height,radius,root.border(index,theme.border()));
+        roundBox(row,half-1,CAPTION+1,height-2,Math.max(0,radius-1),
+                LayoutPaint.blend(fill,root.background(index,theme.accent()),38,255));
+        return Component.text().append(ControlSkin.move(half),row.finish(),ControlSkin.move(-half)).build();
+    }
+
+    private void roundBox(LayoutRow row, int half, int top, int height, int radius, int rgb) {
+        int color = ControlSkin.pigment(rgb);
+        var rim = new PlateRim();
+        for (int i=0; i<radius; i++) {
+            rim.line(top+i,-half,half,i,radius,radius,false);
+            rim.line(top+height-1-i,-half,half,i,radius,radius,true);
+        }
+        rim.emit(row,color);
+        int end = top+height-radius;
+        for (int y=top+radius; y<end;) {
+            int h = Integer.highestOneBit(Math.min(16,end-y));
+            band(row,-half,half,y,h,color);
+            y += h;
+        }
     }
 
     private void fullBackground(LayoutRow row, BuildScope scope) {

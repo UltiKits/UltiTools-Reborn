@@ -425,17 +425,19 @@ class LayoutRasterTest {
     }
 
     @Test void theBoxOfALongFormLooksTheSameWithAndWithoutTheNextWidget() {
-        for (int width : List.of(106,194,282)) for (int lines : List.of(1,3,5)) for (int radius : List.of(0,4,8)) {
+        for (int width : List.of(106,194,282)) for (int lines : List.of(1,3,5)) for (int radius : List.of(0,1,4,7,8)) {
             var text = TextInput.builder("note",layout.title()).maxLines(lines).build();
             var panel = FormPage.of(Form.builder(layout.title()).input(text).build(),r -> 1)
                     .style(text,FormPart.INPUT,(s,_) -> s.width(width).fill(INK).border(EDGE).radius(radius)).build();
             var page = ((FormPage<Integer>)panel.root()).onSheet();
             int height = FormPage.boxHeight(lines);
-            // Two pixels narrower than the module's width. The shader knows these fields by their width.
-            var box = new Rect(160-width/2+1,25,width-2,height);
+            // A little narrower than the module's width. The shader knows these fields by their width.
+            int drawn = page.width(0);
+            assertTrue(drawn<width && drawn>=width-4);
+            var box = new Rect(160-drawn/2,25,drawn,height);
             var image = new BufferedImage(460,160,BufferedImage.TYPE_INT_RGB);
             rectangle(image,0,0,460,160,Theme.LIGHT.background());
-            var label = new LayoutRenderer(LayoutFonts.INSTANCE,sprites).fieldBackground(page,0,scope,height);
+            var label = new LayoutRenderer(LayoutFonts.INSTANCE,sprites).fieldBackground(page,0,Theme.LIGHT,height);
             assertEquals(3,label.children().size());
             paintSubmit(image,Component.text().append(label.children().get(1)).build(),0);
             String name = width+" wide, "+lines+" lines, radius "+radius;
@@ -452,9 +454,25 @@ class LayoutRasterTest {
             paintSubmit(image,skin.finish(),25+height+10-12);
             assertArrayEquals(before,image.getRGB(box.x(),box.y(),box.width(),height,null,0,box.width()),name);
             // The caption starts at the left edge of the field and takes no space.
-            assertEquals(ControlSkin.move(width/2-1),label.children().getFirst());
-            assertEquals(ControlSkin.move(1-width/2),label.children().getLast());
+            assertEquals(ControlSkin.move(drawn/2),label.children().getFirst());
+            assertEquals(ControlSkin.move(-drawn/2),label.children().getLast());
         }
+    }
+
+    /** The bitmaps of a plate edge: eight pixels, with up to four of them cut at the left or the right end. */
+    private void rim(BufferedImage image, int left, int top, String text, int color, int scale) {
+        int x = 0;
+        for (char c : text.toCharArray()) {
+            if (c>=0xeb00) x += c-0xec00;
+            else if (c>=0xe700) x += (c-0xe800)*4096;
+            else {
+                int cell = (c-0xe000)%9;
+                int start = left+Math.round(x/4096f)+(cell>4 ? 0 : cell);
+                rectangle(image,start*scale,(top+(c-0xe000)/9-9)*scale,(cell>4 ? 12-cell : 8-cell)*scale,scale,color);
+                x += (cell>4 ? 13-cell : 9)*4096;
+            }
+        }
+        assertEquals(0,x);
     }
 
     private static int rgbAt(BufferedImage image,int x,int y) { return image.getRGB(x,y)&0xffffff; }
@@ -1012,6 +1030,10 @@ class LayoutRasterTest {
         for (var child : label.children()) {
             if (!child.children().isEmpty()) { paintSubmit(image,child,top,scale); continue; }
             if (child instanceof TranslatableComponent t) {
+                if (t.key().endsWith(".edges") && t.font().value().endsWith("rim")) {
+                    rim(image,cursor/4,top+12,((TextComponent)t.arguments().getFirst().value()).content(),t.color().value(),scale);
+                    continue;
+                }
                 if (t.key().endsWith(".edges")) {
                     CurveOrderTest.edges(top+12,((TextComponent)t.arguments().getFirst().value()).content(),
                             r -> rectangle(image,(16+r.x())*scale,r.y()*scale,r.width()*scale,scale,t.color().value()));

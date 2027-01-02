@@ -112,14 +112,14 @@ public final class FormPage<A> implements UiComponent<A> {
 
     /** No module can choose these widths. The Java 26.4 controls shader fills such a track and removes such a field's own frame. */
     @ApiStatus.Internal public static final int FILLED_TRACK = 264;
-    private static final int FRAMELESS = 2;
 
     @ApiStatus.Internal public int width(int index) {
         int width = nativeStyles.get(index).width();
         if (!sheet) return width;
         return switch (form.inputs().get(index)) {
             case SliderInput ignored -> FILLED_TRACK;
-            case TextInput ignored -> width-FRAMELESS;
+            // Two pixels less would give the smallest field the middle part of the 108px Submit button.
+            case TextInput ignored -> width == 106 ? 102 : width-2;
             default -> width;
         };
     }
@@ -256,7 +256,11 @@ public final class FormPage<A> implements UiComponent<A> {
 
     @ApiStatus.Internal public int background(int i, int fallback) { return Objects.requireNonNullElse(nativeStyles.get(i).fill(),fallback); }
     @ApiStatus.Internal public int border(int i, int fallback) { return Objects.requireNonNullElse(nativeStyles.get(i).border(),fallback); }
-    @ApiStatus.Internal public int radius(int i) { return nativeStyles.get(i).topLeftRadius(); }
+    /** The smooth corners behind the fields of a long form have up to seven pixels. */
+    @ApiStatus.Internal public int radius(int i) {
+        int radius = nativeStyles.get(i).topLeftRadius();
+        return sheet ? Math.min(7,radius) : radius;
+    }
     @ApiStatus.Internal public int track(int i, int fallback) { return background(i,fallback); }
 
     @ApiStatus.Internal
