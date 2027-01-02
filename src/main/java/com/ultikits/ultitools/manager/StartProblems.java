@@ -37,7 +37,7 @@ final class StartProblems {
     /** Far more than is shown; it bounds the work on a message of any length. */
     private static final int MAX_READ = 2000;
     private static final int MAX_CAUSES = 32;
-    private static final Pattern CLASS_FILE_VERSION = Pattern.compile("class file version (\\d+)");
+    private static final Pattern CLASS_FILE_VERSION = Pattern.compile("class file version (\\d{1,5})");
     /** The class file version of Java 1 is 45. */
     private static final int JAVA_0 = 44;
     private static final Pattern METHOD_OWNER = Pattern.compile("([\\w.$]+)\\.[\\w$<>]+\\(");
