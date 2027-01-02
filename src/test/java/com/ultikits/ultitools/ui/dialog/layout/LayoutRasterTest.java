@@ -679,7 +679,8 @@ class LayoutRasterTest {
 
     /** The shader fills the whole track. The next widget adds a translucent tint, which the other tests do not draw. */
     @Test void theTintOfALongTrackReachesBothSides() {
-        int width = FormPage.FILLED_TRACK, center = 160;
+        int width = FormPage.FILLED_TRACK;
+        int center = 160;
         var skin = new ControlSkin(Theme.LIGHT);
         skin.previousSlider(36,0,INK,width);
         var tint = new int[20][2*center];
