@@ -15,6 +15,7 @@ import java.util.PriorityQueue;
 import java.util.Queue;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.UnaryOperator;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
 
@@ -49,6 +50,7 @@ public class PluginDependencyResolver {
         "Circular dependency detected among plugins: ";
 
     private final Logger logger;
+    private final UnaryOperator<String> missingHint;
 
     /**
      * Constructs a new PluginDependencyResolver.
@@ -58,7 +60,13 @@ public class PluginDependencyResolver {
      *               operator's only signal that one was
      */
     public PluginDependencyResolver(Logger logger) {
+        this(logger, missing -> "");
+    }
+
+    /** @param missingHint what to add about a missing dependency, given the name it was declared by */
+    PluginDependencyResolver(Logger logger, UnaryOperator<String> missingHint) {
         this.logger = logger;
+        this.missingHint = missingHint;
     }
 
     /**
@@ -586,6 +594,7 @@ public class PluginDependencyResolver {
                     "Plugin '%s' requires dependencies %s which are not available",
                     displayNames.get(entry.getKey()), quotedDeps));
             }
+            missingDeps.forEach(dep -> message.append(missingHint.apply(dep)));
         }
         return message.toString();
     }

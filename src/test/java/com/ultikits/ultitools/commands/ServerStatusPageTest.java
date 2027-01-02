@@ -244,6 +244,12 @@ class ServerStatusPageTest {
         assertThat(probe.screen()).contains("broken on purpose", "[Reload again]");
     }
 
+    @Test void aModuleInThePluginsFolderNamesItsFile() throws Exception {
+        when(probe.manager.pluginsFolderJar(shop)).thenReturn(new java.io.File("plugins/Shop-1.0.jar"));
+        openShop();
+        assertThat(probe.screen()).contains("It does not load a", "It runs from Shop-1.0.jar in the plugins folder");
+    }
+
     @Test void aConnectedPluginReloadsLikeAModule() throws Exception {
         var towns = MockBukkit.createMockPlugin("MyTowns", "4.2");
         when(probe.manager.getPluginList()).thenReturn(List.of());

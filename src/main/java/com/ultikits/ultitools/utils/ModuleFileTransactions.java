@@ -551,6 +551,10 @@ public final class ModuleFileTransactions {
                 record.moduleName = module == null ? (explicitInstall ? installName : identifyString) : module.getPluginName();
                 record.oldVersion = module == null ? null : module.getVersion();
                 record.fromVersion = record.oldVersion;
+                File inPlugins = PluginInstallUtils.pluginsFolderJar(module, key, record.moduleName);
+                if (inPlugins != null) {
+                    return StageResult.failed(null, UpmKeys.REASON_IN_PLUGINS_FOLDER, inPlugins.getAbsolutePath());
+                }
                 File oldJar = module == null ? null : codeSource.apply(module);
                 record.oldName = oldJar == null ? null : oldJar.getName();
                 RemovedModule identity = identityOf(record);
@@ -1598,6 +1602,7 @@ public final class ModuleFileTransactions {
         return switch (key.path()) {
             case "upm.reason.no_identify_string" -> "";
             case "upm.reason.not_loaded" -> "module";
+            case "upm.reason.in_plugins_folder" -> "file";
             case "upm.reason.not_in_modules_folder" -> "file folder";
             case "upm.reason.shared_jar" -> "file modules";
             case "upm.reason.old_jar_unreadable" -> "file";

@@ -559,7 +559,7 @@ public final class PluginYmlReader {
         }
 
         /** The declared {@code identify-string:} as written, or null if absent or unreadable. */
-        @Nullable String getIdentifyString() {
+        public @Nullable String getIdentifyString() {
             return identifyString;
         }
 

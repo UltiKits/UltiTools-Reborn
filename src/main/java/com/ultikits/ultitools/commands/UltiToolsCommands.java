@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.commands;
 
+import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -222,7 +223,13 @@ public class UltiToolsCommands extends BaseCommandExecutor {
         PluginManager manager = UltiTools.getInstance().getPluginManager();
         // Scripts count the loaded modules by these lines, so everything below is indented or marked.
         for (UltiToolsPlugin plugin : manager.getPluginList()) {
-            sender.sendMessage(plugin.getPluginName() + " " + plugin.getVersion());
+            File jar = manager.pluginsFolderJar(plugin);
+            if (jar == null) {
+                sender.sendMessage(plugin.getPluginName() + " " + plugin.getVersion());
+            } else {
+                CommandRuntime.messages().send(sender, UL_LIST_IN_PLUGINS, Arg.string("module", plugin.getPluginName()),
+                        Arg.string("version", String.valueOf(plugin.getVersion())), Arg.string("file", jar.getName()));
+            }
         }
         for (JavaPlugin plugin : connectedExternalPlugins()) {
             CommandRuntime.messages().send(sender, UL_LIST_EXTERNAL, Arg.string("plugin", plugin.getName()),
