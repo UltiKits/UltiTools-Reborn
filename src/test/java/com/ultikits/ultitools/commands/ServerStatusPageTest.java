@@ -229,6 +229,40 @@ class ServerStatusPageTest {
         verify(shop).reloadWithReport();
     }
 
+    @Test void everythingCanBeReloadedWhileTheSecondModuleRunsInItsOldVersion() throws Exception {
+        var kits = module("Kits", "1.0");
+        when(probe.manager.getPluginList()).thenReturn(List.of(kits, shop));
+        lastStart(new StartOutcome(PendingChanges.Kind.UPDATE, "Shop", "2.1.0", "2.2.0", StartOutcome.Result.NOT_APPLIED));
+        when(framework.reloadPluginsAndReport()).thenReturn(List.of("everything again"));
+        confirmAll();
+        probe.click("Reload all");
+        probe.until(() -> probe.screen().contains("everything again") || probe.screen().contains("out of date"));
+
+        assertThat(probe.screen()).contains("everything again");
+        verify(framework).reloadPluginsAndReport();
+    }
+
+    @Test void aReplacedModuleStopsTheReloadOfEverything() throws Exception {
+        confirmAll();
+        var replaced = module("Shop", "2.1.0");
+        when(probe.manager.getPluginList()).thenReturn(List.of(replaced));
+        probe.click("Reload all");
+        probe.untilShows("out of date");
+
+        verify(framework, never()).reloadPluginsAndReport();
+    }
+
+    @Test void twoDifferentChangesOfOneModuleAreOneLine() throws Exception {
+        lastStart(new StartOutcome(PendingChanges.Kind.UPDATE, "Shop", "2.1.0", "2.2.0", StartOutcome.Result.NOT_APPLIED),
+                new StartOutcome(PendingChanges.Kind.UPDATE, "Shop", "2.0.0", "2.1.0", StartOutcome.Result.ROLLED_BACK));
+        openList();
+
+        assertThat(probe.buttons()).filteredOn(label -> label.startsWith("Shop")).containsExactly("Shop (Not applied)");
+        probe.click("Shop (Not applied)");
+        probe.untilShows("[Pending changes]");
+        assertThat(probe.screen()).contains("could not be applied", "one more\nrestart");
+    }
+
     @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // puts a module into the real manager without a JAR
     @Test void theResultOfReloadingEverythingIsInTheLanguageOfThePlayer() throws Exception {
         player.setLocale(Locale.SIMPLIFIED_CHINESE);

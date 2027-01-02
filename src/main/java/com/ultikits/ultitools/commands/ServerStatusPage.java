@@ -21,10 +21,13 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.function.Consumer;
@@ -97,7 +100,7 @@ final class ServerStatusPage {
                     : new Entry(Kind.CHANGE, name, version, change, join(about, lines), host, true);
         }
 
-        private static List<Text> join(List<Text> first, List<Text> second) { return Stream.concat(first.stream(), second.stream()).toList(); }
+        private static List<Text> join(List<Text> first, List<Text> second) { return Stream.concat(first.stream(), second.stream()).distinct().toList(); }
     }
 
     /** One screen. {@code page} is the list page to go back to. */
@@ -211,7 +214,8 @@ final class ServerStatusPage {
     /** A module that did not start or runs in its old version has one line, which then also tells about the change. */
     private static void addChange(List<Entry> entries, StartOutcome outcome) {
         String name = label(outcome.module());
-        Entry known = entries.stream().filter(entry -> entry.name().equals(name) && entry.kind().what.equals(Kind.MODULE.what))
+        Entry known = entries.stream().filter(entry -> entry.name().equals(name)
+                        && (entry.changed() || entry.kind().what.equals(Kind.MODULE.what)))
                 .findFirst().orElse(null);
         Text change = PluginInstallCommands.describe(outcome);
         if (known == null) {
@@ -302,8 +306,11 @@ final class ServerStatusPage {
         }
     }
 
-    private static List<Object> hosts(List<Entry> running) {
-        return running.stream().map(entry -> entry.host().get()).toList();
+    /** The same objects count, not their order: the list shows modules with a problem first. */
+    private static Set<Object> hosts(List<Entry> running) {
+        Set<Object> hosts = Collections.newSetFromMap(new IdentityHashMap<>());
+        running.forEach(entry -> hosts.add(entry.host().get()));
+        return hosts;
     }
 
     // ------------------------------------------------------------------ UltiCloud

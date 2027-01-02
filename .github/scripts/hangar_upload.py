@@ -12,6 +12,7 @@ different bytes fail.
 
 import argparse
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -122,7 +123,7 @@ def main():
         return 0
     try:
         print(publish(args.manifest, release, os.environ.get("HANGAR_URL") or "https://hangar.papermc.io", project, token))
-    except (HangarError, OSError, KeyError, zipfile.BadZipFile) as failure:
+    except (HangarError, OSError, http.client.HTTPException, KeyError, zipfile.BadZipFile) as failure:
         print("::error::Hangar upload failed: %s" % failure)
         return 1
     return 0

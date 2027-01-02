@@ -47,7 +47,12 @@ class FakeHangar(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers["Content-Length"]))
-        if self.path.startswith("/api/v1/authenticate?"):
+        if self.server.cut:
+            self.send_response(200)
+            self.send_header("Content-Length", "1000")
+            self.end_headers()
+            self.wfile.write(b'{"token":')
+        elif self.path.startswith("/api/v1/authenticate?"):
             if self.path.endswith("apiKey=" + TOKEN):
                 self.answer(200, {"token": SESSION, "expiresIn": 300000})
             else:
@@ -71,6 +76,7 @@ class HangarUploadTests(unittest.TestCase):
     def setUp(self):
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeHangar)
         self.server.versions, self.server.uploads, self.server.refuse = {}, [], None
+        self.server.cut = False
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
@@ -139,6 +145,8 @@ class HangarUploadTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn(self.server.refuse, output)
         self.assertEqual(self.run_upload(HANGAR_URL="http://127.0.0.1:1")[0], 1)
+        self.server.cut = True
+        self.assertEqual(self.run_upload()[0], 1)
 
     def test_a_jar_without_paper_versions_or_a_release_without_text(self):
         self.assertEqual(self.run_upload(body=None)[0], 0)
