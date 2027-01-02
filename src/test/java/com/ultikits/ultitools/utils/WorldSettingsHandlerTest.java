@@ -14,6 +14,8 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.mojang.brigadier.StringReader;
+import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.ultikits.ultitools.compat.Platform;
 import com.ultikits.ultitools.contract.ContractFixtures;
@@ -75,7 +77,7 @@ class WorldSettingsHandlerTest {
     private List<GameRule<?>> rules;
     private ServerMock server;
     private PaperWorld world;
-    private boolean rulesTellTheirRange = !Modifier.isFinal(GameRule.class.getModifiers());
+    private Teller rangeToldBy = Modifier.isFinal(GameRule.class.getModifiers()) ? Teller.WORLD : Teller.RULE;
 
     @BeforeEach
     void setUp() {
@@ -124,11 +126,11 @@ class WorldSettingsHandlerTest {
             assertThat(audit).as("reads are not recorded").isEmpty();
         }
 
-        @ParameterizedTest(name = "told by the rule: {0}")
+        @ParameterizedTest(name = "told by: {0}")
         @MethodSource(RANGES)
         @DisplayName("an integer rule carries the ends of its range that the server really limits")
-        void carriesTheRange(boolean byRule) {
-            rulesTellTheirRange = byRule;
+        void carriesTheRange(Teller teller) {
+            rangeToldBy = teller;
             add("limited", 5, IntegerArgumentType.integer(0, 32));
             add("open_ended", 5, IntegerArgumentType.integer(1));
             add("unlimited", 5, IntegerArgumentType.integer());
@@ -256,11 +258,11 @@ class WorldSettingsHandlerTest {
             });
         }
 
-        @ParameterizedTest(name = "told by the rule: {0}")
+        @ParameterizedTest(name = "told by: {0}")
         @MethodSource(RANGES)
         @DisplayName("a value outside the range is refused and not set, although this server would take it")
-        void refusesWhatIsOutsideTheRange(boolean byRule) {
-            rulesTellTheirRange = byRule;
+        void refusesWhatIsOutsideTheRange(Teller teller) {
+            rangeToldBy = teller;
             add("limited", 2, IntegerArgumentType.integer(0, 32));
             add("open_ended", 5, IntegerArgumentType.integer(1));
             add("unlimited", 5, IntegerArgumentType.integer());
@@ -278,7 +280,7 @@ class WorldSettingsHandlerTest {
         @Test
         @DisplayName("without a range to read, no end is sent and the server decides")
         void leavesAnUnknownRangeToTheServer() {
-            rulesTellTheirRange = false;
+            rangeToldBy = Teller.WORLD;
             add("other", 5, null);
             world.ruleTypes.remove("test:other");
             world.highest = 10;
@@ -542,7 +544,7 @@ class WorldSettingsHandlerTest {
     private void add(String name, int initial, IntegerArgumentType argument) {
         rules.add(rule(name, initial, argument));
         world.added.put("test:" + name, initial);
-        if (!rulesTellTheirRange) {
+        if (rangeToldBy == Teller.WORLD) {
             world.ruleTypes.put("test:" + name, new PaperWorld.RuleType(argument));
         }
     }
@@ -552,8 +554,8 @@ class WorldSettingsHandlerTest {
     }
 
     /** From 1.21.11 a rule can tell its range; before that, and where the class of a rule is final, only the world can. */
-    static Stream<Boolean> ranges() {
-        return Modifier.isFinal(GameRule.class.getModifiers()) ? Stream.of(false) : Stream.of(true, false);
+    static Stream<Teller> ranges() {
+        return Modifier.isFinal(GameRule.class.getModifiers()) ? Stream.of(Teller.WORLD) : Stream.of(Teller.values());
     }
 
     private void listen(Listener listener) {
@@ -644,10 +646,10 @@ class WorldSettingsHandlerTest {
             case "getName" -> "test:" + name;
             case "getType" -> Integer.class;
             case "getDefaultValue" -> initial;
-            case "getHandle" -> new Handle(argument);
+            case "getHandle" -> new Handle(rangeToldBy == Teller.WRAPPED ? new Wrapper(new Wrapped(argument)) : argument);
             default -> RETURNS_DEFAULTS.answer(call);
         });
-        return mock(GameRule.class, rulesTellTheirRange ? settings.extraInterfaces(WithHandle.class) : settings);
+        return mock(GameRule.class, rangeToldBy == Teller.WORLD ? settings : settings.extraInterfaces(WithHandle.class));
     }
 
     private boolean pvpIsARule() {
@@ -658,7 +660,31 @@ class WorldSettingsHandlerTest {
         Handle getHandle();
     }
 
-    public record Handle(IntegerArgumentType argument) { }
+    public record Handle(ArgumentType<?> argument) { }
+
+    /** Who tells the range; from 26.4 the rule does, with the argument type inside an argument of the server's own. */
+    enum Teller { WORLD, RULE, WRAPPED }
+
+    public record Wrapper(Wrapped argument) implements ArgumentType<Integer> {
+        @Override
+        public Integer parse(StringReader reader) {
+            throw new UnsupportedOperationException();
+        }
+    }
+
+    public static final class Wrapped extends HasOriginal {
+        Wrapped(ArgumentType<?> original) {
+            super(original);
+        }
+    }
+
+    public abstract static class HasOriginal {
+        private final ArgumentType<?> original;
+
+        HasOriginal(ArgumentType<?> original) {
+            this.original = original;
+        }
+    }
 
     private static final class CancelWeather implements Listener {
         private final boolean storm;

@@ -6,6 +6,7 @@ import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.Map;
@@ -72,7 +73,14 @@ public final class ServerInternals {
             return type == null ? null : ((RequiredArgumentBuilder<?, ?>) type.getClass()
                     .getMethod("createArgument", String.class).invoke(type, "value")).getType();
         }
-        return call(handle, "argument");
+        Object argument = call(handle, "argument");
+        if (argument instanceof IntegerArgumentType) {
+            return argument;
+        }
+        Object wrapped = call(argument, "argument");
+        Field original = wrapped.getClass().getSuperclass().getDeclaredField("original");
+        original.setAccessible(true); // NOPMD - from 26.4 the server shows the argument type nowhere else
+        return original.get(wrapped);
     }
 
     /**
