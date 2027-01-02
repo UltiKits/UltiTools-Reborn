@@ -251,7 +251,7 @@ class ServerStatusPageTest {
     }
 
     @Test void aModuleTellsWhatTheServerDoesNotHave() throws Exception {
-        when(probe.manager.missingOnServer(shop)).thenReturn(com.ultikits.ultitools.text.Text.plain("It uses Note.isLater."));
+        when(probe.manager.missingOnServer(shop)).thenReturn(Text.plain("It uses Note.isLater."));
         openShop();
         assertThat(probe.screen()).contains("It uses Note.isLater.", "It does not load a");
     }

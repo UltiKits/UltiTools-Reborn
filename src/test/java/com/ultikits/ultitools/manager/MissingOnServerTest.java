@@ -3,6 +3,7 @@ package com.ultikits.ultitools.manager;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 
+import com.ultikits.ultitools.ModuleClassLoader;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
@@ -49,7 +50,7 @@ class MissingOnServerTest {
 
     @TempDir Path folder;
     private Path modules;
-    private URLClassLoader loader;
+    private ModuleClassLoader loader;
     private final List<URL> libraries = new ArrayList<>();
     private final List<LogRecord> logs = Collections.synchronizedList(new ArrayList<>());
     private PluginManager manager;
@@ -218,6 +219,49 @@ class MissingOnServerTest {
         assertThat(warnings()).isEmpty();
     }
 
+    /** Its package name looks like the server's, but another plugin brings the class. */
+    @ParameterizedTest
+    @ValueSource(strings = {"depend: [Packets]", "softdepend: [Packets]", "depend: [Bridge]"})
+    void aClassOfAPluginThatTheModuleDependsOnIsThere(String declared) throws Exception {
+        useClassOfAnotherPlugin(declared + "\n");
+
+        if (!declared.contains("Bridge")) { // Its loader would have to ask the one of Packets, as the server's does.
+            assertThat(loader.loadClass("org.example.shop.parts.Helper").getMethod("use").invoke(null)).isEqualTo("of Packets");
+        }
+        assertThat(running()).containsExactly("Shop");
+        assertThat(warnings()).isEmpty();
+    }
+
+    @Test
+    void aClassOfAPluginThatTheModuleDoesNotDeclareIsMissing() throws Exception {
+        useClassOfAnotherPlugin("");
+
+        assertThat(warnings()).singleElement().asString().contains("(net.kyori.adventure.nbt.Tag)");
+    }
+
+    private void useClassOfAnotherPlugin(String declared) throws Exception {
+        String tag = "net/kyori/adventure/nbt/Tag.class";
+        var classes = new TreeMap<>(classes("Shop", helper("public static String use() { return net.kyori.adventure.nbt.Tag.use(); }"),
+                "package net.kyori.adventure.nbt; public class Tag { public static String use() { return \"of Packets\"; } }"));
+        ServerPlugins.add(folder, "Packets", Map.of(tag, classes.remove(tag)));
+        ServerPlugins.add(folder, "Bridge", Map.of(), "Packets");
+        write("shop.jar", "Shop", classes, declared);
+
+        start();
+    }
+
+    /** The server's own class comes first, as when the module runs. */
+    @Test
+    void aCopyOfAServerClassInTheJarDoesNotHideWhatTheServerLacks() throws Exception {
+        var classes = new TreeMap<>(classes("Shop", helper("void use(org.bukkit.Note note) { note.isLater(); }")));
+        classes.putAll(NewerServer.compile(folder, "package org.bukkit; public class Note { public boolean isLater() { return true; } }"));
+        write("shop.jar", "Shop", classes);
+
+        start();
+
+        assertThat(warnings()).singleElement().asString().contains("(Note.isLater)");
+    }
+
     /** Their package names look like the server's, but no server has ever had them. */
     @ParameterizedTest
     @CsvSource({"net.md_5.bungee.api.plugin, Plugin", "co.aikar.commands, BaseCommand"})
@@ -240,7 +284,11 @@ class MissingOnServerTest {
             "int use(org.bukkit.GameMode mode) { switch (mode) { case CREATIVE: return 1; case LATER: return 2; default: return 0; } }",
             "Object use() { try { return org.bukkit.Note.LATER; } catch (NoSuchFieldError older) { return null; } }",
             "boolean use(org.bukkit.Note note) { try { return note.isLater(); } catch (NoSuchMethodError older) { return false; } }",
-            "void use() { try { org.bukkit.LaterThing.use(); } catch (NoClassDefFoundError older) { } }"})
+            "void use() { try { org.bukkit.LaterThing.use(); } catch (NoClassDefFoundError older) { } }",
+            "void use() { try { org.bukkit.LaterThing.use(); } catch (LinkageError older) { } }",
+            "boolean use(org.bukkit.Note note) { try { return note.isLater(); } catch (LinkageError older) { return false; } }",
+            "boolean use(org.bukkit.Note note) { try { return note.isLater(); } catch (IncompatibleClassChangeError older) { return false; } }",
+            "Object use() { try { return org.bukkit.Note.LATER; } catch (IncompatibleClassChangeError older) { return null; } }"})
     void whatTheModuleIsReadyToMissIsNotNamed(String member) throws Exception {
         jar("shop.jar", "Shop", helper(member));
 
@@ -260,6 +308,28 @@ class MissingOnServerTest {
         start();
 
         assertThat(warnings()).singleElement().asString().contains("may not work (Note.isLater). ");
+    }
+
+    /** The first error is not one for a missing class, and the others also catch what has nothing to do with the server. */
+    @ParameterizedTest
+    @ValueSource(strings = {"IncompatibleClassChangeError", "Error", "Throwable"})
+    void catchingAnotherErrorIsNoSignOfBeingReady(String error) throws Exception {
+        jar("shop.jar", "Shop", helper("void use() { try { org.bukkit.LaterThing.use(); } catch (" + error + " older) { } }"));
+
+        start();
+
+        assertThat(warnings()).singleElement().asString().contains("(org.bukkit.LaterThing)");
+    }
+
+    @Test
+    void oneClassThatIsReadyDoesNotSpeakForAnother() throws Exception {
+        jar("shop.jar", "Shop", "package org.example.shop; class A { boolean use(org.bukkit.Note note) {"
+                + " try { return note.isLater(); } catch (NoSuchMethodError older) { return false; } } }",
+                "package org.example.shop; class B { boolean use(org.bukkit.Note note) { return note.isLater(); } }");
+
+        start();
+
+        assertThat(warnings()).singleElement().asString().contains("(Note.isLater)");
     }
 
     @Test
@@ -306,8 +376,8 @@ class MissingOnServerTest {
             assertThat(messages()).filteredOn(line -> line.contains("How to fix: " + advice)).hasSize(3);
         });
         assertThat(manager.getStartProblems()).extracting(StartProblem::getReason).satisfiesExactlyInAnyOrder(
-                role -> assertThat(role).contains("org/bukkit/LaterRole"), start -> assertThat(start).contains("org.bukkit.Note.isLater"),
-                tune -> assertThat(tune).contains("LATER"));
+                role -> assertThat(role).startsWith("[ULTI-6019] ").endsWith("Class 'org.bukkit.LaterRole' is not available to modules."),
+                start -> assertThat(start).contains("org.bukkit.Note.isLater"), tune -> assertThat(tune).contains("LATER"));
     }
 
     @Test
@@ -377,7 +447,8 @@ class MissingOnServerTest {
             admission.inspect(jar);
             urls.add(jar.toURI().toURL());
         }
-        loader = new URLClassLoader(urls.toArray(new URL[0]), getClass().getClassLoader());
+        loader = ModuleClassLoader.create(urls.toArray(new URL[0]), getClass().getClassLoader());
+        ServerPlugins.join(loader, admission);
         useLoader(loader);
         manager = new PluginManager(admission);
         manager.referenceCheck = new ReferenceCheck(manager, background);
@@ -422,10 +493,14 @@ class MissingOnServerTest {
     }
 
     private void write(String file, String name, Map<String, byte[]> entries) throws IOException {
+        write(file, name, entries, "");
+    }
+
+    private void write(String file, String name, Map<String, byte[]> entries, String more) throws IOException {
         try (var out = new JarOutputStream(Files.newOutputStream(modules.resolve(file)))) {
             out.putNextEntry(new JarEntry("plugin.yml"));
             out.write(("name: " + name + "\nversion: '1.0'\nmain: org.example." + name.toLowerCase(java.util.Locale.ROOT) + "." + name
-                    + "\napi-version: 700\n").getBytes(StandardCharsets.UTF_8));
+                    + "\napi-version: 700\n" + more).getBytes(StandardCharsets.UTF_8));
             for (var entry : entries.entrySet()) {
                 out.putNextEntry(new JarEntry(entry.getKey()));
                 out.write(entry.getValue());

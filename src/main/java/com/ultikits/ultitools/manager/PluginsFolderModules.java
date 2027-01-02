@@ -57,7 +57,9 @@ final class PluginsFolderModules {
         manager.pluginList.stream().filter(module -> module.getClass() == type).findFirst()
                 .ifPresent(module -> {
                     running.put(plugin, new Running(module, jar));
-                    manager.referenceCheck.start(List.of(module));
+                    PluginMeta server = plugin.getPluginMeta();
+                    manager.referenceCheck.start(List.of(module), Stream.concat(server.getPluginDependencies().stream(),
+                            server.getPluginSoftDependencies().stream()).toList());
                 });
         if (!plugin.isEnabled()) {
             // The module disabled its own plugin while it started, before stop could find it.

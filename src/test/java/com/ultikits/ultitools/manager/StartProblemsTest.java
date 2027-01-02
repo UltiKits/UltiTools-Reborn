@@ -235,6 +235,21 @@ class StartProblemsTest {
         assertThat(entries()).containsExactly("NewerJava|1.0|newer-java.jar|JAVA|[ULTI-6012]");
     }
 
+    /** A newer Java does not help, and neither does another download. */
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1})
+    void aModuleThatUsesPreviewFeaturesIsAMatterForItsAuthor(int older) throws Exception {
+        byte[] preview = bytes(StartProblemModules.Good.class);
+        preview[4] = preview[5] = (byte) 0xFF; // the minor version of the class file
+        preview[7] = (byte) (44 + Runtime.version().feature() - older);
+        jar("preview.jar", descriptor("Preview", "Good", "700"), Map.of(entry(StartProblemModules.Good.class), preview));
+
+        start();
+
+        assertThat(entries()).containsExactly("Preview|1.0|preview.jar|ERROR|[ULTI-6012]");
+        assertThat(manager.getStartProblems().getFirst().getAdvice()).isNull();
+    }
+
     @Test
     void aRefusedSecretShapedSettingIsListedWithARedactedValue() throws Exception {
         jar("login.jar", descriptor("BadLogin", "BadLogin", "700"), Map.of(
@@ -374,8 +389,8 @@ class StartProblemsTest {
                 + "x, not " + root + "-old")).startsWith("cannot read ." + File.separator + "plugins and ~" + File.separator + "x, not ")
                 .doesNotContain("." + "-old");
         assertThat(StartProblems.clean("\nfirst\nsecond")).isEqualTo("first");
-        String cut = StartProblems.clean("x".repeat(390) + " password=hunter2 " + "y".repeat(100));
-        assertThat(cut).hasSize(403).endsWith("...").doesNotContain("hun");
+        String cut = StartProblems.clean("x".repeat(990) + " password=hunter2 " + "y".repeat(100));
+        assertThat(cut).hasSize(1003).endsWith("...").doesNotContain("hun");
     }
 
     @ParameterizedTest

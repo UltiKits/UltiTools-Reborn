@@ -10,12 +10,19 @@ import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.compat.BackgroundThreads;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
+import io.papermc.paper.plugin.configuration.PluginMeta;
 import java.io.File;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.logging.Level;
+import java.util.stream.Stream;
 import org.bukkit.Bukkit;
+import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.Nullable;
 
 /** Warns about each running module that uses something this server does not have, without making the start wait for it. */
@@ -35,18 +42,36 @@ final class ReferenceCheck {
         this.background = background;
     }
 
-    void start(List<UltiToolsPlugin> modules) {
+    /** @param plugins the names of the plugins whose classes these modules can use */
+    void start(List<UltiToolsPlugin> modules, Collection<String> plugins) {
         if (modules.isEmpty()) {
             return;
         }
         try {
+            List<ClassLoader> others = loadersOf(plugins);
             background.execute(() -> {
-                var references = new ModuleReferences();
+                var references = new ModuleReferences(others);
                 modules.forEach(module -> check(module, references));
             });
         } catch (RuntimeException | Error failure) { // NOPMD - also when no thread is left
             ignore(failure);
         }
+    }
+
+    /** The loaders of these plugins and of those that they depend on themselves, because a class can come from there too. */
+    private static List<ClassLoader> loadersOf(Collection<String> plugins) {
+        var names = new ArrayList<>(plugins);
+        Set<ClassLoader> loaders = new LinkedHashSet<>();
+        for (int i = 0; i < names.size(); i++) {
+            Plugin plugin = Bukkit.getPluginManager().getPlugin(names.get(i));
+            if (plugin != null) {
+                loaders.add(plugin.getClass().getClassLoader());
+                PluginMeta meta = plugin.getPluginMeta();
+                Stream.concat(meta.getPluginDependencies().stream(), meta.getPluginSoftDependencies().stream())
+                        .filter(name -> !names.contains(name)).distinct().forEach(names::add);
+            }
+        }
+        return List.copyOf(loaders);
     }
 
     /** What the log said about this module, or {@code null}. */

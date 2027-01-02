@@ -32,8 +32,9 @@ import org.jetbrains.annotations.Nullable;
  * <p>
  * It does not see names used through reflection, annotations, a member that is no longer accessible or became static, and
  * a class that became an interface. It says nothing about a member of a class whose parents it cannot all find, because
- * one of them can come from another plugin or module. A class that catches the error for a missing class, field or method
- * is ready to miss one, so those are not named; compilers write such a class for each {@code switch} over an enum.
+ * one of them can come from another plugin or module, and nothing about a class that a plugin the module can use has. A
+ * class that catches the error for a missing class, field or method is ready to miss one, so those are not named;
+ * compilers write such a class for each {@code switch} over an enum.
  */
 final class ModuleReferences {
     private static final String ULTITOOLS = "com/ultikits/ultitools/";
@@ -43,7 +44,9 @@ final class ModuleReferences {
     private static final String NO_CLASS = "java/lang/NoClassDefFoundError";
     private static final String NO_METHOD = "java/lang/NoSuchMethodError";
     private static final String NO_FIELD = "java/lang/NoSuchFieldError";
-    private static final Set<String> ERRORS = Set.of(NO_CLASS, NO_METHOD, NO_FIELD);
+    private static final String LINKAGE = "java/lang/LinkageError";
+    private static final String INCOMPATIBLE = "java/lang/IncompatibleClassChangeError";
+    private static final Set<String> ERRORS = Set.of(NO_CLASS, NO_METHOD, NO_FIELD, LINKAGE, INCOMPATIBLE);
     /** Where authors put the libraries they pack into their own package. */
     private static final Pattern LIBRARIES = Pattern.compile("/(libs?|shaded?|relocated)/");
     private static final Pattern TYPE = Pattern.compile("L([^;]+);");
@@ -60,16 +63,15 @@ final class ModuleReferences {
     record Missing(List<String> names, boolean server, @Nullable String builtWith) { }
 
     private final List<ClassLoader> loaders;
+    /** Of other plugins whose classes the modules can use. */
+    private final List<ClassLoader> plugins;
     private final Map<String, Optional<Shape>> shared = new HashMap<>();
 
-    ModuleReferences() {
+    ModuleReferences(List<ClassLoader> plugins) {
         // The order in which a module gets its classes. Not through its own loader: that of a Paper plugin gives its
         // classes access to the server, but finds only the files of its own JAR.
-        this(List.of(Bukkit.class.getClassLoader(), UltiTools.class.getClassLoader()));
-    }
-
-    ModuleReferences(List<ClassLoader> loaders) {
-        this.loaders = loaders;
+        loaders = List.of(Bukkit.class.getClassLoader(), UltiTools.class.getClassLoader());
+        this.plugins = plugins;
     }
 
     /**
@@ -193,28 +195,30 @@ final class ModuleReferences {
                     addIfAbsent(type.group(1), absent);
                 }
             }
-            absent.removeIf(use -> caught.contains(errorFor(use)));
+            absent.removeIf(use -> errorsFor(use).stream().anyMatch(caught::contains));
             return absent;
         }
 
-        /** What the server throws when a class gets to this use. */
-        private static String errorFor(Use use) {
-            if (use.descriptor() == null) {
-                return NO_CLASS;
-            }
-            return use.descriptor().charAt(0) == '(' ? NO_METHOD : NO_FIELD;
+        /** What the server throws when a class gets to this use, and its superclasses that only such errors have. */
+        private static List<String> errorsFor(Use use) {
+            return use.descriptor() == null ? List.of(NO_CLASS, LINKAGE)
+                    : List.of(use.descriptor().charAt(0) == '(' ? NO_METHOD : NO_FIELD, INCOMPATIBLE, LINKAGE);
         }
 
         private void addIfAbsent(String type, Set<Use> absent) {
-            if (isProvided(type) && resolve(type) == null) {
+            if (isProvided(type) && isAbsent(type)) {
                 // A class without its surrounding one would only be named twice.
                 int nested = type.lastIndexOf('$');
-                if (nested > 0 && resolve(type.substring(0, nested)) == null) {
+                if (nested > 0 && isAbsent(type.substring(0, nested))) {
                     addIfAbsent(type.substring(0, nested), absent);
                 } else {
                     absent.add(new Use(type, null, null));
                 }
             }
+        }
+
+        private boolean isAbsent(String type) {
+            return resolve(type) == null && plugins.stream().allMatch(plugin -> plugin.getResource(type + ".class") == null);
         }
 
         /** As the loaders do, the server comes before the JAR. */

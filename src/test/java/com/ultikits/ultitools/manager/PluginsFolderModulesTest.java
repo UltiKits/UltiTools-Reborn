@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.manager;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
@@ -34,6 +35,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.logging.Handler;
@@ -101,7 +103,11 @@ class PluginsFolderModulesTest extends LiveReplacementTestBase {
         @Override
         protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
             if (!name.startsWith(Shop.class.getPackageName())) {
-                return super.loadClass(name, resolve);
+                try {
+                    return super.loadClass(name, resolve);
+                } catch (ClassNotFoundException notHere) {
+                    return loadJoined(name, notHere);
+                }
             }
             synchronized (getClassLoadingLock(name)) {
                 Class<?> loaded = findLoadedClass(name);
@@ -111,16 +117,20 @@ class PluginsFolderModulesTest extends LiveReplacementTestBase {
                 try {
                     return findClass(name);
                 } catch (ClassNotFoundException notHere) {
-                    for (ClassLoader other : joined) {
-                        try {
-                            return other.loadClass(name);
-                        } catch (ClassNotFoundException notThere) {
-                            notHere.addSuppressed(notThere);
-                        }
-                    }
-                    throw notHere;
+                    return loadJoined(name, notHere);
                 }
             }
+        }
+
+        private Class<?> loadJoined(String name, ClassNotFoundException notHere) throws ClassNotFoundException {
+            for (ClassLoader other : joined) {
+                try {
+                    return other.loadClass(name);
+                } catch (ClassNotFoundException notThere) {
+                    notHere.addSuppressed(notThere);
+                }
+            }
+            throw notHere;
         }
     }
 
@@ -200,6 +210,37 @@ class PluginsFolderModulesTest extends LiveReplacementTestBase {
         assertThat(plugins.getPluginList()).hasSize(2);
         assertThat(log).filteredOn(line -> line.contains("does not have")).singleElement().asString()
                 .startsWith("[UltiTools-API] Module 'Shop' 1.0 uses 1 class, method or field").contains("(Note.isLater)");
+    }
+
+    /** Its package name looks like the server's, but another plugin brings the class. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aClassOfAPluginInThePaperDescriptorIsThere(boolean declared) throws Exception {
+        plugins.referenceCheck = new ReferenceCheck(plugins, Runnable::run);
+        when(framework.getDescription()).thenReturn(new PluginDescriptionFile("UltiTools", "7.19.0", "unused.Main"));
+        Path jar = jar("plugins/Shop.jar", "Shop", "1.0", ShopModule.class, "");
+        String tag = "net/kyori/adventure/nbt/Tag.class";
+        String user = Shop.class.getPackageName() + ".User";
+        var classes = NewerServer.compile(folder, "package net.kyori.adventure.nbt; public class Tag { public static int size() { return 5; } }",
+                "package " + Shop.class.getPackageName() + "; public class User { public static int use() { return net.kyori.adventure.nbt.Tag.size(); } }");
+        try (var files = FileSystems.newFileSystem(jar)) {
+            Files.write(files.getPath(user.replace('.', '/') + ".class"), classes.get(user.replace('.', '/') + ".class"));
+        }
+        ClassLoader packets = ServerPlugins.add(folder, "Packets", Map.of(tag, classes.get(tag)));
+        ModulePlugin plugin = declared ? plugin(jar, packets) : plugin(jar);
+        when(plugin.getPluginMeta().getPluginSoftDependencies()).thenReturn(declared ? List.of("Packets") : List.of());
+
+        plugin.onEnable();
+
+        var use = only().getClass().getClassLoader().loadClass(user).getMethod("use");
+        if (declared) {
+            assertThat(use.invoke(null)).isEqualTo(5);
+            assertThat(log).noneMatch(line -> line.contains("does not have"));
+        } else {
+            assertThatThrownBy(() -> use.invoke(null)).hasCauseInstanceOf(NoClassDefFoundError.class);
+            assertThat(log).filteredOn(line -> line.contains("does not have")).singleElement().asString()
+                    .contains("(net.kyori.adventure.nbt.Tag)");
+        }
     }
 
     @Test
@@ -427,6 +468,17 @@ class PluginsFolderModulesTest extends LiveReplacementTestBase {
                     assertThat(problem.getReason()).contains("has a bootstrapper", "Move ");
                     assertThat(adviceOf(problem)).isEqualTo(AS_TOLD);
                 });
+    }
+
+    /** The list must not cut off what "the line above says". */
+    @Test
+    void aLongFileNameLeavesTheWholeInstruction() throws Exception {
+        Path jar = jar("plugins/" + "Shop".repeat(60) + ".jar", "Shop", "1.0", ShopModule.class, "bootstrapper: a.b.Early\n");
+
+        plugin(jar).onEnable();
+
+        assertThat(plugins.getStartProblems()).singleElement().satisfies(problem -> assertThat(problem.getReason())
+                .hasSizeGreaterThan(400).endsWith("to that folder, then restart the server."));
     }
 
     @Test

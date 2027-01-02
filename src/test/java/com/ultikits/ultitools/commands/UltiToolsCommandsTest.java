@@ -144,7 +144,7 @@ class UltiToolsCommandsTest {
         CommandTestSupport.dispatch(executor, player, mockCommand, "ul", new String[]{"list"});
         server.getScheduler().performOneTick();
 
-        List<String> lines = new java.util.ArrayList<>();
+        List<String> lines = new ArrayList<>();
         for (String line = player.nextMessage(); line != null; line = player.nextMessage()) {
             lines.add(line);
         }

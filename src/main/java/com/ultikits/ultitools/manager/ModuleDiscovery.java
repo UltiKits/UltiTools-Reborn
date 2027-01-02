@@ -119,7 +119,7 @@ final class ModuleDiscovery {
                 String.format("[UltiTools-API] Succeeded loaded %d, Failed %d.", success,
                         manager.discoveryRefusals + manager.pluginClassList.size() - success)
         );
-        manager.referenceCheck.start(List.copyOf(manager.pluginList));
+        manager.referenceCheck.start(List.copyOf(manager.pluginList), manager.moduleJarAdmission.usablePlugins());
     }
 
     /** Records each module that dependency resolution left out; one log paragraph names them all together. */

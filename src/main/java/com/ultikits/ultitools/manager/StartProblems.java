@@ -32,8 +32,8 @@ import com.ultikits.ultitools.utils.ServerRoot;
 
 /** Remembers what did not start and why. It only watches: no refusal is decided or logged here. */
 final class StartProblems {
-    /** A refused configuration names the module and the file first, so a shorter limit cuts off the wrong setting. */
-    private static final int MAX_REASON = 400;
+    /** Some reasons name two long paths before they say what to do, so a shorter limit cuts that off. */
+    private static final int MAX_REASON = 1000;
     /** Far more than is shown; it bounds the work on a message of any length. */
     private static final int MAX_READ = 2000;
     private static final int MAX_CAUSES = 32;
@@ -58,8 +58,8 @@ final class StartProblems {
         }
     }
 
-    /** What a failure itself tells about its remedy. */
-    private record Remedy(Kind kind, Text advice) { }
+    /** What a failure itself tells about its remedy; {@code null} advice means the general one of the kind. */
+    private record Remedy(Kind kind, @Nullable Text advice) { }
 
     record Attempt<T>(T result, Refusal refusal) { }
 
@@ -82,7 +82,7 @@ final class StartProblems {
         var advice = new AtomicReference<String>();
         guarded(() -> {
             Remedy remedy = remedy(failure);
-            advice.set(remedy == null ? null : FrameworkMessages.plain(remedy.advice()));
+            advice.set(remedy == null || remedy.advice() == null ? null : FrameworkMessages.plain(remedy.advice()));
         });
         refusal.log(logger, level, failure, advice.get());
     }
@@ -100,10 +100,10 @@ final class StartProblems {
                 Matcher version = CLASS_FILE_VERSION.matcher(messageOf(current));
                 int needed = version.find() ? Integer.parseInt(version.group(1)) - JAVA_0 : 0;
                 int running = Runtime.version().feature();
-                if (needed > running) {
-                    return new Remedy(Kind.JAVA, Text.of(ManagerKeys.MODULE_NEEDS_NEWER_JAVA,
-                            Arg.string("needed", String.valueOf(needed)), Arg.string("running", String.valueOf(running))));
-                }
+                // Otherwise it uses preview features, which only its author can change.
+                return needed <= running ? new Remedy(Kind.ERROR, null) : new Remedy(Kind.JAVA, Text.of(
+                        ManagerKeys.MODULE_NEEDS_NEWER_JAVA, Arg.string("needed", String.valueOf(needed)),
+                        Arg.string("running", String.valueOf(running))));
             } else if (ModuleReferences.isOfServer(missingType(current))) {
                 return new Remedy(Kind.SERVER, ReferenceCheck.advice());
             }
