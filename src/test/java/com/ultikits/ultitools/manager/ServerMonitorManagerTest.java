@@ -222,26 +222,20 @@ class ServerMonitorManagerTest {
     class TPSCalculationTests {
 
         @Test
-        @DisplayName("tpsHistory 数组应该初始化正确")
-        void tpsHistoryArraysShouldBeInitialized() throws Exception {
-            // Arrange & Act
-            ServerMonitorManager manager = new ServerMonitorManager();
+        @DisplayName("1、5、15 分钟平均按同一口径：加速不抵消卡顿")
+        void allThreeAveragesIgnoreTheExtraTicksOfASprint() throws Exception {
+            Method method = ServerMonitorManager.class.getDeclaredMethod("calculateTPS");
+            method.setAccessible(true);
+            for (int i = 0; i < 75; i++) {
+                serverMonitorManager.recordTpsInterval(i < 30 ? 1_000 : i < 60 ? 5 : 2_600);
+            }
 
-            // Assert
-            Field tpsHistory1m = ServerMonitorManager.class.getDeclaredField("tpsHistory1m");
-            tpsHistory1m.setAccessible(true);
-            long[] history1m = (long[]) tpsHistory1m.get(manager);
-            assertThat(history1m).hasSize(60);
+            double[] tps = (double[]) method.invoke(serverMonitorManager);
 
-            Field tpsHistory5m = ServerMonitorManager.class.getDeclaredField("tpsHistory5m");
-            tpsHistory5m.setAccessible(true);
-            long[] history5m = (long[]) tpsHistory5m.get(manager);
-            assertThat(history5m).hasSize(300);
-
-            Field tpsHistory15m = ServerMonitorManager.class.getDeclaredField("tpsHistory15m");
-            tpsHistory15m.setAccessible(true);
-            long[] history15m = (long[]) tpsHistory15m.get(manager);
-            assertThat(history15m).hasSize(900);
+            assertThat(tps[0]).isBetween(12.0, 12.05);
+            // 900 ticks in 69 seconds are 13.04.
+            assertThat(tps[1]).isBetween(13.0, 13.1);
+            assertThat(tps[2]).isEqualTo(tps[1]);
         }
     }
 
@@ -281,85 +275,14 @@ class ServerMonitorManagerTest {
     }
 
     @Nested
-    @DisplayName("calculateAverageTPS 测试")
-    class CalculateAverageTPSTests {
+    @DisplayName("recordTpsInterval 测试")
+    class RecordTpsIntervalTests {
 
         @Test
-        @DisplayName("count 为 0 时应该返回 20.0")
-        void shouldReturn20WhenCountIsZero() throws Exception {
-            // Arrange
-            Method method = ServerMonitorManager.class.getDeclaredMethod("calculateAverageTPS", long[].class, int.class, long.class);
-            method.setAccessible(true);
-            long[] history = new long[60];
-
-            // Act
-            double result = (double) method.invoke(serverMonitorManager, history, 0, 0L);
-
-            // Assert
-            assertThat(result).isEqualTo(20.0);
-        }
-
-        @Test
-        @DisplayName("应该正确计算平均值")
-        void shouldCalculateAverageCorrectly() throws Exception {
-            // Arrange
-            Method method = ServerMonitorManager.class.getDeclaredMethod("calculateAverageTPS", long[].class, int.class, long.class);
-            method.setAccessible(true);
-            long[] history = new long[]{1000, 1000, 1000}; // Milliseconds per 20 ticks
-
-            // Act
-            double result = (double) method.invoke(serverMonitorManager, history, 3, 0L);
-
-            // Assert
-            assertThat(result).isEqualTo(20.0);
-        }
-    }
-
-    @Nested
-    @DisplayName("calculateRealtimeTPS 测试")
-    class CalculateRealtimeTPSTests {
-
-        @Test
-        @DisplayName("无历史数据时应该返回 20.0")
-        void shouldReturn20WhenNoHistory() throws Exception {
-            // Arrange
-            Method method = ServerMonitorManager.class.getDeclaredMethod("calculateRealtimeTPS");
-            method.setAccessible(true);
-            
-            // 确保 historyIndex 为 0
-            Field indexField = ServerMonitorManager.class.getDeclaredField("historyIndex");
-            indexField.setAccessible(true);
-            indexField.setInt(serverMonitorManager, 0);
-
-            // Act
-            double result = (double) method.invoke(serverMonitorManager);
-
-            // Assert
-            assertThat(result).isEqualTo(20.0);
-        }
-
-        @Test
-        @DisplayName("有历史数据时应该返回最近的 TPS")
-        void shouldReturnRecentTPSWhenHasHistory() throws Exception {
-            // Arrange
-            Method method = ServerMonitorManager.class.getDeclaredMethod("calculateRealtimeTPS");
-            method.setAccessible(true);
-            
-            // 设置一些历史数据
-            Field indexField = ServerMonitorManager.class.getDeclaredField("historyIndex");
-            indexField.setAccessible(true);
-            indexField.setInt(serverMonitorManager, 5);
-
-            Field historyField = ServerMonitorManager.class.getDeclaredField("tpsHistory1m");
-            historyField.setAccessible(true);
-            long[] history = (long[]) historyField.get(serverMonitorManager);
-            history[4] = 1250; // 20 ticks in 1.25 seconds
-
-            // Act
-            double result = (double) method.invoke(serverMonitorManager);
-
-            // Assert
-            assertThat(result).isEqualTo(16.0);
+        @DisplayName("应该返回刚记录的这一段的 TPS，最高 20")
+        void shouldReturnTheTpsOfTheRecordedInterval() {
+            assertThat(serverMonitorManager.recordTpsInterval(1_250)).isEqualTo(16.0);
+            assertThat(serverMonitorManager.recordTpsInterval(5)).isEqualTo(20.0);
         }
     }
 
