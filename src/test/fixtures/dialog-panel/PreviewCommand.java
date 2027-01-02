@@ -75,6 +75,8 @@ public class PreviewCommand extends BaseCommandExecutor {
 }
 
 record Screens(boolean zh) {
+    /** The client draws its own text and counts in these two grays. */
+    private static final Theme GRAY = Theme.DARK.toBuilder().background(0x282828).accent(0xa0a0a0).build();
     private Text t(String cn, String en) { return Text.plain(zh ? cn : en); }
     private Choice.Builder<String> choice(String cn, String en, int columns) {
         return Choice.<String>builder(t(cn,en)).columns(columns).cancel(t("返回","Back"));
@@ -155,9 +157,6 @@ record Screens(boolean zh) {
         }
         return page(form.submit(t("保存","Save")).build(), theme);
     }
-
-    /** The client draws its own text and counts in these two grays. */
-    private static final Theme GRAY = Theme.DARK.toBuilder().background(0x282828).accent(0xa0a0a0).build();
 
     /** Short enough for a card on every client. */
     private Layout<String> shortGray() {
