@@ -107,6 +107,17 @@ module:
   bootstrap:
     failed: "Module '<module>' is not loaded because its bootstrap phase failed at this start; see the earlier bootstrap error."
     ran_before_refusal: "This module's early hook already ran; anything it registered remains until the next restart."
+  in_plugins:
+    instead_of_failed: "Module '<module>' did not start from <failed_files>, so version <version> from <file> is running. Keep only one of these files, then restart the server."
+    duplicate: "Module '<module>' is installed twice. Version <running_version> is running from <running_file>, so version <version> from <file> is not loaded. They have the same main class, name or identifier, so only one of them can run. Keep only one of the two files, then restart the server."
+    bootstrapper: "Module '<module>' has a bootstrapper, which only runs for modules in <folder>. Move <file> to that folder, then restart the server."
+    dependency_missing: "Module '<module>' requires module '<dependency>', which is not running. If both are in the plugins folder, the paper-plugin.yml of '<module>' must list the plugin of '<dependency>' under dependencies.server with load: BEFORE and join-classpath: true."
+    dependency_unreachable: "Module '<module>' requires module '<dependency>', but cannot use its classes, because '<dependency>' runs from <file>. Put both files in the same folder. In the plugins folder, the paper-plugin.yml of '<module>' must also list the plugin of '<dependency>' under dependencies.server with load: BEFORE and join-classpath: true."
+    soft_dependency_unreachable: "Module '<module>' can work together with module '<dependency>', but cannot use its classes, because '<dependency>' runs from <file>. What needs both may fail. Put both files in the same folder. In the plugins folder, the paper-plugin.yml of '<module>' must also list the plugin of '<dependency>' under dependencies.server with load: BEFORE and join-classpath: true."
+    descriptors_differ: "In <file>, plugin.yml describes module '<module>' version <version>, but paper-plugin.yml describes '<paper_name>' version <paper_version>. UltiTools shows the first, and the server shows the second. The author should use the same name and version in both files."
+    plugin_not_listed: "Module '<module>' uses plugin '<plugin>', but its paper-plugin.yml does not list it. In the plugins folder, the module may not find the classes of '<plugin>'. The author should list it under dependencies.server with load: BEFORE and join-classpath: true."
+    soft_dependency_not_started: "Module '<module>' can work together with module '<dependency>', which is installed as <file> but has not started. What needs both may not work. If '<dependency>' starts later, the paper-plugin.yml of '<module>' must list its plugin under dependencies.server with load: BEFORE and join-classpath: true."
+    needed_by_folder_module: "Module '<dependency>' is installed as <file>, where the modules in <folder> cannot use it. Put both files in the same folder."
 reload:
   config_unreadable: "<file> was not reloaded: <reason>. UltiTools keeps the settings it is running with. Fix the file, then run /ul reload again."
   framework_overrides_failed: "Could not reread the framework message override files; keeping the loaded messages and continuing the reload: <reason>"
@@ -256,6 +267,7 @@ schedule:
   restart_cancelled: "<green>The scheduled restart was cancelled."
 ul:
   list:
+    in_plugins: "<module> <version> (plugins folder: <file>)"
     external: "<plugin> <version> (connected external plugin)"
     changes: "<red>/upm changes that did not work at the last start (a restored version loads after one more restart):"
     failed:
@@ -559,6 +571,7 @@ status:
   module: "Module"
   plugin: "External plugin"
   change: "Queued /upm change"
+  in_plugins: "It runs from <file> in the plugins folder. /upm does not change that file: replace or delete it yourself while the server is stopped."
   state:
     failed: "Did not start"
     unconnected: "Not connected"
@@ -721,6 +734,7 @@ upm:
     no_compatible_update: "UltiCloud has no version of <module> that this server can install (this UltiTools-API is at API level <level:'0'> and installs only modules declaring api-version <floor:'0'> to <max:'0'>)"
     no_download: "UltiCloud has no downloadable version of <module>"
     no_identify_string: "the module has no identify-string"
+    in_plugins_folder: "its file is <file>, and /upm does not change files in the plugins folder. To change its version, stop the server and replace that file yourself"
     not_in_modules_folder: "the module's JAR <file> is not in the modules folder <folder>"
     not_loaded: "no loaded module declares identify-string <module>"
     old_jar_unreadable: "the module's current JAR <file> cannot be read"
@@ -802,6 +816,7 @@ upm:
     also_cancelled_update: "<yellow>The pending update of <module> to <version> was cancelled and replaced by the uninstall."
     cancelled_install: "<green>Cancelled: <module> <version> was waiting to be installed and now will not be installed."
     folder_unreadable: "<red>The modules folder <folder> could not be read, so it cannot be confirmed whether it still holds a JAR of this module."
+    in_plugins_folder: "<red><module> runs from <file>, and /upm does not change files in the plugins folder. To remove it, stop the server and delete that file yourself. Nothing changed."
     no_jar: "<red><module> is running, but no JAR in <folder> could be identified as its file, so it cannot be added to the pending changes. Nothing changed."
     not_found: "<red>Uninstall Failed! Please check if the spelling is correct!"
     not_recorded: "<red>Could not add the uninstall of <module> to the pending changes: <error>. Nothing changed."

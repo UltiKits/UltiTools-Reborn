@@ -123,6 +123,28 @@ class ModuleUninstallTest {
     }
 
     @Test
+    void uninstallLeavesAModuleFromThePluginsFolderAlone() throws IOException {
+        UltiToolsPlugin shop = mock(UltiToolsPlugin.class);
+        when(shop.getPluginName()).thenReturn("Shop");
+        PluginManager manager = mock(PluginManager.class);
+        when(manager.getPluginList()).thenReturn(List.of(shop));
+        File installed = new File(dataFolder, "plugins/Shop.jar");
+        when(manager.pluginsFolderJar(shop)).thenReturn(installed);
+        // A copy that did not start: removing it would not remove the module that runs.
+        File folder = ModuleFileTransactions.modulesFolder(dataFolder);
+        Files.createDirectories(folder.toPath());
+        ModuleUpdateFixtures.moduleJar(new File(folder, "Shop-old.jar"), "Shop", "0.9", "shop");
+        UltiTools framework = frameworkWith(manager);
+        Function<UltiTools, ModuleFileTransactions> journals = mock();
+        ModuleUninstall uninstall = new ModuleUninstall(mock(Logger.class), () -> framework, journals, () -> "unused");
+
+        assertThat(uninstall.requestUninstallLocked("Shop", null, module -> installed).replies())
+                .containsExactly(new PluginInstallUtils.PendingReply(UpmKeys.UNINSTALL_IN_PLUGINS_FOLDER,
+                        List.of(string("module", "Shop"), string("file", installed.getAbsolutePath()))));
+        verifyNoInteractions(journals);
+    }
+
+    @Test
     void uninstallReportsAnUnreadableArchiveToTheInjectedLogger() throws IOException {
         File folder = ModuleFileTransactions.modulesFolder(dataFolder);
         Files.createDirectories(folder.toPath());

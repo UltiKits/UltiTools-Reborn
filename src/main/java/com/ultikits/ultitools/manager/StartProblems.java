@@ -111,29 +111,42 @@ final class StartProblems {
 
     /** Runs a registration and records its failure, or forgets an earlier one of the same main class. */
     boolean register(Class<?> type, @Nullable UltiToolsPlugin instance, BooleanSupplier registration) {
+        return register(type.getName(), type, instance, registration);
+    }
+
+    /** @param id tells two copies of one main class apart, so that the start of one does not hide why the other failed */
+    boolean register(String id, Class<?> type, @Nullable UltiToolsPlugin instance, BooleanSupplier registration) {
         Attempt<Boolean> attempt = attempt(registration::getAsBoolean);
         if (attempt.result()) {
-            problems.remove(type.getName());
+            problems.remove(id);
         } else {
-            moduleFailed(type, instance, attempt.refusal());
+            moduleFailed(id, type, instance, attempt.refusal());
         }
         return attempt.result();
     }
 
     void moduleFailed(Class<?> type, @Nullable UltiToolsPlugin instance, Refusal refusal) {
-        put(type.getName(), false, type.getName(), null, null, refusal);
+        moduleFailed(type.getName(), type, instance, refusal);
+    }
+
+    private void moduleFailed(String id, Class<?> type, @Nullable UltiToolsPlugin instance, Refusal refusal) {
+        put(id, false, type.getName(), null, null, refusal);
         guarded(() -> {
             File jar = ModuleEntityDiscovery.resolveOwnJarFile(type);
             var descriptor = PluginYmlReader.Startup.read(type);
             String name = instance == null ? descriptor.getName() : instance.getPluginName();
-            put(type.getName(), false, isBlank(name) && jar == null ? type.getSimpleName() : name,
+            put(id, false, isBlank(name) && jar == null ? type.getSimpleName() : name,
                     instance == null ? descriptor.getVersion() : instance.getVersion(), jar, refusal);
         });
     }
 
+    static String idOf(File jar) {
+        return "jar " + jar.getAbsolutePath();
+    }
+
     /** @param descriptor what the JAR declares, or {@code null} when it was refused before it was read */
     void jarFailed(File jar, @Nullable PluginYmlReader.PluginYmlInfo descriptor, Refusal refusal) {
-        put("jar " + jar.getName(), false, descriptor == null ? null : descriptor.getName(),
+        put(idOf(jar), false, descriptor == null ? null : descriptor.getName(),
                 descriptor == null ? null : descriptor.getVersion(), jar, refusal);
     }
 

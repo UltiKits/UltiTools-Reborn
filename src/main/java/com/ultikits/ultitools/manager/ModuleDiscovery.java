@@ -453,7 +453,7 @@ final class ModuleDiscovery {
             return new ArrayList<>(plugins);
         }
 
-        PluginDependencyResolver resolver = new PluginDependencyResolver(logger.get());
+        PluginDependencyResolver resolver = new PluginDependencyResolver(logger.get(), PluginsFolderModules::hintForMissing);
 
         try {
             List<Class<? extends UltiToolsPlugin>> sorted = resolver.resolve(plugins, graph);

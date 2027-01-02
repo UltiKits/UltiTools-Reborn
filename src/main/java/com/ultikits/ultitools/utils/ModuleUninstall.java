@@ -340,6 +340,13 @@ final class ModuleUninstall {
             return PendingResult.reply(UpmKeys.UNINSTALL_NOT_RECORDED, string("module", name),
                     string("error", frameworkNotRunning.get()));
         }
+        for (UltiToolsPlugin named : ModuleNames.find(name, pluginManager.getPluginList())) {
+            File inPlugins = pluginManager.pluginsFolderJar(named);
+            if (inPlugins != null) {
+                return PendingResult.reply(UpmKeys.UNINSTALL_IN_PLUGINS_FOLDER,
+                        string("module", named.getPluginName()), string("file", inPlugins.getAbsolutePath()));
+            }
+        }
         File folder = ModuleFileTransactions.modulesFolder(frame.getDataFolder());
         File[] entries;
         try {

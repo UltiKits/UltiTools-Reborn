@@ -16,6 +16,8 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.bukkit.command.ConsoleCommandSender;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -93,7 +95,7 @@ class LocalHistoryEndToEndTest {
     @Test
     @DisplayName("revoke and re-pair keeps the history of the same server and goes on with it")
     void repairingTheSameServerKeepsItsHistory() throws Exception {
-        record("before the repair");
+        String first = record("before the repair");
         join();
         session.await(() -> text("players.jsonl").contains("Notch"), "the join on disk");
 
@@ -107,7 +109,7 @@ class LocalHistoryEndToEndTest {
 
         login(code);
         record("after the repair");
-        assertThat(text("logs.jsonl")).containsOnlyOnce("before the repair 1\"").doesNotContain("while unlinked");
+        assertThat(text("logs.jsonl")).containsOnlyOnce(first + "\"").doesNotContain("while unlinked");
         assertThat(text("players.jsonl")).containsOnlyOnce("Notch").doesNotContain("Steve");
         assertThat(numbers()).doesNotHaveDuplicates().isSorted();
     }
@@ -115,14 +117,14 @@ class LocalHistoryEndToEndTest {
     @Test
     @DisplayName("the history survives a restart between the revocation and the new link")
     void theHistorySurvivesARestartWhileUnlinked() throws Exception {
-        record("before the repair");
+        String first = record("before the repair");
         revoke(V2StubSession.SERVER_ID);
         session.close();
         assertThat(text("logs.jsonl")).contains("before the repair");
 
         start();
         record("after the restart");
-        assertThat(text("logs.jsonl")).containsOnlyOnce("before the repair 1\"");
+        assertThat(text("logs.jsonl")).containsOnlyOnce(first + "\"");
         assertThat(numbers()).doesNotHaveDuplicates().isSorted();
     }
 
@@ -152,8 +154,12 @@ class LocalHistoryEndToEndTest {
         session.await(() -> !Files.exists(history().resolve("logs.jsonl")), "the files deleted");
     }
 
-    /** Logs {@code marker} with a count until one is on disk; recording can start a moment after the link. */
-    private void record(String marker) throws InterruptedException {
+    /**
+     * Logs {@code marker} with a count until one is on disk; recording can start a moment after the link.
+     *
+     * @return the first of these lines on disk, which is not always number 1
+     */
+    private String record(String marker) throws InterruptedException {
         int[] count = {0};
         session.await(() -> {
             if (!text("logs.jsonl").contains(marker)) {
@@ -163,6 +169,9 @@ class LocalHistoryEndToEndTest {
             return true;
         }, marker + " on disk");
         session.pass(1_200L);
+        Matcher first = Pattern.compile(Pattern.quote(marker) + " \\d+").matcher(text("logs.jsonl"));
+        assertThat(first.find()).as(marker + " on disk").isTrue();
+        return first.group();
     }
 
     private void join() {
