@@ -107,7 +107,7 @@ jobs:
         path: |
           ~/.cache/ultitools-testkit/paper/*/*/paper.jar
           ~/.cache/ultitools-testkit/paper/*/*/paper.sha256
-        key: demo-paper-${{ runner.os }}-${{ hashFiles('pom.xml', 'testkit/src/main/buildtools/**/GeneratePaperTarget.java') }}
+        key: demo-paper-${{ runner.os }}-${{ hashFiles('src/main/resources/tested-paper.properties', 'testkit/src/main/buildtools/**/GeneratePaperTarget.java') }}
         lookup-only: true
     - name: Look up codacy cache
       id: codacy
@@ -747,7 +747,7 @@ jobs:
         path: |
           ~/.cache/ultitools-testkit/paper/*/*/paper.jar
           ~/.cache/ultitools-testkit/paper/*/*/paper.sha256
-        key: demo-paper-${{ runner.os }}-${{ hashFiles('pom.xml', 'testkit/src/main/buildtools/**/GeneratePaperTarget.java') }}
+        key: demo-paper-${{ runner.os }}-${{ hashFiles('src/main/resources/tested-paper.properties', 'testkit/src/main/buildtools/**/GeneratePaperTarget.java') }}
 
     - name: Reject restored UltiKits artifacts
       if: steps.changes.outputs.build == 'true'
@@ -802,10 +802,9 @@ jobs:
     - name: Check dialog pack listener order
       if: steps.changes.outputs.build == 'true' && env.PART == '1'
       run: |
-        version=$(sed -n 's/^version=//p' target/classes/tested-paper.properties)
-        game=${version%%.build.*}
-        build=${version#*.build.}
-        paper="$HOME/.cache/ultitools-testkit/paper/$game/${build%%-*}/bundle/versions/$game/paper-$game.jar"
+        # The last line is the newest supported version, which the test kit starts by default.
+        IFS='=' read -r game build < <(tail -n 1 target/classes/tested-paper.properties)
+        paper="$HOME/.cache/ultitools-testkit/paper/$game/$build/bundle/versions/$game/paper-$game.jar"
         test -f "$paper"
         suite=com.ultikits.ultitools.ui.dialog.panel.PackListenerPaperProbe
         test ! -e "target/surefire-reports/TEST-$suite.xml"
