@@ -105,20 +105,45 @@ The aggregate compiles only production classes, checks regular and isolated
 Surefire XML against the inventory and applies the existing coverage check to
 all JaCoCo sessions.
 
+Three more workers (`oldest-1` to `oldest-3`) run the same unit tests with Java 21
+against the oldest supported Paper (`mvn -Pminimum-paper test`). The same aggregate
+requires them and checks their reports, but their coverage does not count.
+
+The `Test kit build` job also runs `check_paper_api.py`. It reads the compiled framework and checks
+that the API of every version in `tested-paper.properties`, and of the 26.4.1 beta, has the classes,
+methods and fields the framework uses. It does not see reflection or server behavior; the server tests
+cover those. If it fails, each line names what is missing and the framework class that uses it. Use
+something that every version has, or look it up at run time in `com.ultikits.ultitools.compat` with a
+fallback, and run the script again after `mvn compile`. Its downloads are in the Maven cache of that job.
+
 To update the 100 slowest classes, unpack a complete `test-results` artifact and run
 `python3 -I .github/scripts/ci_shards.py refresh path/to/unpacked/test-results`
 from the repository root. Review the changes to `unit-times.json`. Other classes
 use the mean of the remaining durations. Removed names have no effect. Stale times
 can change the balance but cannot add or remove a suite.
 
-The Paper workers divide Failsafe executions from the test kit POM. The first also
-runs demo verification and the listener probe. The aggregate checks execution
-directories as well as class names because two runs share a test class. Only suite
-identifiers and counts leave the workers. Python workers split discovered tests by
-module to keep fixtures together and report the individual test IDs actually run.
-Each aggregate checks every worker result, even on the documentation fast path.
+Paper workers 1 and 2 divide Failsafe executions from the test kit POM on the newest
+supported server, workers 3 to 5 on the oldest one, where every start takes longer.
+Workers 1 and 3 also run demo verification, and worker 1 the listener probe. The remaining
+workers share the servers that get no full run, start three at a time and run the demo
+test and `SmokeServerIT` on each: the supported versions between the oldest and the newest
+in `tested-paper.properties`, and the builds pinned in `.github/smoke-servers.properties`.
+All workers restore the same cache with every one of these servers. When the list changed,
+worker 1 fetches them all and saves it, so an ordinary pull request downloads no server.
+If a server cannot be downloaded, worker 1 fails: run it again, and if its site has
+removed the build, pin another one in `.github/smoke-servers.properties`. Minecraft 1.21
+servers run on Java 21. A worker fails if a server log names another Minecraft version or
+Java, and the aggregate fails if a listed server has no report. A newly supported version
+between the oldest and the newest gets only this short test, and the servers always come
+from these two files: do not add a job for each version. If a worker becomes too slow,
+raise `WORKERS` in `ci_servers.py`, or `NEWEST` or `OLDEST` in `ci_shards.py` for the full
+runs, and add one more copy of the Paper job to `maven-ci.yml`. The aggregate checks
+execution directories as well as class names because two runs share a test class. Only
+suite identifiers and counts leave the workers. Python workers split discovered tests by
+module to keep fixtures together and report the individual test IDs actually run. Each
+aggregate checks every worker result, even on the documentation fast path.
 
-The normal workflow defines 15 jobs. After queue classification, at most ten
+The normal workflow defines 23 jobs. After queue classification, at most 18
 workers run together. Each aggregate replaces at least two finished workers.
-Two PRs can fill all 20 slots and can queue if other workflows share them.
+Two PRs need more than the 20 slots of the organization, so some jobs wait.
 Release preparation still uses a single full Maven verification.

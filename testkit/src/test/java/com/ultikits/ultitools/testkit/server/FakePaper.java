@@ -57,6 +57,18 @@ public final class FakePaper {
             System.err.println("Fixture startup failure");
             System.exit(23);
         }
+        Path loaderConfig = Path.of("config/loader.yml");
+        if (mode.equals("configure-first") && Files.notExists(loaderConfig)) {
+            Files.createDirectories(loaderConfig.getParent());
+            Files.writeString(loaderConfig, "fixture: true\n");
+            System.out.println("Check the new configuration, then start the server again.");
+            System.exit(0);
+        }
+        if (mode.equals("exit-while-loading")) {
+            Files.createDirectories(Path.of("logs"));
+            System.out.println("Fixture plugin ended the server");
+            System.exit(0);
+        }
         // A matching substring is not a readiness line.
         System.out.println("[10:00:00 INFO]: Not Done (still starting)");
         if (mode.equals("timeout")) {

@@ -28,6 +28,23 @@ class PaperReflectionTest {
     }
 
     @Test
+    void usesTheFirstAlternativeThisServerHasAndOtherwiseNamesThemAll() {
+        var paper = new PaperReflection(LOADER, "99.1-build");
+        var found = paper.firstOf(() -> paper.field(SAMPLE, "renamed"), () -> paper.field(SAMPLE, "name"),
+                () -> paper.field(SAMPLE, "neverTried"));
+        paper.requireAll();
+        assertThat(found.on(new Sample("first"))).isEqualTo("first");
+
+        assertThat(paper.field(SAMPLE, "gone")).isNull();
+        assertThat(paper.firstOf(() -> {
+            paper.field(SAMPLE, "renamed");
+            return paper.method(SAMPLE, "join", 2);
+        }, () -> paper.field(SAMPLE, "gone"))).isNull();
+        assertThatThrownBy(paper::requireAll).hasMessageEndingWith("Missing server members: " + SAMPLE + ".gone; "
+                + SAMPLE + ".renamed and " + SAMPLE + "#join with 2 parameter(s) or " + SAMPLE + ".gone");
+    }
+
+    @Test
     void theServerMemberListReportsAnUnsupportedServerInsteadOfFailingLater() {
         // The unit test class path has the Paper API and MockBukkit, but no server.
         var paper = new PaperInternals(LOADER, "99.1-build");

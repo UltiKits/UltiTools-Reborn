@@ -32,6 +32,11 @@ final class ServerLogErrors {
             + " ~?\\[guava-33\\.6\\.0-jre\\.jar:\\?]");
     private static final Pattern JDK_FRAME = Pattern.compile(
             "at (?:java\\.base/)?(?:java|jdk\\.internal)\\.[^\\s(]+\\([^)]*\\)(?: ~?\\[\\?:\\?])?");
+    /** What Paper before 26.1 logs because the kit passes on that the user accepted the EULA. */
+    private static final List<String> EULA_NOTICE = List.of(
+            "ERROR]: You have used the Spigot command line EULA agreement flag.",
+            "ERROR]: By using this setting you are indicating your agreement to Mojang's EULA (https://aka.ms/MinecraftEULA).",
+            "ERROR]: If you do not agree to the above EULA please stop your server and remove this flag immediately.");
     private static final int MAX_REPORTED_EVENTS = 10;
     private static final int MAX_LINES_PER_EVENT = 12;
     private static final long END_OF_LOG = 0;
@@ -155,7 +160,8 @@ final class ServerLogErrors {
         }
 
         private void recordEvent() {
-            if (event != null && !isFull() && !event.paperPoiTrace() && allowed.stream().noneMatch(event.opening::contains)) {
+            if (event != null && !isFull() && !event.paperPoiTrace() && !event.eulaNotice()
+                    && allowed.stream().noneMatch(event.opening::contains)) {
                 findings.add(String.join("\n", event.lines));
             }
         }
@@ -173,6 +179,10 @@ final class ServerLogErrors {
             tickCheck = line.raw().endsWith("]: [" + TICK_THREAD + "] " + line.message())
                     && line.message().startsWith(POI);
             taskFailure = !line.tagged() && line.message().equals("Error executing task on Server");
+        }
+
+        private boolean eulaNotice() {
+            return lines.size() == 1 && EULA_NOTICE.stream().anyMatch(opening::endsWith);
         }
 
         private boolean paperPoiTrace() {

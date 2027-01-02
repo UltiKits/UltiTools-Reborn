@@ -44,7 +44,12 @@ public class FixtureRecipeCommand extends BaseCommandExecutor {
 
     @CmdMapping(format = "list")
     public void list(@CmdSender CommandSender sender) {
-        sender.sendMessage("owned=" + Bukkit.hasRecipe(OWNED) + " direct=" + Bukkit.hasRecipe(DIRECT));
+        sender.sendMessage("owned=" + present(OWNED) + " direct=" + present(DIRECT));
+    }
+
+    /** Paper 1.21.8 has no {@code Bukkit.hasRecipe}. */
+    private static boolean present(NamespacedKey key) {
+        return Bukkit.getRecipe(key) != null;
     }
 
     @Override
