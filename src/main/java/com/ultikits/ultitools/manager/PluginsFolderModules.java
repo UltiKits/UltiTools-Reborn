@@ -20,7 +20,6 @@ import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.PluginDependency;
 import com.ultikits.ultitools.api.ModulePlugin;
-import com.ultikits.ultitools.compat.ServerInternals;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
@@ -56,14 +55,14 @@ final class PluginsFolderModules {
             return false;
         }
         manager.pluginList.stream().filter(module -> module.getClass() == type).findFirst()
-                .ifPresent(module -> running.put(plugin, new Running(module, jar)));
+                .ifPresent(module -> {
+                    running.put(plugin, new Running(module, jar));
+                    manager.referenceCheck.start(List.of(module));
+                });
         if (!plugin.isEnabled()) {
             // The module disabled its own plugin while it started, before stop could find it.
             stop(plugin);
             return false;
-        }
-        if (running.containsKey(plugin)) {
-            manager.referenceCheck.start(List.of(running.get(plugin).module()), ServerInternals.classRewriting(plugin.getPluginMeta()));
         }
         // None of these runs, or this copy would have been refused.
         List<File> failed = manager.moduleJarIndex.jars().stream().filter(other -> ModuleNames.isSameModule(descriptor(other),

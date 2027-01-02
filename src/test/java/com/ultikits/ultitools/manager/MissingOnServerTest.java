@@ -37,6 +37,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 /** A module that uses something this server does not have starts, and the log says what it is. */
@@ -49,6 +50,7 @@ class MissingOnServerTest {
     @TempDir Path folder;
     private Path modules;
     private URLClassLoader loader;
+    private final List<URL> libraries = new ArrayList<>();
     private final List<LogRecord> logs = Collections.synchronizedList(new ArrayList<>());
     private PluginManager manager;
     private Handler capture;
@@ -89,6 +91,8 @@ class MissingOnServerTest {
             "Object use() { return new org.bukkit.Note(\"later\"); }|new Note",
             "void use() { org.bukkit.LaterThing.use(); }|org.bukkit.LaterThing",
             "void use(org.bukkit.LaterThing.Part part) { }|org.bukkit.LaterThing",
+            "void onLogin(org.bukkit.LaterThing later) { }|org.bukkit.LaterThing",
+            "Object use() { return org.bukkit.GameMode.LATER; }|GameMode.LATER",
             "void use() { new org.bukkit.LaterBase() { }.inherited(); }|org.bukkit.LaterBase",
             "void use() { new org.bukkit.LaterRole() { }; }|org.bukkit.LaterRole"})
     void whatIsMissingIsNamedOnceAndTheModuleRuns(String member, String missing) throws Exception {
@@ -194,6 +198,70 @@ class MissingOnServerTest {
         assertThat(warnings()).isEmpty();
     }
 
+    /** The server loads the libraries of a {@code loader:} for a module; nothing says so in the JAR. */
+    @Test
+    void aLibraryThatOnlyTheLoaderOfTheModuleFindsIsThere() throws Exception {
+        String library = "net/kyori/adventure/platform/Library.class";
+        var classes = new TreeMap<>(classes("Shop", helper("void use() { net.kyori.adventure.platform.Library.use(); }"),
+                "package net.kyori.adventure.platform; public class Library { public static void use() { } }"));
+        Path jar = folder.resolve("library.jar");
+        try (var out = new JarOutputStream(Files.newOutputStream(jar))) {
+            out.putNextEntry(new JarEntry(library));
+            out.write(classes.remove(library));
+        }
+        write("shop.jar", "Shop", classes);
+        libraries.add(jar.toUri().toURL());
+
+        start();
+
+        assertThat(running()).containsExactly("Shop");
+        assertThat(warnings()).isEmpty();
+    }
+
+    /** Their package names look like the server's, but no server has ever had them. */
+    @ParameterizedTest
+    @CsvSource({"net.md_5.bungee.api.plugin, Plugin", "co.aikar.commands, BaseCommand"})
+    void aClassForAProxyOrOfAnOptionalLibraryIsNotOfTheServer(String name, String type) throws Exception {
+        var classes = new TreeMap<>(classes("Shop",
+                "package org.example.shop.hook; public class Hook extends " + name + "." + type + " { }",
+                "package " + name + "; public class " + type + " { }"));
+        classes.remove(name.replace('.', '/') + "/" + type + ".class");
+        write("shop.jar", "Shop", classes);
+
+        start();
+
+        assertThat(running()).containsExactly("Shop");
+        assertThat(warnings()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            // Compilers catch the error for each constant of a switch.
+            "int use(org.bukkit.GameMode mode) { switch (mode) { case CREATIVE: return 1; case LATER: return 2; default: return 0; } }",
+            "Object use() { try { return org.bukkit.Note.LATER; } catch (NoSuchFieldError older) { return null; } }",
+            "boolean use(org.bukkit.Note note) { try { return note.isLater(); } catch (NoSuchMethodError older) { return false; } }",
+            "void use() { try { org.bukkit.LaterThing.use(); } catch (NoClassDefFoundError older) { } }"})
+    void whatTheModuleIsReadyToMissIsNotNamed(String member) throws Exception {
+        jar("shop.jar", "Shop", helper(member));
+
+        start();
+
+        assertThat(running()).containsExactly("Shop");
+        assertThat(warnings()).isEmpty();
+    }
+
+    @Test
+    void aClassThatIsReadyToMissAFieldStillNeedsItsMethods() throws Exception {
+        jar("shop.jar", "Shop", helper("""
+                Object use(org.bukkit.Note note) {
+                    try { return org.bukkit.Note.LATER; } catch (NoSuchFieldError older) { return note.isLater(); }
+                }"""));
+
+        start();
+
+        assertThat(warnings()).singleElement().asString().contains("may not work (Note.isLater). ");
+    }
+
     @Test
     void eachModuleHasItsOwnWarning() throws Exception {
         jar("a-bank.jar", "Bank", helper("void use() { org.bukkit.LaterThing.use(); }", "Bank"));
@@ -220,20 +288,26 @@ class MissingOnServerTest {
                 public class Start extends com.ultikits.ultitools.abstracts.UltiToolsPlugin {
                     public boolean registerSelf() { return new org.bukkit.Note(1).isLater(); }
                 }"""));
-        jar("c-good.jar", "Good", helper("void use() { }", "Good"));
+        write("c-tune.jar", "Tune", NewerServer.compile(folder, """
+                package org.example.tune;
+                public class Tune extends com.ultikits.ultitools.abstracts.UltiToolsPlugin {
+                    public boolean registerSelf() { return org.bukkit.Note.LATER == null; }
+                }"""));
+        jar("d-good.jar", "Good", helper("void use() { }", "Good"));
 
         start();
 
         assertThat(running()).containsExactly("Good");
         assertThat(warnings()).isEmpty();
-        assertThat(manager.getStartProblems()).hasSize(2).allSatisfy(problem -> {
+        assertThat(manager.getStartProblems()).hasSize(3).allSatisfy(problem -> {
             assertThat(problem.getKind()).isEqualTo(StartProblem.Kind.SERVER);
             String advice = FrameworkMessages.plain(problem.getAdvice());
             assertThat(advice).contains(Bukkit.getMinecraftVersion());
-            assertThat(messages()).filteredOn(line -> line.contains("How to fix: " + advice)).hasSize(1 + 1);
+            assertThat(messages()).filteredOn(line -> line.contains("How to fix: " + advice)).hasSize(3);
         });
-        assertThat(manager.getStartProblems().getFirst().getReason()).contains("org/bukkit/LaterRole");
-        assertThat(manager.getStartProblems().getLast().getReason()).contains("org.bukkit.Note.isLater");
+        assertThat(manager.getStartProblems()).extracting(StartProblem::getReason).satisfiesExactlyInAnyOrder(
+                role -> assertThat(role).contains("org/bukkit/LaterRole"), start -> assertThat(start).contains("org.bukkit.Note.isLater"),
+                tune -> assertThat(tune).contains("LATER"));
     }
 
     @Test
@@ -297,7 +371,7 @@ class MissingOnServerTest {
     }
 
     private void start(java.util.concurrent.Executor background) throws Exception {
-        List<URL> urls = new ArrayList<>();
+        List<URL> urls = new ArrayList<>(libraries);
         var admission = new ModuleJarAdmission();
         for (File jar : ModuleFileTransactions.moduleJars(modules.toFile())) {
             admission.inspect(jar);

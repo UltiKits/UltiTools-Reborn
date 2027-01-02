@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 
 
+import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
@@ -37,7 +38,6 @@ import com.ultikits.ultitools.exceptions.CommandException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.manager.StartProblem;
-import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.utils.ModuleFileTransactions;
 
 /**
@@ -233,7 +233,7 @@ public class UltiToolsCommands extends BaseCommandExecutor {
             }
             Text missing = manager.missingOnServer(plugin);
             if (missing != null) {
-                sender.sendMessage("    " + FrameworkMessages.plain(missing));
+                sender.sendMessage(Component.text("    ").append(CommandRuntime.messages().render(missing, sender)));
             }
         }
         for (JavaPlugin plugin : connectedExternalPlugins()) {
@@ -264,7 +264,8 @@ public class UltiToolsCommands extends BaseCommandExecutor {
 
     static Text howToFix(StartProblem problem) {
         if (problem.getAdvice() != null) {
-            return Text.of(UL_LIST_FAILED_FIX_ADVICE, Arg.text("advice", problem.getAdvice()));
+            return Text.of(problem.getKind() == StartProblem.Kind.JAVA ? UL_LIST_FAILED_FIX_JAVA : UL_LIST_FAILED_FIX_SERVER,
+                    Arg.text("advice", problem.getAdvice()));
         }
         return Text.of(switch (problem.getKind()) {
             case FILE -> UL_LIST_FAILED_FIX_FILE;

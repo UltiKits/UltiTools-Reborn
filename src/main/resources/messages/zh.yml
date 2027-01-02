@@ -108,7 +108,7 @@ module:
     failed: "模块 '<module>' 在本次启动的引导阶段失败，未加载；原因见前面的引导错误。"
     ran_before_refusal: "该模块的早期钩子已运行；它注册的内容会保留到下次重启。"
   missing_on_server:
-    warning: "模块 '<module>' <version> 用到了 <count> 处这台服务端（<server>，UltiTools <ultitools>）没有的类、方法或字段，有些功能可能用不了（<examples>）。<built_with><advice>"
+    warning: "模块 '<module>' <version> 用到了 <count> 个这台服务端没有的类、方法或字段，有些功能可能用不了：<examples>。服务端是 <server>，UltiTools 是 <ultitools>。<built_with><advice>"
     built_with: "它是按 Paper <version> 的接口编译的。"
     advice: "请换用支持 <server> 的版本，或换用它支持的服务端版本，然后重启服务器。"
     advice_ultitools: "请更新 UltiTools 或这个模块中较旧的一个，然后重启服务器。"
@@ -286,7 +286,8 @@ ul:
       fix:
         file: "    怎么修：这个文件坏了或不是模块。重新下载，替换后重启服务器。"
         version: "    怎么修：模块和当前的 UltiTools 版本对不上。更新较旧的那一个，再重启服务器。"
-        advice: "    怎么修：<advice>"
+        java: "    怎么修：<advice>"
+        server: "    怎么修：<advice>"
         dependency: "    怎么修：先把原因里点名的模块或插件装好、启动成功，再重启服务器。"
         cycle: "    怎么修：原因里点名的模块互相等对方先启动，所以都起不来。先更新它们；还是成环，就把原因发给它们的作者。"
         after_cycle: "    怎么修：这个模块本身没有问题。先修好原因里点名的、互相依赖成环的模块，再重启服务器。"

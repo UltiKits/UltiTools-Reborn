@@ -286,7 +286,8 @@ ul:
       fix:
         file: "    How to fix: this file is damaged or is not a module. Download it again, replace it, then restart the server."
         version: "    How to fix: the module and the installed UltiTools version do not fit together. Update whichever is older, then restart the server."
-        advice: "    How to fix: <advice>"
+        java: "    How to fix: <advice>"
+        server: "    How to fix: <advice>"
         dependency: "    How to fix: first install the module or plugin the reason names and make sure it starts, then restart the server."
         cycle: "    How to fix: the modules in the loop the reason names wait for each other, so none of them starts. Update them; if the loop stays, send the reason to their authors."
         after_cycle: "    How to fix: this module itself is fine. Fix the loop the reason names, then restart the server."

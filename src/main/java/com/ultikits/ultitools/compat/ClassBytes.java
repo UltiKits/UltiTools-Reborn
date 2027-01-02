@@ -178,24 +178,27 @@ public final class ClassBytes {
      * What a class file declares.
      *
      * @param parents the superclass and the interfaces
-     * @param members the fields and methods, each as its name followed by its descriptor
+     * @param members the fields and methods
      */
-    public record Shape(List<String> parents, Set<String> members) { }
+    public record Shape(List<String> parents, Set<Member> members) { }
+
+    /** A field or method by its name and descriptor. */
+    public record Member(String name, String descriptor) { }
 
     public static Shape shape(byte[] bytes) {
         ClassReader reader = OpenedClassReader.of(bytes);
-        var members = new HashSet<String>();
+        var members = new HashSet<Member>();
         reader.accept(new ClassVisitor(API) {
             @Override
             public @Nullable FieldVisitor visitField(int access, String field, String type, String signature, Object value) {
-                members.add(field + type);
+                members.add(new Member(field, type));
                 return null;
             }
 
             @Override
             public @Nullable MethodVisitor visitMethod(int access, String method, String type, String signature,
                     String[] exceptions) {
-                members.add(method + type);
+                members.add(new Member(method, type));
                 return null;
             }
         }, SKIP);

@@ -2,6 +2,7 @@ package com.ultikits.ultitools.manager;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.compat.ClassBytes;
+import com.ultikits.ultitools.compat.ClassBytes.Member;
 import com.ultikits.ultitools.compat.ClassBytes.Shape;
 import com.ultikits.ultitools.compat.ClassBytes.Use;
 import java.io.File;
@@ -14,10 +15,10 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.function.UnaryOperator;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.regex.Matcher;
@@ -31,12 +32,18 @@ import org.jetbrains.annotations.Nullable;
  * <p>
  * It does not see names used through reflection, annotations, a member that is no longer accessible or became static, and
  * a class that became an interface. It says nothing about a member of a class whose parents it cannot all find, because
- * one of them can come from another plugin or module.
+ * one of them can come from another plugin or module. A class that catches the error for a missing class, field or method
+ * is ready to miss one, so those are not named; compilers write such a class for each {@code switch} over an enum.
  */
 final class ModuleReferences {
     private static final String ULTITOOLS = "com/ultikits/ultitools/";
     private static final List<String> SERVER = List.of("org/bukkit/", "io/papermc/", "com/destroystokyo/", "org/spigotmc/",
-            "co/aikar/", "net/minecraft/", "com/mojang/", "net/kyori/", "net/md_5/");
+            "co/aikar/timings/", "net/minecraft/", "com/mojang/", "net/kyori/", "net/md_5/bungee/api/chat/",
+            "net/md_5/bungee/api/Chat", "net/md_5/bungee/chat/");
+    private static final String NO_CLASS = "java/lang/NoClassDefFoundError";
+    private static final String NO_METHOD = "java/lang/NoSuchMethodError";
+    private static final String NO_FIELD = "java/lang/NoSuchFieldError";
+    private static final Set<String> ERRORS = Set.of(NO_CLASS, NO_METHOD, NO_FIELD);
     /** Where authors put the libraries they pack into their own package. */
     private static final Pattern LIBRARIES = Pattern.compile("/(libs?|shaded?|relocated)/");
     private static final Pattern TYPE = Pattern.compile("L([^;]+);");
@@ -66,24 +73,22 @@ final class ModuleReferences {
     }
 
     /**
-     * @param main      the name of the module's main class
-     * @param rewritten what the server makes of a class file when it loads the class
+     * @param main   the name of the module's main class
+     * @param loader its class loader, which can also find libraries that are neither in its JAR nor in the server
      * @return {@code null} if nothing is missing
      */
-    @Nullable Missing missing(File file, String main, UnaryOperator<byte[]> rewritten) throws IOException {
+    @Nullable Missing missing(File file, String main, ClassLoader loader) throws IOException {
         if (find("org/bukkit/Bukkit") == null || find(ULTITOOLS + "UltiTools") == null) {
             return null; // Then not finding something else would say nothing either.
         }
         try (JarFile jar = new JarFile(file)) {
-            var reader = new Reader(jar);
+            var reader = new Reader(jar, loader);
             String own = ownPackage(main);
             Set<Use> missing = new TreeSet<>(ModuleReferences::compare);
             for (String name : reader.files.keySet()) {
                 if (name.startsWith(own) && name.endsWith(".class") && !name.startsWith("META-INF/")
                         && !LIBRARIES.matcher(name.substring(Math.max(0, own.length() - 1))).find()) {
-                    byte[] code = reader.read(name);
-                    Set<Use> absent = reader.absent(code);
-                    missing.addAll(absent.isEmpty() ? absent : reader.absent(rewritten.apply(code)));
+                    missing.addAll(reader.absent(reader.read(name)));
                 }
             }
             return missing.isEmpty() ? null : new Missing(missing.stream().map(ModuleReferences::shown).toList(),
@@ -124,30 +129,31 @@ final class ModuleReferences {
 
     /** Looks in the server and in UltiTools. */
     private @Nullable Shape find(String type) {
-        return shared.computeIfAbsent(type, name -> {
-            for (ClassLoader loader : loaders) {
-                try (InputStream in = loader.getResourceAsStream(name + ".class")) {
-                    if (in != null) {
-                        return Optional.of(ClassBytes.shape(in.readAllBytes()));
-                    }
-                } catch (IOException unreadable) {
-                    throw new UncheckedIOException(unreadable);
-                }
-            }
-            return Optional.empty();
-        }).orElse(null);
+        return shared.computeIfAbsent(type, name -> loaders.stream().map(loader -> shape(loader, name))
+                .filter(Objects::nonNull).findFirst()).orElse(null);
+    }
+
+    private static @Nullable Shape shape(ClassLoader loader, String type) {
+        try (InputStream in = loader.getResourceAsStream(type + ".class")) {
+            return in == null ? null : ClassBytes.shape(in.readAllBytes());
+        } catch (IOException unreadable) {
+            throw new UncheckedIOException(unreadable);
+        }
     }
 
     /** One module. */
     private final class Reader {
         private final JarFile jar;
+        private final ClassLoader loader;
         private final Map<String, JarEntry> files = new LinkedHashMap<>();
-        private final Map<String, Shape> packed = new HashMap<>();
+        /** What only this module has. */
+        private final Map<String, Optional<Shape>> own = new HashMap<>();
         /** What another class of the module uses too. */
         private final Set<Use> present = new HashSet<>();
 
-        Reader(JarFile jar) {
+        Reader(JarFile jar, ClassLoader loader) {
             this.jar = jar;
+            this.loader = loader;
             jar.stream().forEach(entry -> files.put(entry.getName(), entry));
         }
 
@@ -160,7 +166,12 @@ final class ModuleReferences {
         /** What this class uses and its module cannot get. */
         Set<Use> absent(byte[] code) {
             Set<Use> absent = new TreeSet<>(ModuleReferences::compare);
-            for (Use use : ClassBytes.uses(code, type -> isProvided(type) || files.containsKey(type + ".class"))) {
+            Set<String> caught = new HashSet<>();
+            for (Use use : ClassBytes.uses(code,
+                    type -> isProvided(type) || ERRORS.contains(type) || files.containsKey(type + ".class"))) {
+                if (ERRORS.contains(use.owner())) {
+                    caught.add(use.owner());
+                }
                 if (present.contains(use)) {
                     continue;
                 }
@@ -176,13 +187,22 @@ final class ModuleReferences {
                 }
             }
             // Types that only appear in a declaration, such as the event of a listener that ignores it.
-            for (String declared : ClassBytes.shape(code).members()) {
-                Matcher type = TYPE.matcher(declared);
+            for (Member declared : ClassBytes.shape(code).members()) {
+                Matcher type = TYPE.matcher(declared.descriptor());
                 while (type.find()) {
                     addIfAbsent(type.group(1), absent);
                 }
             }
+            absent.removeIf(use -> caught.contains(errorFor(use)));
             return absent;
+        }
+
+        /** What the server throws when a class gets to this use. */
+        private static String errorFor(Use use) {
+            if (use.descriptor() == null) {
+                return NO_CLASS;
+            }
+            return use.descriptor().charAt(0) == '(' ? NO_METHOD : NO_FIELD;
         }
 
         private void addIfAbsent(String type, Set<Use> absent) {
@@ -201,19 +221,19 @@ final class ModuleReferences {
         private @Nullable Shape resolve(String type) {
             String file = type + ".class";
             Shape found = files.containsKey(file) && !isProvided(type) ? null : find(type);
-            return found != null || !files.containsKey(file) ? found : packed.computeIfAbsent(file, name -> {
+            return found != null ? found : own.computeIfAbsent(type, name -> {
                 try {
-                    return ClassBytes.shape(read(name));
+                    return Optional.ofNullable(files.containsKey(file) ? ClassBytes.shape(read(file)) : shape(loader, name));
                 } catch (IOException unreadable) {
                     throw new UncheckedIOException(unreadable);
                 }
-            });
+            }).orElse(null);
         }
 
         /** Whether the class and all its parents are known and none of them declares the member. */
         private boolean lacks(String type, Use use) {
             Shape shape = resolve(type);
-            return shape != null && !shape.members().contains(use.member() + use.descriptor())
+            return shape != null && !shape.members().contains(new Member(use.member(), use.descriptor()))
                     && (use.isConstructor() || shape.parents().stream().allMatch(parent -> lacks(parent, use)));
         }
 
@@ -224,7 +244,7 @@ final class ModuleReferences {
             }
             Shape shape = resolve(type);
             return shape == null ? null : shape.parents().stream().map(this::firstProvided)
-                    .filter(java.util.Objects::nonNull).findFirst().orElse(null);
+                    .filter(Objects::nonNull).findFirst().orElse(null);
         }
 
         /** Maven packs the pom.xml of the module and of each library; a version they disagree on tells nothing. */

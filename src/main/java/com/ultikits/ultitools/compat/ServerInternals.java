@@ -6,13 +6,11 @@ import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
-import io.papermc.paper.plugin.configuration.PluginMeta;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.Map;
 import java.util.function.Function;
-import java.util.function.UnaryOperator;
 import org.bukkit.Bukkit;
 import org.bukkit.GameRule;
 import org.bukkit.Server;
@@ -30,22 +28,6 @@ public final class ServerInternals {
     private static final @Nullable Method COMPLETION_SOURCE = completionSource();
 
     private ServerInternals() { }
-
-    /**
-     * What the server makes of a class file from {@code plugins/} before it defines the class: it replaces names that
-     * were renamed or removed. Files from the modules folder are not changed.
-     */
-    public static UnaryOperator<byte[]> classRewriting(PluginMeta plugin) {
-        return code -> {
-            try {
-                Class<?> type = Class.forName("io.papermc.paper.plugin.entrypoint.classloader.ClassloaderBytecodeModifier");
-                return (byte[]) type.getMethod("modify", PluginMeta.class, byte[].class)
-                        .invoke(type.getMethod("bytecodeModifier").invoke(null), plugin, code);
-            } catch (ReflectiveOperationException | LinkageError unavailable) {
-                return code;
-            }
-        };
-    }
 
     /**
      * The file {@code /restart} runs: {@code settings.restart-script} in {@code spigot.yml}, and from 26.4

@@ -14,7 +14,6 @@ import java.io.File;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executor;
-import java.util.function.UnaryOperator;
 import java.util.logging.Level;
 import org.bukkit.Bukkit;
 import org.jetbrains.annotations.Nullable;
@@ -36,15 +35,14 @@ final class ReferenceCheck {
         this.background = background;
     }
 
-    /** @param rewritten what the server makes of a class file of these modules when it loads the class */
-    void start(List<UltiToolsPlugin> modules, UnaryOperator<byte[]> rewritten) {
+    void start(List<UltiToolsPlugin> modules) {
         if (modules.isEmpty()) {
             return;
         }
         try {
             background.execute(() -> {
                 var references = new ModuleReferences();
-                modules.forEach(module -> check(module, references, rewritten));
+                modules.forEach(module -> check(module, references));
             });
         } catch (RuntimeException | Error failure) { // NOPMD - also when no thread is left
             ignore(failure);
@@ -56,10 +54,10 @@ final class ReferenceCheck {
         return found.get(module);
     }
 
-    private void check(UltiToolsPlugin module, ModuleReferences references, UnaryOperator<byte[]> rewritten) {
+    private void check(UltiToolsPlugin module, ModuleReferences references) {
         try {
             File jar = ModuleEntityDiscovery.resolveOwnJarFile(module.getClass());
-            var missing = jar == null ? null : references.missing(jar, module.getClass().getName(), rewritten);
+            var missing = jar == null ? null : references.missing(jar, module.getClass().getName(), module.getClass().getClassLoader());
             if (missing != null && ModuleLifecycle.isStillListed(manager, module)) {
                 Text warning = describe(module, missing);
                 found.put(module, warning);

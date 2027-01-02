@@ -37,13 +37,16 @@ final class NewerServer {
             package org.bukkit;
             public interface LaterRole { }
             """, """
+            package org.bukkit;
+            public enum GameMode { CREATIVE, SURVIVAL, LATER }
+            """, """
             package com.ultikits.ultitools.api;
             public class LaterService { public static void use() { } }
             """, """
             package net.milkbowl.vault.later;
             public class OptionalBase { public void optional() { } }
             """);
-    private static final Pattern NAME = Pattern.compile("package ([\\w.]+);.*?(?:class|interface|record) (\\w+)", Pattern.DOTALL);
+    private static final Pattern NAME = Pattern.compile("package ([\\w.]+);.*?(?:class|interface|record|enum) (\\w+)", Pattern.DOTALL);
 
     private NewerServer() { }
 

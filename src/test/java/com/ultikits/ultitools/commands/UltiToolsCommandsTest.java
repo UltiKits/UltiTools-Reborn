@@ -148,7 +148,7 @@ class UltiToolsCommandsTest {
         for (String line = player.nextMessage(); line != null; line = player.nextMessage()) {
             lines.add(line);
         }
-        assertThat(lines).last().asString().endsWith("How to fix: It needs Java 25.");
+        assertThat(lines).last().isEqualTo("    怎么修：It needs Java 25.");
     }
 
     @Test
