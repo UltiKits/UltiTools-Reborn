@@ -50,7 +50,7 @@ JAVADOC = "UltiTools-API-%s-javadoc.jar" % VERSION
 GHP_POM = "UltiTools-API-%s-github-packages.pom" % VERSION
 MANIFEST = "UltiTools-API-%s-release-manifest.json" % VERSION
 PANEL = "ultitools-dialog-panel-3.zip"
-CONTROLS = "ultitools-dialog-controls-1.zip"
+CONTROLS = "ultitools-dialog-controls-2.zip"
 PAYLOADS = (JAVADOC, SOURCES, PRIMARY, POM, GHP_POM, CONTROLS, PANEL)
 KIT_ARTIFACT = "ultitools-testkit"
 KIT_BASENAME = "%s-%s" % (KIT_ARTIFACT, VERSION)
@@ -148,12 +148,12 @@ if "verify" in argv:
                             "api-version: '26.3'\n" % plugin_version).encode()),
             ("com/ultikits/ultitools/UltiTools.class", b"\xca\xfe\xba\xbe" + stamp),
             ("com/ultikits/ultitools/Shaded.class", b"\xca\xfe\xba\xbe" + stamp)]
-    for name in ("ultitools-dialog-panel-3.zip", "ultitools-dialog-controls-1.zip"):
+    for name in ("ultitools-dialog-panel-3.zip", "ultitools-dialog-controls-2.zip"):
         jar(name, [("pack.mcmeta", name.encode())])
         digest = hashlib.sha256((target / name).read_bytes()).hexdigest()
         main.append(("META-INF/" + name + ".sha256", digest.encode()))
     if variant == "missing-pack":
-        (target / "ultitools-dialog-controls-1.zip").unlink()
+        (target / "ultitools-dialog-controls-2.zip").unlink()
     if variant == "wrong-pack":
         (target / "ultitools-dialog-panel-3.zip").write_bytes(b"changed")
     if variant == "extra-pack":
@@ -1269,7 +1269,7 @@ class TracerHandoffTests(HandoffTestCase):
         raw = self.prepared().read_bytes()
         golden = self.framework_manifest_golden_bytes(raw, self.fx, self.retain)
         # Includes both dialog pack entries and the digests embedded in the fixture JAR.
-        self.assertEqual(sha256_bytes(golden), "4afbe2788aec16cb0d055076dba046a0ac3fddb615f0c1af32165fc176ceb6b6")
+        self.assertEqual(sha256_bytes(golden), "1b0df69e70f8edf44bae875b82edef89066204334a2950f49ba6953048e506b0")
 
     def test_prepare_never_selects_a_wildcard_neighbour(self):
         manifest = json.loads(self.prepared().read_text())

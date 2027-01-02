@@ -13,7 +13,7 @@ import org.bukkit.plugin.Plugin;
 /** Optional overlay. An unknown server pack can replace only half the shaders. */
 final class ControlDelivery {
     static final UUID ID = UUID.fromString("1b932d31-dc5a-45c7-82d0-951cd7e11cf4");
-    static final String FILE_NAME = "ultitools-dialog-controls-1.zip";
+    static final String FILE_NAME = "ultitools-dialog-controls-2.zip";
     static final String URL = PanelSettings.RELEASE + FILE_NAME;
     private final Map<Player, ControlClock> active = new IdentityHashMap<>();
     private final Map<Player, UUID> other = new IdentityHashMap<>();
@@ -35,21 +35,26 @@ final class ControlDelivery {
 
     static PanelPack pack() throws IOException {
         var files = new TreeMap<String,byte[]>();
+        // One shader set per client format. Java 26.3 is 97.1, Java 26.4 and 26.4.1 are 104.0.
         files.put("pack.mcmeta", """
-                {"pack":{"description":"UltiTools dialog controls","min_format":[97,1],"max_format":[97,1]},
-                "overlays":{"entries":[{"directory":"controls","min_format":[97,1],"max_format":[97,1]}]}}
+                {"pack":{"description":"UltiTools dialog controls","min_format":[97,1],"max_format":[104,0]},
+                "overlays":{"entries":[{"directory":"controls","min_format":[97,1],"max_format":[97,1]},
+                {"directory":"controls_26_4","min_format":[104,0],"max_format":[104,0]}]}}
                 """.getBytes(StandardCharsets.UTF_8));
-        for (String name : List.of("gui.vsh","text.vsh","text.fsh","position_tex_color.vsh","position_tex_color.fsh")) {
-            try (var in = ControlDelivery.class.getResourceAsStream("/dialog-assets/controls/" + name)) {
-                if (in == null) throw new IOException("Missing shader " + name);
-                // Stored ZIP entries. Keep preprocessor line breaks and omit source-only comments.
-                var shader = new String(in.readAllBytes(), StandardCharsets.UTF_8).lines()
-                        .map(String::strip).filter(line -> !line.isEmpty() && !line.startsWith("//"))
-                        .collect(java.util.stream.Collectors.joining("\n","","\n"));
-                files.put("controls/assets/minecraft/shaders/core/" + name, shader.getBytes(StandardCharsets.UTF_8));
-            }
-        }
+        for (String overlay : List.of("controls","controls_26_4"))
+            for (String name : List.of("gui.vsh","text.vsh","text.fsh","position_tex_color.vsh","position_tex_color.fsh"))
+                files.put(overlay + "/assets/minecraft/shaders/core/" + name, shader(overlay + "/" + name));
         return PanelPack.archive(files);
+    }
+
+    // Stored ZIP entries. Keep preprocessor line breaks and omit source-only comments.
+    private static byte[] shader(String path) throws IOException {
+        try (var in = ControlDelivery.class.getResourceAsStream("/dialog-assets/" + path)) {
+            if (in == null) throw new IOException("Missing shader " + path);
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8).lines()
+                    .map(String::strip).filter(line -> !line.isEmpty() && !line.startsWith("//"))
+                    .collect(java.util.stream.Collectors.joining("\n","","\n")).getBytes(StandardCharsets.UTF_8);
+        }
     }
 
     void reload(ConfigurationSection config, String version, Consumer<String> warn) {
