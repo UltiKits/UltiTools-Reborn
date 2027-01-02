@@ -30,6 +30,7 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.ultikits.ultitools.compat.FileChecks;
 import com.ultikits.ultitools.manager.ModuleJarAdmission;
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.utils.ModuleContent;
@@ -157,11 +158,11 @@ final class ContributionLedger implements ModuleContentLedger {
 
     private static ReadResult read(Path file, Instant now, Logger logger) {
         try {
-            if (Files.notExists(file.getParent(), NOFOLLOW_LINKS)) {
+            if (FileChecks.notExists(file.getParent(), NOFOLLOW_LINKS)) {
                 return new ReadResult(Map.of(), false);
             }
             BootstrapFiles.requireDirectory(file.getParent());
-            if (Files.notExists(file, NOFOLLOW_LINKS)) {
+            if (FileChecks.notExists(file, NOFOLLOW_LINKS)) {
                 return new ReadResult(Map.of(), false);
             }
             if (!Files.isRegularFile(file, NOFOLLOW_LINKS)) {

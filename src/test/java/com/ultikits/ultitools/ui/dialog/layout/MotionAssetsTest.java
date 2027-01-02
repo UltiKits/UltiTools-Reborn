@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class MotionAssetsTest {
-    private final BuildScope scope = BuildScope.of(Theme.DARK, 288, Locale.ENGLISH, (_, _) -> 4, _ -> Component.text("x"));
+    private final BuildScope scope = BuildScope.of(Theme.DARK, 288, Locale.ENGLISH, (ignored, ignored2) -> 4, ignored -> Component.text("x"));
 
     @Test void drawsOneRowOfTintedTilesInsideTheRequestedBounds() {
         var label = Text.plain("Loading");
@@ -38,11 +38,11 @@ class MotionAssetsTest {
 
     @Test void scaledPartsUseThePaddedContentArea() {
         var label = Text.plain("Wait");
-        var curves = BuildScope.of(Theme.DARK, 288, Locale.ENGLISH, (TextMeasure.Curves) (_, _) -> 4, _ -> Component.text("x"));
+        var curves = BuildScope.of(Theme.DARK, 288, Locale.ENGLISH, (TextMeasure.Curves) (ignored, ignored2) -> 4, ignored -> Component.text("x"));
         var spinner = Spinner.<String>of(label).style(SpinnerPart.INDICATOR,
-                (s, _) -> s.width(27).height(27).padding(2).textColor(123));
+                (s, ignored) -> s.width(27).height(27).padding(2).textColor(123));
         var strip = Skeleton.<String>of(label, 105).style(SkeletonPart.SHIMMER,
-                (s, _) -> s.height(21).padding(2).textColor(456));
+                (s, ignored) -> s.height(21).padding(2).textColor(456));
         var row = Node.row(0, spinner, strip);
         var frame = Drawing.record(row, curves, 27);
         var tiles = frame.commands().stream().filter(DrawCommand.Sprite.class::isInstance)

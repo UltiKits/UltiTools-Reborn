@@ -14,7 +14,7 @@ class FormPageTest {
     private final SliderInput qty = SliderInput.builder("qty", title, 1, 40).step(1).build();
     private final Form form = Form.builder(title).input(note).input(qty).required(note, title).build();
     private final BuildScope scope = BuildScope.of(Theme.DARK, 288, Locale.CHINESE,
-            (runs, _) -> runs.stream().mapToInt(r -> r.text().length() * 6).sum(),
+            (runs, ignored) -> runs.stream().mapToInt(r -> r.text().length() * 6).sum(),
             t -> ((Text.Literal) t).component());
 
     @Test void plainFormRetainsRulesFieldsAndMapping() {
@@ -172,7 +172,7 @@ class FormPageTest {
     }
 
     @Test void buttonsInheritThemeBeforePageOverrides() {
-        var theme = Theme.LIGHT.toBuilder().style(ButtonPart.BODY,(s,_) -> s.fill(123).height(22)).build();
+        var theme = Theme.LIGHT.toBuilder().style(ButtonPart.BODY,(s,ignored) -> s.fill(123).height(22)).build();
         var page = FormPage.of(form,r -> 1).theme(theme).build();
         assertEquals(123,page.parts().style(theme,LayoutPart.LEAVE,page.partState()).fill());
         var root = (FormPage<Integer>)page.root();
@@ -242,17 +242,17 @@ class FormPageTest {
     }
     @Test void controlStylesAreFrozenAndSurviveRetries() {
         var builder = FormPage.of(form, r -> r.get(note))
-                .style(note,FormPart.INPUT,(s,_) -> s.fill(0xddeeff).border(0x112233).radius(6))
-                .style(qty,FormPart.TRACK,(s,_) -> s.fill(0x334455))
-                .style(FormPart.INPUT,(s,_) -> s.textColor(0x132238))
-                .style(FormPart.THUMB,(s,_) -> s.fill(0x004236));
+                .style(note,FormPart.INPUT,(s,ignored) -> s.fill(0xddeeff).border(0x112233).radius(6))
+                .style(qty,FormPart.TRACK,(s,ignored) -> s.fill(0x334455))
+                .style(FormPart.INPUT,(s,ignored) -> s.textColor(0x132238))
+                .style(FormPart.THUMB,(s,ignored) -> s.fill(0x004236));
         var page = (FormPage<String>) builder.build().root();
-        builder.style(note,FormPart.INPUT,(s,_) -> s.radius(1));
+        builder.style(note,FormPart.INPUT,(s,ignored) -> s.radius(1));
         assertEquals(6, page.withError(title).radius(0));
         assertEquals(0x334455, page.track(1, 0));
         assertEquals(1, page.band(Theme.DARK));
-        assertThrows(IllegalArgumentException.class, () -> builder.style(note,FormPart.INPUT,(s,_) -> s.textColor(0xffffff)).build());
-        assertThrows(IllegalArgumentException.class, () -> builder.style(note,FormPart.INPUT,(s,_) -> s.radius(-1)).build());
-        assertThrows(IllegalArgumentException.class, () -> builder.style(TextInput.builder("x",title).build(),FormPart.INPUT,(s,_) -> s));
+        assertThrows(IllegalArgumentException.class, () -> builder.style(note,FormPart.INPUT,(s,ignored) -> s.textColor(0xffffff)).build());
+        assertThrows(IllegalArgumentException.class, () -> builder.style(note,FormPart.INPUT,(s,ignored) -> s.radius(-1)).build());
+        assertThrows(IllegalArgumentException.class, () -> builder.style(TextInput.builder("x",title).build(),FormPart.INPUT,(s,ignored) -> s));
     }
 }

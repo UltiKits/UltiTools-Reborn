@@ -1,6 +1,6 @@
 package com.ultikits.ultitools.text;
 
-import java.text.ChoiceFormat;
+import com.ultikits.ultitools.compat.ChoicePattern;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.text.NumberFormat;
@@ -156,7 +156,7 @@ public final class InMemoryMessages implements Messages {
             if (arguments.hasNext()) {
                 throw new IllegalArgumentException("Unexpected choice argument");
             }
-            return context.deserialize(new ChoiceFormat(choice).format(numeric.value().doubleValue()));
+            return context.deserialize(ChoicePattern.parse(choice).format(numeric.value().doubleValue()));
         }
         Locale symbols = locale;
         if (arguments.hasNext()) {

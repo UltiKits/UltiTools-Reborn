@@ -4,6 +4,8 @@ import static com.ultikits.ultitools.utils.ResourceHashSidecar.sha256;
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
 
+import com.ultikits.ultitools.compat.FileChecks;
+
 import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.file.StandardOpenOption;
@@ -114,7 +116,7 @@ public final class StepRestore {
         // Only this unpublished scratch copy is disposable. Never sweep a previously live file or sidecar.
         Path next = checked(quarantine.resolve("next"));
         Path scratch = checked(quarantine.resolve(".scratch"));
-        if (Files.notExists(scratch, NOFOLLOW_LINKS) && Files.notExists(next, NOFOLLOW_LINKS)) {
+        if (FileChecks.notExists(scratch, NOFOLLOW_LINKS) && FileChecks.notExists(next, NOFOLLOW_LINKS)) {
             Files.createFile(scratch);
         }
         if (!Files.isRegularFile(scratch, NOFOLLOW_LINKS)) {
@@ -130,38 +132,38 @@ public final class StepRestore {
         Path next = prepareScratch(quarantine);
         boolean json = "json".equals(backup.manifest().store());
         if (json) {
-            rebuildJson(backup, Files.notExists(original, NOFOLLOW_LINKS) ? live : original, next);
+            rebuildJson(backup, FileChecks.notExists(original, NOFOLLOW_LINKS) ? live : original, next);
         } else {
             prepareDatabase(backup, next);
             for (String suffix : List.of("-wal", "-shm", "-journal")) {
                 isolate(live.resolveSibling(live.getFileName() + suffix), quarantine.resolve("converted" + suffix), false);
             }
         }
-        if (!Files.notExists(next, NOFOLLOW_LINKS)) {
+        if (!FileChecks.notExists(next, NOFOLLOW_LINKS)) {
             forceRestoredFiles(next);
         }
         // Preserve the first tree across retries, including non-row files that are absent from the ZIP.
-        if (!Files.notExists(live, NOFOLLOW_LINKS)) {
+        if (!FileChecks.notExists(live, NOFOLLOW_LINKS)) {
             // A crash after publication but before recording it leaves the restored files in place.
             if (Files.exists(original, NOFOLLOW_LINKS) && sameContents(live, next)) {
                 SnapshotFolder.deleteTree(next);
                 return;
             }
-            Path target = Files.notExists(original, NOFOLLOW_LINKS) ? original
+            Path target = FileChecks.notExists(original, NOFOLLOW_LINKS) ? original
                     : Files.createTempDirectory(quarantine, "previous-").resolve("data");
             isolate(live, target, json);
         }
         SnapshotFolder.forceDirectory(live.getParent());
         SnapshotFolder.forceDirectory(quarantine);
         afterIsolation.run();
-        if (!Files.notExists(next, NOFOLLOW_LINKS)) {
+        if (!FileChecks.notExists(next, NOFOLLOW_LINKS)) {
             Files.move(next, live, ATOMIC_MOVE);
             SnapshotFolder.forceDirectory(live.getParent());
         }
     }
 
     private static boolean sameContents(Path live, Path next) throws IOException {
-        if (Files.notExists(next, NOFOLLOW_LINKS)) {
+        if (FileChecks.notExists(next, NOFOLLOW_LINKS)) {
             return false;
         }
         try (var before = Files.walk(live); var after = Files.walk(next)) {
@@ -200,13 +202,13 @@ public final class StepRestore {
     }
 
     private static void isolate(Path path, Path target, boolean directory) throws IOException {
-        if (Files.notExists(path, NOFOLLOW_LINKS)) {
+        if (FileChecks.notExists(path, NOFOLLOW_LINKS)) {
             return;
         }
         if (directory ? !Files.isDirectory(path, NOFOLLOW_LINKS) : !Files.isRegularFile(path, NOFOLLOW_LINKS)) {
             throw new IOException("Unexpected file at " + path);
         }
-        if (!Files.notExists(target, NOFOLLOW_LINKS)) {
+        if (!FileChecks.notExists(target, NOFOLLOW_LINKS)) {
             throw new IOException("Already quarantined at " + target);
         }
         Files.move(path, target, ATOMIC_MOVE);
@@ -239,7 +241,7 @@ public final class StepRestore {
                 }
             }
         }
-        if (!Files.notExists(current, NOFOLLOW_LINKS)) {
+        if (!FileChecks.notExists(current, NOFOLLOW_LINKS)) {
             preserveExtras(current, next);
         }
     }

@@ -4,7 +4,7 @@
 <p align="center"><strong>写 Paper 插件用的 Java 框架</strong><br>你只写功能。注册命令、存数据、按玩家的语言发消息，都交给 UltiTools。</p>
 
 <p align="center"><strong><a href="#写一个模块">写一个模块</a> &nbsp;·&nbsp; <a href="#在已有插件里用">在已有插件里用</a></strong><br>
-<a href="https://central.sonatype.com/artifact/com.ultikits/UltiTools-API/7.18.0">Maven Central</a> · Paper 26.3 · Java 25 · MIT · <a href="https://dev.ultikits.com/zh/guide/introduction">文档</a> · <a href="README.md">English</a></p>
+<a href="https://central.sonatype.com/artifact/com.ultikits/UltiTools-API/7.18.0">Maven Central</a> · Paper 1.21.8 到 26.3 · Java 21 或更新 · MIT · <a href="https://dev.ultikits.com/zh/guide/introduction">文档</a> · <a href="README.md">English</a></p>
 
 ## 从头到尾写一个举报功能
 
@@ -132,7 +132,7 @@ report:
 | JAR 放在 | `plugins/UltiTools/plugins/` | `plugins/` |
 | 取数据 | `plugin.getDataOperator(Report.class)` | `UltiToolsAPI.getDataOperator(plugin, Report.class)` |
 
-两种方式都需要 JDK 25 和两个依赖：UltiTools-API 和 Paper API。
+两种方式都需要两个依赖：UltiTools-API 和 Paper API。用 UltiTools 7.18.0 时还需要 JDK 25。
 
 <details><summary><strong>pom.xml</strong>：可以直接复制的依赖</summary>
 
@@ -153,6 +153,9 @@ report:
 ```
 
 在 `<properties>` 里设置 `<maven.compiler.release>25</maven.compiler.release>`。用 Gradle 时，两个依赖都写 `compileOnly`。不要把它们打进你的 JAR。
+
+从 UltiTools 7.19.0 起，一个 JAR 可以在所有支持的 Paper 版本上运行：`paper-api` 用 `1.21.8-R0.1-SNAPSHOT`，release 设为 `21`。
+按上面的写法编译的 JAR，只要没用到 26.3 才有的接口，在 Paper 26.1 及更新版本上照样能用。
 
 </details>
 
@@ -195,7 +198,8 @@ report:
 
 ## 服主安装
 
-1. 使用 **Paper 26.3 build 258** 和 **Java 25**。不支持 Spigot 和其他版本的 Paper。
+1. 使用下面任一版本的 **Paper**：1.21.8、1.21.10、1.21.11 配 **Java 21 或更新**，26.1.2、26.2、26.3 配 **Java 25**。→ [测试过的构建](COMPATIBILITY.md#support-matrix)
+   UltiTools 7.18.0 及更早版本只能用 Paper 26.3 build 258。不支持 Spigot。
 2. 把 [`UltiTools-API-7.18.0.jar`](https://github.com/UltiKits/UltiTools-Reborn/releases/tag/v7.18.0) 放进 `plugins/`，启动服务器。第一次启动要联网下载运行库。
 3. 模块放进 `plugins/UltiTools/plugins/`，然后重启。`/ul list` 会列出已加载的模块，以及没加载的原因。
 

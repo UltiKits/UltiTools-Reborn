@@ -2,6 +2,7 @@ package com.ultikits.ultitools;
 
 import static com.ultikits.ultitools.UltiToolsKeys.*;
 
+import com.ultikits.ultitools.compat.FileChecks;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.utils.PluginYmlReader;
@@ -50,7 +51,7 @@ public record FrameworkConfigFile(@Nullable YamlConfiguration settings, @Nullabl
             return file.length() == 0 ? unreadable(Text.of(CONFIG_PROBLEM_EMPTY)) : new FrameworkConfigFile(settings, null);
         } catch (IOException failure) {
             // A link whose target is missing, such as one to a disk that is not mounted, is not a missing file.
-            boolean missing = Files.notExists(path, LinkOption.NOFOLLOW_LINKS);
+            boolean missing = FileChecks.notExists(path, LinkOption.NOFOLLOW_LINKS);
             return unreadable(missing ? null : Text.of(CONFIG_PROBLEM_NOT_OPENED, Arg.string("error", failure.toString())));
         } catch (InvalidConfigurationException failure) {
             return unreadable(failure.getCause() instanceof MarkedYAMLException yaml && yaml.getProblemMark() != null

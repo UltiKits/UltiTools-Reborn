@@ -6,13 +6,15 @@ import static org.mockito.Mockito.when;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.lang.classfile.Attributes;
-import java.lang.classfile.ClassFile;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.List;
 
+import net.bytebuddy.jar.asm.AnnotationVisitor;
+import net.bytebuddy.jar.asm.ClassReader;
+import net.bytebuddy.jar.asm.ClassVisitor;
+import net.bytebuddy.jar.asm.Opcodes;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.jetbrains.annotations.ApiStatus;
 import org.junit.jupiter.api.DisplayName;
@@ -116,11 +118,14 @@ class UltiToolsTest {
             assertThat(Modifier.isFinal(UltiTools.class.getModifiers())).isFalse();
             try (InputStream bytes = UltiTools.class.getResourceAsStream("UltiTools.class")) {
                 assertThat(bytes).isNotNull();
-                var annotations = ClassFile.of().parse(bytes.readAllBytes())
-                        .findAttribute(Attributes.runtimeInvisibleAnnotations());
-                assertThat(annotations.orElseThrow().annotations())
-                        .extracting(annotation -> annotation.classSymbol())
-                        .contains(ApiStatus.NonExtendable.class.describeConstable().orElseThrow());
+                var annotations = new java.util.ArrayList<String>();
+                new ClassReader(bytes).accept(new ClassVisitor(Opcodes.ASM9) {
+                    @Override public AnnotationVisitor visitAnnotation(String descriptor, boolean visible) {
+                        annotations.add(descriptor);
+                        return null;
+                    }
+                }, ClassReader.SKIP_CODE);
+                assertThat(annotations).contains(ApiStatus.NonExtendable.class.descriptorString());
             }
         }
 

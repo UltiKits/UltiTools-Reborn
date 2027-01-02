@@ -11,6 +11,7 @@ import java.util.Deque;
 import java.util.List;
 
 import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.compat.FileChecks;
 import org.jetbrains.annotations.ApiStatus;
 
 /**
@@ -148,7 +149,7 @@ public final class ServerOnlyConfigFile {
         try {
             return Files.isSameFile(left, right);
         } catch (IOException undetermined) {
-            return !Files.notExists(left) && !Files.notExists(right);
+            return !FileChecks.notExists(left) && !FileChecks.notExists(right);
         }
     }
 

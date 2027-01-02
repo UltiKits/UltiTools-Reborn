@@ -56,6 +56,7 @@ import com.ultikits.ultitools.commands.PluginInstallCommands;
 import com.ultikits.ultitools.compat.BackgroundThreads;
 import com.ultikits.ultitools.commands.tabcomplete.TabCompletionManager;
 import com.ultikits.ultitools.commands.UltiToolsCommands;
+import com.ultikits.ultitools.compat.FileChecks;
 import com.ultikits.ultitools.config.document.ConfigDocument;
 import com.ultikits.ultitools.config.document.ConfigLoadResult;
 import com.ultikits.ultitools.config.document.ConfigParseException;
@@ -481,7 +482,7 @@ public class UltiTools extends JavaPlugin {
      */
     private @Nullable IOException createMissingConfig() {
         Path file = configFile().toPath();
-        if (!Files.notExists(file, LinkOption.NOFOLLOW_LINKS)) {
+        if (!FileChecks.notExists(file, LinkOption.NOFOLLOW_LINKS)) {
             return null;
         }
         try (InputStream defaults = getResource("config.yml")) {
@@ -492,7 +493,7 @@ public class UltiTools extends JavaPlugin {
             return null;
         } catch (IOException failure) {
             // Another program may have created the file meanwhile; its settings are then the ones in use.
-            return Files.notExists(file, LinkOption.NOFOLLOW_LINKS) ? failure : null;
+            return FileChecks.notExists(file, LinkOption.NOFOLLOW_LINKS) ? failure : null;
         }
     }
 

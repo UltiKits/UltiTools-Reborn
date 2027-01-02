@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.ui;
 
+import com.ultikits.ultitools.compat.NeedsSprites;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.dialog.*;
@@ -276,6 +277,7 @@ class SimpleFormPanelTest {
         assertThat(session.result().toCompletableFuture().getNow(null).value().get(field)).isEqualTo("Saved");
     }
 
+    @NeedsSprites
     @Test void standaloneKeepsFieldKeysDefaultsAndAnswers() {
         var form = Form.builder(title).input(note).input(gift).icon(UiIcon.head(new UUID(42,24)))
                 .status(Text.plain("Ready")).summary(Text.plain("Recipient")).addBody(Text.plain("Message")).build();

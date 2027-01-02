@@ -1,5 +1,7 @@
 package com.ultikits.ultitools.ui.dialog.panel;
 
+import com.ultikits.ultitools.compat.NeedsSprites;
+import com.ultikits.ultitools.stub.ObjectTexts;
 import static org.junit.jupiter.api.Assertions.*;
 import java.util.*;
 import io.papermc.paper.registry.data.dialog.*;
@@ -15,6 +17,7 @@ import net.kyori.adventure.text.*;
 import net.kyori.adventure.text.format.*;
 import static net.kyori.adventure.text.Component.text;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledIf;
 
 class PanelTest {
     private final PanelTheme theme = PanelTheme.read(Map.of(), message -> fail(message));
@@ -112,7 +115,7 @@ class PanelTest {
                     peak = Math.max(peak, x);
                     if (body) assertTrue(x <= width-8, "peak "+x+" limit "+(width-8));
                 }
-            } else if (c instanceof ObjectComponent) {
+            } else if (ObjectTexts.isObject(c)) {
                 x += 8;
             } else if (c instanceof TextComponent t && !t.content().isEmpty()) {
                 if (t.content().equals("\n")) {
@@ -268,6 +271,7 @@ class PanelTest {
         }
     }
 
+    @NeedsSprites
     @Test void titleIconAndGridLimits() throws Exception {
         loadPack();
         var model = notice(text("A"), new ButtonRole.Ack());
@@ -280,6 +284,18 @@ class PanelTest {
                         null,DialogModel.Kind.MULTI_ACTION,false),
                 new DialogModel(model.title(),List.of(),List.of(),model.buttons(),null,model.kind(),false,null,null,null,4, null)))
             assertNotNull(layout.layout(large).reason());
+    }
+
+    @DisabledIf("com.ultikits.ultitools.compat.NeedsSprites$Server#sends")
+    @Test void leavesOutAnIconTheServerCannotSend() throws Exception {
+        loadPack();
+        var model = notice(text("A"), new ButtonRole.Ack());
+        var head = new DialogModel(model.title(),List.of(),List.of(),model.buttons(),null,model.kind(),false,
+                UiIcon.head(new UUID(0,1)),null,null,1, null);
+        var plain = new DialogModel(model.title(),List.of(),List.of(),model.buttons(),null,model.kind(),false,
+                null,null,null,1, null);
+        assertEquals(layout.layout(plain).page().title(), layout.layout(head).page().title());
+        assertNull(PanelLayout.sprite("diamond"));
     }
 
     @Test void fiveLineDangerWithSymbols() throws Exception {
@@ -391,6 +407,7 @@ class PanelTest {
         assertTrue(warnings.stream().anyMatch(s -> s.contains("contrast")));
     }
 
+    @NeedsSprites
     @Test void spriteAtlasAndMissingSprite() {
         assertTrue(PanelLayout.sprite("diamond").toString().contains("minecraft:items"));
         assertTrue(PanelLayout.sprite("stone").toString().contains("minecraft:blocks"));
@@ -401,6 +418,7 @@ class PanelTest {
             assertEquals(PanelLayout.sprite(texture), PanelLayout.sprite(texture.substring(0,texture.lastIndexOf('_'))));
     }
 
+    @NeedsSprites
     @Test void fractionalBoldAndOptionalDecorations() throws Exception {
         loadPack();
         var bold = text("中〒中中").decorate(TextDecoration.BOLD);

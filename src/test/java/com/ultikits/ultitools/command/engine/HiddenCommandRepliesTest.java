@@ -469,7 +469,7 @@ class HiddenCommandRepliesTest {
     }
 
     private UnknownCommandEvent event(String input) {
-        return new UnknownCommandEvent(source, input, VANILLA_ERROR);
+        return UnknownCommands.event(source, input, VANILLA_ERROR);
     }
 
     @CmdExecutor(alias = "hidden", permission = "fixture.use")

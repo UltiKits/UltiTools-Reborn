@@ -15,7 +15,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Paths;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -58,6 +57,7 @@ import com.google.gson.JsonSerializer;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Table;
+import com.ultikits.ultitools.compat.FileChecks;
 import com.ultikits.ultitools.entities.Comparison;
 import com.ultikits.ultitools.entities.InsertResult;
 import com.ultikits.ultitools.entities.ModifyResult;
@@ -217,7 +217,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         identity.recoverOnce();
         File file = new File(storeLocation);
         File[] files = file.listFiles(SimpleJsonDataOperator::isEntityFile);
-        if (files == null && !Files.notExists(file.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+        if (files == null && !FileChecks.notExists(file.toPath(), LinkOption.NOFOLLOW_LINKS)) {
             throw new DataAccessException(ErrorCode.DATA_PERSISTENCE_FAILED,
                     "Cannot list JSON table directory " + file.getAbsolutePath());
         }
@@ -577,7 +577,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
             return false;
         }
         try {
-            return Files.readAttributes(entry.toPath(), BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).isRegularFile();
+            return FileChecks.attributes(entry.toPath(), LinkOption.NOFOLLOW_LINKS).isRegularFile();
         } catch (IOException e) {
             throw new DataAccessException(ErrorCode.DATA_PERSISTENCE_FAILED,
                     "Cannot inspect JSON table entry " + entry.getAbsolutePath(), e);

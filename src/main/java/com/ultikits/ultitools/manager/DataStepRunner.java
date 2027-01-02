@@ -10,6 +10,7 @@ import com.ultikits.ultitools.interfaces.impl.data.json.SimpleJsonDataOperator;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.api.ExternalPluginAdapter;
+import com.ultikits.ultitools.compat.FileChecks;
 import com.ultikits.ultitools.compat.ScopedValue;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.DataSteps;
@@ -103,7 +104,7 @@ record DataStepRunner(String owner, DataScope scope, List<DataConversion<?, ?>> 
         Path history = root.resolve(StepRecord.TABLE);
         try {
             store.dataForSteps(scope, true);
-            if (!Files.exists(history) && !Files.notExists(history)) {
+            if (!Files.exists(history) && !FileChecks.notExists(history)) {
                 throw new IOException("Cannot inspect " + history);
             }
         } catch (IOException | com.ultikits.ultitools.exceptions.DataAccessException e) {
@@ -113,7 +114,7 @@ record DataStepRunner(String owner, DataScope scope, List<DataConversion<?, ?>> 
             LOG.warning("Could not check for data step history for " + owner + ": " + e.getMessage());
             return 0;
         }
-        if (Files.notExists(history) && store.usedFiles().stream().noneMatch(data -> root.equals(data.path()))) {
+        if (FileChecks.notExists(history) && store.usedFiles().stream().noneMatch(data -> root.equals(data.path()))) {
             return 0;
         }
         return jsonPrefix(records(store));
@@ -143,7 +144,7 @@ record DataStepRunner(String owner, DataScope scope, List<DataConversion<?, ?>> 
 
     int probe() {
         var file = SQLiteDataStore.databaseFile(scope).toPath();
-        if (Files.notExists(file)) {
+        if (FileChecks.notExists(file)) {
             return 0;
         }
         boolean found = false;
@@ -163,12 +164,12 @@ record DataStepRunner(String owner, DataScope scope, List<DataConversion<?, ?>> 
         var config = new SQLiteConfig();
         config.resetOpenMode(SQLiteOpenMode.CREATE);
         // Recovery of a hot rollback journal needs a writer. Never create a missing database.
-        boolean journal = !Files.notExists(file.resolveSibling(file.getFileName() + "-journal"));
+        boolean journal = !FileChecks.notExists(file.resolveSibling(file.getFileName() + "-journal"));
         if (!journal || steps.isEmpty()) {
             config.setReadOnly(true);
         }
         // Read-only WAL connections can create sidecars. Immutable mode would miss an existing WAL.
-        boolean clean = !journal && Files.notExists(file.resolveSibling(file.getFileName() + "-wal"));
+        boolean clean = !journal && FileChecks.notExists(file.resolveSibling(file.getFileName() + "-wal"));
         String url = file.toUri().toASCIIString() + (clean ? "?immutable=1" : "");
         return new JDBC4Connection("jdbc:sqlite:" + url, url, config.toProperties());
     }
@@ -252,7 +253,7 @@ record DataStepRunner(String owner, DataScope scope, List<DataConversion<?, ?>> 
             throw new IllegalStateException("Data step history changed");
         }
         var counts = new DataConversion.Counts(0, 0);
-        if (!Files.notExists(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+        if (!FileChecks.notExists(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
             if (!Files.isDirectory(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                 throw new IllegalStateException("Expected a JSON table at " + path);
             }

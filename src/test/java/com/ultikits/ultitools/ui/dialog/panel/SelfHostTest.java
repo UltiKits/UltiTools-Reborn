@@ -42,7 +42,7 @@ class SelfHostTest {
 
     void start(boolean snapshot) throws Exception {
         delivery = new PanelDelivery(dir, snapshot ? "7.15.1-SNAPSHOT" : "7.15.1", warnings::add,
-                mock(DialogPresenter.class), _ -> mock(PanelPresenter.class), () -> {});
+                mock(DialogPresenter.class), ignored -> mock(PanelPresenter.class), () -> {});
         delivery.controls.plugin = mock(Plugin.class);
         when(delivery.controls.plugin.getLogger()).thenReturn(mock(java.util.logging.Logger.class));
         when(delivery.controls.plugin.getServer()).thenReturn(server);
@@ -321,7 +321,7 @@ class SelfHostTest {
     }
     @Test void noListenerClassFallsBackWithoutPreventingLogin() throws Exception {
         delivery = new PanelDelivery(dir,"7.15.1",warnings::add,mock(DialogPresenter.class),
-                _ -> mock(PanelPresenter.class), () -> {});
+                ignored -> mock(PanelPresenter.class), () -> {});
         delivery.controls.plugin = mock(Plugin.class);
         when(delivery.controls.plugin.getServer()).thenReturn(server);
         delivery.reload(config);

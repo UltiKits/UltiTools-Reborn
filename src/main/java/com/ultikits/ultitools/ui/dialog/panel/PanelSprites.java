@@ -52,6 +52,7 @@ public final class PanelSprites {
         return switch (name) {
             case "clock", "compass", "recovery_compass" -> name+"_00";
             case "crossbow" -> "crossbow_standby";
+            case "chain" -> "iron_chain"; // Its name before 1.21.9.
             case "debug_stick" -> "stick";
             case "enchanted_golden_apple" -> "golden_apple";
             case "tipped_arrow" -> "tipped_arrow_base";
