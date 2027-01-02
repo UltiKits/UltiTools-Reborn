@@ -72,12 +72,17 @@ public interface DataSteps {
          * before the callback runs. See {@link OptionalColumn} for skipped versions.
          * JSON stores a field under its Java name or Gson's {@code @SerializedName}, not under
          * its {@code @Column} name. Keep that name in every historical class and the current one.
+         * Once a step is released, do not change it in the target class either. Servers that completed
+         * the step store the value there and would read nothing. Correct the callback instead.
          * The step stops and changes no row if no JSON row has a required source field, or if a
          * row holds a column under a name that only an earlier class of the chain reads. If
          * only the target class uses another name, the callback can copy the value. The step then
          * stops only at a row that stores a value while the new field keeps its initial one, even
          * if the callback chose it. A row that already stores the initial value converts. Values are
-         * compared as JSON, so the order of a set or an array counts. A column
+         * compared as JSON, so the order of a set or an array counts. If the name was used
+         * before, by an older class or for another column in the source, a different value that
+         * the row still holds under it is out of date. The field then starts with its initial
+         * value, and the same rules apply. A column
          * that no class of the chain declares cannot be checked, so declare it before you rename
          * its Java field. Do not reuse a JSON name for another column. Fields of the target class
          * that a JSON row lacks are stored with their initial value, even if the row is skipped.
