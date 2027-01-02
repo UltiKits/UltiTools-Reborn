@@ -10,10 +10,12 @@ import static org.mockito.Mockito.when;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.Driver;
@@ -31,6 +33,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.Consumer;
 import java.util.logging.Handler;
@@ -40,6 +43,7 @@ import java.util.logging.Logger;
 import java.util.stream.Collectors;
 
 import org.bukkit.Bukkit;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -208,6 +212,66 @@ class DataStoreStartupTest {
                         + " this is not what you want, stop the server, fix config.yml and restart.");
     }
 
+    /**
+     * The first start after an update shows the settings that the old file lacked, also when the store stops it (#2445).
+     * What the refusal asks for can then be changed in the file, and the next start follows it.
+     */
+    @Test
+    void refusedStartHasAddedTheSettingThatItsMessageNames() throws Exception {
+        String written;
+        try (var server = new FakeMysql(Reply.DENY)) {
+            String old = releasedConfig().replace("type: \"sqlite\"", "type: mysql   # ours")
+                    .replace("enable: false\n  host: localhost\n  port: 3306",
+                            "enable: true\n  host: 127.0.0.1\n  port: " + server.port())
+                    .replace("connectionTimeout: 30000", "connectionTimeout: 1500");
+            assertThat(old).contains("# ours", "port: " + server.port(), "connectionTimeout: 1500")
+                    .doesNotContain("allow-json-fallback");
+            var after = new AtomicReference<String>();
+            bootFile("refused", old, framework -> {
+                assertRefused(framework, "mysql", MYSQL_FAILED);
+                after.set(configOf(framework));
+                assertReadsItsFile(framework);
+            });
+            written = after.get();
+            assertThat(written.lines().toList()).contains("  allow-json-fallback: false")
+                    .containsSubsequence(old.lines().toList());
+            assertThat(server.connections()).isEqualTo(3);
+
+            bootFile("refused-again", written, framework -> {
+                assertThat(framework.isEnabled()).isFalse();
+                assertThat(configOf(framework)).isEqualTo(written);
+            });
+            log.clear();
+            bootFile("allowed", written.replace("allow-json-fallback: false", "allow-json-fallback: true"), framework -> {
+                assertThat(framework.isEnabled()).isTrue();
+                assertThat(framework.getDataStore().getStoreType()).isEqualTo("json");
+            });
+        }
+        assertThat(messages(Level.SEVERE)).noneMatch(line -> line.contains("did not start"));
+    }
+
+    /** A start that succeeds writes the same file, and neither a reload nor the next start writes it again. */
+    @Test
+    void missingSettingsAreAddedOnceWhenTheStoreOpens() throws Exception {
+        String old = releasedConfig();
+        var after = new AtomicReference<String>();
+        bootFile("first", old, framework -> {
+            assertThat(framework.isEnabled()).isTrue();
+            after.set(configOf(framework));
+            assertReadsItsFile(framework);
+            reload(framework);
+            assertThat(configOf(framework)).isEqualTo(after.get());
+        });
+        assertThat(after.get().lines().toList()).contains("  allow-json-fallback: false", "snapshots:")
+                .containsSubsequence(old.lines().toList());
+
+        bootFile("second", after.get(), framework -> {
+            assertThat(framework.isEnabled()).isTrue();
+            assertThat(configOf(framework)).isEqualTo(after.get());
+        });
+        assertThat(messages(Level.SEVERE)).isEmpty();
+    }
+
     /** HikariCP rejects this timeout while the pool is configured, before it connects. */
     @ParameterizedTest
     @CsvSource({"sqlite, true", "mysql, false"})
@@ -241,13 +305,50 @@ class DataStoreStartupTest {
         assertThat(UltiToolsAPI.isConnected(external)).isFalse();
     }
 
+    /** The settings in use are those of the file, {@code datasource} and {@code mysql} included. */
+    private static void assertReadsItsFile(UltiTools framework) {
+        var file = YamlConfiguration.loadConfiguration(framework.getDataFolder().toPath().resolve("config.yml").toFile());
+        assertThat(file.getKeys(true)).contains("datasource.allow-json-fallback", "mysql.connectTimeout")
+                .allSatisfy(key -> assertThat(framework.getConfig().isSet(key)).as(key).isTrue());
+        assertThat(framework.getConfig().saveToString()).isEqualTo(file.saveToString());
+    }
+
+    private static void reload(UltiTools framework) {
+        try {
+            framework.reloadPluginsAndReport();
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
+    }
+
+    private static String configOf(UltiTools framework) {
+        try {
+            return Files.readString(framework.getDataFolder().toPath().resolve("config.yml"));
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
+    }
+
+    /** The {@code config.yml} of 7.0.0, which lacks settings of later versions, in English and without the log stream. */
+    private static String releasedConfig() throws IOException {
+        try (InputStream in = DataStoreStartupTest.class.getResourceAsStream("/framework-config/config-7.0.0.yml")) {
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8)
+                    .replace("\nlanguage: \"auto\"", "\nlanguage: en").replace("\n    logs: true", "\n    logs: false");
+        }
+    }
+
     private void boot(String config, Consumer<UltiTools> check) throws Exception {
+        bootFile("", "language: en\n" + config + "ultipanel:\n  capabilities:\n    logs: false\n", check);
+    }
+
+    /** Starts a server in its own {@code folder} with exactly this {@code config.yml}. */
+    private void bootFile(String folder, String config, Consumer<UltiTools> check) throws Exception {
         var previousLedger = ModuleContentLedgers.current();
         Logger rootLogger = Logger.getLogger("");
         var recorder = new Recorder(log);
         var handlers = new ArrayList<Handler>();
         try {
-            RealFrameworkTestBootTest.boot(root, "language: en\n" + config, server -> {
+            RealFrameworkTestBootTest.boot(root.resolve(folder), file -> Files.writeString(file, config), server -> {
                 // MockBukkit has just reset the logging configuration.
                 rootLogger.addHandler(recorder);
                 handlers.addAll(List.of(rootLogger.getHandlers()));

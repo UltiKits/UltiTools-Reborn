@@ -103,6 +103,18 @@ class UltiToolsStartupOrderTest {
     }
 
     @Test
+    @DisplayName("missing settings are added once, after the language is known and before the data store is opened")
+    void missingSettingsAreAddedBeforeTheStoreOpens() {
+        List<Event> walk = onEnableWalk();
+        int settings = indexOfCall(walk, "migrateCapabilitiesConfig");
+
+        assertThat(walk.stream().filter(event -> event.isOwnCall() && "onEnable".equals(event.method)
+                && "migrateCapabilitiesConfig".equals(event.name))).hasSize(1);
+        assertThat(settings).isGreaterThan(indexOfCall(walk, "initializeTextFallback"))
+                .isLessThan(indexOfCall(walk, "initDataStore"));
+    }
+
+    @Test
     @DisplayName("data snapshots start once the data store is chosen, before anything can open a data file")
     void dataIsSavedBeforeModulesLoad() {
         List<Event> walk = onEnableWalk();

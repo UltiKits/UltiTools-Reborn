@@ -593,6 +593,8 @@ public class UltiTools extends JavaPlugin {
         LegacyLangFolderNotice.report(getDataFolder(), getLogger());
         bootstrap.reportContent(getLogger());
         moduleFileTransactions.flushReports(getLogger(), CommandRuntime.messages());
+        // Before the data store: a start that it stops must still show the settings that its message names (#2445).
+        migrateCapabilitiesConfig();
         if (!initDataStore()) {
             getServer().getPluginManager().disablePlugin(this);
             return;
@@ -618,7 +620,6 @@ public class UltiTools extends JavaPlugin {
         dependenceManagers.getContext().registerSingleton("sensitiveCommandRegistry", sensitiveCommandRegistry);
         registerModuleDependencyLoaders();
         initPluginModules();
-        migrateCapabilitiesConfig();
         initWebSocketManagers();
         scheduledTasks = ScheduledTasks.start(this);
         if (!isTestBoot()) {
@@ -862,8 +863,8 @@ public class UltiTools extends JavaPlugin {
     /**
      * Adds every setting of the shipped {@code config.yml} that the framework's own file is missing, invoked from
      * {@link #onEnable()} after {@link #saveDefaultConfig()} (called in {@link #onLoad()}) and before
-     * {@link #initWebSocketManagers()}. Reloads {@link #getConfig()} only when the file was written, so every
-     * manager constructed afterward sees the merged file; when the write is refused nothing is reloaded and the
+     * {@link #initDataStore()}, which can end the start. Reloads {@link #getConfig()} only when the file was written, so
+     * the data store, the modules and every manager see the merged file; when the write is refused nothing is reloaded and the
      * jar's {@code config.yml}, which {@link #getConfig()} uses as its defaults, answers for the missing keys.
      * A failed write never stops the start. It would fail for the next section too, so it ends the migration.
      */
