@@ -10,17 +10,25 @@ final class PanelClient {
     /** 26.3, 26.4 and 26.4.1. {@link ControlDelivery} needs a shader set for each resource pack format. */
     private static final Set<Integer> PROTOCOLS = Set.of(777, 778, 779);
 
+    /** From 26.4 on, a client does not draw a widget that is completely outside the scroll area. */
+    private static final int SKIPS_HIDDEN_WIDGETS = 778;
+
     private PanelClient() {}
 
-    static boolean supported(Player player) {
+    static boolean supported(Player player) { return PROTOCOLS.contains(protocol(player)); }
+
+    static boolean skipsHiddenWidgets(Player player) { return protocol(player) >= SKIPS_HIDDEN_WIDGETS; }
+
+    /** The protocol of the player's own client, or -1 if it is unknown or not a Java client. */
+    private static int protocol(Player player) {
         try {
             UUID id = player.getUniqueId();
-            if (id.getMostSignificantBits() == 0 || "Geyser".equals(player.getClientBrandName())) return false;
+            if (id.getMostSignificantBits() == 0 || "Geyser".equals(player.getClientBrandName())) return -1;
             Plugin via = player.getServer().getPluginManager().getPlugin("ViaVersion");
-            if (via == null) return PROTOCOLS.contains(player.getProtocolVersion());
-            return via.isEnabled() && PROTOCOLS.contains(protocol(via.getClass().getClassLoader(), id));
+            if (via == null) return player.getProtocolVersion();
+            return via.isEnabled() ? protocol(via.getClass().getClassLoader(), id) : -1;
         } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
-            return false;
+            return -1;
         }
     }
 

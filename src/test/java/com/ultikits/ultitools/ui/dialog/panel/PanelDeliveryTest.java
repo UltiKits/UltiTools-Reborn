@@ -841,11 +841,12 @@ class PanelDeliveryTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"776,false", "777,true", "778,true", "779,true", "780,false"})
-    void sameProtocolsQualifyDirectlyAndThroughViaVersion(int protocol, boolean supported) throws Exception {
+    @CsvSource({"776,false,false", "777,true,false", "778,true,true", "779,true,true", "780,false,true"})
+    void sameProtocolsQualifyDirectlyAndThroughViaVersion(int protocol, boolean supported, boolean skips) throws Exception {
         var viewer = player();
         when(viewer.getProtocolVersion()).thenReturn(protocol);
         assertThat(PanelClient.supported(viewer)).as("direct").isEqualTo(supported);
+        assertThat(PanelClient.skipsHiddenWidgets(viewer)).as("skips, direct").isEqualTo(skips);
 
         // ViaVersion reports the client's own protocol. The server sees only the translated one.
         when(viewer.getProtocolVersion()).thenReturn(supported ? 776 : 777);
@@ -854,6 +855,7 @@ class PanelDeliveryTest {
                     (proxy, method, args) -> method.getName().equals("isEnabled") ? true : null);
             when(plugins.getPlugin("ViaVersion")).thenReturn(via);
             assertThat(PanelClient.supported(viewer)).as("through ViaVersion").isEqualTo(supported);
+            assertThat(PanelClient.skipsHiddenWidgets(viewer)).as("skips, through ViaVersion").isEqualTo(skips);
         }
     }
 

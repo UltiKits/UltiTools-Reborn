@@ -418,6 +418,9 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
                 || connections.get(viewer) == State.LOADED) && PanelClient.supported(viewer);
     }
 
+    /** Whether this client leaves out what a widget outside the scroll area draws inside it. */
+    public boolean skipsHiddenWidgets(Player viewer) { return PanelClient.skipsHiddenWidgets(viewer); }
+
     private boolean tryPanel(Player viewer, DialogModel model, DialogTicket ticket, boolean form, @Nullable Supplier<BuildScope> scope) {
         if (!ready(viewer)) return false;
         try {
