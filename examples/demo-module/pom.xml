@@ -54,6 +54,24 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
                 <version>3.16.0</version>
+                <executions>
+                    <!-- BootChecklistIT loads these classes as modules on a real server, which can run Java 21. -->
+                    <execution>
+                        <id>compile-server-fixtures</id>
+                        <phase>process-test-resources</phase>
+                        <goals><goal>testCompile</goal></goals>
+                        <configuration>
+                            <testRelease>21</testRelease>
+                            <testIncludes><testInclude>org/example/fixtures/**</testInclude></testIncludes>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>default-testCompile</id>
+                        <configuration>
+                            <testExcludes><testExclude>org/example/fixtures/**</testExclude></testExcludes>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
