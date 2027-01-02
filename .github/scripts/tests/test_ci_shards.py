@@ -128,22 +128,54 @@ class Shards(unittest.TestCase):
             homes = {name: servers["java_home"](name) for name in ("paper-1.21.8", "paper-26.1.2", "leaf-26.3")}
         self.assertEqual(homes, {"paper-1.21.8": "old", "paper-26.1.2": "new", "leaf-26.3": "new"})
 
+    def test_only_the_pair_for_the_oldest_server_changes_the_server(self):
+        with patch.dict(os.environ, JAVA_HOME="new", JAVA_HOME_21_X64="old"):
+            chosen = {part: self.script["paper_options"](part) for part in range(1, 5)}
+        game = next(iter(self.script["SERVERS"]["supported"]()))
+        wanted = ["-Dultitools.test.paperServer=" + game, "-Dultitools.test.paperJava=old"]
+        self.assertEqual(chosen, {1: [], 2: [], 3: wanted, 4: wanted})
+
+    def test_a_server_of_another_version_fails(self):
+        check = self.script["SERVERS"]["check_version"]
+        with tempfile.TemporaryDirectory() as temp:
+            project = Path(temp)
+            with self.assertRaisesRegex(ValueError, "0 server logs"):
+                check("paper-1.21.1", project)
+            log = project / "target/ultitools-server/SampleIT/run-1/console.log"
+            log.parent.mkdir(parents=True)
+            log.write_text("[07:00:00 INFO]: Starting minecraft server version 1.21.1\n")
+            check("paper-1.21.1", project)
+            log.write_text("[07:00:00 INFO]: Starting minecraft server version 1.21.11\n")
+            with self.assertRaisesRegex(ValueError, "console.log"):
+                check("paper-1.21.1", project)
+
     def test_paper_report_directory_is_part_of_identity(self):
         executions = self.script["executions"]()
         needs = {}
-        for i in (1, 2):
+        for i in range(1, 5):
             names = ["/".join(executions[key]) for key in self.script["paper_keys"](i)]
-            if i == 1:
-                names.extend(self.script["demo_suites"]())
-            needs[f"paper-{i}"] = {"outputs": {"record": json.dumps([(name, 1, 0) for name in names])}}
-        servers = [(name, 1, 0) for name in self.script["SERVERS"]["expected"]()]
-        needs["paper-3"] = {"outputs": {"record": json.dumps(servers)}}
+            if i % 2:
+                names.extend(self.script["demo_suites"]()[:None if i == 1 else -1])
+            prefix = "" if i < 3 else self.script["SERVERS"]["oldest"]() + "/"
+            needs[f"paper-{i}"] = {"outputs": {"record": json.dumps([(prefix + name, 1, 0) for name in names])}}
+        rows = {}
+        last = self.script["SIZES"]["paper"]
+        for i in range(5, last + 1):
+            names = self.script["SERVERS"]["expected"](self.script["SERVERS"]["smoke_servers"](i - 5))
+            rows[i] = [(name, 1, 0) for name in names]
+            needs[f"paper-{i}"] = {"outputs": {"record": json.dumps(rows[i])}}
         check = self.script["verify_paper"]
         check(needs)
-        needs["paper-3"]["outputs"]["record"] = json.dumps(servers[:-1])
+        needs[f"paper-{last}"]["outputs"]["record"] = json.dumps(rows[last][:-1])
         with self.assertRaisesRegex(ValueError, "SmokeServerIT"):
             check(needs)
-        needs["paper-3"]["outputs"]["record"] = json.dumps(servers)
+        needs[f"paper-{last}"]["outputs"]["record"] = json.dumps(rows[last])
+        # Reports of the newest server do not stand in for the oldest one.
+        oldest = needs["paper-4"]["outputs"]["record"]
+        needs["paper-4"]["outputs"]["record"] = needs["paper-2"]["outputs"]["record"]
+        with self.assertRaisesRegex(ValueError, self.script["SERVERS"]["oldest"]()):
+            check(needs)
+        needs["paper-4"]["outputs"]["record"] = oldest
         for job in needs.values():
             record = job["outputs"]["record"]
             job["outputs"]["record"] = record.replace("paper/", "bukkit/")

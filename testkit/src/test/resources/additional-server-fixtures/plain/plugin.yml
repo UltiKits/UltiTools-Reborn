@@ -1,7 +1,7 @@
 name: AlsoInstallPlainFixture
 main: example.alsoinstall.plugin.PlainFixturePlugin
 version: '1.0'
-api-version: '26.3'
+api-version: '1.21.8'
 commands:
   settings:
     description: Not the player settings page of the framework

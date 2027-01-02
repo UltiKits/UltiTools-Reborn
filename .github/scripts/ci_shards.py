@@ -9,13 +9,14 @@ import xml.etree.ElementTree as element_tree
 from collections import Counter
 from pathlib import Path
 
-# Two Paper workers share the full run; the last one tests the other servers briefly.
-SIZES = {"unit": 3, "paper": 3, "tooling": 2}
+SIZES = {"unit": 3, "tooling": 2}
 SCRIPTS = Path(__file__).resolve().parent
 TIMES = SCRIPTS / "unit-times.json"
 REPORTS = runpy.run_path(str(SCRIPTS / "check_testkit_integration_tests.py"))
 SERVERS = runpy.run_path(str(SCRIPTS / "ci_servers.py"))
-SMOKE = SIZES["paper"]
+# Two Paper workers share the full run on the newest server and two the one on the oldest. The rest test the others briefly.
+FULL = 4
+SIZES["paper"] = FULL + SERVERS["WORKERS"]
 TARGET = Path("target")
 SHARDS = TARGET / "shards"
 PROBE = "com.ultikits.ultitools.ui.dialog.panel.PackListenerPaperProbe"
@@ -124,17 +125,26 @@ def executions():
 
 
 def paper_keys(part):
+    if part > FULL:
+        return []
     entries = executions()
     weights = {"restart-plugin": 134, "restart-module": 57, "player-holds": 59, "test-player": 36, "demo": 80}
-    groups = split([*entries, "demo"], SMOKE - 1, weights, 23)
+    groups = split([*entries, "demo"], 2, weights, 23)
     groups.sort(key=lambda group: "demo" not in group)
-    return [key for key in entries if key in groups[part - 1]]
+    return [key for key in entries if key in groups[(part - 1) % 2]]
+
+
+def paper_options(part):
+    if part < 3 or part > FULL:
+        return []
+    oldest = SERVERS["oldest"]()
+    return SERVERS["options"](oldest, oldest.removeprefix("paper-"))
 
 
 def paper_record(part):
-    if part == SMOKE:
-        record = [row for name in SERVERS["smoke_servers"]() for row in SERVERS["rows"](name)]
-        publish(SERVERS["expected"](), record)
+    if part > FULL:
+        servers = SERVERS["smoke_servers"](part - FULL - 1)
+        publish(SERVERS["expected"](servers), [row for name in servers for row in SERVERS["rows"](name)])
         return
     entries = executions()
     required = [entries[key] for key in paper_keys(part)]
@@ -144,12 +154,18 @@ def paper_record(part):
     if problems:
         raise ValueError(problems)
     record = [(folder + "/" + name, counts["tests"], counts["skipped"]) for name, folder, counts, _ in actual]
-    if part == 1:
-        for directory in (Path("examples/demo-module/target/failsafe-reports"), TARGET / "surefire-reports"):
-            record.extend((name, counts["tests"], counts["skipped"]) for name, _, counts, _ in reports(directory))
     expected = ["/".join(pair) for pair in required]
-    if part == 1:
-        expected.extend(demo_suites())
+    demo = Path("examples/demo-module")
+    if part % 2:
+        # Only the newest server runs the listener probe.
+        for directory in [demo / "target/failsafe-reports"] + [TARGET / "surefire-reports"] * (part == 1):
+            record.extend((name, counts["tests"], counts["skipped"]) for name, _, counts, _ in reports(directory))
+        expected.extend(demo_suites() if part == 1 else demo_suites()[:-1])
+    if part > 2:
+        oldest = SERVERS["oldest"]()
+        SERVERS["check_version"](oldest, Path("testkit"), *[demo] * (part % 2))
+        expected = [f"{oldest}/{name}" for name in expected]
+        record = [(f"{oldest}/{name}", tests, skipped) for name, tests, skipped in record]
     publish(expected, record)
 
 
@@ -211,7 +227,9 @@ def demo_suites():
 
 def verify_paper(needs):
     expected = ["/".join(pair) for pair in executions().values()]
-    expected.extend(demo_suites())
+    expected.extend(demo_suites()[:-1])
+    expected.extend([SERVERS["oldest"]() + "/" + name for name in expected])
+    expected.append(PROBE)
     expected.extend(SERVERS["expected"]())
     actual = []
     for part in range(1, SIZES["paper"] + 1):
@@ -236,6 +254,10 @@ def main(args):
         tooling(part)
     elif args[0] == "goals":
         print(" ".join(f"failsafe:{goal}@{key}" for key in paper_keys(part) for goal in ("integration-test", "verify")))
+    elif args[0] == "smoke":
+        sys.exit(SERVERS["run"](args[1], part - FULL - 1))
+    elif args == ["options"]:
+        print(" ".join(paper_options(part)))
     elif args[0] == "paper":
         paper_record(part)
     elif args == ["verify", "paper"]:

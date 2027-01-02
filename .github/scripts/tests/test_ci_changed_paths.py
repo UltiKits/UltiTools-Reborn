@@ -356,7 +356,7 @@ class MainOnlyWorkflowTests(unittest.TestCase):
         ])
 
     def test_build_and_publication_workflows_use_jdk25(self):
-        expected = {"maven-ci.yml": 13, "publish-packages.yml": 2,
+        expected = {"maven-ci.yml": 16, "publish-packages.yml": 2,
                     "random-order-tests.yml": 1, "snapshot-publish.yml": 1}
         for name, count in expected.items():
             with self.subTest(workflow=name):

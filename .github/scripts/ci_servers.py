@@ -1,10 +1,9 @@
-"""Run a short test on every server that gets no full run, several servers at a time."""
+"""Choose the servers of the Paper workers, and run a short test on each one that gets no full run."""
 import os
 import re
 import runpy
 import shutil
 import subprocess
-import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -13,6 +12,8 @@ SUPPORTED = Path("src/main/resources/tested-paper.properties")
 PINNED = Path(".github/smoke-servers.properties")
 WORK = Path("target/smoke")
 AT_ONCE = 3
+# Jobs that share the servers below. Each one also needs its copy of the Paper job in maven-ci.yml.
+WORKERS = 2
 # The module example and an external plugin, each on a fresh server.
 SUITES = ("org.example.ultitools.demo.DemoServerIT", "com.ultikits.ultitools.testkit.server.SmokeServerIT")
 
@@ -31,15 +32,35 @@ def pinned():
     return entries(PINNED)
 
 
-def smoke_servers():
-    """Report name to the value of ultitools.test.paperServer. The oldest and the newest version get full runs."""
+def oldest():
+    """The report name of the oldest supported version, which gets a full run like the newest one."""
+    return "paper-" + next(iter(supported()))
+
+
+def smoke_servers(worker=None):
+    """Report name to the value of ultitools.test.paperServer, of all servers or of one worker."""
     between = list(supported())[1:-1]
-    return {**{"paper-" + game: game for game in between}, **pinned()}
+    servers = {**{"paper-" + game: game for game in between}, **pinned()}
+    return servers if worker is None else dict(list(servers.items())[worker::WORKERS])
 
 
 def java_home(name):
     """Minecraft 1.21 servers run on the Java they require, not on the newer one that runs the tests."""
     return os.environ["JAVA_HOME_21_X64" if re.match(r"(\w+-)?1\.", name) else "JAVA_HOME"]
+
+
+def options(name, server):
+    """Without these Maven options the test kit starts the newest supported server on the Java of the tests."""
+    return ["-Dultitools.test.paperServer=" + server, "-Dultitools.test.paperJava=" + java_home(name)]
+
+
+def check_version(name, *projects):
+    """Each server must report the Minecraft version of its name: an ignored option would test the newest one."""
+    wanted = "Starting minecraft server version " + name.rsplit("-", 1)[1]
+    logs = [log for project in projects for log in project.glob("target/ultitools-server/*/run-*/console.log")]
+    wrong = [str(log) for log in logs if not re.search(re.escape(wanted) + r"\s", log.read_text(errors="replace"))]
+    if wrong or not logs:
+        raise ValueError(f"Expected {name} in every one of {len(logs)} server logs, not in: {wrong}")
 
 
 def smoke(name, server, version):
@@ -48,8 +69,7 @@ def smoke(name, server, version):
     shutil.copytree("examples/demo-module", root / "examples/demo-module")
     shutil.copy("pom.xml", root)
     common = ["mvn", "-e", "-B", "-ntp", "-Dmaven.repo.local=" + os.environ["RUNNER_TEMP"] + "/m2",
-              "-Dultitools.test.paperServer=" + server, "-Dultitools.test.paperJava=" + java_home(name),
-              "-Dultitools.test.requireServerTests=true", "-Dultitools.version=" + version]
+              *options(name, server), "-Dultitools.test.requireServerTests=true", "-Dultitools.version=" + version]
     demo = (root / "examples/demo-module").resolve()
     jar, = demo.glob("target/*.jar")
     commands = [
@@ -64,6 +84,8 @@ def smoke(name, server, version):
             output.append(done.stdout)
             logs = Path(command[command.index("-f") + 1]).parent.glob("target/ultitools-server/*/run-*/console.log")
             output.extend("\n".join(log.read_text(errors="replace").splitlines()[:600]) for log in logs)
+    if not output:
+        check_version(name, demo, root / "testkit")
     return "\n".join(output)
 
 
@@ -80,13 +102,13 @@ def rows(name):
     return found
 
 
-def expected():
-    return [f"{name}/{suite}" for name in smoke_servers() for suite in SUITES]
+def expected(servers=None):
+    return [f"{name}/{suite}" for name in servers or smoke_servers() for suite in SUITES]
 
 
-def run(version):
+def run(version, worker):
     shutil.rmtree(WORK, ignore_errors=True)
-    servers = smoke_servers()
+    servers = smoke_servers(worker)
     with ThreadPoolExecutor(AT_ONCE) as pool:
         results = {name: pool.submit(smoke, name, server, version) for name, server in servers.items()}
     failed = [name for name, result in results.items() if result.exception() or result.result()]
@@ -96,6 +118,3 @@ def run(version):
             print(result.exception() or result.result(), flush=True)
     return 1 if failed else 0
 
-
-if __name__ == "__main__":
-    sys.exit(run(sys.argv[1]))

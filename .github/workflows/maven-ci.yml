@@ -790,21 +790,22 @@ jobs:
         token=$(python3 -I -c 'from secrets import token_hex; print(token_hex(16))')
         trap 'printf "\n::%s::\n" "$token"' EXIT
         printf '::stop-commands::%s\n' "$token"
-        if [[ "$PART" == 3 ]]; then
+        goals=$(python3 -I .github/scripts/ci_shards.py goals)
+        options=$(python3 -I .github/scripts/ci_shards.py options)
+        if [[ -z "$goals" ]]; then
           run_maven -f examples/demo-module/pom.xml package -DskipTests -Dultitools.version="$version"
-          python3 -I .github/scripts/ci_servers.py "$version"
+          python3 -I .github/scripts/ci_shards.py smoke "$version"
           exit
         fi
-        goals=$(python3 -I .github/scripts/ci_shards.py goals)
         read -ra args <<< "$goals"
-        if [[ "$PART" == 1 ]]; then
-          run_maven -f examples/demo-module/pom.xml verify \
+        if [[ "$PART" == [13] ]]; then
+          run_maven -f examples/demo-module/pom.xml verify $options \
             -Dultitools.version="$version" -Dultitools.test.failOnSkip=true
         fi
-        run_maven -f testkit/pom.xml "${args[@]}"
+        run_maven -f testkit/pom.xml "${args[@]}" $options
 
     - name: Check the real-server test passed and print startup/shutdown milliseconds
-      if: steps.changes.outputs.build == 'true' && env.PART == '1'
+      if: steps.changes.outputs.build == 'true' && (env.PART == '1' || env.PART == '3')
       run: python3 -I .github/scripts/check_demo_server.py ran
 
     - name: Check dialog pack listener order
@@ -862,9 +863,51 @@ jobs:
       PART: '3'
     steps: *paper_steps
 
+  paper-4:
+    name: Paper shard 4
+    needs: queue
+    if: ${{ !cancelled() && (github.event_name != 'push' || github.ref != 'refs/heads/main' || needs.queue.result != 'success' || needs.queue.outputs.skip != 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    outputs:
+      record: ${{ steps.evidence.outputs.record }}
+    env:
+      PART: '4'
+    steps: *paper_steps
+
+  paper-5:
+    name: Paper shard 5
+    needs: queue
+    if: ${{ !cancelled() && (github.event_name != 'push' || github.ref != 'refs/heads/main' || needs.queue.result != 'success' || needs.queue.outputs.skip != 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    outputs:
+      record: ${{ steps.evidence.outputs.record }}
+    env:
+      PART: '5'
+    steps: *paper_steps
+
+  paper-6:
+    name: Paper shard 6
+    needs: queue
+    if: ${{ !cancelled() && (github.event_name != 'push' || github.ref != 'refs/heads/main' || needs.queue.result != 'success' || needs.queue.outputs.skip != 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    outputs:
+      record: ${{ steps.evidence.outputs.record }}
+    env:
+      PART: '6'
+    steps: *paper_steps
+
   demo-server:
     name: ${{ needs.queue.result == 'success' && needs.queue.outputs.skip == 'true' && 'Reused / ' || '' }}Demo module on real Paper
-    needs: [queue, paper-1, paper-2, paper-3]
+    needs: [queue, paper-1, paper-2, paper-3, paper-4, paper-5, paper-6]
     if: ${{ always() && !cancelled() && (github.event_name != 'push' || github.ref != 'refs/heads/main' || needs.queue.result != 'success' || needs.queue.outputs.skip != 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
