@@ -3,6 +3,8 @@ package com.ultikits.ultitools.utils;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.withSettings;
 
+import com.mojang.brigadier.arguments.ArgumentType;
+import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.ultikits.ultitools.compat.Platform;
 import java.lang.reflect.Constructor;
 import java.util.ArrayList;
@@ -41,13 +43,17 @@ class PaperWorld extends WorldMock {
     Integer highest;
     /** The defaults of the rules this world has beside MockBukkit's, by id. */
     final Map<String, Object> added = new HashMap<>();
+    private final Map<String, Object> changed = new HashMap<>();
+    /** What {@code /gamerule} takes for each rule, which the world tells before 1.21.11. */
+    final Map<String, RuleType> ruleTypes = new HashMap<>();
 
     static PaperWorld named(String name) {
         return mock(PaperWorld.class, withSettings().mockMaker(MockMakers.SUBCLASS).useConstructor(name)
-                .stubOnly().defaultAnswer(call -> {
+                .extraInterfaces(WithRuleTypes.class).stubOnly().defaultAnswer(call -> {
             Object[] clocks = call.getArguments();
             return switch (call.getMethod().getName()) {
                 case "getDefaultClock" -> ((PaperWorld) call.getMock()).clock ? mock(call.getMethod().getReturnType()) : null;
+                case "getGameRuleDefinitions" -> ((PaperWorld) call.getMock()).ruleTypes;
                 case "getFullTime" -> ((PaperWorld) call.getMock()).fullTime();
                 case "setFullTime" -> {
                     ((PaperWorld) call.getMock()).fullTime = (long) clocks[clocks.length - 1];
@@ -154,6 +160,11 @@ class PaperWorld extends WorldMock {
         if (cancelRules) {
             return false;
         }
+        String id = Platform.ruleId(rule);
+        if (added != null && added.containsKey(id)) { // null while the super constructor runs
+            changed.put(id, value);
+            return true;
+        }
         return super.setGameRule(rule, replaceRule == null ? value : rule.getType().cast(replaceRule));
     }
 
@@ -165,8 +176,9 @@ class PaperWorld extends WorldMock {
     @Override
     @SuppressWarnings("unchecked")
     public <T> T getGameRuleValue(GameRule<T> rule) {
-        Object initial = added.get(Platform.ruleId(rule));
-        return initial == null ? super.getGameRuleValue(rule) : (T) initial;
+        String id = Platform.ruleId(rule);
+        Object value = changed.getOrDefault(id, added.get(id));
+        return value == null ? super.getGameRuleValue(rule) : (T) value;
     }
 
     /** An older MockBukkit has no defaults, but a new world of it has them as its values. */
@@ -181,5 +193,16 @@ class PaperWorld extends WorldMock {
     public void save(boolean flush) {
         whileSaving.run();
         saves.add(flush);
+    }
+
+    public interface WithRuleTypes {
+        Map<String, RuleType> getGameRuleDefinitions();
+    }
+
+    /** Shaped like {@code GameRules$Type}. */
+    public record RuleType(ArgumentType<?> type) {
+        public RequiredArgumentBuilder<Object, ?> createArgument(String name) {
+            return RequiredArgumentBuilder.argument(name, type);
+        }
     }
 }

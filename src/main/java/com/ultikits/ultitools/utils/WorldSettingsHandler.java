@@ -7,6 +7,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.ultikits.ultitools.compat.Platform;
+import com.ultikits.ultitools.compat.ServerInternals;
 import com.ultikits.ultitools.entities.Capability;
 import com.ultikits.ultitools.manager.RemoteActionLog;
 import com.ultikits.ultitools.websocket.CloudChannel;
@@ -67,6 +68,7 @@ final class WorldSettingsHandler implements CloudRequestHandler {
     private static final String INTERNAL_ERROR = "internal_error";
     private static final String INTERNAL_ERROR_MESSAGE = "The request could not be processed.";
     private static final String INVALID_VALUE = "invalid_value";
+    private static final String OUT_OF_RANGE = "The server does not accept this value for this rule.";
     private static final String UNKNOWN_SETTING = "unknown_setting";
     private static final String RULE = "rule";
     private static final String DIFFICULTY = "difficulty";
@@ -202,7 +204,7 @@ final class WorldSettingsHandler implements CloudRequestHandler {
         JsonPrimitive initial = primitive(world.getGameRuleDefault(rule));
         entry.add("default", initial == null ? JsonNull.INSTANCE : initial);
         if (value.isNumber()) {
-            addRange(entry, range(rule));
+            addRange(entry, ServerInternals.ruleRange(world, rule));
         }
         return entry;
     }
@@ -225,20 +227,6 @@ final class WorldSettingsHandler implements CloudRequestHandler {
             return new JsonPrimitive(flag);
         }
         return value instanceof Integer number ? new JsonPrimitive(number) : null;
-    }
-
-    /**
-     * The range {@code /gamerule} accepts for an integer rule. The Paper API does not expose it, so it is read from the
-     * server's own rule object. When that shape is absent the entry has no range; the server still checks every value.
-     */
-    private static IntegerArgumentType range(GameRule<?> rule) {
-        try {
-            Object handle = rule.getClass().getMethod("getHandle").invoke(rule);
-            Object argument = handle.getClass().getMethod("argument").invoke(handle);
-            return argument instanceof IntegerArgumentType range ? range : null;
-        } catch (ReflectiveOperationException | RuntimeException unavailable) {
-            return null;
-        }
     }
 
     private static String difficulty(World world) {
@@ -393,18 +381,29 @@ final class WorldSettingsHandler implements CloudRequestHandler {
                 : new Refusal("managed_by_plugin", "Another plugin on this server cancelled or replaced this change.");
     }
 
+    /**
+     * Checks the range here because only Paper 1.21.11 and newer do it when a rule is set. If the server does not show
+     * the range of a rule, the value goes to the server unchecked, and an older one takes any whole number.
+     */
     private static <T> Refusal changeRule(World world, GameRule<T> rule, Object wanted) {
         if (!rule.getType().isInstance(wanted)) {
             return new Refusal(INVALID_VALUE, rule.getType() == Boolean.class
                     ? "This rule is either true or false." : "This rule takes a whole number.");
         }
+        if (wanted instanceof Integer number && !inRange(ServerInternals.ruleRange(world, rule), number)) {
+            return new Refusal(INVALID_VALUE, OUT_OF_RANGE);
+        }
         try {
             world.setGameRule(rule, rule.getType().cast(wanted));
         } catch (IllegalArgumentException outOfRange) {
             // Thrown by the server's own range check, before it changes anything or calls a plugin.
-            return new Refusal(INVALID_VALUE, "The server does not accept this value for this rule.");
+            return new Refusal(INVALID_VALUE, OUT_OF_RANGE);
         }
         return readBack(wanted.equals(world.getGameRuleValue(rule)));
+    }
+
+    private static boolean inRange(IntegerArgumentType range, int number) {
+        return range == null || number >= range.getMinimum() && number <= range.getMaximum();
     }
 
     /**

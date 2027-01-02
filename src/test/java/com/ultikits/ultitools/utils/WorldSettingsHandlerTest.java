@@ -1,7 +1,6 @@
 package com.ultikits.ultitools.utils;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.RETURNS_DEFAULTS;
@@ -33,6 +32,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 import org.bukkit.Difficulty;
 import org.bukkit.GameRule;
 import org.bukkit.NamespacedKey;
@@ -49,6 +49,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
@@ -60,6 +61,7 @@ class WorldSettingsHandlerTest {
 
     private static final String ID = "01JB2Z8Y3K4M5N6P7Q8R9S0TVW";
     private static final String KEEP = Platform.ruleId(GameRule.KEEP_INVENTORY);
+    private static final String RANGES = "com.ultikits.ultitools.utils.WorldSettingsHandlerTest#ranges";
     private static final String TICKS = Platform.ruleId(GameRule.RANDOM_TICK_SPEED);
 
     private final PlayerActionHandlerTest.QueuedMainThread mainThread = new PlayerActionHandlerTest.QueuedMainThread();
@@ -73,6 +75,7 @@ class WorldSettingsHandlerTest {
     private List<GameRule<?>> rules;
     private ServerMock server;
     private PaperWorld world;
+    private boolean rulesTellTheirRange = !Modifier.isFinal(GameRule.class.getModifiers());
 
     @BeforeEach
     void setUp() {
@@ -121,10 +124,11 @@ class WorldSettingsHandlerTest {
             assertThat(audit).as("reads are not recorded").isEmpty();
         }
 
-        @Test
+        @ParameterizedTest(name = "told by the rule: {0}")
+        @MethodSource(RANGES)
         @DisplayName("an integer rule carries the ends of its range that the server really limits")
-        void carriesTheRange() {
-            assumeFalse(Modifier.isFinal(GameRule.class.getModifiers()), "rules show their range from 1.21.11");
+        void carriesTheRange(boolean byRule) {
+            rulesTellTheirRange = byRule;
             add("limited", 5, IntegerArgumentType.integer(0, 32));
             add("open_ended", 5, IntegerArgumentType.integer(1));
             add("unlimited", 5, IntegerArgumentType.integer());
@@ -250,6 +254,37 @@ class WorldSettingsHandlerTest {
                 assertThat(entry.getTarget()).isEqualTo("world: difficulty, pvp; refused: " + TICKS + ", " + KEEP
                         + ", " + TICKS + (pvpIsARule() ? ", minecraft:pvp, 1 unknown" : ", 2 unknown"));
             });
+        }
+
+        @ParameterizedTest(name = "told by the rule: {0}")
+        @MethodSource(RANGES)
+        @DisplayName("a value outside the range is refused and not set, although this server would take it")
+        void refusesWhatIsOutsideTheRange(boolean byRule) {
+            rulesTellTheirRange = byRule;
+            add("limited", 2, IntegerArgumentType.integer(0, 32));
+            add("open_ended", 5, IntegerArgumentType.integer(1));
+            add("unlimited", 5, IntegerArgumentType.integer());
+            JsonArray results = update(rule("limited", -1), rule("limited", 33), rule("open_ended", 0),
+                    rule("open_ended", Integer.MAX_VALUE), rule("unlimited", Integer.MIN_VALUE))
+                    .getAsJsonObject("data").getAsJsonArray("results");
+
+            assertThat(codes(results)).containsExactly("invalid_value", "invalid_value", "invalid_value", null, null);
+            assertThat(rule(read(), "test:limited").get("value").getAsInt()).isEqualTo(2);
+            assertThat(codes(update(rule("limited", 0), rule("limited", 32)).getAsJsonObject("data")
+                    .getAsJsonArray("results"))).containsExactly(null, null);
+            assertThat(rule(read(), "test:limited").get("value").getAsInt()).isEqualTo(32);
+        }
+
+        @Test
+        @DisplayName("without a range to read, no end is sent and the server decides")
+        void leavesAnUnknownRangeToTheServer() {
+            rulesTellTheirRange = false;
+            add("other", 5, null);
+            world.ruleTypes.remove("test:other");
+            world.highest = 10;
+            assertThat(rule(read(), "test:other").has("min")).isFalse();
+            assertThat(codes(update(rule("other", 11), rule("other", 10)).getAsJsonObject("data")
+                    .getAsJsonArray("results"))).containsExactly("invalid_value", null);
         }
 
         @Test
@@ -507,6 +542,18 @@ class WorldSettingsHandlerTest {
     private void add(String name, int initial, IntegerArgumentType argument) {
         rules.add(rule(name, initial, argument));
         world.added.put("test:" + name, initial);
+        if (!rulesTellTheirRange) {
+            world.ruleTypes.put("test:" + name, new PaperWorld.RuleType(argument));
+        }
+    }
+
+    private static String rule(String name, int value) {
+        return "{\"target\":\"rule\",\"id\":\"test:" + name + "\",\"value\":" + value + "}";
+    }
+
+    /** From 1.21.11 a rule can tell its range; before that, and where the class of a rule is final, only the world can. */
+    static Stream<Boolean> ranges() {
+        return Modifier.isFinal(GameRule.class.getModifiers()) ? Stream.of(false) : Stream.of(true, false);
     }
 
     private void listen(Listener listener) {
@@ -591,7 +638,7 @@ class WorldSettingsHandlerTest {
 
     /** A rule shaped like the server's: its handle has the argument type {@code /gamerule} parses the value with. */
     @SuppressWarnings("unchecked")
-    private static GameRule<Integer> rule(String name, int initial, IntegerArgumentType argument) {
+    private GameRule<Integer> rule(String name, int initial, IntegerArgumentType argument) {
         var settings = withSettings().stubOnly().defaultAnswer(call -> switch (call.getMethod().getName()) {
             case "getKey" -> new NamespacedKey("test", name);
             case "getName" -> "test:" + name;
@@ -600,9 +647,7 @@ class WorldSettingsHandlerTest {
             case "getHandle" -> new Handle(argument);
             default -> RETURNS_DEFAULTS.answer(call);
         });
-        // The class is final where rules have no handle.
-        return mock(GameRule.class, Modifier.isFinal(GameRule.class.getModifiers()) ? settings
-                : settings.extraInterfaces(WithHandle.class));
+        return mock(GameRule.class, rulesTellTheirRange ? settings.extraInterfaces(WithHandle.class) : settings);
     }
 
     private boolean pvpIsARule() {

@@ -2,13 +2,18 @@ package com.ultikits.ultitools.compat;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.ParseResults;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.util.Map;
 import java.util.function.Function;
 import org.bukkit.Bukkit;
+import org.bukkit.GameRule;
 import org.bukkit.Server;
+import org.bukkit.World;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.jetbrains.annotations.ApiStatus;
@@ -43,6 +48,31 @@ public final class ServerInternals {
             return (String) watchdog.getClass().getField("restartScript").get(watchdog);
         }
         return ((YamlConfiguration) settings.invoke(spigot)).getString("settings.restart-script", fallback);
+    }
+
+    /**
+     * The range {@code /gamerule} accepts for an integer rule: told by the rule itself, and before 1.21.11 by the world.
+     *
+     * @return {@code null} when the server shows it in neither way
+     */
+    public static @Nullable IntegerArgumentType ruleRange(World world, GameRule<?> rule) {
+        try {
+            return ruleArgument(world, rule) instanceof IntegerArgumentType range ? range : null;
+        } catch (ReflectiveOperationException | RuntimeException unavailable) {
+            return null;
+        }
+    }
+
+    private static @Nullable Object ruleArgument(World world, GameRule<?> rule) throws ReflectiveOperationException {
+        Object handle;
+        try {
+            handle = call(rule, "getHandle");
+        } catch (NoSuchMethodException older) {
+            Object type = ((Map<?, ?>) call(world, "getGameRuleDefinitions")).get(rule.getName());
+            return type == null ? null : ((RequiredArgumentBuilder<?, ?>) type.getClass()
+                    .getMethod("createArgument", String.class).invoke(type, "value")).getType();
+        }
+        return call(handle, "argument");
     }
 
     /**

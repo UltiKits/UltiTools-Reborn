@@ -2,6 +2,10 @@
 
 Run after "mvn compile": python3 .github/scripts/check_paper_api.py
 Needs Maven to fetch the API of each version. MAVEN_ARGS can set a local repository.
+
+It does not see a class that became an interface or the other way round, a member that became static or stopped being
+static, the method a lambda calls, names used through reflection or method handles, and types that only appear in the
+descriptor of a method or field.
 """
 import functools
 import os
@@ -26,7 +30,7 @@ POM = """<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0<
 </repositories><dependencies><dependency><groupId>{}</groupId><artifactId>{}</artifactId>
 <version>{}</version></dependency></dependencies></project>
 """
-ABSTRACT, STATIC = 0x400, 0x8
+ABSTRACT = 0x400
 
 
 class ClassFile:
