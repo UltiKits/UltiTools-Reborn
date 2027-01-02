@@ -124,7 +124,7 @@ trigger → decision → source. Lines are grouped by topic. Links to `COMPATIBI
 
 ### Startup, loading and unloading
 
-- Behaviour on Paper or SnakeYAML versions other than Paper 26.3 build 258 → not promised, not planned → [Paper and Java baseline][C17], [#904](https://github.com/UltiKits/UltiTools-Reborn/issues/904).
+- Behaviour on Paper versions and builds outside the support matrix, or with another SnakeYAML than the server's → not promised, not planned → [Support matrix](COMPATIBILITY.md#support-matrix), [Paper and Java baseline][C17], [#904](https://github.com/UltiKits/UltiTools-Reborn/issues/904).
 - Code that relies on a server plugin it did not declare in `depend`/`softdepend` → not supported, by design → [Two-stage Paper startup and known limitations][C2].
 - Server `/reload`, plugin-manager hot reload, or re-enabling UltiTools without a restart → unsupported, documented limitation → [Two-stage Paper startup and known limitations][C2].
 - A module refused after its early bootstrap hook ran keeps that start's enchantment, tag or data-pack contributions; a failed hook is not a class sandbox → documented limitation → [Two-stage Paper startup and known limitations][C2].
@@ -134,6 +134,8 @@ trigger → decision → source. Lines are grouped by topic. Links to `COMPATIBI
 - A full disk or crash during first extraction of a module's `res` file → a partial file may remain. Write failures are logged. Delete the partial file and restart to extract it again → [#2104](https://github.com/UltiKits/UltiTools-Reborn/issues/2104).
 - A server crash during an expansion download leaves an incomplete JAR at the final path that UltiTools keeps after restart → known limitation documented in [Boot sequence and listeners](maintainers/features/boot-and-registration.md#boot-sequence-and-listeners), not a defect → [#1565](https://github.com/UltiKits/UltiTools-Reborn/pull/1565).
 - A custom logging formatter or log parameter that logs again while being rendered keeps the start-up replay from finishing → documented, author misuse → [#571](https://github.com/UltiKits/UltiTools-Reborn/issues/571).
+- On Java 21, threads for mail and similar work (`BackgroundThreads.many`) end later than 5 idle seconds after a burst of tasks, for example 197 of 201 after 13 seconds → known limitation, nothing waits for them → [#2486](https://github.com/UltiKits/UltiTools-Reborn/pull/2486).
+- On Java 21, a symbolic link whose target lies below an ordinary file counts as unreadable and not as missing, unlike on Java 25 → known limitation, the file is not replaced → [#2486](https://github.com/UltiKits/UltiTools-Reborn/pull/2486).
 
 ### Services and proxies
 

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
@@ -80,11 +81,7 @@ class BackgroundThreadsTest {
         var done = new CountDownLatch(500);
         for (int i = 0; i < 500; i++) {
             executor.execute(() -> {
-                try {
-                    release.await();
-                } catch (InterruptedException stopped) {
-                    Thread.currentThread().interrupt();
-                }
+                awaitQuietly(release);
                 done.countDown();
             });
         }
@@ -93,5 +90,65 @@ class BackgroundThreadsTest {
                 .filteredOn(name -> name.startsWith("blocked-")).hasSizeBetween(2, 32).doesNotHaveDuplicates();
         release.countDown();
         assertThat(done.await(20, TimeUnit.SECONDS)).isTrue();
+    }
+
+    /** Thousands of tasks come at once, and a few of them wait while they hold a monitor. */
+    @Test
+    void tasksThatHoldMonitorsGetPlatformThreads() throws Exception {
+        var executor = BackgroundThreads.each("each", true);
+        var release = new CountDownLatch(1);
+        var holders = new CopyOnWriteArrayList<Thread>();
+        var others = new CountDownLatch(3_000);
+        for (int i = 0; i < 3_000; i++) {
+            if (i % 50 == 0) {
+                executor.execute(() -> {
+                    holders.add(Thread.currentThread());
+                    synchronized (new Object()) {
+                        awaitQuietly(release);
+                    }
+                });
+            }
+            executor.execute(others::countDown);
+        }
+        boolean ended = others.await(10, TimeUnit.SECONDS);
+        release.countDown();
+        assertThat(ended).as("the other tasks end").isTrue();
+        assertThat(holders).hasSize(60).noneMatch(Thread::isVirtual).allMatch(Thread::isDaemon);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void moreTasksThanThreadsCanWait(boolean pinning) throws Exception {
+        var executor = BackgroundThreads.each("waits " + pinning, pinning);
+        var release = new CountDownLatch(1);
+        var waiting = new CountDownLatch(500);
+        for (int i = 0; i < 500; i++) {
+            executor.execute(() -> {
+                waiting.countDown();
+                awaitQuietly(release);
+            });
+        }
+        var last = new CompletableFuture<String>();
+        executor.execute(() -> last.complete(Thread.currentThread().getName()));
+        assertThat(last.get(10, TimeUnit.SECONDS)).isEqualTo("waits " + pinning);
+        assertThat(waiting.await(10, TimeUnit.SECONDS)).isTrue();
+        assertThat(platformThreads("waits " + pinning)).isLessThanOrEqualTo(64);
+        release.countDown();
+        for (int i = 0; i < 200 && platformThreads("waits " + pinning) > 0; i++) {
+            Thread.sleep(50);
+        }
+        assertThat(platformThreads("waits " + pinning)).as("threads that nobody needs any more end").isZero();
+    }
+
+    private static long platformThreads(String name) {
+        return Thread.getAllStackTraces().keySet().stream().filter(thread -> thread.getName().equals(name)).count();
+    }
+
+    private static void awaitQuietly(CountDownLatch latch) {
+        try {
+            latch.await();
+        } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+        }
     }
 }

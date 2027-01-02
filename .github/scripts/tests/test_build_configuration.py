@@ -236,7 +236,7 @@ class BuildConfigurationTests(unittest.TestCase):
         dependencies = required(POM, "m:dependencies", NS)
         paper = required(dependencies, "m:dependency[m:artifactId='paper-api']", NS)
         self.assertEqual(paper.findtext("m:version", namespaces=NS), "${paper.version}")
-        self.assertEqual(POM.findtext("m:properties/m:paper.version", namespaces=NS), "26.3.build.258-stable")
+        self.assertEqual(POM.findtext("m:properties/m:paper.version", namespaces=NS), "1.21.8-R0.1-20250906.215025-55")
         self.assertEqual(paper.findtext("m:scope", namespaces=NS), "provided")
         annotations = required(dependencies, "m:dependency[m:artifactId='jsr305']", NS)
         self.assertEqual(annotations.findtext("m:version", namespaces=NS), "3.0.2")
@@ -244,8 +244,8 @@ class BuildConfigurationTests(unittest.TestCase):
         ignored = POM.findall(".//m:ignoredUsedUndeclaredDependency", NS)
         self.assertNotIn("com.google.code.findbugs:jsr305", [item.text for item in ignored])
 
-    def test_java25_release_replaces_the_java8_signature_guard(self):
-        self.assertEqual(required(POM, "m:properties/m:java.version", NS).text, "25")
+    def test_java21_release_replaces_the_java8_signature_guard(self):
+        self.assertEqual(required(POM, "m:properties/m:java.version", NS).text, "21")
         plugins = required(POM, "m:build/m:plugins", NS)
         compiler = required(plugins, "m:plugin[m:artifactId='maven-compiler-plugin']/m:configuration", NS)
         self.assertEqual(compiler.findtext("m:release", namespaces=NS), "${java.version}")

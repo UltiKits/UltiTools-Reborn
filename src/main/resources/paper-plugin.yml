@@ -3,7 +3,7 @@ version: '${project.version}'
 main: com.ultikits.ultitools.UltiTools
 bootstrapper: com.ultikits.ultitools.bootstrap.UltiToolsBootstrap
 loader: com.ultikits.ultitools.bootstrap.UltiToolsLoader
-api-version: '26.3'
+api-version: '1.21.8'
 prefix: UltiTools
 authors: [ wisdomme ]
 load: POSTWORLD

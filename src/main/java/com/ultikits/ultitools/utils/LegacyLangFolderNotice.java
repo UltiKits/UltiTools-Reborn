@@ -8,7 +8,6 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -21,6 +20,7 @@ import java.util.stream.Collectors;
 import org.jetbrains.annotations.ApiStatus;
 
 import com.ultikits.ultitools.UltiToolsKeys;
+import com.ultikits.ultitools.compat.FileChecks;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
 
@@ -120,7 +120,7 @@ public final class LegacyLangFolderNotice {
     private static boolean isDirectory(Path path, LinkOption... options) throws IOException {
         // Unlike Files.isDirectory, the attribute read distinguishes missing paths from access errors.
         try {
-            return Files.readAttributes(path, BasicFileAttributes.class, options).isDirectory();
+            return FileChecks.attributes(path, options).isDirectory();
         } catch (NoSuchFileException absent) {
             return false;
         }

@@ -6,6 +6,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.ParseResults;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
@@ -17,6 +18,7 @@ import com.ultikits.ultitools.utils.TestHelper;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Function;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
@@ -38,7 +40,7 @@ class CommandCompleterTest {
     private final CommandDispatcher<Object> dispatcher = new CommandDispatcher<>();
     private final CompletableFuture<Suggestions> late = new CompletableFuture<>();
     private CommandCompleter completer;
-    private CommandCompleter.Brigadier brigadier;
+    private Function<String, ParseResults<Object>> brigadier;
 
     @BeforeEach
     void setUp() {
@@ -64,7 +66,7 @@ class CommandCompleterTest {
         dispatcher.register(LiteralArgumentBuilder.literal("execute")
                 .then(LiteralArgumentBuilder.literal("run").redirect(dispatcher.getRoot())));
         completer = new CommandCompleter(new CommandExecutionManager(), sender);
-        brigadier = new CommandCompleter.Brigadier(dispatcher, new Object());
+        brigadier = line -> dispatcher.parse(line, new Object());
     }
 
     @AfterEach

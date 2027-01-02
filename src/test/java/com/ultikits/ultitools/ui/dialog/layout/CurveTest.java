@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.ui.dialog.layout;
 
+import com.ultikits.ultitools.compat.NeedsSprites;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Layout;
 import com.ultikits.ultitools.ui.dialog.panel.PanelPack;
@@ -105,6 +106,7 @@ class CurveTest {
         }
     }
 
+    @NeedsSprites
     @Test void animationBoundsAndFallback() {
         for (int h : new int[]{9,36,37,72,73,108,109,144,145,162}) {
             var spinner = Shape.spinner().size(h).fill(0xe0e0e0).<Integer>build();

@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.ui.layout;
 
+import com.ultikits.ultitools.stub.OlderMockBukkit;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Layout;
 import java.util.List;
@@ -9,6 +10,7 @@ import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ControlsTest {
@@ -442,6 +444,7 @@ class ControlsTest {
     }
 
     @Test void defaultDrawingsMatchAll36Snapshots() throws Exception {
+        assumeFalse(OlderMockBukkit.inUse(), "Its Adventure prints a text in another form");
         try (var input = getClass().getResourceAsStream("/control-drawings.txt")) {
             var expected = new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).lines().toList();
             assertEquals(36, expected.size());

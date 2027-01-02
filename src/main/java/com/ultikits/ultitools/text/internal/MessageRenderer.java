@@ -5,9 +5,9 @@ import com.ultikits.ultitools.text.ConfigText;
 import com.ultikits.ultitools.text.LocaleResolver;
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.compat.ChoicePattern;
 import java.math.BigDecimal;
 import java.math.MathContext;
-import java.text.ChoiceFormat;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.text.NumberFormat;
@@ -221,7 +221,7 @@ public final class MessageRenderer {
         if (arguments.hasNext()) {
             throw new IllegalArgumentException("Unexpected choice argument");
         }
-        return context.deserialize(new ChoiceFormat(pattern).format(numeric.value().doubleValue()));
+        return context.deserialize(ChoicePattern.parse(pattern).format(numeric.value().doubleValue()));
     }
 
     private Component safeDefault(Arg arg, Locale locale) {

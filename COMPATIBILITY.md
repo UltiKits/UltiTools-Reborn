@@ -412,18 +412,28 @@ retains its already-initialized running cooldown instead.
 
 ## Support matrix
 
-The server and Java requirements below were introduced in **7.0.0**. Each framework version targets one latest Paper version;
-older servers are not promised compatibility.
+One JAR runs on every Paper version in this table (as of 7.19.0; 7.0 to 7.18 run only on Paper 26.3 build 258 with Java 25).
+
+| Paper | Tested build | Server Java |
+|---|---|---|
+| 1.21.8 | 60 | 21 or newer |
+| 1.21.10 | 130 | 21 or newer |
+| 1.21.11 | 132 | 21 or newer |
+| 26.1.2 | 74 | 25 |
+| 26.2 | 135 | 25 |
+| 26.3 | 258 | 25 |
+
+For each of them, the vanilla client of the same version is supported. Other clients through ViaVersion or Geyser may
+work but are not tested. A newer build of a listed version should work too. Other versions are not promised.
 
 | Item | Value |
 |---|---|
 | Server | Paper (plain Spigot is not supported — the code uses Adventure `Component` throughout) |
 | Build JDK | 25 |
-| Bytecode target | Java 25 (`--release 25`, class major 69) |
-| `api-version` in the framework's `paper-plugin.yml` | `26.3` (Paper API level, not a module's integer UltiTools API level) |
+| Bytecode target | Java 21 (`--release 21`, class major 65) |
+| `api-version` in the framework's `paper-plugin.yml` | `1.21.8` (Paper API level, not a module's integer UltiTools API level) |
 | `api-version` in a module's `plugin.yml` | An integer UltiTools API level, not the Paper version; 7.0 requires `700` through the running framework API level, inclusive. A declaration outside that range, missing, empty or non-integer is refused before main-class resolution and excluded from the shared class path; `/upm` uses the same minimum rule |
-| Target server | Paper 26.3 build 258 (`paper-api:26.3.build.258-stable`); not a minimum-version range |
-| Server Java | Java 25, matching the framework bytecode target |
+| Compiled against | `paper-api:1.21.8-R0.1-SNAPSHOT`, the oldest version in the table above |
 | Modules | 6.x modules declaring levels such as `630` are refused. Rebuild against UltiTools-API 7.0 and declare `api-version: 700`; changing only the declaration does not repair old bytecode. The server rows are the framework's own requirements |
 
 ### Module loading on 7.0

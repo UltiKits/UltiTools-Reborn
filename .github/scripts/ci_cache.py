@@ -26,9 +26,10 @@ def download(url, target, sha):
     target.write_bytes(data)
 
 
-def paper(pom):
-    version = pom.findtext("{*}properties/{*}paper.version")
-    game, build = re.fullmatch(r"([0-9.]+)\.build\.(\d+)(?:-[\w-]+)?", version).groups()
+def paper():
+    # The last line is the newest supported version, which the test kit starts by default.
+    newest = Path("src/main/resources/tested-paper.properties").read_text(encoding="ascii").splitlines()[-1]
+    game, build = re.fullmatch(r"([0-9.]+)=(\d+)", newest).groups()
     url = f"https://fill.papermc.io/v3/projects/paper/versions/{game}/builds/{build}"
     metadata = json.loads(fetch(url))
     if metadata["id"] != int(build):
@@ -80,7 +81,7 @@ def prepare(steps):
     # Only read the checked-out repository's own POM on main, never a downloaded XML document.
     pom = element_tree.parse("pom.xml").getroot()  # nosemgrep: python_xml_rule-element
     if "paper" in missing:
-        paper(pom)
+        paper()
     if "codacy" in missing:
         codacy()
     if missing & {"test", "mysql", "kit", "demo"}:

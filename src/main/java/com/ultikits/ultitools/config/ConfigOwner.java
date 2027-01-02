@@ -2,13 +2,13 @@ package com.ultikits.ultitools.config;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.api.ExternalPluginAdapter;
+import com.ultikits.ultitools.compat.FileChecks;
 import com.ultikits.ultitools.context.PluginCodeSource;
 import com.ultikits.ultitools.text.internal.ModuleTexts;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.File;
-import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.Collection;
@@ -22,7 +22,7 @@ import java.util.function.Supplier;
 public final class ConfigOwner {
     /** Shared by registration and the module override check. Staged files take precedence over naming. */
     public static boolean missingDirectory(File file, Collection<Path> staged) {
-        if (file.getName().contains(".") || !Files.notExists(file.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+        if (file.getName().contains(".") || !FileChecks.notExists(file.toPath(), LinkOption.NOFOLLOW_LINKS)) {
             return false;
         }
         Path folder = file.toPath().toAbsolutePath().normalize();

@@ -38,7 +38,7 @@ class PackListenerPaperProbe {
             else channel.pipeline().addFirst(handler);
             return null;
         });
-        var http = new PackHttp(Map.of(SelfHostTest.PANEL,new byte[1],SelfHostTest.EXTRA,new byte[1]), (_,_) -> {});
+        var http = new PackHttp(Map.of(SelfHostTest.PANEL,new byte[1],SelfHostTest.EXTRA,new byte[1]), (ignored,ignored2) -> {});
         var packKey = Key.key("ultitools:dialog_packs");
         var has = holder.getMethod("hasListener",Key.class);
         Runnable remove = () -> {};

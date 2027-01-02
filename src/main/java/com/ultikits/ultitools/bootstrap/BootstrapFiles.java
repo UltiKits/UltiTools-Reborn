@@ -2,6 +2,8 @@ package com.ultikits.ultitools.bootstrap;
 
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
+import com.ultikits.ultitools.compat.FileChecks;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -19,7 +21,7 @@ final class BootstrapFiles {
     }
 
     static Path ensureDirectory(Path path) throws IOException {
-        if (Files.notExists(path, NOFOLLOW_LINKS)) {
+        if (FileChecks.notExists(path, NOFOLLOW_LINKS)) {
             Files.createDirectory(path);
         }
         requireDirectory(path);

@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.command.engine;
 
+import com.ultikits.ultitools.compat.Platform;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -20,7 +21,7 @@ final class HiddenCommandListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH)
     public void onUnknownCommand(UnknownCommandEvent event) throws CommandSyntaxException {
-        var source = event.getCommandSource();
+        var source = Platform.source(event);
         var target = bindings.replyTarget(event.getCommandLine(), source);
         if (target == null || !target.replies().unavailableLiteral(target.input(), source)) return;
         event.message(null);

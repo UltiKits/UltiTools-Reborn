@@ -21,7 +21,7 @@ class ConfigRenameRollbackTest extends LiveReplacementTestBase {
 
     /** Stages configuration around the constructor, as the loader does. */
     private boolean startUpdate(boolean succeeds) throws Exception {
-        try (var _ = ConfigManager.beginModuleInitialization(RenamedModule.class)) {
+        try (var ignored = ConfigManager.beginModuleInitialization(RenamedModule.class)) {
             var update = new RenamedModule(folder.toString(), succeeds);
             boolean loaded = plugins.register(update);
             assertThat(update.seen).as("the operator's value under the new name").isFalse();
