@@ -87,8 +87,8 @@ final class ServerStatusViews {
     }
 
     private static Text summary(Listing view) {
-        int running = view.running().size();
-        return Text.of(StatusKeys.SUMMARY, Arg.number("problems", view.entries().size() - running), Arg.number("running", running));
+        return Text.of(StatusKeys.SUMMARY, Arg.number("problems", view.entries().stream().filter(Entry::wrong).count()),
+                Arg.number("running", view.running().size()));
     }
 
     private static Text cloudButton(CloudStatus status) {
@@ -98,7 +98,7 @@ final class ServerStatusViews {
 
     private static Node<Action> row(Entry entry, int page) {
         Text name = Text.plain(entry.name());
-        UiComponent<Action> note = scope -> small(Text.literal(resolved(scope, entry.note())), entry.runs() ? Theme::muted : Theme::text);
+        UiComponent<Action> note = scope -> small(Text.literal(resolved(scope, entry.note())), entry.wrong() ? Theme::text : Theme::muted);
         var second = new ArrayList<Node<Action>>();
         second.add(Node.fill(note));
         if (entry.version() != null) {
@@ -120,8 +120,8 @@ final class ServerStatusViews {
         }
         for (var entry : view.shown()) {
             Text name = Text.plain(entry.name());
-            choice.option(ChoiceOption.<Action>builder(ServerStatusPage.details(entry, view.page()), entry.runs() ? name
-                    : Text.of(MarketKeys.OPTION_STATUS, Arg.text("name", name), Arg.text("status", entry.kind().state)))
+            choice.option(ChoiceOption.<Action>builder(ServerStatusPage.details(entry, view.page()), !entry.wrong() ? name
+                    : Text.of(MarketKeys.OPTION_STATUS, Arg.text("name", name), Arg.text("status", entry.kind().brief)))
                     .tooltip(entry.version() == null ? entry.note() : Text.of(StatusKeys.HOVER, Arg.text("note", entry.note()),
                             Arg.string("version", entry.version()))).build());
         }
@@ -141,18 +141,19 @@ final class ServerStatusViews {
         }
         Node<Action> body = Node.column(4, Node.row(5, Node.icon16(icon(entry)), Node.fill(Node.column(2, facts)), status(entry)),
                 reader(entry.lines(), view.starts(), 88, starts -> new Details(entry, view.page(), starts)));
-        Node<Action> back = Controls.button(BACK, new Load(view.page()));
-        Node<Action> next = switch (entry.kind()) {
-            case MODULE, PLUGIN -> Controls.button(Text.of(StatusKeys.RELOAD), new Reload(entry, view.page()), Tone.PRIMARY);
-            case CHANGE -> Controls.button(Text.of(ChangesKeys.PENDING_TITLE), new OpenPending());
-            case FAILED, UNCONNECTED -> null;
-        };
-        return AdminPages.frame(Text.plain(entry.name()), body, next == null ? back
-                : Node.row(4, Node.fill(back), Node.fill(next)), null);
+        var buttons = new ArrayList<Node<Action>>();
+        buttons.add(Node.fill(Controls.button(BACK, new Load(view.page()))));
+        if (entry.changed()) {
+            buttons.add(Node.fill(Controls.button(Text.of(ChangesKeys.PENDING_TITLE), new OpenPending())));
+        }
+        if (entry.runs()) {
+            buttons.add(Node.fill(Controls.button(Text.of(StatusKeys.RELOAD), new Reload(entry, view.page()), Tone.PRIMARY)));
+        }
+        return AdminPages.frame(Text.plain(entry.name()), body, Node.row(4, buttons), null);
     }
 
     private static Layout<Action> confirm(Listing from) {
-        long modules = from.running().stream().filter(entry -> entry.kind() == Kind.MODULE).count();
+        long modules = from.running().stream().filter(entry -> entry.kind() != Kind.PLUGIN).count();
         var lines = List.of(Text.of(StatusKeys.CONFIRM_ALL, Arg.number("modules", modules),
                 Arg.number("plugins", from.running().size() - modules)), Text.of(StatusKeys.CONFIRM_PAUSE), Text.of(StatusKeys.RELOAD_HINT));
         // Short enough for one page, so there are no buttons to turn it.

@@ -27,10 +27,12 @@ import com.ultikits.ultitools.ui.layout.BuildScope;
 import com.ultikits.ultitools.ui.layout.Drawing;
 import com.ultikits.ultitools.ui.layout.Theme;
 import com.ultikits.ultitools.utils.CloudAuthManager.CloudStatus;
+import java.io.IOException;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import net.kyori.adventure.text.Component;
 import org.junit.jupiter.api.AfterEach;
@@ -89,6 +91,18 @@ class ServerStatusViewsTest {
             new Problem(StatusKeys.CHANGED_TITLE, Text.of(StatusKeys.CHANGED_ONE, Arg.string("name", name)), StatusKeys.REFRESH, new Load(1))};
         for (View view : views) {
             assertThat(sizeWarnings(ServerStatusViews.draw(view), Locale.of(language))).as(view.getClass().getSimpleName()).isEmpty();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "zh"})
+    void noStateMakesAButtonTooLong(String language) throws IOException {
+        for (Kind kind : Kind.values()) {
+            var entries = IntStream.range(0, 9).mapToObj(i -> new Entry(kind, "EvergreenKits", "1." + i, Text.plain("why"), List.of(), null))
+                    .toList();
+            var listing = new Listing(entries, mock(CloudStatus.class), 2);
+            ModuleMarketViewsTest.assertFits(ModuleMarketViewsTest.labels(text,
+                    ModuleMarketViewsTest.plain(text, ServerStatusViews.draw(listing)).getFirst(), Locale.of(language)));
         }
     }
 

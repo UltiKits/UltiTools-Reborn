@@ -245,8 +245,8 @@ final class ModuleMarketViews {
             buttons.add(Node.fill(Controls.button(Text.of(MarketKeys.OTHER_VERSIONS), new Show(new Versions(view, 1)))));
         }
         if (view.version() != null && !view.local().settled(view.version())) {
-            buttons.add(Node.fill(Controls.button(Text.of(MarketKeys.INSTALL, version(view.version())),
-                    new Install(view), Tone.PRIMARY)));
+            buttons.add(Node.fill(Controls.button(Text.of(view.local().updatedBy(view.version()) ? MarketKeys.UPDATE
+                    : MarketKeys.INSTALL, version(view.version())), new Install(view), Tone.PRIMARY)));
         }
         return AdminPages.frame(Text.plain(module.name()), Node.column(4, body), AdminPages.buttons(buttons), null);
     }

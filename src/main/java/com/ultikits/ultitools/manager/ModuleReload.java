@@ -2,6 +2,8 @@ package com.ultikits.ultitools.manager;
 
 import static com.ultikits.ultitools.manager.ManagerKeys.*;
 import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.MessageKey;
+import com.ultikits.ultitools.text.Text;
 
 import java.util.ArrayList;
 import java.util.BitSet;
@@ -61,14 +63,14 @@ final class ModuleReload {
     }
 
     /** Retains normal List behavior while identifying each group's already-logged detail lines. */
-    private static final class ReloadSummary extends ArrayList<String> {
+    private static final class ReloadSummary extends ReloadLines {
         private static final long serialVersionUID = 1L;
         private final BitSet loggedPartialLines = new BitSet();
 
-        private void append(ReloadGroup group) {
+        private void add(ReloadGroup group) {
             group.appendHeadlines(this);
             loggedPartialLines.set(size(), size() + group.partialLines.size());
-            addAll(group.partialLines);
+            append(group.partialLines);
         }
     }
 
@@ -83,9 +85,9 @@ final class ModuleReload {
             external.reload(plugin.getName(), () -> reloadExternal.apply(plugin));
         }
         ReloadSummary summary = new ReloadSummary();
-        summary.append(modules);
+        summary.add(modules);
         if (external.total > 0) {
-            summary.append(external);
+            summary.add(external);
         }
         Level summaryLevel = modules.hasIssues() || external.hasIssues() ? Level.WARNING : Level.INFO;
         for (int index = 0; index < summary.size(); index++) {
@@ -103,7 +105,7 @@ final class ModuleReload {
     private final class ReloadGroup {
         private final boolean external;
         private final List<String> failed = new ArrayList<>();
-        private final List<String> partialLines = new ArrayList<>();
+        private final ReloadLines partialLines = new ReloadLines();
         private int total;
 
         private ReloadGroup(boolean external) {
@@ -115,9 +117,9 @@ final class ModuleReload {
             try {
                 ReloadReport report = action.get();
                 if (report.isPartial()) {
-                    partialLines.add(messages.render(external ? RELOAD_EXTERNAL_PARTIAL : RELOAD_PARTIAL,
+                    say(partialLines, external ? RELOAD_EXTERNAL_PARTIAL : RELOAD_PARTIAL,
                             Arg.string(external ? "plugin" : "module", String.valueOf(name)),
-                            Arg.string("reasons", String.join("; ", report.getPartialReasons()))));
+                            Arg.string("reasons", String.join("; ", report.getPartialReasons())));
                 }
             } catch (Exception | Error failure) {
                 failed.add(name);
@@ -128,22 +130,26 @@ final class ModuleReload {
             return !failed.isEmpty() || !partialLines.isEmpty();
         }
 
-        private void appendHeadlines(List<String> summary) {
+        private void say(ReloadLines lines, MessageKey key, Arg... args) {
+            lines.say(messages.render(key, args), Text.of(key, args));
+        }
+
+        private void appendHeadlines(ReloadLines summary) {
             Arg count = Arg.number("total", total);
             Arg partial = Arg.number("partial", partialLines.size());
             if (!failed.isEmpty()) {
-                summary.add(messages.render(external ? RELOAD_EXTERNAL_SUMMARY_FAILED : RELOAD_SUMMARY_FAILED,
+                say(summary, external ? RELOAD_EXTERNAL_SUMMARY_FAILED : RELOAD_SUMMARY_FAILED,
                         Arg.number("failed", failed.size()), count,
-                        Arg.string(external ? "plugins" : "modules", String.join(", ", failed))));
+                        Arg.string(external ? "plugins" : "modules", String.join(", ", failed)));
                 if (!partialLines.isEmpty()) {
-                    summary.add(messages.render(external ? RELOAD_EXTERNAL_SUMMARY_MIXED_PARTIAL
-                            : RELOAD_SUMMARY_MIXED_PARTIAL, partial));
+                    say(summary, external ? RELOAD_EXTERNAL_SUMMARY_MIXED_PARTIAL
+                            : RELOAD_SUMMARY_MIXED_PARTIAL, partial);
                 }
             } else if (!partialLines.isEmpty()) {
-                summary.add(messages.render(external ? RELOAD_EXTERNAL_SUMMARY_PARTIAL : RELOAD_SUMMARY_PARTIAL,
-                        count, partial));
+                say(summary, external ? RELOAD_EXTERNAL_SUMMARY_PARTIAL : RELOAD_SUMMARY_PARTIAL,
+                        count, partial);
             } else {
-                summary.add(messages.render(external ? RELOAD_EXTERNAL_SUMMARY_ALL : RELOAD_SUMMARY_ALL, count));
+                say(summary, external ? RELOAD_EXTERNAL_SUMMARY_ALL : RELOAD_SUMMARY_ALL, count);
             }
         }
     }

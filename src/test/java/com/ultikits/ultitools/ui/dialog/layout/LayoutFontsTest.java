@@ -105,9 +105,19 @@ class LayoutFontsTest {
         assertThrows(IllegalArgumentException.class, () -> fonts.runs("A",FontSize.BODY,false,5));
     }
 
+    /** It keeps the words of a command on one line, and has to look like any other space. */
+    @Test void aNoBreakSpaceIsDrawnAsASpace() {
+        var fonts = LayoutFonts.INSTANCE;
+        for (var size : FontSize.values()) {
+            assertEquals(fonts.runs("/upm pending", size, false, 0), fonts.runs("/upm\u00a0pending", size, false, 0));
+            var line = List.of(new DrawCommand.Run("/upm\u00a0pending", 0xffffff, false));
+            assertEquals(fonts.width("/upm pending", size, false), fonts.width(line, size));
+        }
+    }
+
     @Test void localizedSpacesKeepTheirVanillaAdvance() {
         var fonts = LayoutFonts.INSTANCE;
-        String spaces = "\u00a0\u202f\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u205f";
+        String spaces = "\u202f\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u205f";
         for (char space : spaces.toCharArray()) {
             var run = fonts.runs(String.valueOf(space), FontSize.BODY, false, 0).getFirst();
             assertEquals(String.valueOf(space), run.text());

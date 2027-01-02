@@ -87,6 +87,7 @@ import com.ultikits.ultitools.manager.LogStreamManager;
 import com.ultikits.ultitools.manager.ModuleJarAdmission;
 import com.ultikits.ultitools.manager.PlayerEventManager;
 import com.ultikits.ultitools.manager.PluginManager;
+import com.ultikits.ultitools.manager.ReloadLines;
 import com.ultikits.ultitools.manager.RemoteActionLog;
 import com.ultikits.ultitools.manager.ServerMonitorManager;
 import com.ultikits.ultitools.manager.ServerPropertiesManager;
@@ -1496,13 +1497,17 @@ public class UltiTools extends JavaPlugin {
         }
         List<String> settings = problem == null ? pluginManager.reloadPlayerSettings(getConfig()) : List.of();
         List<String> summary = pluginManager.reloadAllAndReport();
-        // Adding nothing must leave the list as it is: only an unmodified summary keeps its console form.
-        settings.forEach(summary::add);
+        var more = new ReloadLines();
+        more.append(settings);
         if (problem != null) {
-            String line = FrameworkMessages.plain(RELOAD_CONFIG_UNREADABLE, Arg.string("file", configFile().getPath()),
-                    Arg.text("reason", problem));
-            getLogger().severe(line);
-            summary.add(line);
+            getLogger().severe(more.say(RELOAD_CONFIG_UNREADABLE, Arg.string("file", configFile().getPath()),
+                    Arg.text("reason", problem)));
+        }
+        // Adding nothing must leave the list as it is: only an unmodified summary keeps its console form.
+        if (summary instanceof ReloadLines lines) {
+            lines.append(more);
+        } else {
+            more.forEach(summary::add);
         }
         return summary;
     }

@@ -12,6 +12,7 @@ import com.ultikits.ultitools.utils.PendingChanges.Kind;
 import com.ultikits.ultitools.utils.PendingChanges.PendingChange;
 import com.ultikits.ultitools.utils.PendingChanges.State;
 import com.ultikits.ultitools.utils.PluginInstallUtils;
+import com.ultikits.ultitools.utils.VersionComparatorUtil;
 import java.util.List;
 
 /**
@@ -20,8 +21,10 @@ import java.util.List;
  * @param installed the running version, or {@code null}
  * @param argument  what names the running module in a command, or {@code null}
  * @param pending   the change waiting for a restart, or {@code null}
+ * @param name      the name that the module itself declares, or {@code null} if it is not known
  */
-record LocalModule(String installed, String argument, PendingChange pending) {
+record LocalModule(String installed, String argument, PendingChange pending, String name) {
+    LocalModule(String installed, String argument, PendingChange pending) { this(installed, argument, pending, null); }
 
     /** Reads the pending record from disk, so call it off the server thread. */
     static LocalModule of(ModuleListings.Module module) {
@@ -31,9 +34,10 @@ record LocalModule(String installed, String argument, PendingChange pending) {
         var modules = UltiTools.getInstance().getPluginManager().getPluginList();
         var running = modules.stream()
                 .filter(loaded -> PluginInstallCommands.isSameModule(loaded, entry)).findFirst();
+        var pending = PluginInstallUtils.pendingChanges().findByModule(module.identifier());
         return new LocalModule(running.map(UltiToolsPlugin::getVersion).orElse(null),
-                running.map(loaded -> argument(loaded, modules)).orElse(null),
-                PluginInstallUtils.pendingChanges().findByModule(module.identifier()));
+                running.map(loaded -> argument(loaded, modules)).orElse(null), pending,
+                running.map(UltiToolsPlugin::getPluginName).orElse(pending == null ? null : pending.module()));
     }
 
     /** The identifier, or the runtime name if there is no identifier or another module is named like it. */
@@ -61,13 +65,21 @@ record LocalModule(String installed, String argument, PendingChange pending) {
         };
     }
 
-    /** @return {@link #status()} without the version, for a button, or {@code null} like it */
+    /** @return {@link #status()} in a word or two, for a button that also has the name on it, or {@code null} like it */
     Text brief() {
         if (pending == null) {
             return installed == null ? null : Text.of(MarketKeys.STATUS_INSTALLED_SHORT);
         }
-        return pending.state() == State.PENDING && pending.kind() != Kind.UNINSTALL
-                ? Text.of(MarketKeys.STATUS_PENDING_SHORT) : status();
+        return switch (pending.state()) {
+            case DOWNLOADING -> status();
+            case PENDING -> Text.of(MarketKeys.STATUS_PENDING_SHORT);
+            case FAILED, NEEDS_OPERATOR, IN_PROGRESS -> Text.of(MarketKeys.STATUS_ATTENTION_SHORT);
+        };
+    }
+
+    /** Whether installing the version replaces an older one that runs. */
+    boolean updatedBy(String version) {
+        return installed != null && VersionComparatorUtil.compare(installed, version) < 0;
     }
 
     /** Whether the version runs already or will run after the restart without another installation. */

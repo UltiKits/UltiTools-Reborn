@@ -13,6 +13,7 @@ import com.ultikits.ultitools.abstracts.ReloadReport;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.abstracts.command.CommandTestExtension;
 import com.ultikits.ultitools.api.UltiToolsAPI;
+import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.manager.StartProblem;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Notice;
@@ -28,6 +29,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -146,8 +148,8 @@ class ServerStatusPageTest {
                 Server status
                 Problems: 3 · Running: 2
                 Page 1 of 2
-                [HomeWarp (Did not start)]
-                [MyMarket (Not connected)]
+                [HomeWarp (Not started)]
+                [MyMarket (Failed)]
                 [Kits (Not applied)]
                 [Shop]
                 [Next]
@@ -155,7 +157,7 @@ class ServerStatusPageTest {
                 [Reload all]
                 [Module market]
                 """);
-        assertThat(PageProbe.plain(probe.button("HomeWarp (Did not start)").tooltip())).isEqualTo("'maxHomes' is 99 (1.4)");
+        assertThat(PageProbe.plain(probe.button("HomeWarp (Not started)").tooltip())).isEqualTo("'maxHomes' is 99 (1.4)");
         probe.click("Next");
         assertThat(probe.buttons()).startsWith("MyTowns").contains("Previous");
     }
@@ -163,7 +165,7 @@ class ServerStatusPageTest {
     @Test void aProblemShowsItsFileReasonAndFixWithoutAReloadButton() throws Exception {
         problems(problem("HomeWarp", "'maxHomes' is 99", false));
         openList();
-        probe.click("HomeWarp (Did not start)");
+        probe.click("HomeWarp (Not started)");
         probe.ticks(2);
 
         assertThat(probe.screen()).contains("Version 1.4", "File: homewarp-1.4.jar", "\nReason: 'maxHomes' is 99",
@@ -191,6 +193,62 @@ class ServerStatusPageTest {
         openList();
 
         assertThat(probe.buttons()).containsOnlyOnce("Kits (Not applied)");
+    }
+
+    private void lastStart(StartOutcome... outcomes) {
+        var transactions = mock(ModuleFileTransactions.class);
+        when(transactions.startOutcomes()).thenReturn(List.of(outcomes));
+        when(framework.getModuleFileTransactions()).thenReturn(transactions);
+    }
+
+    @Test void aModuleWhoseOlderVersionWasRestoredIsListedOnce() throws Exception {
+        problems(problem("HomeWarp", "'maxHomes' is 99", false), problem("Shop", "boom", true));
+        lastStart(new StartOutcome(PendingChanges.Kind.UPDATE, "HomeWarp", "1.3", "1.4", StartOutcome.Result.ROLLED_BACK));
+        openList();
+
+        assertThat(probe.screen()).contains("Problems: 2 · Running: 1");
+        assertThat(probe.buttons()).startsWith("HomeWarp (Not started)", "Shop (Failed)", "Shop");
+        probe.click("HomeWarp (Not started)");
+        probe.untilShows("[Pending changes]");
+        assertThat(probe.screen()).contains("Reason: 'maxHomes' is 99", "1.3", "one more\nrestart");
+        assertThat(probe.buttons()).doesNotContain("Reload");
+    }
+
+    @Test void aModuleThatRunsInItsOldVersionIsListedOnceAndCanBeReloaded() throws Exception {
+        var outcome = new StartOutcome(PendingChanges.Kind.UPDATE, "Shop", "2.1.0", "2.2.0", StartOutcome.Result.NOT_APPLIED);
+        lastStart(outcome, outcome);
+        openList();
+
+        assertThat(probe.screen()).contains("Problems: 1 · Running: 1");
+        assertThat(probe.buttons()).filteredOn(label -> label.startsWith("Shop")).containsExactly("Shop (Not applied)");
+        probe.click("Shop (Not applied)");
+        probe.untilShows("[Pending changes]");
+        probe.read();
+        probe.click("Reload");
+        probe.untilShows("Module Shop has been reloaded");
+        verify(shop).reloadWithReport();
+    }
+
+    @Test void theResultOfReloadingEverythingIsInTheLanguageOfThePlayer() throws Exception {
+        player.setLocale(Locale.SIMPLIFIED_CHINESE);
+        var report = new ReloadReport();
+        report.partial("prices");
+        when(shop.reloadWithReport()).thenReturn(report);
+        var modules = new PluginManager();
+        var field = PluginManager.class.getDeclaredField("pluginList");
+        field.setAccessible(true);
+        @SuppressWarnings("unchecked") var loaded = (List<UltiToolsPlugin>) field.get(modules);
+        loaded.add(shop);
+        when(framework.reloadPluginsAndReport()).thenAnswer(call -> modules.reloadAllAndReport());
+        new ServerStatusPage(market::add).open(player);
+        probe.untilShows("[全部重载]");
+        probe.click("全部重载");
+        probe.untilShows("全部重载完之前");
+        probe.read();
+        probe.click("全部重载");
+        probe.untilShows("重载结果");
+
+        assertThat(probe.screen()).contains("已重载 1 个模块，其中 1 个只重载了一部分：", "prices").doesNotContain("reloaded");
     }
 
     @Test void aServerWithoutModulesSaysWhereToGetOne() throws Exception {
@@ -509,7 +567,7 @@ class ServerStatusPageTest {
         when(shop.reloadWithReport()).thenReturn(report);
         problems(problem("Two\nlines", text.substring(0, 400), false));
         openList();
-        assertThat(probe.buttons()).contains("Two lines (Did not start)");
+        assertThat(probe.buttons()).contains("Two lines (Not started)");
         probe.click("Shop");
         probe.read();
         var longest = new AtomicReference<>(Duration.ZERO);

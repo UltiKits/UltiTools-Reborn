@@ -8,6 +8,7 @@ import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.api.UltiToolsAPI;
 import com.ultikits.ultitools.commands.AdminPages.Background;
 import com.ultikits.ultitools.commands.AdminPages.Waiting;
+import com.ultikits.ultitools.manager.ReloadLines;
 import com.ultikits.ultitools.manager.StartProblem;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.MessageKey;
@@ -15,10 +16,12 @@ import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.UiPage;
 import com.ultikits.ultitools.utils.CloudAuthManager;
 import com.ultikits.ultitools.utils.CloudAuthManager.CloudStatus;
+import com.ultikits.ultitools.utils.ModuleFileTransactions.StartOutcome;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -52,16 +55,21 @@ final class ServerStatusPage {
 
     /** What a line is about and how that is. */
     enum Kind {
-        FAILED(StatusKeys.MODULE, StatusKeys.STATE_FAILED), UNCONNECTED(StatusKeys.PLUGIN, StatusKeys.STATE_UNCONNECTED),
-        CHANGE(StatusKeys.CHANGE, StatusKeys.STATE_UNAPPLIED), MODULE(StatusKeys.MODULE, StatusKeys.STATE_RUNNING),
-        PLUGIN(StatusKeys.PLUGIN, StatusKeys.STATE_RUNNING);
+        FAILED(StatusKeys.MODULE, StatusKeys.STATE_FAILED, StatusKeys.STATE_FAILED_SHORT),
+        UNCONNECTED(StatusKeys.PLUGIN, StatusKeys.STATE_UNCONNECTED, StatusKeys.STATE_UNCONNECTED_SHORT),
+        CHANGE(StatusKeys.CHANGE, StatusKeys.STATE_UNAPPLIED, StatusKeys.STATE_UNAPPLIED),
+        MODULE(StatusKeys.MODULE, StatusKeys.STATE_RUNNING, StatusKeys.STATE_RUNNING),
+        PLUGIN(StatusKeys.PLUGIN, StatusKeys.STATE_RUNNING, StatusKeys.STATE_RUNNING);
 
         final Text what;
         final Text state;
+        /** The state for a button that also has the name on it. */
+        final Text brief;
 
-        Kind(MessageKey what, MessageKey state) {
+        Kind(MessageKey what, MessageKey state, MessageKey brief) {
             this.what = Text.of(what);
             this.state = Text.of(state);
+            this.brief = Text.of(brief);
         }
     }
 
@@ -71,9 +79,25 @@ final class ServerStatusPage {
      * @param note  one line about it
      * @param lines everything about it
      * @param host  the running module or plugin; weak, so that an open page does not keep an unloaded one in memory
+     * @param changed whether the last start did not apply a queued change of it
      */
-    record Entry(Kind kind, String name, @Nullable String version, Text note, List<Text> lines, @Nullable WeakReference<Object> host) {
+    record Entry(Kind kind, String name, @Nullable String version, Text note, List<Text> lines, @Nullable WeakReference<Object> host,
+                 boolean changed) {
+        Entry(Kind kind, String name, @Nullable String version, Text note, List<Text> lines, @Nullable WeakReference<Object> host) {
+            this(kind, name, version, note, lines, host, false);
+        }
+
         boolean runs() { return host != null; }
+        boolean wrong() { return kind != Kind.MODULE && kind != Kind.PLUGIN; }
+
+        /** The same module with a queued change that was not applied. If it did not start, that stays the first thing said. */
+        Entry with(Text change) {
+            var about = List.of(change, Text.of(StatusKeys.CHANGE_HINT));
+            return kind == Kind.FAILED ? new Entry(kind, name, version, note, join(lines, about), host, true)
+                    : new Entry(Kind.CHANGE, name, version, change, join(about, lines), host, true);
+        }
+
+        private static List<Text> join(List<Text> first, List<Text> second) { return Stream.concat(first.stream(), second.stream()).toList(); }
     }
 
     /** One screen. {@code page} is the list page to go back to. */
@@ -176,15 +200,25 @@ final class ServerStatusPage {
         return orProblem(() -> {
             var entries = new ArrayList<Entry>();
             UltiTools.getInstance().getPluginManager().getStartProblems().forEach(problem -> entries.add(failed(problem)));
-            UltiToolsCommands.unappliedChanges().forEach(outcome -> {
-                Text line = PluginInstallCommands.describe(outcome);
-                entries.add(new Entry(Kind.CHANGE, label(outcome.module()), null, line,
-                        List.of(line, Text.of(StatusKeys.CHANGE_HINT)), null));
-            });
             entries.addAll(running);
+            UltiToolsCommands.unappliedChanges().stream().distinct().forEach(outcome -> addChange(entries, outcome));
             // Two equal lines say nothing more than one, and a dialog refuses two equal choices.
-            return new Listing(entries.stream().distinct().toList(), CloudAuthManager.status(), page);
+            return new Listing(entries.stream().distinct().sorted(Comparator.comparing(entry -> entry.kind() == Kind.CHANGE ? 1
+                    : entry.wrong() ? 0 : 2)).toList(), CloudAuthManager.status(), page);
         }, new Load(page));
+    }
+
+    /** A module that did not start or runs in its old version has one line, which then also tells about the change. */
+    private static void addChange(List<Entry> entries, StartOutcome outcome) {
+        String name = label(outcome.module());
+        Entry known = entries.stream().filter(entry -> entry.name().equals(name) && entry.kind().what.equals(Kind.MODULE.what))
+                .findFirst().orElse(null);
+        Text change = PluginInstallCommands.describe(outcome);
+        if (known == null) {
+            entries.add(new Entry(Kind.CHANGE, name, null, change, List.of(), null).with(change));
+        } else {
+            entries.set(entries.indexOf(known), known.with(change));
+        }
     }
 
     private static Entry failed(StartProblem problem) {
@@ -261,8 +295,8 @@ final class ServerStatusPage {
             return changed(StatusKeys.CHANGED_ALL);
         }
         try {
-            return new Result(Text.of(StatusKeys.RESULT_ALL), UltiTools.getInstance().reloadPluginsAndReport().stream()
-                    .<Text>map(Text::plain).toList(), null, from.page(), TOP);
+            return new Result(Text.of(StatusKeys.RESULT_ALL), ReloadLines.texts(
+                    UltiTools.getInstance().reloadPluginsAndReport()), null, from.page(), TOP);
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
         }

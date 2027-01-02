@@ -25,6 +25,9 @@ import com.ultikits.ultitools.utils.ModuleListings.Sort;
 import com.ultikits.ultitools.utils.PendingChanges.Kind;
 import com.ultikits.ultitools.utils.PendingChanges.PendingChange;
 import com.ultikits.ultitools.utils.PendingChanges.State;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -91,8 +94,7 @@ class ModuleMarketViewsTest {
     }
 
     private boolean offersInstall(View view) {
-        return plain(view).options().stream().anyMatch(option -> CommandMessageTestSupport.plain(
-                text.messages().render(option.label(), Locale.ENGLISH)).startsWith("Install "));
+        return buttons(view).stream().anyMatch(label -> label.startsWith("Install ") || label.startsWith("Update to "));
     }
 
     /** Compiles as for a player with the pack. Every size above 160 KiB is a warning, and above 256 KiB a failure. */
@@ -159,6 +161,40 @@ class ModuleMarketViewsTest {
     @Test void theRunningVersionCanOnlyBeInstalledIfItsRemovalIsQueued() {
         assertThat(offersInstall(details(new LocalModule("1.1.0", "a.b", null), "1.1.0", "1.1.0"))).isFalse();
         assertThat(offersInstall(details(new LocalModule("1.1.0", "a.b", change(Kind.UNINSTALL, State.PENDING, null)), "1.1.0", "1.1.0"))).isTrue();
+    }
+
+    @Test void onlyANewerVersionOfARunningModuleIsAnUpdate() {
+        var running = new LocalModule("1.0.0", "a.b", null);
+
+        assertThat(buttons(details(running, "1.1.0", "1.1.0", "0.9.0"))).contains("Update to 1.1.0");
+        assertThat(buttons(details(running, "0.9.0", "1.1.0", "0.9.0"))).contains("Install 0.9.0");
+        assertThat(buttons(details(new LocalModule(null, null, null), "1.1.0", "1.1.0"))).contains("Install 1.1.0");
+    }
+
+    private List<String> buttons(View view) { return labels(text, plain(view), Locale.ENGLISH); }
+
+    static List<String> labels(CommandMessageTestSupport text, Choice<?> page, Locale locale) {
+        return page.options().stream().map(option -> CommandMessageTestSupport.plain(text.messages().render(option.label(), locale))).toList();
+    }
+
+    /** The game scrolls the text of a button of 150 pixels if it is wider than 146. */
+    static void assertFits(List<String> labels) throws IOException {
+        byte[] widths = Files.readAllBytes(Path.of("src/main/dialog-assets/widths.bin"));
+        assertThat(labels).allSatisfy(label -> assertThat(label.chars().map(c -> c == ' ' ? 4 : Math.abs(widths[c])).sum())
+                .as(label).isLessThanOrEqualTo(146));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "zh"})
+    void noStateOfAModuleMakesItsButtonTooLong(String language) throws IOException {
+        var module = new ModuleListings.Module("a.b", "EvergreenKits", "", "1.4.19", 1, 1);
+        var states = new ArrayList<LocalModule>(List.of(new LocalModule("1.0.0", "a.b", null),
+                new LocalModule("1.0.0", "a.b", change(Kind.UNINSTALL, State.PENDING, null))));
+        Stream.of(State.values()).forEach(state -> states.add(new LocalModule(null, null, change(Kind.INSTALL, state, "1.4.19"))));
+        for (var state : states) {
+            var listing = new Listing(new Query("kits", Sort.UPDATED, 2), new ModuleListings.Page(List.of(module), 12), Map.of("a.b", state), 12, 12, false);
+            assertFits(labels(text, plain(listing), Locale.of(language)));
+        }
     }
 
     @Test void noButtonOrLineEndsWithASeparator() {

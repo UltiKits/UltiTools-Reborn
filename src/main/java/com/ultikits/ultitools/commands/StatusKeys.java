@@ -12,6 +12,8 @@ final class StatusKeys {
     static final MessageKey CHANGE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "status.change");
     static final MessageKey STATE_FAILED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "status.state.failed");
     static final MessageKey STATE_UNCONNECTED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "status.state.unconnected");
+    static final MessageKey STATE_FAILED_SHORT = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "status.state.failed_short");
+    static final MessageKey STATE_UNCONNECTED_SHORT = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "status.state.unconnected_short");
     static final MessageKey STATE_UNAPPLIED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "status.state.unapplied");
     static final MessageKey STATE_RUNNING = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "status.state.running");
     static final MessageKey HOVER = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "status.hover");

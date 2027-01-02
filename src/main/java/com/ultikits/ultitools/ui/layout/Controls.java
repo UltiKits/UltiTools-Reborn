@@ -464,6 +464,8 @@ public final class Controls {
             ControlState st, IntFunction<A> action) {
         boolean stretch = key instanceof PagePart;
         boolean active = st.clickable();
+        // Without the resource pack, a disabled page button would be a lone word between the lines.
+        if (plain && stretch && !active) { return Node.space(0, 0); }
         Text title = st.name();
         int destination = st.value();
         var style = surface(scope.theme(), false, false).textColor(cellInk(scope.theme(), active, false)).build();
