@@ -26,7 +26,7 @@ public final class SpriteText {
             return MethodHandles.filterReturnValue(made,
                     shown.asType(shown.type().changeParameterType(0, made.type().returnType())));
         } catch (ReflectiveOperationException absent) {
-            return null;
+            throw new ExceptionInInitializerError(absent);
         }
     }
 
