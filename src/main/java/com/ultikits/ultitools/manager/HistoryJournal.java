@@ -34,7 +34,8 @@ import java.util.logging.Level;
  * <p><b>File.</b> The first line is a header with the server id the entries belong to and the last number given out;
  * every other line is one entry. New entries are appended. Entries that left memory stay in the file until it is
  * rewritten from memory: when as many left as the journal may hold, once a day, and when the file is loaded. The file
- * is therefore bounded by a small multiple of what memory holds, and an expired entry is gone within a day.</p>
+ * is therefore bounded by a small multiple of what memory holds. While the server is linked, an expired entry is gone
+ * within a day; the file of a server that restarted without a link is not opened.</p>
  *
  * <p><b>Failures.</b> A line that cannot be read is skipped. After a write that failed, the file is rewritten from
  * memory on a later flush, at most once a minute, so a full disk or a deleted file loses history but nothing else.
