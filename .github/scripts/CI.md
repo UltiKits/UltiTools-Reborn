@@ -105,6 +105,10 @@ The aggregate compiles only production classes, checks regular and isolated
 Surefire XML against the inventory and applies the existing coverage check to
 all JaCoCo sessions.
 
+Three more workers (`oldest-1` to `oldest-3`) run the same unit tests with Java 21
+against the oldest supported Paper (`mvn -Pminimum-paper test`). The same aggregate
+requires them and checks their reports, but their coverage does not count.
+
 To update the 100 slowest classes, unpack a complete `test-results` artifact and run
 `python3 -I .github/scripts/ci_shards.py refresh path/to/unpacked/test-results`
 from the repository root. Review the changes to `unit-times.json`. Other classes
@@ -127,7 +131,7 @@ identifiers and counts leave the workers. Python workers split discovered tests 
 module to keep fixtures together and report the individual test IDs actually run.
 Each aggregate checks every worker result, even on the documentation fast path.
 
-The normal workflow defines 19 jobs. After queue classification, at most 14
+The normal workflow defines 22 jobs. After queue classification, at most 17
 workers run together. Each aggregate replaces at least two finished workers.
 Two PRs need more than the 20 slots of the organization, so some jobs wait.
 Release preparation still uses a single full Maven verification.

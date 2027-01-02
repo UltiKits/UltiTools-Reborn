@@ -426,10 +426,10 @@ class BuildVerificationConfigurationTest {
         }
         Map<String, Map<String, Object>> jobs = (Map<String, Map<String, Object>>) workflow.get("jobs");
         assertThat(jobs).containsOnlyKeys("queue", "warm", "test", "release-tooling", "real-mysql",
-                "testkit", "demo-module", "demo-server", "unit-1", "unit-2", "unit-3",
+                "testkit", "demo-module", "demo-server", "unit-1", "unit-2", "unit-3", "oldest-1", "oldest-2", "oldest-3",
                 "tooling-1", "tooling-2", "paper-1", "paper-2", "paper-3", "paper-4", "paper-5", "paper-6");
         Map<String, List<String>> summaries = Map.of(
-                "test", List.of("queue", "unit-1", "unit-2", "unit-3"),
+                "test", List.of("queue", "unit-1", "unit-2", "unit-3", "oldest-1", "oldest-2", "oldest-3"),
                 "demo-server", List.of("queue", "paper-1", "paper-2", "paper-3", "paper-4", "paper-5", "paper-6"),
                 "release-tooling", List.of("queue", "tooling-1", "tooling-2"));
         for (var entry : jobs.entrySet()) {

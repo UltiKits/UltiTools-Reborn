@@ -26,48 +26,54 @@ class Shards(unittest.TestCase):
                         self.script["results"](group, {**needs, job: {"result": status}})
 
     def test_missing_duplicate_and_absent_reports(self):
+        for group in ("unit", "oldest"):
+            with self.subTest(group=group):
+                self.check_reports(group)
+
+    def check_reports(self, group):
         with tempfile.TemporaryDirectory() as temp:
             base = Path(temp)
             names = ["AlphaTest", "BetaTest", "GammaTest", "FourthTest", "IsolatedTest"]
             for i, name in enumerate(names[:3], 1):
-                folder = base / f"unit-{i}"
+                folder = base / f"{group}-{i}"
                 folder.mkdir()
                 (folder / "expected.json").write_text(json.dumps(names))
-                (folder / "jacoco.exec").write_bytes(b"example")
+                if group == "unit":
+                    (folder / "jacoco.exec").write_bytes(b"example")
                 (folder / "regular-surefire-reports").mkdir()
                 (folder / "regular-surefire-reports" / f"TEST-{name}.xml").write_text(
                     f'<testsuite name="{name}" tests="1" errors="0" failures="0" skipped="0" time="1"/>')
-            (base / "unit-1/regular-surefire-reports/TEST-FourthTest.xml").write_text(
+            (base / f"{group}-1/regular-surefire-reports/TEST-FourthTest.xml").write_text(
                 '<testsuite name="FourthTest" tests="2" errors="0" failures="0" skipped="1" time="1"/>')
-            isolated = base / "unit-2/surefire-reports"
+            isolated = base / f"{group}-2/surefire-reports"
             isolated.mkdir()
             report = isolated / "TEST-IsolatedTest.xml"
             report.write_text('<testsuite name="IsolatedTest" tests="1" errors="0" failures="0" skipped="0" time="1"/>')
             verify = self.script["verify"]
-            verify("unit", base)
-            extra = base / "unit-1/regular-surefire-reports/TEST-IsolatedTest.xml"
+            verify(group, base)
+            extra = base / f"{group}-1/regular-surefire-reports/TEST-IsolatedTest.xml"
             extra.write_bytes(report.read_bytes())
             with self.assertRaisesRegex(ValueError, "IsolatedTest"):
-                verify("unit", base)
+                verify(group, base)
             extra.unlink()
             report.rename(isolated / "moved.xml")
             with self.assertRaisesRegex(ValueError, "isolated"):
-                verify("unit", base)
+                verify(group, base)
             (isolated / "moved.xml").rename(report)
-            first = base / "unit-1/regular-surefire-reports/TEST-AlphaTest.xml"
-            duplicate = base / "unit-2/regular-surefire-reports/TEST-AlphaTest.xml"
+            first = base / f"{group}-1/regular-surefire-reports/TEST-AlphaTest.xml"
+            duplicate = base / f"{group}-2/regular-surefire-reports/TEST-AlphaTest.xml"
             duplicate.write_bytes(first.read_bytes())
             with self.assertRaisesRegex(ValueError, "AlphaTest"):
-                verify("unit", base)
+                verify(group, base)
             duplicate.unlink()
             original = first.read_bytes()
             first.unlink()
             with self.assertRaisesRegex(ValueError, "AlphaTest"):
-                verify("unit", base)
+                verify(group, base)
             first.write_bytes(original)
-            (base / "unit-1").rename(base / "missing")
+            (base / f"{group}-1").rename(base / "missing")
             with self.assertRaises((ValueError, FileNotFoundError)):
-                verify("unit", base)
+                verify(group, base)
 
     def test_deterministic_partition_uses_inventory_not_history(self):
         split = self.script["split"]
@@ -98,7 +104,8 @@ class Shards(unittest.TestCase):
         for name, group in (("test", "unit"), ("demo-server", "paper"), ("release-tooling", "tooling")):
             job = jobs[name]
             parts = [f"{group}-{i}" for i in range(1, self.script["SIZES"][group] + 1)]
-            self.assertEqual(job["needs"], ["queue", *parts])
+            others = [f"oldest-{i}" for i in range(1, self.script["SIZES"]["oldest"] + 1)] if group == "unit" else []
+            self.assertEqual(job["needs"], ["queue", *parts, *others])
             self.assertIn("always() && !cancelled()", job["if"])
             check = step_named(job, "Require successful shards")
             self.assertEqual(check["env"], {"NEEDS": "${{ toJSON(needs) }}"})
@@ -116,6 +123,21 @@ class Shards(unittest.TestCase):
                 self.assertEqual(jobs[part]["if"], jobs["testkit"]["if"])
                 self.assertEqual(jobs[part]["needs"], "queue")
                 self.assertFalse(any("continue-on-error" in s for s in jobs[part]["steps"] + job["steps"]))
+
+    def test_unit_tests_run_on_the_oldest_paper_with_java_21(self):
+        jobs = load_workflow(WORKFLOWS / "maven-ci.yml")["jobs"]
+        for name, run in (("Require successful shards on the oldest Paper", "results oldest"),
+                          ("Reconcile unit reports of the oldest Paper", "verify oldest")):
+            self.assertEqual(step_named(jobs["test"], name)["run"], "python3 -I .github/scripts/ci_shards.py " + run)
+        self.assertNotIn("if", step_named(jobs["test"], "Require successful shards on the oldest Paper"))
+        for part in range(1, self.script["SIZES"]["oldest"] + 1):
+            job = jobs[f"oldest-{part}"]
+            self.assertEqual((job["env"], job["steps"]), ({"PART": str(part)}, jobs["oldest-1"]["steps"]))
+            self.assertEqual(step_named(job, "Set up JDK 21")["with"]["java-version"], "21")
+            builds = [line for step in job["steps"] for line in step.get("run", "").splitlines() if line.startswith("mvn ")]
+            self.assertEqual(len(builds), 3)
+            for line in builds:
+                self.assertTrue(line.startswith("mvn -B -Pminimum-paper "), line)
 
     def test_every_supported_server_runs_and_old_ones_use_java_21(self):
         servers = self.script["SERVERS"]

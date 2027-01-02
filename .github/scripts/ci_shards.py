@@ -9,7 +9,8 @@ import xml.etree.ElementTree as element_tree
 from collections import Counter
 from pathlib import Path
 
-SIZES = {"unit": 3, "tooling": 2}
+# "oldest" runs the unit tests against the oldest supported Paper, with Java 21 and without coverage.
+SIZES = {"unit": 3, "oldest": 3, "tooling": 2}
 SCRIPTS = Path(__file__).resolve().parent
 TIMES = SCRIPTS / "unit-times.json"
 REPORTS = runpy.run_path(str(SCRIPTS / "check_testkit_integration_tests.py"))
@@ -64,11 +65,12 @@ def launcher_version():
     return version
 
 
-def select_unit(part):
+def select_unit(group_name, part):
     classes = json.loads((TARGET / "expected.json").read_text())
     history = json.loads(TIMES.read_text())
-    # Worker 1 also spends about 35 seconds packaging and running verification checks.
-    group = split(classes, SIZES["unit"], history["slow"], history["default"], first_overhead=35)[part - 1]
+    # Worker 1 of the main run also spends about 35 seconds packaging and running verification checks.
+    overhead = 35 if group_name == "unit" else 0
+    group = split(classes, SIZES[group_name], history["slow"], history["default"], first_overhead=overhead)[part - 1]
     if not group:
         raise ValueError("Empty unit shard")
     print(",".join(group))
@@ -192,9 +194,9 @@ def verify(group, base=SHARDS):
     actual = []
     for part in range(1, SIZES[group] + 1):
         folder = base / f"{group}-{part}"
-        if group == "unit":
+        if group != "tooling":
             inventory = json.loads((folder / "expected.json").read_text())
-            if not (folder / "jacoco.exec").stat().st_size:
+            if group == "unit" and not (folder / "jacoco.exec").stat().st_size:
                 raise ValueError(f"No coverage for {folder}")
             rows = unit_rows(folder / "regular-surefire-reports")
         else:
@@ -204,8 +206,8 @@ def verify(group, base=SHARDS):
             raise ValueError(f"Empty reports or inconsistent inventory: {folder}")
         expected = inventory
         actual.extend(rows)
-    if group == "unit":
-        isolated = unit_rows(base / "unit-2/surefire-reports")
+    if group != "tooling":
+        isolated = unit_rows(base / f"{group}-2/surefire-reports")
         if not isolated:
             raise ValueError("Empty isolated reports")
         actual.extend(isolated)
@@ -248,8 +250,8 @@ def main(args):
         refresh(Path(args[1]))
     elif args == ["launcher-version"]:
         print(launcher_version())
-    elif args[0] == "unit":
-        select_unit(part)
+    elif args[0] in ("unit", "oldest"):
+        select_unit(args[0], part)
     elif args[0] == "tooling":
         tooling(part)
     elif args[0] == "goals":
@@ -262,8 +264,8 @@ def main(args):
         paper_record(part)
     elif args == ["verify", "paper"]:
         verify_paper(json.loads(os.environ["NEEDS"]))
-    elif args == ["verify", "unit"]:
-        verify("unit")
+    elif args in (["verify", "unit"], ["verify", "oldest"]):
+        verify(args[1])
     elif args == ["verify", "tooling"]:
         verify("tooling")
     else:

@@ -356,7 +356,7 @@ class MainOnlyWorkflowTests(unittest.TestCase):
         ])
 
     def test_build_and_publication_workflows_use_jdk25(self):
-        expected = {"maven-ci.yml": 16, "publish-packages.yml": 2,
+        expected = {"maven-ci.yml": 19, "publish-packages.yml": 2,
                     "random-order-tests.yml": 1, "snapshot-publish.yml": 1}
         for name, count in expected.items():
             with self.subTest(workflow=name):
@@ -365,8 +365,9 @@ class MainOnlyWorkflowTests(unittest.TestCase):
                           if step.get("uses", "").startswith("actions/setup-java@")]
                 self.assertEqual(len(setups), count)
                 for setup in setups:
-                    # The last version is the default one.
-                    self.assertEqual(setup["with"]["java-version"].split()[-1], "25")
+                    # The last version is the default one. Only the run on the oldest Paper uses its Java.
+                    oldest = setup.get("name") == "Set up JDK 21"
+                    self.assertEqual(setup["with"]["java-version"].split()[-1], "21" if oldest else "25")
                     self.assertEqual(setup["with"]["distribution"], "temurin")
 
     def test_main_job_always_reports_and_heavy_steps_are_gated(self):
@@ -378,7 +379,7 @@ class MainOnlyWorkflowTests(unittest.TestCase):
         self.assertEqual(job["name"], "${{ needs.queue.result == 'success' && needs.queue.outputs.skip == 'true' && 'Reused / ' || '' }}🧪 Test & Coverage")
         self.assertEqual(job["if"], "${{ always() && !cancelled() && (github.event_name != 'push' || github.ref != 'refs/heads/main' || "
                                     "needs.queue.result != 'success' || needs.queue.outputs.skip != 'true') }}")
-        self.assertEqual(job["needs"], ["queue", "unit-1", "unit-2", "unit-3"])
+        self.assertEqual(job["needs"], ["queue", "unit-1", "unit-2", "unit-3", "oldest-1", "oldest-2", "oldest-3"])
         for name in ("☕ Set up JDK 25", "Download unit evidence", "Reconcile unit reports", "Combine coverage sessions",
                      "📤 Upload Coverage Report"):
             self.assertEqual(step_named(job, name)["if"], "steps.changes.outputs.build == 'true'")

@@ -300,7 +300,7 @@ class ReleaseValidationTests(unittest.TestCase):
                                 self.assertIn("hashFiles('pom.xml', '.github/scripts/setup-pinned-maven.sh')",
                                               config["key"])
         self.assertFalse(pending, f"Missing explicit Maven cache steps: {pending}")
-        self.assertEqual(checked, 17)
+        self.assertEqual(checked, 20)
 
     def test_random_order_retries_provider_resolution_without_running_tests(self):
         ns = {"m": "http://maven.apache.org/POM/4.0.0"}
@@ -352,6 +352,7 @@ class ReleaseValidationTests(unittest.TestCase):
             ("maven-ci.yml", "paper-1"), ("maven-ci.yml", "paper-2"), ("maven-ci.yml", "paper-3"),
             ("maven-ci.yml", "paper-4"), ("maven-ci.yml", "paper-5"), ("maven-ci.yml", "paper-6"),
             ("maven-ci.yml", "unit-1"), ("maven-ci.yml", "unit-2"), ("maven-ci.yml", "unit-3"),
+            ("maven-ci.yml", "oldest-1"), ("maven-ci.yml", "oldest-2"), ("maven-ci.yml", "oldest-3"),
             ("maven-ci.yml", "demo-module"),  # Isolated local install and example verification, no staging.
             ("maven-ci.yml", "testkit"),  # Local install and independent verification, no Central staging.
             ("publish-packages.yml", "publish-github"),  # deploy-file, not Central staging.
