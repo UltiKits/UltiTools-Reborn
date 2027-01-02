@@ -1269,7 +1269,7 @@ class TracerHandoffTests(HandoffTestCase):
         raw = self.prepared().read_bytes()
         golden = self.framework_manifest_golden_bytes(raw, self.fx, self.retain)
         # Includes both dialog pack entries and the digests embedded in the fixture JAR.
-        self.assertEqual(sha256_bytes(golden), "4afbe2788aec16cb0d055076dba046a0ac3fddb615f0c1af32165fc176ceb6b6")
+        self.assertEqual(sha256_bytes(golden), "1b0df69e70f8edf44bae875b82edef89066204334a2950f49ba6953048e506b0")
 
     def test_prepare_never_selects_a_wildcard_neighbour(self):
         manifest = json.loads(self.prepared().read_text())

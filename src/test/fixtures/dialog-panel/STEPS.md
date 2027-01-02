@@ -134,3 +134,43 @@ require-resource-pack=false
 ```
 
 Start and join with downloads enabled on a clean client. Verify GETs for other.zip and panel.zip, both packs in client reload logs, a stick with the diamond icon and a decorated Go. Set `require-resource-pack=true` while stopped and repeat on another clean client. Expect the marker icon, GET /other.zip only, `Server pack required or panel pack ID in use. Use dialog-panel.mode merged with your own pack.`, no panel status and a plain Stay. Restore the original properties while stopped. Close the clients and stop the mirror.
+
+## ultitools.ui.client-versions
+
+Compare a 26.4.1 client with a 26.3 client page by page. First check both shader sets without a client, from the repository root:
+
+```sh
+python3 -B src/test/fixtures/dialog-panel/control/compile.py target/ultitools-dialog-controls-2.zip /path/to/26.3/client.jar /path/to/26.4.1/client.jar
+```
+
+Use two clean servers with the same candidate and fixtures: Paper 26.3 build 258 for the 26.3 client, and Paper 26.4.1 build 103 for the 26.4.1 client. Do not run `serve.sh`. Set this section on both, so that the server itself delivers both packs on the game port:
+
+```yaml
+dialog-panel:
+  self-host: true
+  mode: "auto"
+  url: ""
+  controls: "auto"
+  controls-url: ""
+  colors: {}
+```
+
+Make the player an operator. Run `harborx route-en Alex`, click Go and reconnect. Accept the prompt and wait for two `SUCCESSFULLY_LOADED` lines, panel `34a5b37c-78cd-4705-bb56-9050bda39764` and controls `1b932d31-dc5a-45c7-82d0-951cd7e11cf4`. Search the client log for `shader` and keep the lines. A failed compilation names the file.
+
+Set the window to 1280×800 and GUI scale 3. On each client take the captures below with the pointer in the same place, and name them `<client>-<number>.png`. Move the pointer off all controls unless a step says otherwise.
+
+1. `/ul` as the player. Capture the server page, then open HarborExternal and capture it. Close it with Escape.
+2. `harborx menu-en Alex`. Capture, hover Board ferry and capture again. Click it for `Completed[value=service2]`.
+3. `harborm friends-en Alex`. Capture the ten heads. Click Pine for `Completed[value=Pine]`.
+4. `harborm scroll-en Alex`. Capture the top, scroll to the end and capture. Click the last stop for `Completed[value=stop20]`.
+5. `harborx confirm-en Alex`. Capture. Press Tab until Keep warp has the white outline and capture. Click Keep warp for `Completed[value=false]`.
+6. `harborx notice-en Alex`. Capture. Click Got it for `Completed[value=ACK]`.
+7. `harborx fields-en Alex`. Capture the top. Hover Round trip 1 and capture. Scroll by one notch and capture with Boat name 1 partly cut off. Scroll to the end and capture. Click Save for `Completed[value=saved]`.
+8. `harborx booking-en Alex`. Type Oak, drag Seats to the right end and capture. Click Book for `submitted Oak false lower 4.0`. Open it again, type `a@b.co`, hover the field and capture. On 26.4.1 the client itself colors this text red and adds a red tooltip, and both stay after the text changes. That is the only expected difference between the clients. Click Cancel.
+9. `harborx smooth-en Alex`. Record two seconds, then capture. The ring, the pie, the line and the plate corners are smooth, the spinner turns and the highlight crosses its whole strip. Repeat at GUI scales 1, 2 and 4, then return to 3. Leave with Escape.
+10. `harborx pixels-en Alex`. Capture the flag, both diamonds and the head. Click Continue for `Completed[value=continue]`. These are drawn pictures and item icons. For images from a module's own image pack use the row `ultitools.ui.image-delivery`, which needs an HTTPS host.
+11. In the world, place a named armor stand behind a block, look at its name through the block and next to it, and capture both. This checks the text that the same shader draws outside dialogs.
+
+Put the two captures of each number side by side. Report every difference in text, color, position, outline or missing part, not only a general verdict.
+
+For the rows `.controls-declined` and `.neg-merged-old`, repeat captures 7, 8 and 9 on the 26.4.1 client with the settings of the row. For `.viaversion`, repeat captures 2, 7 and 9 with the 26.4.1 client on the 26.3 server.
