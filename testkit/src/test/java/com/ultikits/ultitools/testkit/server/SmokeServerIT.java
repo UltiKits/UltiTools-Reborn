@@ -69,6 +69,16 @@ class SmokeServerIT {
         server.assertNoErrors();
     }
 
+    @Test
+    void tasksRunAtAPlaceAndOnAPlayer(RealServer server) throws InterruptedException {
+        TestPlayer player = server.join("Runner");
+        player.command(COMMAND + " tasks");
+        await("both tasks", () -> events(server).contains("region task") && events(server).contains("entity task"));
+        assertThat(events(server)).contains("region task on its thread true", "entity task on its thread true");
+        player.disconnect();
+        server.assertNoErrors();
+    }
+
     private static int runs(RealServer server) {
         return Integer.parseInt(server.console(COMMAND + " runs"));
     }

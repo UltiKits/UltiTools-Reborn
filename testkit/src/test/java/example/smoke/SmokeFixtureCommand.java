@@ -8,6 +8,8 @@ import com.ultikits.ultitools.annotations.command.CmdSender;
 import com.ultikits.ultitools.annotations.command.CmdTarget;
 import com.ultikits.ultitools.api.UltiToolsAPI;
 import com.ultikits.ultitools.item.ItemSpec;
+import com.ultikits.ultitools.scheduling.Scheduler;
+import com.ultikits.ultitools.scheduling.TaskContext;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Grid;
 import com.ultikits.ultitools.ui.Notice;
@@ -28,13 +30,16 @@ public class SmokeFixtureCommand extends BaseCommandExecutor {
     private final SmokeFixtureConfig config;
     private final SmokeFixtureClock clock;
     private final UiService ui;
+    private final Scheduler scheduler;
     private final List<String> events = new ArrayList<>();
 
-    public SmokeFixtureCommand(JavaPlugin plugin, SmokeFixtureConfig config, SmokeFixtureClock clock, UiService ui) {
+    public SmokeFixtureCommand(JavaPlugin plugin, SmokeFixtureConfig config, SmokeFixtureClock clock, UiService ui,
+                               Scheduler scheduler) {
         this.plugin = plugin;
         this.config = config;
         this.clock = clock;
         this.ui = ui;
+        this.scheduler = scheduler;
     }
 
     @CmdMapping(format = "greet <name>")
@@ -89,6 +94,18 @@ public class SmokeFixtureCommand extends BaseCommandExecutor {
                                 + player.getUniqueId().equals(item.getOwner()))));
     }
 
+    /** Runs a task where the player stands and another one on the player, and records whether each had its thread. */
+    @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
+    @CmdMapping(format = "tasks")
+    public void tasks(@CmdSender Player player) {
+        record("region", scheduler.region(player.getLocation()));
+        record("entity", scheduler.entity(player));
+    }
+
+    private void record(String name, TaskContext context) {
+        context.runLater(1, () -> events.add(name + " task on its thread " + context.isCurrentThread()));
+    }
+
     @CmdMapping(format = "events")
     public void events(@CmdSender CommandSender sender) {
         events.forEach(sender::sendMessage);
@@ -96,6 +113,6 @@ public class SmokeFixtureCommand extends BaseCommandExecutor {
 
     @Override
     protected void handleHelp(CommandSender sender) {
-        sender.sendMessage("Usage: /testkitsmokefixture greet|meet|store|runs|chest|dialog|overflow|events");
+        sender.sendMessage("Usage: /testkitsmokefixture greet|meet|store|runs|chest|dialog|overflow|tasks|events");
     }
 }
