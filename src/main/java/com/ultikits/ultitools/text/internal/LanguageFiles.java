@@ -3,6 +3,7 @@ package com.ultikits.ultitools.text.internal;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.ultikits.ultitools.compat.LimitedBody;
 import com.ultikits.ultitools.utils.FrameworkTls;
 import java.io.IOException;
 import java.io.InputStream;
@@ -219,8 +220,7 @@ final class LanguageFiles {
             throw new IOException("Refused the address " + address);
         }
         var request = HttpRequest.newBuilder(address).header("User-Agent", "UltiTools").build();
-        var answer = client.sendAsync(request, HttpResponse.BodyHandlers.limiting(
-                HttpResponse.BodyHandlers.ofByteArray(), limit));
+        var answer = client.sendAsync(request, LimitedBody.of(HttpResponse.BodyHandlers.ofByteArray(), limit));
         HttpResponse<byte[]> response;
         try {
             // A request timeout ends with the headers. This one also covers the body.

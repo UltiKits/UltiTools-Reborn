@@ -32,6 +32,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
 
+import com.ultikits.ultitools.compat.ScopedValue;
 import com.ultikits.ultitools.utils.WindowsMoveRetry;
 import org.jetbrains.annotations.ApiStatus;
 

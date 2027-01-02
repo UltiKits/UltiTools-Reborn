@@ -2,6 +2,7 @@ package com.ultikits.ultitools.config.convert.builtin;
 
 import com.google.common.reflect.TypeToken;
 import com.ultikits.ultitools.annotations.ConfigEntry;
+import com.ultikits.ultitools.compat.ClassBytes;
 import com.ultikits.ultitools.config.BareNumber;
 import com.ultikits.ultitools.config.convert.ConfigConverter;
 import com.ultikits.ultitools.config.convert.ConversionContext;
@@ -11,10 +12,6 @@ import com.ultikits.ultitools.config.document.PlainData;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
-import java.lang.classfile.Attributes;
-import java.lang.classfile.ClassFile;
-import java.lang.classfile.FieldModel;
-import java.lang.classfile.TypeAnnotation;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
@@ -152,27 +149,11 @@ public final class RecordConverter implements ConfigConverter<Object> {
         }
         try (InputStream file = record.getResourceAsStream("/" + record.getName().replace('.', '/') + ".class")) {
             if (file == null) { return names; }
-            for (FieldModel field : ClassFile.of().parse(file.readAllBytes()).fields()) {
-                if (annotations(field).anyMatch(annotation -> isNullable(annotation.className().stringValue()))) {
-                    names.add(field.fieldName().stringValue());
-                }
-            }
+            names.addAll(ClassBytes.annotatedFields(file.readAllBytes(), RecordConverter::isNullable));
         } catch (IOException unreadable) {
             throw new UncheckedIOException("Cannot read the class file of record " + record.getName(), unreadable);
         }
         return names;
-    }
-
-    /** The annotations on the field and on its type itself, not on an element or type argument, visible at run time or not. */
-    private static Stream<java.lang.classfile.Annotation> annotations(FieldModel field) {
-        Stream<java.lang.classfile.Annotation> declared = Stream.concat(
-                field.findAttribute(Attributes.runtimeVisibleAnnotations()).stream().flatMap(found -> found.annotations().stream()),
-                field.findAttribute(Attributes.runtimeInvisibleAnnotations()).stream().flatMap(found -> found.annotations().stream()));
-        Stream<TypeAnnotation> onTypes = Stream.concat(
-                field.findAttribute(Attributes.runtimeVisibleTypeAnnotations()).stream().flatMap(found -> found.annotations().stream()),
-                field.findAttribute(Attributes.runtimeInvisibleTypeAnnotations()).stream().flatMap(found -> found.annotations().stream()));
-        return Stream.concat(declared, onTypes.filter(found -> found.targetPath().stream()
-                .allMatch(step -> step.typePathKind() == TypeAnnotation.TypePathComponent.Kind.INNER_TYPE)).map(TypeAnnotation::annotation));
     }
 
     private static boolean isNullable(String descriptor) { return descriptor.endsWith("/Nullable;") || descriptor.endsWith("$Nullable;"); }

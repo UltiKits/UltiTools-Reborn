@@ -82,7 +82,7 @@ final class ControlClock extends ChannelOutboundHandlerAdapter {
         var first = snapshot();
         last = (long) packets.time.invoke(first);
         long initial = shift(last, band);
-        task = player.getScheduler().runAtFixedRate(plugin, _ -> refresh(), () -> detach(null), 5, 5);
+        task = player.getScheduler().runAtFixedRate(plugin, ignored -> refresh(), () -> detach(null), 5, 5);
         if (task == null) return;
         channel.eventLoop().execute(() -> {
             if (!channel.isActive() || channel.pipeline().context("encoder") == null) return;

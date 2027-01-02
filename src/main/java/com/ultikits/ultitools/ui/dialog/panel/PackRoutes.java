@@ -38,8 +38,8 @@ final class PackRoutes {
     boolean configure(ConfigurationSection config, Plugin owner) {
         plugin = owner;
         try {
-            var base = PanelSettings.Pack.read(config,"",false,_ -> {},true);
-            var overlay = PanelSettings.Pack.read(config,"",true,_ -> {},true);
+            var base = PanelSettings.Pack.read(config,"",false,ignored -> {},true);
+            var overlay = PanelSettings.Pack.read(config,"",true,ignored -> {},true);
             if (owner != null && PanelSettings.selfHost(config,once)
                     && !owner.getServer().getServerConfig().isProxyEnabled()
                     && ("".equals(base.url()) || (!"off".equals(base.mode()) && "".equals(overlay.url())))) {
@@ -123,14 +123,14 @@ final class PackRoutes {
             Runnable check = () -> {
                 if (round == generation && pending.get(key) == token) failed(p);
             };
-            p.getScheduler().runDelayed(plugin, _ -> check.run(), check, 200L);
+            p.getScheduler().runDelayed(plugin, ignored -> check.run(), check, 200L);
         }
 
         void failed(Player p) {
             if (counted || start != http.interruption || other.containsKey(p)) return;
             counted = true;
             if (!failures.containsKey(site) && failures.size() >= 256) failures.pollFirstEntry();
-            var ids = failures.computeIfAbsent(site,_ -> new HashSet<>());
+            var ids = failures.computeIfAbsent(site,ignored -> new HashSet<>());
             if (ids.size() < 3 && ids.add(p.getUniqueId()) && ids.size() == 3)
                 once.accept("Dialog pack self-hosting paused for an unreachable join address.");
         }
@@ -180,7 +180,7 @@ final class PackRoutes {
         }
         // Vanilla serializes downloads even when multiple packs are already accepted.
         if (event.getStatus() == Status.ACCEPTED) {
-            var ids = other.computeIfAbsent(p,_ -> new HashSet<>());
+            var ids = other.computeIfAbsent(p,ignored -> new HashSet<>());
             if (ids.size() < 32) ids.add(id);
         } else if (other.containsKey(p) && other.get(p).remove(id) && other.get(p).isEmpty()) {
             other.remove(p);

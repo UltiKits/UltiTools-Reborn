@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.ui.dialog.panel;
 
 import com.ultikits.ultitools.FrameworkConfigFile;
+import com.ultikits.ultitools.compat.ScopedValue;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.internal.FrameworkKeys;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
@@ -311,7 +312,7 @@ public final class PanelDelivery implements DialogPresenter, Listener, AutoClose
                 if (connections.get(player) == State.LOADED && player.isOnline())
                     controls.offer(player, this::once);
             };
-            player.getScheduler().runDelayed(controls.plugin, _ -> offer.run(),
+            player.getScheduler().runDelayed(controls.plugin, ignored -> offer.run(),
                     () -> player.getServer().getGlobalRegionScheduler().execute(controls.plugin, offer), 1200L);
         }
     }

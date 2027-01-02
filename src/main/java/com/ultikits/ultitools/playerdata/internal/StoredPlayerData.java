@@ -531,7 +531,8 @@ final class StoredPlayerData<T extends BaseDataEntity<String>> implements Player
 
     /**
      * Each on a thread of its own, because this runs the stages that authors added: one of them may need the
-     * server thread, which waits for the unload. Virtual, because there can be thousands.
+     * server thread, which waits for the unload. Virtual, because there can be thousands. Before Java 24, a stage
+     * that waits inside {@code synchronized} keeps a carrier thread until it ends.
      */
     private static void fail(Work<?> work, Exception reason) {
         Thread.ofVirtual().name("UltiTools player data dropped").start(() -> work.result.completeExceptionally(reason));

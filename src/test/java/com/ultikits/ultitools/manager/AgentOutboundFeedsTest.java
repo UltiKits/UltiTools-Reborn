@@ -320,6 +320,30 @@ class AgentOutboundFeedsTest {
         assertThat(monitor.getCurrentTPS()).isEqualTo(20.0);
     }
 
+    /** An empty server pauses after a sprint. The lag after it wakes up counts in full (#2440). */
+    @Test
+    void lagAfterASprintAndAPauseIsVisible() throws Exception {
+        var now = new AtomicLong();
+        var paused = new AtomicBoolean();
+        var monitor = new ServerMonitorManager(now::get, paused::get);
+        var feeds = feeds(monitor);
+        feeds.mainThreadSecond();
+        for (int i = 0; i < 60; i++) {
+            now.addAndGet(i < 30 ? 1_000 : 5);
+            feeds.mainThreadSecond();
+        }
+        paused.set(true);
+        now.addAndGet(90_000);
+        TestMainThread.runOffTheMainThread(() -> assertThat(monitor.getCurrentTPS()).isEqualTo(20.0));
+        paused.set(false);
+        feeds.mainThreadSecond();
+        for (int i = 0; i < 15; i++) {
+            now.addAndGet(2_600);
+            feeds.mainThreadSecond();
+        }
+        assertThat(monitor.getCurrentTPS()).isEqualTo(12.0);
+    }
+
     @Test
     void pauseBetweenStatusFramesIsExcludedOnWakeup() throws Exception {
         var now = new AtomicLong();

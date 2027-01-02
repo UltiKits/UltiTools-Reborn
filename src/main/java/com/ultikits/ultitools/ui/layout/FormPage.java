@@ -113,10 +113,10 @@ public final class FormPage<A> implements UiComponent<A> {
 
     private static FormPart kind(FormInput<?> input) {
         return switch (input) {
-            case TextInput _ -> FormPart.INPUT;
-            case SliderInput _ -> FormPart.TRACK;
-            case ChoiceInput<?> _ -> FormPart.CHOICE;
-            case ToggleInput _ -> FormPart.TOGGLE;
+            case TextInput ignored -> FormPart.INPUT;
+            case SliderInput ignored -> FormPart.TRACK;
+            case ChoiceInput<?> ignored -> FormPart.CHOICE;
+            case ToggleInput ignored -> FormPart.TOGGLE;
         };
     }
 
@@ -185,10 +185,10 @@ public final class FormPage<A> implements UiComponent<A> {
 
     private Node<A> themedToggle(BuildScope scope, int index, State state, Node<A> content) {
         // The native control owns the action. A null result leaves the themed face unbound.
-        var toggle = Controls.<A>toggle(form.inputs().get(index).label(),state.on(),_ -> null);
+        var toggle = Controls.<A>toggle(form.inputs().get(index).label(),state.on(),ignored -> null);
         if (content instanceof Node.Stack<A> row &&
                 (parts.custom(scope.theme(),FormPart.LABEL) || fields.get(index).has(FormPart.LABEL))) {
-            toggle = toggle.render(TogglePart.LABEL,_ -> row.layers().getFirst().child());
+            toggle = toggle.render(TogglePart.LABEL,ignored -> row.layers().getFirst().child());
         }
         return toggle.build(scope);
     }
@@ -200,10 +200,10 @@ public final class FormPage<A> implements UiComponent<A> {
 
     @ApiStatus.Internal public int captionWidth(int index) {
         return switch (form.inputs().get(index)) {
-            case SliderInput _ -> width(index)==110 ? 65 : width(index)-80;
-            case TextInput _ -> width(index);
-            case ToggleInput _ -> 206;
-            case ChoiceInput<?> _ -> 152;
+            case SliderInput ignored -> width(index)==110 ? 65 : width(index)-80;
+            case TextInput ignored -> width(index);
+            case ToggleInput ignored -> 206;
+            case ChoiceInput<?> ignored -> 152;
         };
     }
 
@@ -340,7 +340,7 @@ public final class FormPage<A> implements UiComponent<A> {
         copy.drafts.putAll(drafts);
         parts.copyTo(copy.parts);
         for (int i=0; i<fields.size(); i++)
-            fields.get(i).copyTo(copy.fields.computeIfAbsent(form.inputs().get(i), _ -> new PageParts.Builder<>()));
+            fields.get(i).copyTo(copy.fields.computeIfAbsent(form.inputs().get(i), ignored -> new PageParts.Builder<>()));
         return new FormPage<>(copy,error);
     }
 
@@ -374,7 +374,11 @@ public final class FormPage<A> implements UiComponent<A> {
             case Node.Flexible<?> flexible -> checkHeader(flexible.child());
             case Node.Flow<?> flow -> flow.children().forEach(this::checkHeader);
             case Node.Stack<?> stack -> stack.layers().forEach(at -> checkHeader(at.child()));
-            case Node.NativeControl<?> _, Node.Overlay<?> _, FormPage<?> _ ->
+            case Node.NativeControl<?> ignored ->
+                    throw new IllegalArgumentException("No inputs or overlays in a form header");
+            case Node.Overlay<?> ignored ->
+                    throw new IllegalArgumentException("No inputs or overlays in a form header");
+            case FormPage<?> ignored ->
                     throw new IllegalArgumentException("No inputs or overlays in a form header");
             default -> { /* Custom components are checked in the final drawing. */ }
         }
@@ -576,7 +580,7 @@ public final class FormPage<A> implements UiComponent<A> {
                 throw new IllegalArgumentException("THUMB fill is shared. Use style(FormPart.THUMB, ...) on the page");
             if (part != FormPart.LABEL && part != kind(input))
                 throw new IllegalArgumentException(part+" cannot style "+input.key()+". Use "+kind(input)+" or LABEL");
-            return fields.computeIfAbsent(input, _ -> new PageParts.Builder<>());
+            return fields.computeIfAbsent(input, ignored -> new PageParts.Builder<>());
         }
 
         /** @since 7.15.0 */

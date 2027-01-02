@@ -3,6 +3,7 @@ package com.ultikits.ultitools.commands;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.command.CommandKeys;
 import com.ultikits.ultitools.abstracts.command.CommandRuntime;
+import com.ultikits.ultitools.compat.BackgroundThreads;
 import com.ultikits.ultitools.exceptions.Refusal;
 import com.ultikits.ultitools.scheduling.TaskContext;
 import com.ultikits.ultitools.text.Arg;
@@ -113,8 +114,8 @@ final class AdminPages {
 
     /**
      * Runs blocking work off the server thread until it ends, or answers {@code busy} at once if {@value #READS} reads
-     * or works are running. It cannot be stopped, so it keeps its place until it ends. It runs on a virtual thread,
-     * which a server that stops does not wait for.
+     * or works are running. It cannot be stopped, so it keeps its place until it ends. A server that stops does
+     * not wait for it.
      */
     static <T> CompletableFuture<T> work(Supplier<T> work, T busy) {
         if (!READING.tryAcquire()) {
@@ -126,7 +127,7 @@ final class AdminPages {
             } finally {
                 READING.release();
             }
-        }, Thread.ofVirtual().name("UltiTools-Page-Read")::start);
+        }, BackgroundThreads.named("UltiTools-Page-Read")::start);
     }
 
     /**
