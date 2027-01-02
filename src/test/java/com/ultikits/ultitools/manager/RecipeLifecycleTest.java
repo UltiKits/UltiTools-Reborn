@@ -4,12 +4,9 @@ import static com.ultikits.testfixtures.recipes.RecipeRegistrar.COMPASS;
 import static com.ultikits.testfixtures.recipes.RecipeRegistrar.recipe;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyIterable;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
 
 import com.ultikits.testfixtures.recipes.RecipeModule;
@@ -18,11 +15,14 @@ import com.ultikits.testfixtures.recipes.RecipeRegistrar;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.api.UltiToolsAPI;
+import com.ultikits.ultitools.compat.Platform;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.interfaces.DataStore;
 import com.ultikits.ultitools.services.RecipeService;
 import com.ultikits.ultitools.utils.PluginYmlReader;
 import io.papermc.paper.event.server.ServerResourcesReloadedEvent;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -126,6 +126,9 @@ class RecipeLifecycleTest {
         private ItemStack[] lastGrid;
         private boolean stopping;
         private boolean savingFails;
+        private boolean refusesBatches;
+        private Recipe refused;
+        private String batch;
 
         @Override public ItemCraftResult craftItemResult(ItemStack[] matrix, org.bukkit.World world) {
             assertThat(matrix).containsExactly(lastGrid);
@@ -145,17 +148,47 @@ class RecipeLifecycleTest {
             calls.add("save");
         }
         @Override public boolean addRecipe(Recipe recipe) {
+            if (recipe == refused) { throw new IllegalStateException("recipe refused"); }
             calls.add("add");
-            return super.addRecipe(recipe);
+            return inherited("addRecipe", Recipe.class, recipe);
         }
-        @Override public boolean addRecipes(Iterable<Recipe> recipes) {
+
+        // The batches of newer servers, which an older MockBukkit does not declare.
+        public boolean addRecipes(Iterable<Recipe> recipes) {
+            if (refusesBatches) { throw new IllegalStateException("batch refused"); }
             calls.add("add");
-            return super.addRecipes(recipes);
+            return inherited("addRecipes", Iterable.class, recipes);
         }
         /** Also receives every removeRecipe call. */
-        @Override public boolean removeRecipes(Iterable<NamespacedKey> keys) {
+        public boolean removeRecipes(Iterable<NamespacedKey> keys) {
             calls.add("remove");
-            return super.removeRecipes(keys);
+            return inherited("removeRecipes", Iterable.class, keys);
+        }
+
+        // The batches before that: changes without an update, then one update.
+        @Override public boolean addRecipe(Recipe recipe, boolean update) {
+            if (!update && refusesBatches) { throw new IllegalStateException("batch refused"); }
+            if (!update) { batch = "add"; }
+            return super.addRecipe(recipe, update);
+        }
+        @Override public boolean removeRecipe(NamespacedKey key, boolean update) {
+            if (!update) { batch = "remove"; }
+            return super.removeRecipe(key, update);
+        }
+        @Override public void updateRecipes() {
+            calls.add(batch);
+        }
+
+        private boolean inherited(String name, Class<?> type, Object argument) {
+            try {
+                return (boolean) MethodHandles.lookup().findSpecial(ServerMock.class, name,
+                        MethodType.methodType(boolean.class, type), RecordingServer.class)
+                        .invokeWithArguments(this, argument);
+            } catch (RuntimeException failure) {
+                throw failure;
+            } catch (Throwable failure) {
+                throw new AssertionError(failure);
+            }
         }
 
         /** The calls that the action caused. */
@@ -323,18 +356,18 @@ class RecipeLifecycleTest {
     @DisplayName("registered during assembly, restored after a reload, gone before @PreDestroy")
     void recipeFollowsItsHost(boolean moduleHost) {
         Runnable detach = attach(moduleHost);
-        assertThat(server.hasRecipe(COMPASS)).isTrue();
+        assertThat(Platform.hasRecipe(COMPASS)).isTrue();
 
         reloadData();
-        assertThat(server.hasRecipe(COMPASS)).isTrue();
+        assertThat(Platform.hasRecipe(COMPASS)).isTrue();
         assertThat(server.getRecipe(COMPASS).getResult().getType()).isEqualTo(Material.COMPASS);
 
         detach.run();
-        assertThat(server.hasRecipe(COMPASS)).isFalse();
+        assertThat(Platform.hasRecipe(COMPASS)).isFalse();
         assertThat(RecipeRegistrar.presentAtDestroy).isFalse();
 
         reloadData();
-        assertThat(server.hasRecipe(COMPASS)).isFalse();
+        assertThat(Platform.hasRecipe(COMPASS)).isFalse();
         var retired = RecipeRegistrar.service;
         assertThatThrownBy(() -> retired.register(recipe(CLOCK, Material.CLOCK)))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("was unloaded");
@@ -346,7 +379,7 @@ class RecipeLifecycleTest {
     void failedLoadRemovesTheRecipe() {
         RecipeRegistrar.failAfterRegistering = true;
         assertThatThrownBy(() -> attach(false)).hasStackTraceContaining("recipe fixture failure");
-        assertThat(server.hasRecipe(COMPASS)).isFalse();
+        assertThat(Platform.hasRecipe(COMPASS)).isFalse();
     }
 
     @Test
@@ -356,11 +389,11 @@ class RecipeLifecycleTest {
         alpha.register(recipe(CLOCK, Material.CLOCK));
 
         assertThat(beta.unregister(CLOCK)).isFalse();
-        assertThat(server.hasRecipe(CLOCK)).isTrue();
+        assertThat(Platform.hasRecipe(CLOCK)).isTrue();
         assertThat(alpha.unregister(CLOCK)).isTrue();
-        assertThat(server.hasRecipe(CLOCK)).isFalse();
+        assertThat(Platform.hasRecipe(CLOCK)).isFalse();
         reloadData();
-        assertThat(server.hasRecipe(CLOCK)).isFalse();
+        assertThat(Platform.hasRecipe(CLOCK)).isFalse();
 
         beta.register(recipe(CLOCK, Material.SPYGLASS));
         assertThat(server.getRecipe(CLOCK).getResult().getType()).isEqualTo(Material.SPYGLASS);
@@ -375,9 +408,9 @@ class RecipeLifecycleTest {
 
         plugins.recipeManager.unload(alphaOwner);
 
-        assertThat(server.hasRecipe(CLOCK)).isFalse();
-        assertThat(server.hasRecipe(SPYGLASS)).isTrue();
-        assertThat(server.hasRecipe(COMPASS)).isTrue();
+        assertThat(Platform.hasRecipe(CLOCK)).isFalse();
+        assertThat(Platform.hasRecipe(SPYGLASS)).isTrue();
+        assertThat(Platform.hasRecipe(COMPASS)).isTrue();
     }
 
     @Test
@@ -394,7 +427,7 @@ class RecipeLifecycleTest {
             assertThat(server.getRecipe(key).getResult().getType()).isEqualTo(kept);
         }
         assertThat(recipes.unregister(COMPASS)).isFalse();
-        assertThat(server.hasRecipe(COMPASS)).isTrue();
+        assertThat(Platform.hasRecipe(COMPASS)).isTrue();
     }
 
     @Test
@@ -413,7 +446,7 @@ class RecipeLifecycleTest {
                     .isInstanceOf(CompletionException.class).hasCauseInstanceOf(IllegalStateException.class)
                     .hasMessageContaining("server thread");
         }
-        assertThat(server.hasRecipe(CLOCK)).isFalse();
+        assertThat(Platform.hasRecipe(CLOCK)).isFalse();
     }
 
     @Test
@@ -426,7 +459,7 @@ class RecipeLifecycleTest {
 
         reloadData(() -> server.addRecipe(recipe(CLOCK, Material.STICK)));
         assertThat(server.getRecipe(CLOCK).getResult().getType()).isEqualTo(Material.STICK);
-        assertThat(server.hasRecipe(SPYGLASS)).isTrue();
+        assertThat(Platform.hasRecipe(SPYGLASS)).isTrue();
         assertThat(warnings).singleElement().extracting(LogRecord::getMessage).asString()
                 .contains(CLOCK.toString(), "'Alpha'", "another recipe now uses this key");
 
@@ -436,7 +469,7 @@ class RecipeLifecycleTest {
         reloadData(() -> server.addRecipe(recipe(CLOCK, Material.STICK)));
         plugins.recipeManager.unload(owner);
         assertThat(server.getRecipe(CLOCK).getResult().getType()).isEqualTo(Material.STICK);
-        assertThat(server.hasRecipe(SPYGLASS)).isFalse();
+        assertThat(Platform.hasRecipe(SPYGLASS)).isFalse();
     }
 
     @Test
@@ -447,17 +480,14 @@ class RecipeLifecycleTest {
         recipes.register(refused);
         recipes.register(recipe(SPYGLASS, Material.SPYGLASS));
 
-        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
-            bukkit.when(() -> Bukkit.addRecipes(anyIterable())).thenThrow(new IllegalStateException("batch refused"));
-            bukkit.when(() -> Bukkit.addRecipe(refused)).thenThrow(new IllegalStateException("recipe refused"));
-            // Stubbing a static spy runs the real method, so empty the table only now.
-            server.resetRecipes();
-            plugins.recipeManager.onResourcesReloaded(
-                    new ServerResourcesReloadedEvent(ServerResourcesReloadedEvent.Cause.PLUGIN));
-        }
+        server.refusesBatches = true;
+        server.refused = refused;
+        server.resetRecipes();
+        plugins.recipeManager.onResourcesReloaded(
+                new ServerResourcesReloadedEvent(ServerResourcesReloadedEvent.Cause.PLUGIN));
 
-        assertThat(server.hasRecipe(CLOCK)).isFalse();
-        assertThat(server.hasRecipe(SPYGLASS)).isTrue();
+        assertThat(Platform.hasRecipe(CLOCK)).isFalse();
+        assertThat(Platform.hasRecipe(SPYGLASS)).isTrue();
         assertThat(warnings).singleElement().satisfies(entry -> {
             assertThat(entry.getMessage()).contains(CLOCK.toString(), "'Alpha'", "the server refused it");
             assertThat(entry.getThrown()).hasMessage("recipe refused");
@@ -471,14 +501,10 @@ class RecipeLifecycleTest {
         recipes.register(recipe(CLOCK, Material.CLOCK));
         recipes.register(recipe(SPYGLASS, Material.SPYGLASS));
         server.resetRecipes();
-        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
-            plugins.recipeManager.onResourcesReloaded(
-                    new ServerResourcesReloadedEvent(ServerResourcesReloadedEvent.Cause.COMMAND));
-            bukkit.verify(() -> Bukkit.addRecipes(anyIterable()));
-            bukkit.verify(() -> Bukkit.addRecipe(any()), never());
-        }
-        assertThat(server.hasRecipe(CLOCK)).isTrue();
-        assertThat(server.hasRecipe(SPYGLASS)).isTrue();
+        assertThat(server.during(() -> plugins.recipeManager.onResourcesReloaded(
+                new ServerResourcesReloadedEvent(ServerResourcesReloadedEvent.Cause.COMMAND)))).containsExactly("add");
+        assertThat(Platform.hasRecipe(CLOCK)).isTrue();
+        assertThat(Platform.hasRecipe(SPYGLASS)).isTrue();
     }
 
     private static UltiToolsPlugin copy(String version) {
@@ -516,7 +542,7 @@ class RecipeLifecycleTest {
         reloadData();
         assertThat(server.getRecipe(CLOCK).getResult().getType()).isEqualTo(expected);
         plugins.unregister(newerLoads ? newer : older);
-        assertThat(server.hasRecipe(CLOCK)).isFalse();
+        assertThat(Platform.hasRecipe(CLOCK)).isFalse();
     }
 
     @ParameterizedTest
@@ -529,7 +555,7 @@ class RecipeLifecycleTest {
 
         assertThat(server.during(detach)).isEmpty();
 
-        assertThat(server.hasRecipe(COMPASS)).isTrue();
+        assertThat(Platform.hasRecipe(COMPASS)).isTrue();
         assertThat(RecipeRegistrar.presentAtDestroy).isTrue();
         var retired = RecipeRegistrar.service;
         assertThatThrownBy(() -> retired.register(recipe(CLOCK, Material.CLOCK)))
@@ -541,7 +567,7 @@ class RecipeLifecycleTest {
         Runnable detach = attach(true);
         server.stopping = true;
         assertThat(server.during(detach)).containsExactly("remove");
-        assertThat(server.hasRecipe(COMPASS)).isFalse();
+        assertThat(Platform.hasRecipe(COMPASS)).isFalse();
     }
 
     @Test
@@ -560,7 +586,7 @@ class RecipeLifecycleTest {
         assertThat(server.during(() -> takeBack[0] = manager.releaseForSupersede(owner))).containsExactly("save", "remove");
         assertThat(server.during(takeBack[0])).containsExactly("save", "add");
         assertThat(server.during(() -> manager.unload(owner))).containsExactly("save", "remove");
-        assertThat(server.hasRecipe(CLOCK)).isFalse();
+        assertThat(Platform.hasRecipe(CLOCK)).isFalse();
     }
 
     @Test
@@ -577,16 +603,16 @@ class RecipeLifecycleTest {
                 () -> recipes.unregister(CLOCK), () -> manager.releaseForSupersede(owner), () -> manager.unload(owner))) {
             server.savingFails = true;
             assertThatThrownBy(change::run).hasMessage("save failed");
-            assertThat(server.hasRecipe(CLOCK)).isTrue();
-            assertThat(server.hasRecipe(COMPASS)).isFalse();
+            assertThat(Platform.hasRecipe(CLOCK)).isTrue();
+            assertThat(Platform.hasRecipe(COMPASS)).isFalse();
             server.savingFails = false;
         }
 
         // The owner can still remove what is left on the server.
         assertThat(recipes.unregister(CLOCK)).isTrue();
         assertThat(recipes.unregister(SPYGLASS)).isTrue();
-        assertThat(server.hasRecipe(CLOCK)).isFalse();
-        assertThat(server.hasRecipe(SPYGLASS)).isFalse();
+        assertThat(Platform.hasRecipe(CLOCK)).isFalse();
+        assertThat(Platform.hasRecipe(SPYGLASS)).isFalse();
     }
 
     @Test
@@ -599,7 +625,7 @@ class RecipeLifecycleTest {
         assertThatThrownBy(() -> plugins.recipeManager.releaseForSupersede(owner)).hasMessage("save failed");
 
         reloadData();
-        assertThat(server.hasRecipe(CLOCK)).isTrue();
+        assertThat(Platform.hasRecipe(CLOCK)).isTrue();
     }
 
     @Test
@@ -628,6 +654,6 @@ class RecipeLifecycleTest {
 
         service(owner, "Alpha").register(recipe(CLOCK, Material.CLOCK));
         assertThat(server.during(this::reloadData)).doesNotContain("save").contains("add");
-        assertThat(server.hasRecipe(CLOCK)).isTrue();
+        assertThat(Platform.hasRecipe(CLOCK)).isTrue();
     }
 }

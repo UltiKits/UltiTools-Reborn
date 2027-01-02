@@ -20,6 +20,7 @@ import com.mojang.brigadier.tree.ArgumentCommandNode;
 import com.mojang.brigadier.tree.CommandNode;
 import com.mojang.brigadier.tree.LiteralCommandNode;
 import com.ultikits.ultitools.abstracts.command.CommandRuntime;
+import com.ultikits.ultitools.compat.Platform;
 import com.ultikits.ultitools.text.internal.Refusals;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.command.brigadier.Commands;
@@ -73,7 +74,7 @@ final class ProxyTreeFactory {
             return current != null && current.canUse(source);
         };
         if (real.getRequirement() instanceof CommandTreeCompiler.Requirement requirement) {
-            requires = requirement.restricted() ? Commands.restricted(requires) : Commands.unrestricted(requires);
+            requires = requirement.restricted() ? Commands.restricted(requires) : Platform.unrestricted(requires);
         }
         CommandNode<CommandSourceStack> proxy = real instanceof ArgumentCommandNode<CommandSourceStack, ?> argument
                 ? argument(argument, execute, requires, redirect, modifier, lookup)

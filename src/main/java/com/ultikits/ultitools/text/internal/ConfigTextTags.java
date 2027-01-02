@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.text.internal;
 
+import com.ultikits.ultitools.compat.Platform;
 import java.net.URI;
 import java.util.Locale;
 import java.util.Set;
@@ -21,7 +22,7 @@ final class ConfigTextTags implements TagResolver {
     static final TagResolver ALL = new ConfigTextTags(TagResolver.resolver(StandardTags.color(), StandardTags.decorations(),
             StandardTags.reset(), StandardTags.newline(), StandardTags.gradient(), StandardTags.rainbow(), StandardTags.transition(),
             StandardTags.pride(), StandardTags.shadowColor(), StandardTags.font(), StandardTags.insertion(), StandardTags.keybind(),
-            StandardTags.translatable(), StandardTags.translatableFallback(), StandardTags.sprite(), StandardTags.sequentialHead(),
+            StandardTags.translatable(), StandardTags.translatableFallback(), Platform.tag("sprite"), Platform.tag("sequentialHead"),
             StandardTags.hoverEvent(), StandardTags.clickEvent()));
     private static final Set<String> WEB = Set.of("http", "https");
 
@@ -58,6 +59,8 @@ final class ConfigTextTags implements TagResolver {
             URI address = URI.create(first.contains("://") ? first : "https://" + first);
             return WEB.contains(address.getScheme().toLowerCase(Locale.ROOT)) ? Tag.styling(ClickEvent.openUrl(address.toString())) : null;
         }
+        // The server cannot send a page below 1. Adventure refuses it from version 5.
+        if ("change_page".equals(action) && Integer.parseInt(first) < 1) { return null; }
         arguments.reset();
         return tags.resolve("click", arguments, context);
     }

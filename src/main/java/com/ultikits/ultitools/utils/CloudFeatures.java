@@ -41,6 +41,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.compat.Platform;
 import com.ultikits.ultitools.manager.AgentOutboundFeeds;
 import com.ultikits.ultitools.manager.ErrorReportCollector;
 import com.ultikits.ultitools.entities.Capability;
@@ -1009,7 +1010,7 @@ public final class CloudFeatures {
             bindings.onlineMode = () -> Bukkit.getServer() != null && Bukkit.getOnlineMode();
             bindings.commands = plugin::getCommandExecutionManager;
             bindings.mainThread = runnable -> PluginInitiationUtils.runForPanel("UltiCloud request", 0L, runnable);
-            bindings.levelDirectory = () -> Bukkit.getServer().getLevelDirectory();
+            bindings.levelDirectory = Platform::levelDirectory;
             bindings.listeners = listener -> Bukkit.getPluginManager().registerEvents(listener, plugin);
             bindings.disabling = () -> !PluginInitiationUtils.isAcceptingPanelMessages();
             bindings.shutdown = PluginInitiationUtils.PANEL_CHANGE_SIGNAL;

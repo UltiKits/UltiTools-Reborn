@@ -20,6 +20,11 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.SequencedMap;
 import java.util.OptionalInt;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -46,21 +51,28 @@ class ServerInfoHandlerTest {
         "26.3-R0.1-SNAPSHOT, null", "26.3.build.258-nightly, null", "26.3.build.258, null", "null, null"})
     void theChannelIsReadFromTheVersionOrNotAtAll(String version, String channel) {
         server("Paper", "26.3", OptionalInt.of(258));
-        JsonElement read = data(version, "26.3.build.258-stable").getAsJsonObject("software").get("channel");
+        JsonElement read = data(version, builds("26.3", 258)).getAsJsonObject("software").get("channel");
         assertThat(read.isJsonNull() ? null : read.getAsString()).isEqualTo(channel);
     }
 
-    @ParameterizedTest(name = "{0}")
-    @CsvSource(nullValues = "null", value = {"null", "${paper.version}", "26.3", "''"})
-    void anUnrecordedTestedVersionIsNull(String recorded) {
+    @Test
+    void anUnrecordedTestedVersionIsNull() {
         server("Paper", "26.3", OptionalInt.empty());
-        JsonObject data = data("x", recorded);
+        JsonObject data = data("x", new LinkedHashMap<>());
         assertThat(data.get("testedPaper").isJsonNull()).isTrue();
         assertThat(data.getAsJsonObject("software").get("build").isJsonNull()).isTrue();
     }
 
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({"1.21.8, 1.21.8, 60", "26.2, 26.2, 135", "26.3, 26.3, 258", "26.4.1, 26.3, 258", "1.21.7, 26.3, 258"})
+    void theTestedBuildIsTheOneForTheRunningVersionOrTheNewest(String running, String minecraft, int tested) {
+        server("Paper", running, OptionalInt.of(1));
+        assertThat(data("x", ServerInfoHandler.supportedPaper()).get("testedPaper").toString())
+                .isEqualTo("{\"minecraftVersion\":\"" + minecraft + "\",\"build\":" + tested + "}");
+    }
+
     @Test
-    void theTestedVersionIsTheOneThisBuildUses() throws Exception {
+    void theSupportedVersionsAreOrderedAndIncludeTheApiOfThisTestRun() throws Exception {
         URL api = Bukkit.class.getClassLoader().getResource("apiVersioning.json");
         assertThat(api.toString()).contains("paper-api");
         String version;
@@ -68,11 +80,12 @@ class ServerInfoHandlerTest {
             version = new Gson().fromJson(new InputStreamReader(in, StandardCharsets.UTF_8), JsonObject.class)
                     .get("version").getAsString();
         }
-        assertThat(ServerInfoHandler.testedPaperVersion()).isEqualTo(version);
-        server("Paper", "26.3", OptionalInt.of(1));
-        assertThat(data("x", version).get("testedPaper").toString()).isEqualTo("{\"minecraftVersion\":\""
-                + version.replaceAll("\\.build.*", "") + "\",\"build\":"
-                + version.replaceAll(".*build\\.(\\d+)-.*", "$1") + "}");
+        var supported = ServerInfoHandler.supportedPaper();
+        assertThat(List.copyOf(supported.keySet())).isSortedAccordingTo(Comparator.comparing(Runtime.Version::parse));
+        assertThat(supported).containsKey(version.replaceAll("(\\.build|-R0).*", ""));
+        if (version.contains(".build.")) {
+            assertThat(version).startsWith(supported.lastEntry().getKey() + ".build." + supported.lastEntry().getValue());
+        }
     }
 
     @Test
@@ -84,7 +97,7 @@ class ServerInfoHandlerTest {
             for (int i = 0; i < names.length; i++) {
                 before[i] = System.setProperty(names[i], "v".repeat(500));
             }
-            JsonObject data = data("x", "26.3.build.9999999-stable");
+            JsonObject data = data("x", builds("26.3", 9_999_999));
             JsonObject software = data.getAsJsonObject("software");
             assertThat(software.get("name").getAsString()).isEqualTo("S".repeat(63));
             assertThat(software.get("minecraftVersion").getAsString()).hasSize(32);
@@ -98,7 +111,7 @@ class ServerInfoHandlerTest {
 
             server(" ", "26.3", OptionalInt.of(-1));
             System.setProperty("java.vendor", "");
-            data = data("x", null);
+            data = data("x", new LinkedHashMap<>());
             assertThat(data.getAsJsonObject("software").get("name").getAsString()).isEqualTo("unknown");
             assertThat(data.getAsJsonObject("software").get("build").getAsInt()).isZero();
             assertThat(data.getAsJsonObject("java").get("vendor").getAsString()).isEqualTo("unknown");
@@ -116,7 +129,7 @@ class ServerInfoHandlerTest {
         ServerInfoHandler handler = new ServerInfoHandler(() -> true, () -> {
             reads[0]++;
             return build;
-        }, () -> "x", null);
+        }, () -> "x", new LinkedHashMap<>());
         ask(handler);
         ask(handler);
         assertThat(socket.frames()).hasSize(2);
@@ -171,8 +184,12 @@ class ServerInfoHandlerTest {
         when(build.buildNumber()).thenReturn(number);
     }
 
-    private JsonObject data(String apiVersion, String testedPaper) {
-        ask(new ServerInfoHandler(() -> true, () -> build, () -> apiVersion, testedPaper));
+    private static SequencedMap<String, Integer> builds(String minecraft, int number) {
+        return new LinkedHashMap<>(Map.of(minecraft, number));
+    }
+
+    private JsonObject data(String apiVersion, SequencedMap<String, Integer> supported) {
+        ask(new ServerInfoHandler(() -> true, () -> build, () -> apiVersion, supported));
         return socket.frames().getLast().getAsJsonObject("payload").getAsJsonObject("data");
     }
 

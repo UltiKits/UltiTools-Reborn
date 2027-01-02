@@ -1,24 +1,29 @@
 package com.ultikits.ultitools.utils;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.RETURNS_DEFAULTS;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.withSettings;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.ultikits.ultitools.compat.Platform;
 import com.ultikits.ultitools.contract.ContractFixtures;
 import com.ultikits.ultitools.contract.ContractSchemas;
 import com.ultikits.ultitools.contract.RecordingChannel;
 import com.ultikits.ultitools.entities.Capability;
 import com.ultikits.ultitools.manager.RemoteActionLog;
 import com.ultikits.ultitools.websocket.CloudLimits;
+import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumSet;
@@ -30,7 +35,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.bukkit.Difficulty;
 import org.bukkit.GameRule;
-import org.bukkit.GameRules;
 import org.bukkit.NamespacedKey;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -55,8 +59,8 @@ import org.mockbukkit.mockbukkit.ServerMock;
 class WorldSettingsHandlerTest {
 
     private static final String ID = "01JB2Z8Y3K4M5N6P7Q8R9S0TVW";
-    private static final String KEEP = "minecraft:keep_inventory";
-    private static final String TICKS = "minecraft:random_tick_speed";
+    private static final String KEEP = Platform.ruleId(GameRule.KEEP_INVENTORY);
+    private static final String TICKS = Platform.ruleId(GameRule.RANDOM_TICK_SPEED);
 
     private final PlayerActionHandlerTest.QueuedMainThread mainThread = new PlayerActionHandlerTest.QueuedMainThread();
     private final Set<Capability> on = EnumSet.of(Capability.MONITORING, Capability.WORLD_SETTINGS);
@@ -74,7 +78,7 @@ class WorldSettingsHandlerTest {
     void setUp() {
         MockBukkitHelper.ensureCleanState();
         server = MockBukkit.mock();
-        world = new PaperWorld("world");
+        world = PaperWorld.named("world");
         server.addWorld(world);
         rules = new ArrayList<>(Arrays.asList(GameRule.values()));
         when(timers.schedule(any(Runnable.class), eq(25_000L), eq(TimeUnit.MILLISECONDS))).thenAnswer(call -> {
@@ -95,20 +99,23 @@ class WorldSettingsHandlerTest {
         @Test
         @DisplayName("lists the server's rules with id, type, value and default, without PvP")
         void listsTheRules() {
-            world.setGameRule(GameRules.KEEP_INVENTORY, true);
-            world.setGameRule(GameRules.RANDOM_TICK_SPEED, 7);
+            world.setGameRule(GameRule.KEEP_INVENTORY, true);
+            world.setGameRule(GameRule.RANDOM_TICK_SPEED, 7);
             JsonObject data = read();
 
             JsonObject keep = rule(data, KEEP);
             assertThat(keep.toString()).isEqualTo(
-                    "{\"id\":\"minecraft:keep_inventory\",\"type\":\"boolean\",\"value\":true,\"default\":false}");
+                    "{\"id\":\"" + KEEP + "\",\"type\":\"boolean\",\"value\":true,\"default\":false}");
             JsonObject ticks = rule(data, TICKS);
             assertThat(ticks.get("type").getAsString()).isEqualTo("integer");
             assertThat(ticks.get("value").getAsInt()).isEqualTo(7);
             assertThat(ticks.get("default").getAsInt()).isEqualTo(3);
-            assertThat(rules).as("PvP is a rule on this server").contains(GameRules.PVP);
+            assertThat(pvpIsARule()).as("PvP is a rule where rules have a namespace").isEqualTo(KEEP.startsWith("minecraft:"));
             assertThat(rule(data, "minecraft:pvp")).isNull();
-            assertThat(data.getAsJsonArray("rules")).hasSize(rules.size() - 1);
+            // The MockBukkit of an older version has a world with a part of the rules.
+            long known = rules.stream().filter(rule -> world.isGameRule(Platform.ruleId(rule))).count();
+            assertThat(known).isGreaterThan(20);
+            assertThat(data.getAsJsonArray("rules")).hasSize((int) known - (pvpIsARule() ? 1 : 0));
             assertThat(data.getAsJsonArray("managed")).isEmpty();
             assertThat(audit).as("reads are not recorded").isEmpty();
         }
@@ -116,9 +123,10 @@ class WorldSettingsHandlerTest {
         @Test
         @DisplayName("an integer rule carries the ends of its range that the server really limits")
         void carriesTheRange() {
-            add(new RangedRule("limited", 5, IntegerArgumentType.integer(0, 32)));
-            add(new RangedRule("open_ended", 5, IntegerArgumentType.integer(1)));
-            add(new RangedRule("unlimited", 5, IntegerArgumentType.integer()));
+            assumeFalse(Modifier.isFinal(GameRule.class.getModifiers()), "rules show their range from 1.21.11");
+            add("limited", 5, IntegerArgumentType.integer(0, 32));
+            add("open_ended", 5, IntegerArgumentType.integer(1));
+            add("unlimited", 5, IntegerArgumentType.integer());
             JsonObject data = read();
 
             assertThat(rule(data, "test:limited").get("min").getAsInt()).isZero();
@@ -133,10 +141,10 @@ class WorldSettingsHandlerTest {
         @DisplayName("more rules than the contract carries: the first 300; an id over 128 characters is left out")
         void narrowsTheRules() {
             rules.clear();
-            add(new RangedRule("x".repeat(124), 1, null));
-            add(new RangedRule("y".repeat(123), 1, null));
+            add("x".repeat(124), 1, null);
+            add("y".repeat(123), 1, null);
             for (int i = 0; i < 301; i++) {
-                add(new RangedRule("rule_" + i, Integer.MAX_VALUE, null));
+                add("rule_" + i, Integer.MAX_VALUE, null);
             }
             JsonObject data = read();
 
@@ -150,7 +158,7 @@ class WorldSettingsHandlerTest {
         @Test
         @DisplayName("a rule this world does not have is not listed and cannot be changed")
         void leavesOutUnavailableRules() {
-            rules.add(new RangedRule("experiment", 1, null));
+            rules.add(rule("experiment", 1, null));
             assertThat(rule(read(), "test:experiment")).isNull();
             assertRefused(change("{\"target\":\"rule\",\"id\":\"test:experiment\",\"value\":1}"), "unknown_setting");
         }
@@ -198,7 +206,7 @@ class WorldSettingsHandlerTest {
         @Test
         @DisplayName("a world name of 128 characters fits; an unknown world is world_not_found")
         void namesAtTheLimit() {
-            PaperWorld longest = new PaperWorld("w".repeat(128));
+            PaperWorld longest = PaperWorld.named("w".repeat(128));
             server.addWorld(longest);
             assertThat(send("world.settings.get", "{\"world\":\"" + longest.getName() + "\"}")
                     .get("status").getAsString()).isEqualTo("ok");
@@ -232,14 +240,14 @@ class WorldSettingsHandlerTest {
             JsonArray results = payload.getAsJsonObject("data").getAsJsonArray("results");
             assertThat(codes(results)).containsExactly("invalid_value", "invalid_value", "invalid_value",
                     "unknown_setting", "unknown_setting", null, null);
-            assertThat(world.getGameRuleValue(GameRules.RANDOM_TICK_SPEED)).isEqualTo(3);
-            assertThat(world.getGameRuleValue(GameRules.KEEP_INVENTORY)).isFalse();
+            assertThat(world.getGameRuleValue(GameRule.RANDOM_TICK_SPEED)).isEqualTo(3);
+            assertThat(world.getGameRuleValue(GameRule.KEEP_INVENTORY)).isFalse();
             assertThat(world.getDifficulty()).isEqualTo(Difficulty.EASY);
             assertThat(world.getPVP()).isFalse();
             assertThat(audit).singleElement().satisfies(entry -> {
                 assertThat(entry.getVerdict()).isEqualTo(RemoteActionLog.Verdict.ALLOWED);
                 assertThat(entry.getTarget()).isEqualTo("world: difficulty, pvp; refused: " + TICKS + ", " + KEEP
-                        + ", " + TICKS + ", minecraft:pvp, 1 unknown");
+                        + ", " + TICKS + (pvpIsARule() ? ", minecraft:pvp, 1 unknown" : ", 2 unknown"));
             });
         }
 
@@ -285,7 +293,7 @@ class WorldSettingsHandlerTest {
             JsonArray results = update(changes).getAsJsonObject("data").getAsJsonArray("results");
             assertThat(results).hasSize(100);
             assertThat(code(results, 50)).isEqualTo("unknown_setting");
-            assertThat(world.getGameRuleValue(GameRules.RANDOM_TICK_SPEED)).isEqualTo(99);
+            assertThat(world.getGameRuleValue(GameRule.RANDOM_TICK_SPEED)).isEqualTo(99);
         }
 
         @Test
@@ -306,7 +314,7 @@ class WorldSettingsHandlerTest {
         void ruleChangedByAPlugin() {
             world.cancelRules = true;
             assertRefused(change("{\"target\":\"rule\",\"id\":\"" + TICKS + "\",\"value\":9}"), "managed_by_plugin");
-            assertThat(world.getGameRuleValue(GameRules.RANDOM_TICK_SPEED)).isEqualTo(3);
+            assertThat(world.getGameRuleValue(GameRule.RANDOM_TICK_SPEED)).isEqualTo(3);
             world.cancelRules = false;
             world.replaceRule = 4;
             assertRefused(change("{\"target\":\"rule\",\"id\":\"" + TICKS + "\",\"value\":9}"), "managed_by_plugin");
@@ -395,7 +403,7 @@ class WorldSettingsHandlerTest {
         @Test
         @DisplayName("saves only this world, flushed, and answers once")
         void savesTheWorld() {
-            PaperWorld other = new PaperWorld("other");
+            PaperWorld other = PaperWorld.named("other");
             server.addWorld(other);
             assertThat(send("world.save", "{\"world\":\"world\"}").get("status").getAsString()).isEqualTo("ok");
             assertThat(world.saves).containsExactly(true);
@@ -495,9 +503,9 @@ class WorldSettingsHandlerTest {
         return frames;
     }
 
-    private void add(GameRule<?> rule) {
-        rules.add(rule);
-        world.added.put(rule.getKey().toString(), rule);
+    private void add(String name, int initial, IntegerArgumentType argument) {
+        rules.add(rule(name, initial, argument));
+        world.added.put("test:" + name, initial);
     }
 
     private void listen(Listener listener) {
@@ -581,45 +589,27 @@ class WorldSettingsHandlerTest {
     }
 
     /** A rule shaped like the server's: its handle has the argument type {@code /gamerule} parses the value with. */
-    public static final class RangedRule extends GameRule<Integer> {
-        private final NamespacedKey key;
-        private final int initial;
-        private final IntegerArgumentType argument;
+    @SuppressWarnings("unchecked")
+    private static GameRule<Integer> rule(String name, int initial, IntegerArgumentType argument) {
+        var settings = withSettings().stubOnly().defaultAnswer(call -> switch (call.getMethod().getName()) {
+            case "getKey" -> new NamespacedKey("test", name);
+            case "getName" -> "test:" + name;
+            case "getType" -> Integer.class;
+            case "getDefaultValue" -> initial;
+            case "getHandle" -> new Handle(argument);
+            default -> RETURNS_DEFAULTS.answer(call);
+        });
+        // The class is final where rules have no handle.
+        return mock(GameRule.class, Modifier.isFinal(GameRule.class.getModifiers()) ? settings
+                : settings.extraInterfaces(WithHandle.class));
+    }
 
-        RangedRule(String name, int initial, IntegerArgumentType argument) {
-            this.key = new NamespacedKey("test", name);
-            this.initial = initial;
-            this.argument = argument;
-        }
+    private boolean pvpIsARule() {
+        return rules.stream().map(Platform::ruleId).anyMatch("minecraft:pvp"::equals);
+    }
 
-        public Handle getHandle() {
-            return new Handle(argument);
-        }
-
-        @Override
-        public NamespacedKey getKey() {
-            return key;
-        }
-
-        @Override
-        public String getName() {
-            return key.toString();
-        }
-
-        @Override
-        public Class<Integer> getType() {
-            return Integer.class;
-        }
-
-        @Override
-        public Integer getDefaultValue() {
-            return initial;
-        }
-
-        @Override
-        public String translationKey() {
-            return key.toString();
-        }
+    public interface WithHandle {
+        Handle getHandle();
     }
 
     public record Handle(IntegerArgumentType argument) { }

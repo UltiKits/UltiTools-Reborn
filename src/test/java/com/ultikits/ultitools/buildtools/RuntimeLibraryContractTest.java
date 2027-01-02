@@ -176,7 +176,7 @@ class RuntimeLibraryContractTest {
     }
 
     @Test
-    void apiVersionMatchesPaperTwentySixThreeBaseline() throws Exception {
+    void apiVersionIsTheOldestSupportedServer() throws Exception {
         Path pluginYml = projectRoot().resolve("target/classes/paper-plugin.yml");
         assertThat(pluginYml).as("the filtered plugin descriptor must exist").isRegularFile();
         Object descriptor;
@@ -185,8 +185,8 @@ class RuntimeLibraryContractTest {
         }
         assertThat(descriptor).isInstanceOf(Map.class);
         assertThat(((Map<?, ?>) descriptor).get("api-version"))
-                .as("the plugin descriptor must declare the Paper 26.3 baseline")
-                .isEqualTo("26.3");
+                .as("the plugin descriptor must accept the oldest supported server")
+                .isEqualTo("1.21.8");
     }
 
     @Test

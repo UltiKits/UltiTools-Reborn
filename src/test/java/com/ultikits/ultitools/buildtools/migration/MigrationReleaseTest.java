@@ -1,14 +1,8 @@
 package com.ultikits.ultitools.buildtools.migration;
 
 import java.io.IOException;
-import java.lang.classfile.Annotation;
-import java.lang.classfile.AttributedElement;
-import java.lang.classfile.Attributes;
-import java.lang.classfile.ClassFile;
-import java.lang.classfile.ClassModel;
-import java.lang.classfile.MethodModel;
-import java.lang.reflect.AccessFlag;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -20,6 +14,11 @@ import java.util.jar.JarFile;
 import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 
+import net.bytebuddy.jar.asm.AnnotationVisitor;
+import net.bytebuddy.jar.asm.ClassReader;
+import net.bytebuddy.jar.asm.ClassVisitor;
+import net.bytebuddy.jar.asm.MethodVisitor;
+import net.bytebuddy.jar.asm.Opcodes;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -84,18 +83,10 @@ class MigrationReleaseTest {
             boolean nested = entry.getValue().getName().contains("$");
             if (references.stream().anyMatch(name -> (!nested || name.contains("."))
                     && (entry.getKey().equals(name) || entry.getKey().endsWith("." + name)))) {
-                ClassModel type = readClass(release, entry.getValue());
-                boolean internal = type.findAttribute(Attributes.runtimeInvisibleAnnotations())
-                        .stream().flatMap(attribute -> attribute.annotations().stream())
-                        .anyMatch(MigrationReleaseTest::isInternal);
-                assertThat(internal).as("replacement for %s must not name internal type %s", row.name(), entry.getKey())
+                assertThat(readClass(release, entry.getValue()).internal).as("replacement for %s must not name internal type %s", row.name(), entry.getKey())
                         .isFalse();
             }
         }
-    }
-
-    private static boolean isInternal(Annotation annotation) {
-        return annotation.className().equalsString(INTERNAL);
     }
 
     private static JarFile openRelease(String version) throws IOException {
@@ -114,41 +105,69 @@ class MigrationReleaseTest {
             assertThat(entry).as("removed type %s", row.name()).isNull();
         } else {
             assertThat(entry).as("deprecated type %s", row.name()).isNotNull();
-            ClassModel type = readClass(release, entry);
-            assertThat(type.flags().has(AccessFlag.ANNOTATION)).isEqualTo(row.kind().equals("annotation"));
-            assertThat(isDeprecated(type)).as("deprecation of %s", row.name()).isTrue();
+            ReleasedClass type = readClass(release, entry);
+            assertThat(has(type.access, Opcodes.ACC_ANNOTATION)).isEqualTo(row.kind().equals("annotation"));
+            assertThat(has(type.access, Opcodes.ACC_DEPRECATED)).as("deprecation of %s", row.name()).isTrue();
         }
     }
 
-    private static List<MethodModel> matchingMethods(Row row, JarFile release, Map<String, JarEntry> classes)
+    private static List<Integer> matchingMethods(Row row, JarFile release, Map<String, JarEntry> classes)
             throws IOException {
         String[] name = row.name().split("#", -1);
         assertThat(name).hasSize(2).doesNotContain("");
         JarEntry owner = classes.get(name[0]);
-        List<MethodModel> methods = owner == null ? List.of() : readClass(release, owner).methods();
-        return methods.stream()
-                .filter(method -> method.methodName().equalsString(name[1]))
-                .filter(method -> !method.flags().has(AccessFlag.SYNTHETIC))
-                .toList();
+        List<Map.Entry<String, Integer>> methods = owner == null ? List.of() : readClass(release, owner).methods;
+        return methods.stream().filter(method -> method.getKey().equals(name[1])).map(Map.Entry::getValue)
+                .filter(access -> !has(access, Opcodes.ACC_SYNTHETIC)).toList();
     }
 
     private static void checkMethod(Row row, JarFile release, Map<String, JarEntry> classes) throws IOException {
-        List<MethodModel> matches = matchingMethods(row, release, classes);
+        List<Integer> matches = matchingMethods(row, release, classes);
         if (row.removed()) {
             assertThat(matches).as("no remaining overload of %s", row.name()).isEmpty();
         } else {
             assertThat(matches).as("every overload of %s is deprecated", row.name())
-                    .isNotEmpty().allMatch(MigrationReleaseTest::isDeprecated);
+                    .isNotEmpty().allMatch(access -> has(access, Opcodes.ACC_DEPRECATED));
         }
     }
 
-    private static boolean isDeprecated(AttributedElement element) {
-        return element.findAttribute(Attributes.deprecated()).isPresent();
+    private static boolean has(int access, int flag) {
+        return (access & flag) != 0;
     }
 
-    private static ClassModel readClass(JarFile release, JarEntry entry) throws IOException {
+    private static ReleasedClass readClass(JarFile release, JarEntry entry) throws IOException {
         try (var input = release.getInputStream(entry)) {
-            return ClassFile.of().parse(input.readAllBytes());
+            var type = new ReleasedClass();
+            new ClassReader(input).accept(type, ClassReader.SKIP_CODE);
+            return type;
+        }
+    }
+
+    /** ASM reports the Deprecated attribute as an access flag. */
+    private static final class ReleasedClass extends ClassVisitor {
+        private int access;
+        private boolean internal;
+        private final List<Map.Entry<String, Integer>> methods = new ArrayList<>();
+
+        ReleasedClass() {
+            super(Opcodes.ASM9);
+        }
+
+        @Override
+        public void visit(int version, int flags, String name, String signature, String superclass, String[] interfaces) {
+            access = flags;
+        }
+
+        @Override
+        public AnnotationVisitor visitAnnotation(String descriptor, boolean visible) {
+            internal |= descriptor.equals(INTERNAL);
+            return null;
+        }
+
+        @Override
+        public MethodVisitor visitMethod(int flags, String name, String descriptor, String signature, String[] exceptions) {
+            methods.add(Map.entry(name, flags));
+            return null;
         }
     }
 
