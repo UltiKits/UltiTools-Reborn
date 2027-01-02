@@ -34,7 +34,7 @@ class PagePartsTest {
 
     @Test void sharedButtonRenderersRunBeforeSpecificPageOverrides() {
         var seen = new java.util.ArrayList<String>();
-        var theme = Theme.LIGHT.toBuilder().style(ButtonPart.BODY,(s,_) -> s.width(200).height(24))
+        var theme = Theme.LIGHT.toBuilder().style(ButtonPart.BODY,(s,ignored) -> s.width(200).height(24))
                 .render(ButtonPart.BODY,c -> { seen.add("shared"); return c.content(); }).build();
         var page = FormPage.of(form,r -> "save").theme(theme)
                 .render(LayoutPart.LEAVE,c -> { seen.add("leave"); return c.content(); })
@@ -55,17 +55,17 @@ class PagePartsTest {
     @Test void unchangedStylesPreserveWireOutput() {
         var expected = render(FormPage.of(form,r -> "save").build());
         for (var part : LayoutPart.values()) {
-            var page = FormPage.of(form,r -> "save").style(part,(s,_) -> s).build();
+            var page = FormPage.of(form,r -> "save").style(part,(s,ignored) -> s).build();
             assertEquals(expected.length(),render(page).length(),part.name());
             assertEquals(expected,render(page));
         }
         for (var part : java.util.List.of(FormPart.SUBMIT,FormPart.INPUT,FormPart.TOGGLE,FormPart.LABEL))
-            assertEquals(expected,render(FormPage.of(form,r -> "save").style(part,(s,_) -> s).build()),part.name());
+            assertEquals(expected,render(FormPage.of(form,r -> "save").style(part,(s,ignored) -> s).build()),part.name());
     }
 
     @Test void plateFillUsesTheSameTilesAsThemeBackground() {
         var a = FormPage.of(form,r -> "save").theme(Theme.LIGHT.toBuilder().background(123).build()).build();
-        var b = FormPage.of(form,r -> "save").style(LayoutPart.PLATE,(s,_) -> s.fill(123)).build();
+        var b = FormPage.of(form,r -> "save").style(LayoutPart.PLATE,(s,ignored) -> s.fill(123)).build();
         assertEquals(render(a).length(),render(b).length());
         assertEquals(render(a),render(b));
     }
@@ -73,8 +73,8 @@ class PagePartsTest {
     @Test void blankPlateBudget() {
         var builder = Layout.<String>builder(title).root(Node.space(0,0));
         int base = LayoutRenderer.bytes(compile(builder.build()).body());
-        assertEquals(base,LayoutRenderer.bytes(compile(builder.style(LayoutPart.PLATE,(s,_) -> s).build()).body()));
-        int shadow = LayoutRenderer.bytes(compile(builder.style(LayoutPart.PLATE,(s,_) -> s.shadow(true)).build()).body());
+        assertEquals(base,LayoutRenderer.bytes(compile(builder.style(LayoutPart.PLATE,(s,ignored) -> s).build()).body()));
+        int shadow = LayoutRenderer.bytes(compile(builder.style(LayoutPart.PLATE,(s,ignored) -> s.shadow(true)).build()).body());
         System.out.printf("Blank plate bytes %d, shadow %d%n",base,shadow);
         assertTrue(shadow < 132034);
         assertEquals(0x243651,ControlSkin.valueBackground(Theme.DARK));
@@ -88,8 +88,8 @@ class PagePartsTest {
         var original = FormPage.of(fields,r -> "save").build();
         var base = compile(original);
         for (var part : FormPart.values()) {
-            assertEquals(render(original),render(FormPage.of(fields,r -> "save").style(part,(s,_) -> s).build()),part.name());
-            var changed = compile(FormPage.of(fields,r -> "save").style(part,(s,_) ->
+            assertEquals(render(original),render(FormPage.of(fields,r -> "save").style(part,(s,ignored) -> s).build()),part.name());
+            var changed = compile(FormPage.of(fields,r -> "save").style(part,(s,ignored) ->
                     part == FormPart.LABEL ? s.textColor(123) : s.fill(123)).build());
             assertEquals(base.exit(),changed.exit(),part.name());
             assertEquals(base.title(),changed.title(),part.name());
@@ -125,14 +125,14 @@ class PagePartsTest {
             String before = render(ordinary.build());
             String formBefore = render(builder.build());
             for (var part : LayoutPart.values()) {
-                var theme = Theme.LIGHT.toBuilder().style(part,(s,_) -> part == LayoutPart.PLATE
+                var theme = Theme.LIGHT.toBuilder().style(part,(s,ignored) -> part == LayoutPart.PLATE
                         ? s.fill(0x345678).radius(5).border(0x123456).borderWidth(2).shadow(true)
                         : s.textColor(0x345678)).build();
                 assertNotEquals(before,render(ordinary.theme(theme).build()),part.name());
                 assertNotEquals(formBefore,render(builder.theme(theme).build()),part.name());
             }
             assertNotEquals(formBefore,render(builder.theme(Theme.LIGHT)
-                    .style(FormPart.SUBMIT,(s,_) -> s.fill(0x112233)).build()));
+                    .style(FormPart.SUBMIT,(s,ignored) -> s.fill(0x112233)).build()));
             assertNotEquals(before,render(ordinary.theme(Theme.LIGHT).noTitle().build()));
         }
     }
@@ -142,7 +142,7 @@ class PagePartsTest {
         var post = TextInput.builder("post",title).maxLines(4).build();
         var fields = Form.builder(title).input(memo).input(post).build();
         var layout = FormPage.of(fields,r -> "save")
-                .style(LayoutPart.PLATE,(s,_) -> s.radius(5).borderWidth(2).shadow(true)).build();
+                .style(LayoutPart.PLATE,(s,ignored) -> s.radius(5).borderWidth(2).shadow(true)).build();
         assertFalse(render(layout).isBlank());
     }
 
@@ -151,22 +151,22 @@ class PagePartsTest {
         var fields = Form.builder(title).input(slider).build();
         for (var mode : Layout.Appearance.values()) {
             var builder = FormPage.of(fields,r -> "save").appearance(mode);
-            assertThrows(IllegalArgumentException.class,() -> builder.style(slider,FormPart.THUMB,(s,_) -> s.fill(3)));
+            assertThrows(IllegalArgumentException.class,() -> builder.style(slider,FormPart.THUMB,(s,ignored) -> s.fill(3)));
             assertThrows(IllegalArgumentException.class,() -> builder.render(FormPart.THUMB,c -> c.content()));
-            assertThrows(IllegalArgumentException.class,() -> builder.style(FormPart.TRACK,(s,_) -> s.radius(2)).build());
+            assertThrows(IllegalArgumentException.class,() -> builder.style(FormPart.TRACK,(s,ignored) -> s.radius(2)).build());
             assertThrows(IllegalArgumentException.class,() -> FormPage.of(fields,r -> "save").appearance(mode)
-                    .style(FormPart.THUMB,(s,_) -> s.border(4)).build());
+                    .style(FormPart.THUMB,(s,ignored) -> s.border(4)).build());
         }
     }
 
     @Test void copyingRetainsPartsAndRecomputesNativeSizes() {
-        var page = FormPage.of(form,r -> "save").style(LayoutPart.TITLE,(s,_) -> s.textAlign(Node.Alignment.CENTER))
+        var page = FormPage.of(form,r -> "save").style(LayoutPart.TITLE,(s,ignored) -> s.textAlign(Node.Alignment.CENTER))
                 .render(LayoutPart.LEAVE,c -> c.content()).build();
         assertEquals(render(page),render(page.toBuilder().build()));
-        var theme = Theme.LIGHT.toBuilder().style(FormPart.INPUT,(s,_) -> s.width(282)).build();
+        var theme = Theme.LIGHT.toBuilder().style(FormPart.INPUT,(s,ignored) -> s.width(282)).build();
         var copy = page.toBuilder().theme(theme).build();
         assertEquals(282,((FormPage<?>)copy.root()).width(0));
-        var drawing = Drawing.layout(copy,Locale.ENGLISH,LayoutFonts.INSTANCE,_ -> Component.text("Page"));
+        var drawing = Drawing.layout(copy,Locale.ENGLISH,LayoutFonts.INSTANCE,ignored -> Component.text("Page"));
         var line = (DrawCommand.Line)drawing.commands().getFirst();
         assertEquals(144,line.x()+LayoutFonts.INSTANCE.width(line.runs(),line.size())/2,1);
         var ordinary = Layout.<String>builder(title).root(Node.text(title)).appearance(Layout.Appearance.FULL);
@@ -187,25 +187,25 @@ class PagePartsTest {
         assertFalse(render(layout).isEmpty());
         for (var part : java.util.List.of(LayoutPart.TITLE,LayoutPart.LEAVE))
             assertThrows(IllegalArgumentException.class,() -> layout.toBuilder()
-                    .style(part,(s,_) -> s.height(21)).build());
+                    .style(part,(s,ignored) -> s.height(21)).build());
         assertThrows(IllegalArgumentException.class,() -> FormPage.of(form,r -> "save")
-                .style(FormPart.SUBMIT,(s,_) -> s.height(16)).build());
+                .style(FormPart.SUBMIT,(s,ignored) -> s.height(16)).build());
     }
 
     @Test void fixedSlotsRejectInapplicableSettings() {
         for (int radius : java.util.List.of(8,12,20))
             assertThrows(IllegalArgumentException.class,() -> FormPage.of(form,r -> 1)
-                    .style(LayoutPart.PLATE,(s,_) -> s.radius(radius)).build());
+                    .style(LayoutPart.PLATE,(s,ignored) -> s.radius(radius)).build());
         assertThrows(IllegalArgumentException.class,() -> FormPage.of(form,r -> 1).footer(Node.text(title)).build());
         assertThrows(IllegalArgumentException.class,() -> FormPage.of(form,r -> 1).fadeIn(java.time.Duration.ofMillis(1)).build());
         assertThrows(IllegalArgumentException.class,() -> Layout.builder(title).root(Node.text(title))
                 .fadeIn(java.time.Duration.ofMillis(200)).contentFill(false).build());
         assertThrows(IllegalArgumentException.class,() -> FormPage.of(form,r -> 1)
-                .style(LayoutPart.PLATE,(s,_) -> s.width(100)).build());
+                .style(LayoutPart.PLATE,(s,ignored) -> s.width(100)).build());
         assertThrows(IllegalArgumentException.class,() -> FormPage.of(form,r -> 1)
-                .style(note,FormPart.TRACK,(s,_) -> s.fill(3)));
+                .style(note,FormPart.TRACK,(s,ignored) -> s.fill(3)));
         assertThrows(IllegalArgumentException.class,() -> FormPage.of(form,r -> 1)
-                .style(note,FormPart.INPUT,(s,_) -> s.padding(3)).build());
+                .style(note,FormPart.INPUT,(s,ignored) -> s.padding(3)).build());
     }
 
     @Test void changingOnePropertyPreservesSlotDefaults() {

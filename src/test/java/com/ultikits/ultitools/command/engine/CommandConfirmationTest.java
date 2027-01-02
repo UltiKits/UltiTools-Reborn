@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.command.engine;
 
+import java.util.Arrays;
 import java.util.function.Predicate;
 import java.util.logging.Logger;
 import com.mojang.brigadier.CommandDispatcher;
@@ -19,8 +20,9 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.MockedStatic;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.RETURNS_DEFAULTS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
@@ -32,19 +34,33 @@ class CommandConfirmationTest {
         @Override public boolean test(CommandSourceStack source) { return access.test(source); }
     }
 
+    /** Older servers lack {@code unrestricted}. Their client asks for no command that is not restricted. */
+    private static final boolean MARKS_ORDINARY = Arrays.stream(Commands.class.getMethods())
+            .anyMatch(method -> method.getName().equals("unrestricted"));
+
+    private static MockedStatic<Commands> paper() {
+        return mockStatic(Commands.class, call -> switch (call.getMethod().getName()) {
+            case "unrestricted" -> new Marked(false, call.getArgument(0));
+            case "restricted" -> new Marked(true, call.getArgument(0));
+            default -> RETURNS_DEFAULTS.answer(call);
+        });
+    }
+
+    private static boolean asks(CommandNode<?> node) {
+        if (MARKS_ORDINARY) assertThat(node.getRequirement()).isInstanceOf(Marked.class);
+        return node.getRequirement() instanceof Marked marked && marked.restricted();
+    }
+
     @Test void rebuiltTreeSeparatesConfirmationFromAccess() {
-        try (var paper = mockStatic(Commands.class)) {
-            paper.when(() -> Commands.unrestricted(any())).thenAnswer(call -> new Marked(false, call.getArgument(0)));
-            paper.when(() -> Commands.restricted(any())).thenAnswer(call -> new Marked(true, call.getArgument(0)));
+        try (var paper = paper()) {
             var root = CommandTestSupport.dispatcher(new Example(), "example").getRoot().getChild("example");
-            assertThat(root.getRequirement()).isInstanceOf(Marked.class);
-            assertThat(((Marked) root.getRequirement()).restricted()).isFalse();
-            assertThat(((Marked) root.getChild("view").getRequirement()).restricted()).isFalse();
-            assertThat(((Marked) root.getChild("help").getRequirement()).restricted()).isFalse();
+            assertThat(asks(root)).isFalse();
+            assertThat(asks(root.getChild("view"))).isFalse();
+            assertThat(asks(root.getChild("help"))).isFalse();
             var shared = root.getChild("shared");
             assertThat(shared.getRequirement()).isNotInstanceOf(Marked.class);
-            assertThat(((Marked) shared.getChild("admin").getRequirement()).restricted()).isTrue();
-            assertThat(((Marked) shared.getChild("open").getRequirement()).restricted()).isFalse();
+            assertThat(asks(shared.getChild("admin"))).isTrue();
+            assertThat(asks(shared.getChild("open"))).isFalse();
 
             var player = mock(Player.class);
             var source = CommandDispatchTest.source(player);
@@ -68,22 +84,18 @@ class CommandConfirmationTest {
     }
 
     @Test void operatorRequirementsCoverRootsAndEmptyGreedyArguments() {
-        try (var paper = mockStatic(Commands.class)) {
-            paper.when(() -> Commands.unrestricted(any())).thenAnswer(call -> new Marked(false, call.getArgument(0)));
-            paper.when(() -> Commands.restricted(any())).thenAnswer(call -> new Marked(true, call.getArgument(0)));
+        try (var paper = paper()) {
             var root = CommandTestSupport.dispatcher(new CommandVisibilityTest.Root(), "root").getRoot().getChild("root");
-            assertThat(((Marked) root.getRequirement()).restricted()).isTrue();
+            assertThat(asks(root)).isTrue();
             var example = CommandTestSupport.dispatcher(new Example(), "example").getRoot().getChild("example");
             var edit = example.getChild("edit");
-            assertThat(((Marked) edit.getRequirement()).restricted()).isTrue();
-            assertThat(((Marked) edit.getChild("text").getRequirement()).restricted()).isTrue();
+            assertThat(asks(edit)).isTrue();
+            assertThat(asks(edit.getChild("text"))).isTrue();
         }
     }
 
     @Test void restrictedParseCannotReachAnOperatorMappingThroughAnotherArgument() {
-        try (var paper = mockStatic(Commands.class)) {
-            paper.when(() -> Commands.unrestricted(any())).thenAnswer(call -> new Marked(false, call.getArgument(0)));
-            paper.when(() -> Commands.restricted(any())).thenAnswer(call -> new Marked(true, call.getArgument(0)));
+        try (var paper = paper()) {
             var dispatcher = CommandTestSupport.dispatcher(new Alternatives(), "example");
             var player = mock(Player.class);
             when(player.isOp()).thenReturn(true);
@@ -119,13 +131,11 @@ class CommandConfirmationTest {
     }
 
     @Test void explicitValidatorOperatorRequirementAffectsConfirmationAndRebinding() {
-        try (var paper = mockStatic(Commands.class)) {
-            paper.when(() -> Commands.unrestricted(any())).thenAnswer(call -> new Marked(false, call.getArgument(0)));
-            paper.when(() -> Commands.restricted(any())).thenAnswer(call -> new Marked(true, call.getArgument(0)));
+        try (var paper = paper()) {
             var executor = new Managed(true);
             var root = CommandTestSupport.dispatcher(executor, "example").getRoot().getChild("example");
-            assertThat(((Marked) root.getRequirement()).restricted()).isTrue();
-            assertThat(((Marked) root.getChild("manage").getRequirement()).restricted()).isTrue();
+            assertThat(asks(root)).isTrue();
+            assertThat(asks(root.getChild("manage"))).isTrue();
             // Validator checks still run at dispatch, independently of tree visibility.
             assertThat(root.canUse(CommandDispatchTest.source(mock(Player.class)))).isTrue();
             var compiler = new CommandTreeCompiler(new StringNativeArgumentTypes());

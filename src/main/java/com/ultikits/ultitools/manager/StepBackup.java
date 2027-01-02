@@ -4,6 +4,8 @@ import static com.ultikits.ultitools.utils.ResourceHashSidecar.sha256;
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
 
+import com.ultikits.ultitools.compat.FileChecks;
+
 import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
 import java.io.IOException;
@@ -93,7 +95,7 @@ record StepBackup(Path directory, Manifest manifest) {
         Path temp = Files.createTempDirectory(home, ".partial-");
         try {
             Path file = temp.resolve(filename(store));
-            boolean absent = Files.notExists(source.path(), NOFOLLOW_LINKS);
+            boolean absent = FileChecks.notExists(source.path(), NOFOLLOW_LINKS);
             if (!absent) {
                 copy.write(file);
             }
@@ -147,7 +149,7 @@ record StepBackup(Path directory, Manifest manifest) {
 
     private static StepBackup verified(Path dir, Manifest data) throws IOException {
         Path file = dir.resolve(filename(data.store()));
-        boolean valid = data.bytes() == -1 ? "".equals(data.hash()) && Files.notExists(file, NOFOLLOW_LINKS)
+        boolean valid = data.bytes() == -1 ? "".equals(data.hash()) && FileChecks.notExists(file, NOFOLLOW_LINKS)
                 : Files.isRegularFile(file, NOFOLLOW_LINKS) && data.bytes() == Files.size(file)
                 && sha256(file.toFile()).equals(data.hash());
         return valid ? new StepBackup(dir, data) : null;

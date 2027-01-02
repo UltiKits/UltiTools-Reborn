@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.ui.dialog.panel;
 
+import com.ultikits.ultitools.compat.NeedsSprites;
 import com.ultikits.ultitools.text.FixedLocaleResolver;
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Messages;
@@ -110,6 +111,7 @@ class PanelDeliveryTest {
         verify(p, times(4)).setCooldown(net.kyori.adventure.key.Key.key("ultitools", "ui/layout/veil"), 0);
     }
 
+    @NeedsSprites
     @Test
     void warmsOnceOffThreadBeforeFirstPage() throws Exception {
         var done = new CompletableFuture<Thread>();

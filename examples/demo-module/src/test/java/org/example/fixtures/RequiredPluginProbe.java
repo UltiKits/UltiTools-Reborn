@@ -9,11 +9,19 @@ import java.util.logging.Logger;
 @UltiToolsModule(scanBasePackages = "org.example.fixtures")
 public final class RequiredPluginProbe extends UltiToolsPlugin {
     public RequiredPluginProbe() {
+        // Keep the marker independent of the framework setup in the superclass constructor.
+        this(announce());
+    }
+
+    private RequiredPluginProbe(Logger logger) {
+        super();
+        logger.fine(Economy.class.getName());
+    }
+
+    private static Logger announce() {
         Logger logger = Logger.getLogger(RequiredPluginProbe.class.getName());
         logger.info("Q02_REQUIRED_PLUGIN_PROBE_CONSTRUCTED");
-        logger.fine(Economy.class.getName());
-        // Keep the marker independent of the framework setup in the superclass constructor.
-        super();
+        return logger;
     }
 
     @Override

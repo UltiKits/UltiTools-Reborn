@@ -4,7 +4,7 @@
 <p align="center"><strong>A Java framework for Paper plugins</strong><br>You write the feature. UltiTools registers commands, stores data and sends each player messages in their own language.</p>
 
 <p align="center"><strong><a href="#write-a-module">Write a module</a> &nbsp;·&nbsp; <a href="#use-it-in-your-own-plugin">Use it in your own plugin</a></strong><br>
-<a href="https://central.sonatype.com/artifact/com.ultikits/UltiTools-API/7.18.0">Maven Central</a> · Paper 26.3 · Java 25 · MIT · <a href="https://dev.ultikits.com/guide/introduction">Docs</a> · <a href="README.zh-CN.md">简体中文</a></p>
+<a href="https://central.sonatype.com/artifact/com.ultikits/UltiTools-API/7.18.0">Maven Central</a> · Paper 1.21.8 to 26.3 · Java 21 or newer · MIT · <a href="https://dev.ultikits.com/guide/introduction">Docs</a> · <a href="README.zh-CN.md">简体中文</a></p>
 
 ## A player report system, start to finish
 
@@ -132,7 +132,7 @@ Commands, data, messages, settings, tasks and screens work the same in a module 
 | JAR goes in | `plugins/UltiTools/plugins/` | `plugins/` |
 | Get stored data | `plugin.getDataOperator(Report.class)` | `UltiToolsAPI.getDataOperator(plugin, Report.class)` |
 
-Both need JDK 25 and two dependencies, UltiTools-API and the Paper API.
+Both need two dependencies, UltiTools-API and the Paper API, and JDK 25 with UltiTools 7.18.0.
 
 <details><summary><strong>pom.xml</strong>: dependencies to copy</summary>
 
@@ -153,6 +153,9 @@ Both need JDK 25 and two dependencies, UltiTools-API and the Paper API.
 ```
 
 Set `<maven.compiler.release>25</maven.compiler.release>` in `<properties>`. With Gradle, use `compileOnly` for both. Do not pack them into your JAR.
+
+From UltiTools 7.19.0, one JAR can run on every supported Paper version: use `paper-api` `1.21.8-R0.1-SNAPSHOT` and release `21`.
+A JAR built as above still works on Paper 26.1 and newer, if it uses nothing that only 26.3 has.
 
 </details>
 
@@ -195,7 +198,8 @@ UltiTools then finds the commands and services in your main class's package and 
 
 ## For server owners
 
-1. Use **Paper 26.3 build 258** and **Java 25**. Spigot and other Paper versions are not supported.
+1. Use one of these **Paper** versions: 1.21.8, 1.21.10 or 1.21.11 with **Java 21 or newer**, or 26.1.2, 26.2 or 26.3 with **Java 25**. → [Tested builds](COMPATIBILITY.md#support-matrix)
+   UltiTools 7.18.0 and older run only on Paper 26.3 build 258. Spigot is not supported.
 2. Put [`UltiTools-API-7.18.0.jar`](https://github.com/UltiKits/UltiTools-Reborn/releases/tag/v7.18.0) in `plugins/` and start the server. The first start downloads libraries.
 3. Put modules in `plugins/UltiTools/plugins/` and restart. `/ul list` shows what loaded and why something did not.
 

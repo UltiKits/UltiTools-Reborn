@@ -24,6 +24,7 @@ import com.ultikits.ultitools.contract.ContractSchemas;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TextComponent;
+import net.kyori.adventure.nbt.api.BinaryTagHolder;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.event.HoverEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -126,8 +127,7 @@ class CommandOutputTest {
     @ParameterizedTest
     @ValueSource(strings = {"HTTPS://example.com", "ftp://example.com", "javascript:alert(1)", "example.com"})
     void anAddressOutsideTheContractLosesOnlyItsClick(String address) {
-        assertThat(formatted(Component.text("link", NamedTextColor.AQUA).clickEvent(ClickEvent.clickEvent(
-                ClickEvent.Action.COPY_TO_CLIPBOARD, ClickEvent.Payload.string(address)))).toString())
+        assertThat(formatted(Component.text("link", NamedTextColor.AQUA).clickEvent(ClickEvent.copyToClipboard(address))).toString())
                 .as("control: the same value is sent as text to copy").contains("copy_to_clipboard");
         assertThat(formatted(Component.text("link", NamedTextColor.AQUA).clickEvent(openUrl(address))))
                 .isEqualTo(json("[[{'text':'link','color':'#55ffff'}]]"));
@@ -139,7 +139,7 @@ class CommandOutputTest {
         assertThat(formatted(Component.text("x").clickEvent(openUrl(longest))).toString()).contains(longest);
         assertThat(formatted(Component.text("x").clickEvent(openUrl(longest + "a"))))
                 .isEqualTo(json("[[{'text':'x'}]]"));
-        for (ClickEvent<?> tooLong : List.of(ClickEvent.runCommand("a".repeat(1001)),
+        for (ClickEvent tooLong : List.of(ClickEvent.runCommand("a".repeat(1001)),
                 ClickEvent.suggestCommand("a".repeat(1001)), ClickEvent.copyToClipboard("a".repeat(1001)),
                 ClickEvent.copyToClipboard(""))) {
             assertThat(formatted(Component.text("x").clickEvent(tooLong))).isEqualTo(json("[[{'text':'x'}]]"));
@@ -150,8 +150,8 @@ class CommandOutputTest {
 
     @Test
     void actionsThePanelDoesNotKnowAreDroppedAndTheTextStays() {
-        for (ClickEvent<?> other : List.of(ClickEvent.changePage(2), ClickEvent.openFile("/etc/passwd"),
-                ClickEvent.custom(Key.key("fixture:data")))) {
+        for (ClickEvent other : List.of(ClickEvent.changePage(2), ClickEvent.openFile("/etc/passwd"),
+                ClickEvent.custom(Key.key("fixture:data"), BinaryTagHolder.binaryTagHolder("{}")))) {
             assertThat(formatted(Component.text("x").clickEvent(other))).isEqualTo(json("[[{'text':'x'}]]"));
         }
     }
@@ -356,7 +356,7 @@ class CommandOutputTest {
         return message.build();
     }
 
-    private static ClickEvent<?> openUrl(String address) {
+    private static ClickEvent openUrl(String address) {
         return ClickEvent.openUrl(address);
     }
 

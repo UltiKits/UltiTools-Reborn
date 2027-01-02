@@ -36,8 +36,10 @@ a page above it in this list. `check-uat-checklist.py` reports a page that is mi
 
 ## Conventions
 
-- **7.0 baseline:** executable server rows use Paper 26.3 build 258 on Java 25 and matching
-  clients. Each framework version targets one latest Paper version, not an older-server range.
+- **Server:** unless a row names another version, run it on the newest version in
+  `src/main/resources/tested-paper.properties` with Java 25 and the vanilla client of the same version.
+  `ultitools.boot.paper-floor` in [Startup and registration](boot-and-registration.md) runs on every version in that
+  file. Rows that name Paper 26.3 were written when it was the only supported version.
   Version-specific historical observations are not evidence that a row passed on this baseline;
   verify each Expected on the handed-over build. The retired diagnostic baseline in [Startup and registration](boot-and-registration.md) is historical only.
 - **Columns:** `ID`, `Preconditions`, `Steps`, `Expected`, `Layer`, `Covers`, `Owned by`.

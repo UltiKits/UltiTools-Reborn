@@ -15,7 +15,7 @@ import static java.nio.charset.StandardCharsets.US_ASCII;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class PackHttpTest {
-    final PackHttp http = new PackHttp(Map.of("/a",new byte[80_000]), (_,_) -> {});
+    final PackHttp http = new PackHttp(Map.of("/a",new byte[80_000]), (ignored,ignored2) -> {});
     final List<EmbeddedChannel> channels = new ArrayList<>();
     static final String GET = "GET /a HTTP/1.1\r\n";
     EmbeddedChannel channel(int ip) {
@@ -207,7 +207,7 @@ class PackHttpTest {
     @Test void realLoopbackServesTheTwoReleasedZipsAtBoundedRate() throws Exception {
         var panel = PanelPack.generate();
         var controls = ControlDelivery.pack();
-        var routes = new PackRoutes(panel,controls,false,_ -> {});
+        var routes = new PackRoutes(panel,controls,false,ignored -> {});
         var group = new NioEventLoopGroup(1);
         try {
             var server = new ServerBootstrap().group(group).channel(NioServerSocketChannel.class)
@@ -296,7 +296,7 @@ class PackHttpTest {
     }
     @Test void utf8ClientHeadersPreserveTheCorrelationName() throws Exception {
         var name=new java.util.concurrent.atomic.AtomicReference<String>();
-        var host=new PackHttp(Map.of("/a",new byte[80000]),(_,user)->name.set(user));
+        var host=new PackHttp(Map.of("/a",new byte[80000]),(ignored,user)->name.set(user));
         var group=new NioEventLoopGroup(1);
         try {
             var server=new ServerBootstrap().group(group).channel(NioServerSocketChannel.class)

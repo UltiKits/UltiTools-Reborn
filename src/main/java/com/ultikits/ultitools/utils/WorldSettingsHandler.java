@@ -6,6 +6,8 @@ import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.ultikits.ultitools.compat.Platform;
+import com.ultikits.ultitools.compat.ServerInternals;
 import com.ultikits.ultitools.entities.Capability;
 import com.ultikits.ultitools.manager.RemoteActionLog;
 import com.ultikits.ultitools.websocket.CloudChannel;
@@ -30,7 +32,6 @@ import java.util.logging.Logger;
 import org.bukkit.Bukkit;
 import org.bukkit.Difficulty;
 import org.bukkit.GameRule;
-import org.bukkit.GameRules;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.jetbrains.annotations.ApiStatus;
@@ -67,10 +68,12 @@ final class WorldSettingsHandler implements CloudRequestHandler {
     private static final String INTERNAL_ERROR = "internal_error";
     private static final String INTERNAL_ERROR_MESSAGE = "The request could not be processed.";
     private static final String INVALID_VALUE = "invalid_value";
+    private static final String OUT_OF_RANGE = "The server does not accept this value for this rule.";
     private static final String UNKNOWN_SETTING = "unknown_setting";
     private static final String RULE = "rule";
     private static final String DIFFICULTY = "difficulty";
     private static final String PVP = "pvp";
+    private static final String PVP_RULE = "minecraft:pvp";
     private static final String TIME = "time";
     private static final String WEATHER = "weather";
     private static final String CLEAR = "clear";
@@ -159,7 +162,7 @@ final class WorldSettingsHandler implements CloudRequestHandler {
         data.addProperty(WORLD, world.getName());
         data.addProperty(DIFFICULTY, difficulty(world));
         data.addProperty(PVP, world.getPVP());
-        data.add(TIME, world.getDefaultClock() == null ? JsonNull.INSTANCE : new JsonPrimitive(world.getTime()));
+        data.add(TIME, Platform.hasTimeOfDay(world) ? new JsonPrimitive(world.getTime()) : JsonNull.INSTANCE);
         data.add(WEATHER, hasWeather(world) ? new JsonPrimitive(weather(world)) : JsonNull.INSTANCE);
         JsonArray rules = new JsonArray();
         for (GameRule<?> rule : rules(world)) {
@@ -177,11 +180,10 @@ final class WorldSettingsHandler implements CloudRequestHandler {
 
     /** The true/false and integer rules this world has, without PvP, which the contract carries as its own setting. */
     private List<GameRule<?>> rules(World world) {
-        NamespacedKey pvp = GameRules.PVP.getKey();
         List<GameRule<?>> rules = new ArrayList<>();
         for (GameRule<?> rule : registeredRules.get()) {
             boolean supported = rule.getType() == Boolean.class || rule.getType() == Integer.class;
-            if (supported && !pvp.equals(rule.getKey()) && world.isGameRule(rule.getKey().toString())) {
+            if (supported && !PVP_RULE.equals(Platform.ruleId(rule)) && world.isGameRule(Platform.ruleId(rule))) {
                 rules.add(rule);
             }
         }
@@ -190,7 +192,7 @@ final class WorldSettingsHandler implements CloudRequestHandler {
 
     /** One rule as the contract shows it, or {@code null} for one whose id or value the contract cannot carry. */
     private static JsonObject ruleEntry(World world, GameRule<?> rule) {
-        String id = rule.getKey().toString();
+        String id = Platform.ruleId(rule);
         JsonPrimitive value = primitive(world.getGameRuleValue(rule));
         if (id.length() > NAME_MAX || value == null) {
             return null;
@@ -199,10 +201,10 @@ final class WorldSettingsHandler implements CloudRequestHandler {
         entry.addProperty("id", id);
         entry.addProperty("type", value.isBoolean() ? "boolean" : "integer");
         entry.add(VALUE, value);
-        JsonPrimitive initial = primitive(rule.getDefaultValue());
+        JsonPrimitive initial = primitive(world.getGameRuleDefault(rule));
         entry.add("default", initial == null ? JsonNull.INSTANCE : initial);
         if (value.isNumber()) {
-            addRange(entry, range(rule));
+            addRange(entry, ServerInternals.ruleRange(world, rule));
         }
         return entry;
     }
@@ -225,20 +227,6 @@ final class WorldSettingsHandler implements CloudRequestHandler {
             return new JsonPrimitive(flag);
         }
         return value instanceof Integer number ? new JsonPrimitive(number) : null;
-    }
-
-    /**
-     * The range {@code /gamerule} accepts for an integer rule. The Paper API does not expose it, so it is read from the
-     * server's own rule object. When that shape is absent the entry has no range; the server still checks every value.
-     */
-    private static IntegerArgumentType range(GameRule<?> rule) {
-        try {
-            Object handle = rule.getClass().getMethod("getHandle").invoke(rule);
-            Object argument = handle.getClass().getMethod("argument").invoke(handle);
-            return argument instanceof IntegerArgumentType range ? range : null;
-        } catch (ReflectiveOperationException | RuntimeException unavailable) {
-            return null;
-        }
     }
 
     private static String difficulty(World world) {
@@ -301,7 +289,7 @@ final class WorldSettingsHandler implements CloudRequestHandler {
         List<String> applied = new ArrayList<>();
         List<String> refused = new ArrayList<>();
         Set<String> known = new HashSet<>();
-        registeredRules.get().forEach(rule -> known.add(rule.getKey().toString()));
+        registeredRules.get().forEach(rule -> known.add(Platform.ruleId(rule)));
         int unknown = 0;
         for (Change change : changes) {
             Refusal refusal = attempt(world, change);
@@ -368,7 +356,7 @@ final class WorldSettingsHandler implements CloudRequestHandler {
                 world.setPVP((Boolean) wanted);
                 return readBack(wanted.equals(world.getPVP()));
             case TIME:
-                if (world.getDefaultClock() == null) {
+                if (!Platform.hasTimeOfDay(world)) {
                     return new Refusal(UNKNOWN_SETTING, "This world has no time of day.");
                 }
                 world.setTime((Long) wanted);
@@ -380,7 +368,7 @@ final class WorldSettingsHandler implements CloudRequestHandler {
                 return readBack(changeWeather(world, (String) wanted));
             default:
                 for (GameRule<?> rule : rules(world)) {
-                    if (rule.getKey().toString().equals(change.rule())) {
+                    if (Platform.ruleId(rule).equals(change.rule())) {
                         return changeRule(world, rule, wanted);
                     }
                 }
@@ -393,18 +381,29 @@ final class WorldSettingsHandler implements CloudRequestHandler {
                 : new Refusal("managed_by_plugin", "Another plugin on this server cancelled or replaced this change.");
     }
 
+    /**
+     * Checks the range here because only Paper 1.21.11 and newer do it when a rule is set. If the server does not show
+     * the range of a rule, the value goes to the server unchecked, and an older one takes any whole number.
+     */
     private static <T> Refusal changeRule(World world, GameRule<T> rule, Object wanted) {
         if (!rule.getType().isInstance(wanted)) {
             return new Refusal(INVALID_VALUE, rule.getType() == Boolean.class
                     ? "This rule is either true or false." : "This rule takes a whole number.");
         }
+        if (wanted instanceof Integer number && !inRange(ServerInternals.ruleRange(world, rule), number)) {
+            return new Refusal(INVALID_VALUE, OUT_OF_RANGE);
+        }
         try {
             world.setGameRule(rule, rule.getType().cast(wanted));
         } catch (IllegalArgumentException outOfRange) {
             // Thrown by the server's own range check, before it changes anything or calls a plugin.
-            return new Refusal(INVALID_VALUE, "The server does not accept this value for this rule.");
+            return new Refusal(INVALID_VALUE, OUT_OF_RANGE);
         }
         return readBack(wanted.equals(world.getGameRuleValue(rule)));
+    }
+
+    private static boolean inRange(IntegerArgumentType range, int number) {
+        return range == null || number >= range.getMinimum() && number <= range.getMaximum();
     }
 
     /**

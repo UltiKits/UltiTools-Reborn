@@ -233,9 +233,9 @@ public abstract class AbstractGestureEngineContractTest extends EditableContract
             case Gesture.QuickMoveOut ignored -> playerBefore.subList(0, 36).stream().anyMatch(target -> accepts(target, held));
             case Gesture.QuickMoveIn move -> before.stream().anyMatch(target -> accepts(target, playerBefore.get(move.playerSlot())));
             case Gesture.Spread spread -> canSpread(before, cursor, spread.one());
-            case Gesture.CollectToCursor _, Gesture.OffhandSwap _, Gesture.CrossDrag _ -> {
-                throw new UnsupportedOperationException("Opt-in storage gestures have a separate conservation contract");
-            }
+            case Gesture.CollectToCursor ignored -> throw optIn();
+            case Gesture.OffhandSwap ignored -> throw optIn();
+            case Gesture.CrossDrag ignored -> throw optIn();
         };
     }
     private static boolean canSpread(List<ItemStack> before, ItemStack cursor, boolean one) {
@@ -734,5 +734,9 @@ public abstract class AbstractGestureEngineContractTest extends EditableContract
         assertThat(quantity(container.changes().putInBy().get(viewer.getUniqueId()), Material.STONE)).isOne();
         assertThat(quantity(container.changes().putInBy().get(other.getUniqueId()), Material.STONE)).isEqualTo(3);
         assertThat(container.changes().takenOut()).isEmpty();
+    }
+
+    private static UnsupportedOperationException optIn() {
+        return new UnsupportedOperationException("Opt-in storage gestures have a separate conservation contract");
     }
 }

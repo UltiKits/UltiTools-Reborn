@@ -10,14 +10,13 @@ import static org.mockito.Mockito.when;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import net.bytebuddy.jar.asm.ClassWriter;
+import net.bytebuddy.jar.asm.Opcodes;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.extension.ExtendWith;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.lang.classfile.ClassFile;
-import java.lang.constant.ClassDesc;
-import java.lang.constant.ConstantDescs;
 import java.lang.reflect.Field;
 import java.net.URL;
 import java.net.URLClassLoader;
@@ -597,9 +596,9 @@ class PluginManagerClassScanningTest {
         String entry = name.replace('.', '/') + ".class";
         try (var out = new JarOutputStream(Files.newOutputStream(jar.toPath()), manifest)) {
             out.putNextEntry(new JarEntry(entry));
-            out.write(ClassFile.of().build(ClassDesc.of(name), type -> type.withSuperclass(ConstantDescs.CD_Object)));
+            out.write(emptyClass(name, false));
             out.closeEntry();
-            out.putNextEntry(new JarEntry("META-INF/versions/25/" + entry));
+            out.putNextEntry(new JarEntry("META-INF/versions/21/" + entry));
             try (var input = EntityA.class.getResourceAsStream("/" + entry)) {
                 assertThat(input).isNotNull();
                 input.transferTo(out);
@@ -607,6 +606,16 @@ class PluginManagerClassScanningTest {
             out.closeEntry();
         }
         assertThat(invokeScanEntitiesInJar(jar, name)).extracting(Class::getName).containsExactly(name);
+    }
+
+    private static byte[] emptyClass(String name, boolean naming) {
+        var type = new ClassWriter(0);
+        type.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, name.replace('.', '/'), null, "java/lang/Object", null);
+        if (naming) {
+            type.newUTF8(Table.class.descriptorString());
+        }
+        type.visitEnd();
+        return type.toByteArray();
     }
 
     @ParameterizedTest
@@ -622,13 +631,8 @@ class PluginManagerClassScanningTest {
             for (int i = 0; i < 1001; i++) {
                 String name = "com.ultikits.ultitools.manager.scanfixture.SyntheticClass" + i;
                 output.putNextEntry(new JarEntry(name.replace('.', '/') + ".class"));
-                output.write(ClassFile.of().build(ClassDesc.of(name), type -> {
-                    type.withSuperclass(ConstantDescs.CD_Object);
-                    if (candidate) {
-                        // The descriptor alone permits loading but cannot make a class an entity.
-                        type.constantPool().utf8Entry(Table.class.descriptorString());
-                    }
-                }));
+                // The descriptor alone permits loading but cannot make a class an entity.
+                output.write(emptyClass(name, candidate));
                 output.closeEntry();
             }
             writeClassEntry(output, EntityA.class);

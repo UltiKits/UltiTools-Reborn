@@ -5,12 +5,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.ultikits.ultitools.compat.Platform;
 import com.ultikits.ultitools.contract.ContractSchemas;
 import com.ultikits.ultitools.manager.RemoteActionLog;
 import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
 import org.bukkit.Difficulty;
-import org.bukkit.GameRules;
+import org.bukkit.GameRule;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -39,7 +40,7 @@ class WorldSettingsEndToEndTest {
     void setUp() throws Exception {
         MockBukkitHelper.ensureCleanState();
         ServerMock server = MockBukkit.mock();
-        world = new PaperWorld("world");
+        world = PaperWorld.named("world");
         server.addWorld(world);
         session = new V2StubSession(temp, server);
     }
@@ -93,7 +94,7 @@ class WorldSettingsEndToEndTest {
         session.config().set(SWITCH, true);
         session.start(null);
         JsonObject payload = JsonParser.parseString("{\"world\":\"world\",\"changes\":["
-                + "{\"target\":\"rule\",\"id\":\"minecraft:keep_inventory\",\"value\":true},"
+                + "{\"target\":\"rule\",\"id\":\"" + Platform.ruleId(GameRule.KEEP_INVENTORY) + "\",\"value\":true},"
                 + "{\"target\":\"difficulty\",\"value\":\"hard\"},{\"target\":\"pvp\",\"value\":false},"
                 + "{\"target\":\"time\",\"value\":6000},{\"target\":\"weather\",\"value\":\"thunder\"}]}")
                 .getAsJsonObject();
@@ -102,7 +103,7 @@ class WorldSettingsEndToEndTest {
         ContractSchemas.assertFrameValid(result);
         assertThat(result.getAsJsonObject("payload").get("status").getAsString()).as(result.toString())
                 .isEqualTo("ok");
-        assertThat(world.getGameRuleValue(GameRules.KEEP_INVENTORY)).isTrue();
+        assertThat(world.getGameRuleValue(GameRule.KEEP_INVENTORY)).isTrue();
         assertThat(world.getDifficulty()).isEqualTo(Difficulty.HARD);
 
         JsonObject data = answer("world.settings.get", "basic").getAsJsonObject("data");

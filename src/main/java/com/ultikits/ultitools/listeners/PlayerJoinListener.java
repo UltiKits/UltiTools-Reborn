@@ -157,10 +157,24 @@ public class PlayerJoinListener implements Listener {
             }
             var expansion = cloud == null ? null : cloud.findCloudExpansionByName(name).orElse(null);
             var version = expansion == null ? null : expansion.getVersion();
-            if (version == null || !version.isVerified() || cloud.isDownloading(expansion)) {
+            if (version == null || !verified(expansion, version) || cloud.isDownloading(expansion)) {
                 return CompletableFuture.completedFuture(null);
             }
             return cloud.downloadExpansion(expansion, version);
+        }
+
+        /** PlaceholderAPI before 2.12 marks the expansion as a whole, later ones each version of it. */
+        private static boolean verified(Object expansion, Object version) {
+            for (Object marked : List.of(version, expansion)) {
+                try {
+                    return (boolean) marked.getClass().getMethod("isVerified").invoke(marked);
+                } catch (NoSuchMethodException elsewhere) {
+                    // Ask the other one.
+                } catch (ReflectiveOperationException unknown) {
+                    return false;
+                }
+            }
+            return false;
         }
 
         private static boolean isRegistered(String placeholder) {

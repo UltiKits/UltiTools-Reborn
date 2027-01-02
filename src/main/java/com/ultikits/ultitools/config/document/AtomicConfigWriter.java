@@ -32,6 +32,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
 
+import com.ultikits.ultitools.compat.FileChecks;
 import com.ultikits.ultitools.compat.ScopedValue;
 import com.ultikits.ultitools.utils.WindowsMoveRetry;
 import org.jetbrains.annotations.ApiStatus;
@@ -369,7 +370,7 @@ public final class AtomicConfigWriter {
                 }
             }
             if (recorded != null && !candidates.contains(recorded.path)
-                    && (!MAINTENANCE.isBound() || Files.notExists(recorded.path, LinkOption.NOFOLLOW_LINKS))) {
+                    && (!MAINTENANCE.isBound() || FileChecks.notExists(recorded.path, LinkOption.NOFOLLOW_LINKS))) {
                 BACKUPS.remove(destination);
             }
         } catch (IOException | RuntimeException failure) {
