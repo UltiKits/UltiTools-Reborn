@@ -2,16 +2,12 @@ package com.ultikits.ultitools;
 
 import java.net.URL;
 import java.net.URLClassLoader;
-import java.util.Arrays;
-import java.util.Set;
-import java.util.TreeSet;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Function;
 
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.manager.ModuleJarAdmission;
-import com.ultikits.ultitools.utils.PluginYmlReader;
 
 import org.jetbrains.annotations.ApiStatus;
 
@@ -43,16 +39,7 @@ public final class ModuleClassLoader extends URLClassLoader {
      * it declares in depend/softdepend; visibility of undeclared plugins is not guaranteed.
      */
     void addDeclaredDependencies(ModuleJarAdmission admission, Function<String, ClassLoader> findLoader) {
-        Set<String> names = new TreeSet<>(Arrays.asList("Vault", "PlaceholderAPI"));
-        for (ModuleJarAdmission.Entry entry : admission.entries().values()) {
-            PluginYmlReader.PluginYmlInfo metadata = entry.getMetadata();
-            String main = metadata.getMain();
-            if (entry.isApiAllowed() && entry.getBootstrapFailure() == null && main != null && !main.trim().isEmpty()) {
-                names.addAll(metadata.getDepend());
-                names.addAll(metadata.getSoftDepend());
-            }
-        }
-        for (String name : names) {
+        for (String name : admission.usablePlugins()) {
             ClassLoader loader = findLoader.apply(name);
             if (loader != null) {
                 addDependencyLoader(loader);

@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.manager;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
@@ -28,11 +29,13 @@ import java.io.File;
 import java.io.IOException;
 import java.net.URL;
 import java.net.URLClassLoader;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.logging.Handler;
@@ -41,6 +44,7 @@ import java.util.logging.Logger;
 import org.bukkit.Bukkit;
 import org.bukkit.Server;
 import org.bukkit.plugin.Plugin;
+import org.bukkit.plugin.PluginDescriptionFile;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -51,6 +55,8 @@ import org.mockito.Mockito;
 
 /** A module whose JAR the server loaded from {@code plugins/}, next to modules from the modules folder. */
 class PluginsFolderModulesTest extends LiveReplacementTestBase {
+    private static final String AS_TOLD = "Do what the line above says, then restart the server.";
+
     private final List<String> log = new ArrayList<>();
     private final List<Plugin> disabled = new ArrayList<>();
     private final Handler recorder = new Handler() {
@@ -80,6 +86,12 @@ class PluginsFolderModulesTest extends LiveReplacementTestBase {
             super.close();
         }
 
+        /** As with the server's loader, only files of its own JAR, although it loads classes of the server. */
+        @Override
+        public URL getResource(String name) {
+            return findResource(name);
+        }
+
         @Override
         protected Class<?> findClass(String name) throws ClassNotFoundException {
             if (closed) {
@@ -91,7 +103,11 @@ class PluginsFolderModulesTest extends LiveReplacementTestBase {
         @Override
         protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
             if (!name.startsWith(Shop.class.getPackageName())) {
-                return super.loadClass(name, resolve);
+                try {
+                    return super.loadClass(name, resolve);
+                } catch (ClassNotFoundException notHere) {
+                    return loadJoined(name, notHere);
+                }
             }
             synchronized (getClassLoadingLock(name)) {
                 Class<?> loaded = findLoadedClass(name);
@@ -101,16 +117,20 @@ class PluginsFolderModulesTest extends LiveReplacementTestBase {
                 try {
                     return findClass(name);
                 } catch (ClassNotFoundException notHere) {
-                    for (ClassLoader other : joined) {
-                        try {
-                            return other.loadClass(name);
-                        } catch (ClassNotFoundException notThere) {
-                            notHere.addSuppressed(notThere);
-                        }
-                    }
-                    throw notHere;
+                    return loadJoined(name, notHere);
                 }
             }
+        }
+
+        private Class<?> loadJoined(String name, ClassNotFoundException notHere) throws ClassNotFoundException {
+            for (ClassLoader other : joined) {
+                try {
+                    return other.loadClass(name);
+                } catch (ClassNotFoundException notThere) {
+                    notHere.addSuppressed(notThere);
+                }
+            }
+            throw notHere;
         }
     }
 
@@ -170,6 +190,57 @@ class PluginsFolderModulesTest extends LiveReplacementTestBase {
         assertThat(only().getPluginName()).isEqualTo("Shop");
         assertThat(plugins.getStartProblems()).isEmpty();
         assertThat(log).noneMatch(line -> line.contains("zip file closed") || line.contains("skipped"));
+    }
+
+    @Test
+    void whatTheServerDoesNotHaveIsNamedHereToo() throws Exception {
+        plugins.referenceCheck = new ReferenceCheck(plugins, Runnable::run);
+        when(framework.getDescription()).thenReturn(new PluginDescriptionFile("UltiTools", "7.19.0", "unused.Main"));
+        plugin(jar("plugins/Bank.jar", "Bank", "1.0", BankModule.class, "")).onEnable();
+        assertThat(log).noneMatch(line -> line.contains("does not have"));
+        Path jar = jar("plugins/Shop.jar", "Shop", "1.0", ShopModule.class, "");
+        String name = Shop.class.getPackageName();
+        var later = NewerServer.compile(folder, "package " + name + "; class Later { void use(org.bukkit.Note note) { note.isLater(); } }");
+        try (var files = FileSystems.newFileSystem(jar)) {
+            Files.write(files.getPath(name.replace('.', '/'), "Later.class"), later.values().iterator().next());
+        }
+
+        plugin(jar).onEnable();
+
+        assertThat(plugins.getPluginList()).hasSize(2);
+        assertThat(log).filteredOn(line -> line.contains("does not have")).singleElement().asString()
+                .startsWith("[UltiTools-API] Module 'Shop' 1.0 uses 1 class, method or field").contains("(Note.isLater)");
+    }
+
+    /** Its package name looks like the server's, but another plugin brings the class. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aClassOfAPluginInThePaperDescriptorIsThere(boolean declared) throws Exception {
+        plugins.referenceCheck = new ReferenceCheck(plugins, Runnable::run);
+        when(framework.getDescription()).thenReturn(new PluginDescriptionFile("UltiTools", "7.19.0", "unused.Main"));
+        Path jar = jar("plugins/Shop.jar", "Shop", "1.0", ShopModule.class, "");
+        String tag = "net/kyori/adventure/nbt/Tag.class";
+        String user = Shop.class.getPackageName() + ".User";
+        var classes = NewerServer.compile(folder, "package net.kyori.adventure.nbt; public class Tag { public static int size() { return 5; } }",
+                "package " + Shop.class.getPackageName() + "; public class User { public static int use() { return net.kyori.adventure.nbt.Tag.size(); } }");
+        try (var files = FileSystems.newFileSystem(jar)) {
+            Files.write(files.getPath(user.replace('.', '/') + ".class"), classes.get(user.replace('.', '/') + ".class"));
+        }
+        ClassLoader packets = ServerPlugins.add(folder, "Packets", Map.of(tag, classes.get(tag)));
+        ModulePlugin plugin = declared ? plugin(jar, packets) : plugin(jar);
+        when(plugin.getPluginMeta().getPluginSoftDependencies()).thenReturn(declared ? List.of("Packets") : List.of());
+
+        plugin.onEnable();
+
+        var use = only().getClass().getClassLoader().loadClass(user).getMethod("use");
+        if (declared) {
+            assertThat(use.invoke(null)).isEqualTo(5);
+            assertThat(log).noneMatch(line -> line.contains("does not have"));
+        } else {
+            assertThatThrownBy(() -> use.invoke(null)).hasCauseInstanceOf(NoClassDefFoundError.class);
+            assertThat(log).filteredOn(line -> line.contains("does not have")).singleElement().asString()
+                    .contains("(net.kyori.adventure.nbt.Tag)");
+        }
     }
 
     @Test
@@ -393,7 +464,21 @@ class PluginsFolderModulesTest extends LiveReplacementTestBase {
         assertThat(disabled).containsExactly(plugin);
         assertThat(Shop.events()).isEmpty();
         assertThat(plugins.getStartProblems()).singleElement()
-                .satisfies(problem -> assertThat(problem.getReason()).contains("has a bootstrapper", "Move "));
+                .satisfies(problem -> {
+                    assertThat(problem.getReason()).contains("has a bootstrapper", "Move ");
+                    assertThat(adviceOf(problem)).isEqualTo(AS_TOLD);
+                });
+    }
+
+    /** The list must not cut off what "the line above says". */
+    @Test
+    void aLongFileNameLeavesTheWholeInstruction() throws Exception {
+        Path jar = jar("plugins/" + "Shop".repeat(60) + ".jar", "Shop", "1.0", ShopModule.class, "bootstrapper: a.b.Early\n");
+
+        plugin(jar).onEnable();
+
+        assertThat(plugins.getStartProblems()).singleElement().satisfies(problem -> assertThat(problem.getReason())
+                .hasSizeGreaterThan(400).endsWith("to that folder, then restart the server."));
     }
 
     @Test
@@ -406,6 +491,37 @@ class PluginsFolderModulesTest extends LiveReplacementTestBase {
         assertThat(plugins.getStartProblems()).singleElement().satisfies(problem -> {
             assertThat(problem.getKind()).isEqualTo(StartProblem.Kind.DEPENDENCY);
             assertThat(problem.getReason()).contains("'Auction' requires module 'Shop', which is not running", "join-classpath");
+            assertThat(problem.getAdvice()).as("it has to be installed first").isNull();
+        });
+    }
+
+    /** The server enables them in the wrong order, because one does not list the other. */
+    @Test
+    void aRequiredModuleThatOnlyStartsLaterNeedsNoInstallation() throws Exception {
+        ModulePlugin shop = plugin(jar("plugins/Shop.jar", "Shop", "1.0", ShopModule.class, ""));
+        ModulePlugin auction = plugin(jar("plugins/Auction.jar", "Auction", "1.0", AuctionModule.class, ""));
+
+        withInstalled(shop, auction::onEnable);
+
+        assertThat(plugins.getStartProblems()).singleElement().satisfies(problem -> {
+            assertThat(problem.getReason()).contains("which was not running when 'Auction' started", "load: BEFORE")
+                    .doesNotContain("is not running");
+            assertThat(adviceOf(problem)).isEqualTo(AS_TOLD);
+        });
+    }
+
+    @Test
+    void aRequiredModuleThatFailedHasToStartFirst() throws Exception {
+        ModulePlugin shop = plugin(jar("plugins/Shop.jar", "Shop", "1.0", ShopModule.class, "bootstrapper: a.b.Early\n"));
+        ModulePlugin auction = plugin(jar("plugins/Auction.jar", "Auction", "1.0", AuctionModule.class, ""));
+        shop.onEnable();
+
+        withInstalled(shop, auction::onEnable);
+
+        assertThat(plugins.getStartProblems()).hasSize(2).last().satisfies(problem -> {
+            assertThat(problem.getName()).isEqualTo("Auction");
+            assertThat(problem.getReason()).contains("which is not running");
+            assertThat(problem.getAdvice()).isNull();
         });
     }
 
@@ -421,6 +537,7 @@ class PluginsFolderModulesTest extends LiveReplacementTestBase {
         assertThat(plugins.getStartProblems()).singleElement().satisfies(problem -> {
             assertThat(problem.getKind()).isEqualTo(StartProblem.Kind.DEPENDENCY);
             assertThat(problem.getReason()).contains("cannot use its classes", "modules/Shop.jar", "the same folder");
+            assertThat(adviceOf(problem)).isEqualTo(AS_TOLD);
         });
     }
 
@@ -473,17 +590,26 @@ class PluginsFolderModulesTest extends LiveReplacementTestBase {
     @Test
     void aModuleInTheModulesFolderIsToldWhereTheModuleItRequiresIs() throws Exception {
         Path shop = jar("plugins/Shop.jar", "Shop", "1.0", ShopModule.class, "");
-        ModulePlugin plugin = plugin(shop);
-        var server = mock(org.bukkit.plugin.PluginManager.class);
-        when(server.getPlugins()).thenReturn(new Plugin[]{mock(Plugin.class), plugin});
-        String hint;
-        try (var bukkit = Mockito.mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
-            bukkit.when(Bukkit::getPluginManager).thenReturn(server);
-            hint = PluginsFolderModules.hintForMissing("Shop");
+        withInstalled(plugin(shop), () -> {
+            assertThat(PluginsFolderModules.hintForMissing("Shop"))
+                    .contains("'Shop' is installed as " + shop, "Put both files in the same folder");
             assertThat(PluginsFolderModules.hintForMissing("ShopModule")).contains(shop.toString());
             assertThat(PluginsFolderModules.hintForMissing("Economy")).isEmpty();
+        });
+    }
+
+    /** The server knows this plugin, whether or not it has enabled it. */
+    private static void withInstalled(ModulePlugin plugin, Runnable action) {
+        var server = mock(org.bukkit.plugin.PluginManager.class);
+        when(server.getPlugins()).thenReturn(new Plugin[]{mock(Plugin.class), plugin});
+        try (var bukkit = Mockito.mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
+            bukkit.when(Bukkit::getPluginManager).thenReturn(server);
+            action.run();
         }
-        assertThat(hint).contains("'Shop' is installed as " + shop, "Put both files in the same folder");
+    }
+
+    private static String adviceOf(StartProblem problem) {
+        return problem.getAdvice() == null ? null : FrameworkMessages.plain(problem.getAdvice());
     }
 
     @Test

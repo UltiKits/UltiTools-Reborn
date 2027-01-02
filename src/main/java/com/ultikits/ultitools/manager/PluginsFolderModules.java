@@ -1,6 +1,5 @@
 package com.ultikits.ultitools.manager;
 
-import static com.ultikits.ultitools.manager.StartProblems.why;
 import static com.ultikits.ultitools.text.Arg.string;
 
 import java.io.File;
@@ -22,6 +21,7 @@ import com.ultikits.ultitools.annotations.PluginDependency;
 import com.ultikits.ultitools.api.ModulePlugin;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
+import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.utils.ClassLoaderUtils;
 import com.ultikits.ultitools.utils.ModuleFileTransactions;
@@ -55,7 +55,12 @@ final class PluginsFolderModules {
             return false;
         }
         manager.pluginList.stream().filter(module -> module.getClass() == type).findFirst()
-                .ifPresent(module -> running.put(plugin, new Running(module, jar)));
+                .ifPresent(module -> {
+                    running.put(plugin, new Running(module, jar));
+                    PluginMeta server = plugin.getPluginMeta();
+                    manager.referenceCheck.start(List.of(module), Stream.concat(server.getPluginDependencies().stream(),
+                            server.getPluginSoftDependencies().stream()).toList());
+                });
         if (!plugin.isEnabled()) {
             // The module disabled its own plugin while it started, before stop could find it.
             stop(plugin);
@@ -121,12 +126,13 @@ final class PluginsFolderModules {
                 return refuse(ErrorCode.MODULE_DUPLICATE_COPY, FrameworkMessages.plain(ManagerKeys.MODULE_IN_PLUGINS_DUPLICATE,
                         string("module", name), string("running_version", String.valueOf(other.getVersion())),
                         string("running_file", fileOf(other)), string("version", String.valueOf(descriptor.getVersion())),
-                        string("file", jar.getAbsolutePath())));
+                        string("file", jar.getAbsolutePath())), null);
             }
         }
         if (descriptor.getBootstrapper() != null) {
             return refuse(ErrorCode.MODULE_BOOTSTRAP_FAILED, FrameworkMessages.plain(ManagerKeys.MODULE_IN_PLUGINS_BOOTSTRAPPER,
-                    string("module", name), string("file", jar.getAbsolutePath()), string("folder", modulesFolder())));
+                    string("module", name), string("file", jar.getAbsolutePath()), string("folder", modulesFolder())),
+                    StartProblems.adviceAbove());
         }
         // A throwaway index: /upm uninstall deletes the files the manager's own index names.
         Class<? extends UltiToolsPlugin> type = manager.loadPluginMainClass(jar, new ModuleJarIndex(),
@@ -142,13 +148,17 @@ final class PluginsFolderModules {
         for (String required : declared.depends()) {
             UltiToolsPlugin module = running(required);
             if (module == null) {
-                refuse(ErrorCode.PLUGIN_DEPENDENCY_ERROR, FrameworkMessages.plain(ManagerKeys.MODULE_IN_PLUGINS_DEPENDENCY_MISSING,
-                        string("module", name), string("dependency", required)));
+                File installed = inPlugins(required);
+                boolean later = installed != null && !manager.startProblems.hasFailed(installed);
+                refuse(ErrorCode.PLUGIN_DEPENDENCY_ERROR, FrameworkMessages.plain(later
+                                ? ManagerKeys.MODULE_IN_PLUGINS_DEPENDENCY_NOT_YET : ManagerKeys.MODULE_IN_PLUGINS_DEPENDENCY_MISSING,
+                        string("module", name), string("dependency", required)), later ? StartProblems.adviceAbove() : null);
                 return false;
             }
             if (!reaches(loader, module)) {
                 refuse(ErrorCode.PLUGIN_DEPENDENCY_ERROR, FrameworkMessages.plain(ManagerKeys.MODULE_IN_PLUGINS_DEPENDENCY_UNREACHABLE,
-                        string("module", name), string("dependency", required), string("file", fileOf(module))));
+                        string("module", name), string("dependency", required), string("file", fileOf(module))),
+                        StartProblems.adviceAbove());
                 return false;
             }
         }
@@ -221,9 +231,15 @@ final class PluginsFolderModules {
         Bukkit.getLogger().log(Level.WARNING, "[UltiTools-API] " + message);
     }
 
-    /** The message already tells what to do, so the general advice of the code is left out. */
-    private static <T> @Nullable T refuse(ErrorCode code, String message) {
-        Bukkit.getLogger().log(Level.WARNING, why(new Diagnostic(code, message)).headline());
+    /**
+     * The message already tells what to do, so the log leaves out the general advice of the code.
+     *
+     * @param advice what the list of problems says below the message, or {@code null} for the general advice
+     */
+    private static <T> @Nullable T refuse(ErrorCode code, String message, @Nullable Text advice) {
+        var refusal = new Diagnostic(code, message);
+        StartProblems.remember(new StartProblems.Refusal(refusal, null, advice));
+        Bukkit.getLogger().log(Level.WARNING, refusal.headline());
         return null;
     }
 }

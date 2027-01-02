@@ -8,7 +8,9 @@ Paper, UltiTools or their libraries.
 ## Build and test
 
 The module compiles against Paper 1.21.8 and Java 21, so its JAR runs on every Paper version that UltiTools
-supports. Its tests use the newest one, which needs JDK 25. With JDK 25 and Maven, run from this directory:
+supports. If a module uses something that a server does not have, UltiTools 7.19.0 and later warns the server owner when
+the module has started. It only reads the class files, so the warning also names what your code calls only after asking
+whether the server has it. The tests of this module use the newest Paper version, which needs JDK 25. With JDK 25 and Maven, run from this directory:
 
 ```sh
 mvn -B -U verify

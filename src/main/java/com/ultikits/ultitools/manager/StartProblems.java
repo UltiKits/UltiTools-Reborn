@@ -10,6 +10,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -21,25 +23,43 @@ import com.ultikits.ultitools.compat.ScopedValue;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.manager.StartProblem.Kind;
+import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.utils.PluginYmlReader;
 import com.ultikits.ultitools.utils.SecretNames;
 import com.ultikits.ultitools.utils.ServerRoot;
 
 /** Remembers what did not start and why. It only watches: no refusal is decided or logged here. */
 final class StartProblems {
-    /** A refused configuration names the module and the file first, so a shorter limit cuts off the wrong setting. */
-    private static final int MAX_REASON = 400;
+    /** Some reasons name two long paths before they say what to do, so a shorter limit cuts that off. */
+    private static final int MAX_REASON = 1000;
     /** Far more than is shown; it bounds the work on a message of any length. */
     private static final int MAX_READ = 2000;
     private static final int MAX_CAUSES = 32;
+    private static final Pattern CLASS_FILE_VERSION = Pattern.compile("class file version (\\d{1,5})");
+    /** The class file version of Java 1 is 45. */
+    private static final int JAVA_0 = 44;
+    private static final Pattern METHOD_OWNER = Pattern.compile("([\\w.$]+)\\.[\\w$<>]+\\(");
+    private static final Pattern FIELD_OWNER = Pattern.compile("^Class (\\S+) does not have member field");
     static final Refusal UNKNOWN = new Refusal(
             new Diagnostic(ErrorCode.PLUGIN_LOAD_FAILED, "See the start-up log for the reason."), null);
     private static final ScopedValue<AtomicReference<Refusal>> REFUSAL = ScopedValue.newInstance();
 
     private final Map<String, StartProblem> problems = Collections.synchronizedMap(new LinkedHashMap<>());
 
-    /** @param kind the kind the error code cannot tell, or {@code null} */
-    record Refusal(Diagnostic reason, @Nullable Kind kind) { }
+    /**
+     * @param kind   the kind the error code cannot tell, or {@code null}
+     * @param advice what to do, if that depends on the failure and not only on the kind
+     */
+    record Refusal(Diagnostic reason, @Nullable Kind kind, @Nullable Text advice) {
+        Refusal(Diagnostic reason, @Nullable Kind kind) {
+            this(reason, kind, null);
+        }
+    }
+
+    /** What a failure itself tells about its remedy; {@code null} advice means the general one of the kind. */
+    private record Remedy(Kind kind, @Nullable Text advice) { }
 
     record Attempt<T>(T result, Refusal refusal) { }
 
@@ -56,12 +76,70 @@ final class StartProblems {
         return refusal;
     }
 
+    /** Logs a failure, with the advice that {@code /ul list} gives for it. */
+    static void log(Diagnostic refusal, Throwable failure, Logger logger, Level level) {
+        why(refusal, failure);
+        var advice = new AtomicReference<String>();
+        guarded(() -> {
+            Remedy remedy = remedy(failure);
+            advice.set(remedy == null || remedy.advice() == null ? null : FrameworkMessages.plain(remedy.advice()));
+        });
+        refusal.log(logger, level, failure, advice.get());
+    }
+
+    /** What to do about a class file for a newer Java than the server runs on, or {@code null} if that is not the failure. */
+    static @Nullable Text newerJava(Throwable failure) {
+        Remedy remedy = remedy(failure);
+        return remedy != null && remedy.kind() == Kind.JAVA ? remedy.advice() : null;
+    }
+
+    private static @Nullable Remedy remedy(Throwable failure) {
+        Throwable current = failure;
+        for (int depth = 0; current != null && depth < MAX_CAUSES; depth++, current = Diagnostic.causeOf(current)) {
+            if (current instanceof UnsupportedClassVersionError) {
+                Matcher version = CLASS_FILE_VERSION.matcher(messageOf(current));
+                int needed = version.find() ? Integer.parseInt(version.group(1)) - JAVA_0 : 0;
+                int running = Runtime.version().feature();
+                // Otherwise it uses preview features, which only its author can change.
+                return needed <= running ? new Remedy(Kind.ERROR, null) : new Remedy(Kind.JAVA, Text.of(
+                        ManagerKeys.MODULE_NEEDS_NEWER_JAVA, Arg.string("needed", String.valueOf(needed)),
+                        Arg.string("running", String.valueOf(running))));
+            } else if (ModuleReferences.isOfServer(missingType(current))) {
+                return new Remedy(Kind.SERVER, ReferenceCheck.advice());
+            }
+        }
+        return null;
+    }
+
+    /** The class that is not there or lacks the member, or an empty text. */
+    private static String missingType(Throwable failure) {
+        if (failure instanceof NoClassDefFoundError || failure instanceof ClassNotFoundException) {
+            // Anything with a space is a sentence, such as "Could not initialize class ...".
+            String message = messageOf(failure);
+            return message.indexOf(' ') < 0 ? message : "";
+        }
+        if (!(failure instanceof NoSuchMethodError || failure instanceof NoSuchFieldError)) {
+            return ""; // The message of any other failure is the author's and not read here.
+        }
+        Matcher owner = (failure instanceof NoSuchMethodError ? METHOD_OWNER : FIELD_OWNER).matcher(messageOf(failure));
+        return owner.find() ? owner.group(1) : "";
+    }
+
+    private static String messageOf(Throwable failure) {
+        return Objects.requireNonNullElse(failure.getMessage(), "");
+    }
+
+    /** The advice for a problem whose reason already tells what to do. */
+    static Text adviceAbove() {
+        return Text.of(ManagerKeys.MODULE_ADVICE_ABOVE);
+    }
+
     /** For a failure whose log line does not tell the reason at all. */
     static void note(Supplier<Diagnostic> refusal, Throwable failure) {
         guarded(() -> remember(explain(refusal.get(), failure)));
     }
 
-    private static void remember(Refusal refusal) {
+    static void remember(Refusal refusal) {
         if (REFUSAL.isBound()) {
             REFUSAL.get().set(refusal);
         }
@@ -81,9 +159,7 @@ final class StartProblems {
 
     private static Refusal explain(Diagnostic refusal, Throwable failure) {
         Throwable root = failure;
-        boolean newerJava = false;
         for (int depth = 0; depth < MAX_CAUSES; depth++) {
-            newerJava |= root instanceof UnsupportedClassVersionError;
             Throwable cause = Diagnostic.causeOf(root);
             if (cause == null) {
                 break;
@@ -94,8 +170,9 @@ final class StartProblems {
         String told = firstLine(refusal.whatHappened());
         // A coded root cause is what the refusal already quotes.
         boolean nothingNew = words.isEmpty() || told.contains(words) || Diagnostic.findIn(root).isPresent();
-        return new Refusal(nothingNew ? refusal : new Diagnostic(refusal.code(), told + " Caused by: " + words),
-                newerJava ? Kind.JAVA : null);
+        Diagnostic reason = nothingNew ? refusal : new Diagnostic(refusal.code(), told + " Caused by: " + words);
+        Remedy remedy = remedy(failure);
+        return remedy == null ? new Refusal(reason, null) : new Refusal(reason, remedy.kind(), remedy.advice());
     }
 
     private static String firstLine(String text) {
@@ -150,6 +227,11 @@ final class StartProblems {
                 descriptor == null ? null : descriptor.getVersion(), jar, refusal);
     }
 
+    /** Whether the module from this JAR already tried to start and failed. */
+    boolean hasFailed(File jar) {
+        return problems.containsKey(idOf(jar));
+    }
+
     void connectionFailed(JavaPlugin plugin, Throwable failure) {
         guarded(() -> connectionFailed(plugin.getName(), null, failure));
     }
@@ -175,7 +257,7 @@ final class StartProblems {
         String file = jar == null ? null : jar.getName();
         Kind kind = refusal.kind() == null ? Kind.of(refusal.reason().code()) : refusal.kind();
         Function<String, StartProblem> entry = reason -> new StartProblem(external, isBlank(name) ? file : name,
-                isBlank(version) ? null : version, file, kind, reason);
+                isBlank(version) ? null : version, file, kind, reason, refusal.advice());
         problems.put(id, entry.apply(UNKNOWN.reason().headline()));
         guarded(() -> problems.put(id, entry.apply(clean(refusal.reason().headline()))));
     }

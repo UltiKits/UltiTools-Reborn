@@ -230,6 +230,20 @@ class ServerStatusPageTest {
         assertThat(probe.screen().replace('\n', ' ')).containsSubsequence("could not be applied", "It runs from Shop-2.1.jar");
     }
 
+    @Test void anUnappliedChangeAndWhatTheServerDoesNotHaveAreBothTold() throws Exception {
+        when(probe.manager.missingOnServer(shop)).thenReturn(Text.plain("It uses Note.isLater."));
+        when(probe.manager.pluginsFolderJar(shop)).thenReturn(new java.io.File("plugins/Shop-2.1.jar"));
+        lastStart(new StartOutcome(PendingChanges.Kind.UPDATE, "Shop", "2.1.0", "2.2.0", StartOutcome.Result.NOT_APPLIED));
+        openList();
+        probe.click("Shop (Not applied)");
+        probe.untilShows("[Pending changes]");
+
+        assertThat(probe.screen().replace('\n', ' ')).containsSubsequence("could not be applied", "It uses Note.isLater.",
+                "It does not load a");
+        probe.click("Read more");
+        probe.untilShows("It runs from Shop-2.1.jar");
+    }
+
     @Test void aModuleInPluginsCountsInTheReloadOfEverything() throws Exception {
         var kits = module("Kits", "1.0");
         when(probe.manager.getPluginList()).thenReturn(List.of(shop, kits));
@@ -385,6 +399,12 @@ class ServerStatusPageTest {
         when(probe.manager.pluginsFolderJar(shop)).thenReturn(new java.io.File("plugins/Shop-1.0.jar"));
         openShop();
         assertThat(probe.screen()).contains("It does not load a", "It runs from Shop-1.0.jar in the plugins folder");
+    }
+
+    @Test void aModuleTellsWhatTheServerDoesNotHave() throws Exception {
+        when(probe.manager.missingOnServer(shop)).thenReturn(Text.plain("It uses Note.isLater."));
+        openShop();
+        assertThat(probe.screen()).contains("It uses Note.isLater.", "It does not load a");
     }
 
     @Test void aConnectedPluginReloadsLikeAModule() throws Exception {
