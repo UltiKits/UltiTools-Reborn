@@ -54,7 +54,7 @@ final class ProbeClient {
         paper = new PaperInternals(bukkit.getClass().getClassLoader(), bukkit.getVersion());
         Object game = listener("game.ClientGamePacketListener", Map.ofEntries(
                 Map.entry("handleLogin", packet -> send(paper.playerLoaded.on(null))),
-                Map.entry("handleKeepAlive", packet -> send(paper.keepAlive.on(null, paper.keepAliveId.on(packet)))),
+                Map.entry("handleKeepAlive", this::answerKeepAlive),
                 Map.entry("handleCommands", this::readCommands),
                 Map.entry("handleCommandSuggestions", this::readSuggestions),
                 Map.entry("handleOpenScreen", this::openScreen),
@@ -63,6 +63,8 @@ final class ProbeClient {
                 Map.entry("handleShowDialog", packet -> dialogs++),
                 Map.entry("handleDisconnect", packet -> closed(paper.disconnectReason.on(packet)))));
         Object configuration = listener("configuration.ClientConfigurationPacketListener", Map.of(
+                // A slow join lasts longer than the server's interval. An unanswered check makes the next answer fail.
+                "handleKeepAlive", this::answerKeepAlive,
                 "handleSelectKnownPacks", packet -> send(paper.selectPacks.on(null, paper.offeredPacks.on(packet))),
                 "handleConfigurationFinished", packet -> startPlaying(game),
                 "handleDisconnect", packet -> closed(paper.disconnectReason.on(packet))));
@@ -243,6 +245,10 @@ final class ProbeClient {
         paper.setupInbound.on(connection, paper.configurationInbound.on(null), listener);
         send(paper.loginAcknowledged.on(null));
         paper.setupOutbound.on(connection, paper.configurationOutbound.on(null));
+    }
+
+    private void answerKeepAlive(Object packet) {
+        send(paper.keepAlive.on(null, paper.keepAliveId.on(packet)));
     }
 
     private void startPlaying(Object listener) {
