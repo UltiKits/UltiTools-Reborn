@@ -139,13 +139,19 @@ class PlayerDataStorageTest {
 
     @SuppressWarnings("PMD.AbstractClassWithoutAbstractMethod")
     abstract static class Contract {
+        private static final AtomicInteger TESTS = new AtomicInteger();
+        private final int test = TESTS.incrementAndGet();
+        /** What this test's own hosts logged. */
         final List<LogRecord> logged = new ArrayList<>();
         private final Logger logger = Logger.getLogger("com.ultikits.ultitools.playerdata.internal.StoredPlayerData");
         private final Handler capture = new Handler() {
             @Override
             public void publish(LogRecord entry) {
-                synchronized (logged) {
-                    logged.add(entry);
+                // An earlier test's storage work may end, and log, only now. Every line names its owner.
+                if (entry.getMessage().contains(mark(test))) {
+                    synchronized (logged) {
+                        logged.add(entry);
+                    }
                 }
             }
 
@@ -167,13 +173,22 @@ class PlayerDataStorageTest {
         HostPlayerData host;
         PlayerData<Wallet> wallets;
 
+        private static String mark(int test) {
+            return "[test " + test + "]";
+        }
+
+        /** An owner name that no other test uses. The log of this test takes only lines of such owners. */
+        String owner(String name) {
+            return name + mark(test);
+        }
+
         @SuppressWarnings("unchecked")
         void openWith(DataOperator<Wallet> operator) {
             stored = operator;
             // The backend's own type, because player data treats SQLite differently.
             seen = mock((Class<DataOperator<Wallet>>) operator.getClass(), delegatesTo(operator));
             clock = new ManualScheduler.Engine();
-            host = host(clock.scheduler("Fixture"), seen);
+            host = host(clock.scheduler(owner("Fixture")), seen);
             wallets = host.of(Wallet.class);
             logger.addHandler(capture);
         }
@@ -283,6 +298,22 @@ class PlayerDataStorageTest {
 
             assertThat(loadedBeforeSecondRead).containsExactly(false);
             assertThat(wallets.get(ALICE).row()).get().extracting(Wallet::getCash).isEqualTo(7L);
+        }
+
+        /** A test may end while its storage still works, so that the failure is logged during the next one. */
+        @Test
+        void whatAnEarlierTestLogsLateIsNotTakenForThisTest() {
+            doThrow(outage()).when(seen).modify(any(), any());
+            HostPlayerData earlier = host(clock.scheduler("Fixture" + mark(test - 1)), seen);
+            CompletableFuture<ModifyResult> late = earlier.of(Wallet.class).change(BOB, row -> true);
+            CompletableFuture<ModifyResult> own = add(ALICE, 1);
+
+            settle();
+
+            assertThat(late).isCompletedExceptionally();
+            assertThat(own).isCompletedExceptionally();
+            assertThat(logged).singleElement().satisfies(entry -> assertThat(entry.getMessage())
+                    .contains("A change failed", ALICE.toString()));
         }
 
         @Test
@@ -512,7 +543,7 @@ class PlayerDataStorageTest {
         @Test
         void unloadingStoresEveryChangeAlreadyCalledAndRefusesLaterOnes() throws Exception {
             store(ALICE, 0);
-            Threads threads = new Threads(1);
+            Threads threads = new Threads(owner("Threads"), 1);
             HostPlayerData live = host(threads.scheduler, seen);
             PlayerData<Wallet> data = live.of(Wallet.class);
             CountDownLatch started = new CountDownLatch(1);
@@ -580,7 +611,7 @@ class PlayerDataStorageTest {
 
         @Test
         void unloadingGivesUpAtItsLimitAndSaysWhatWasDropped() throws Exception {
-            Threads threads = new Threads(1);
+            Threads threads = new Threads(owner("Threads"), 1);
             HostPlayerData live = host(threads.scheduler, seen);
             PlayerData<Wallet> data = live.of(Wallet.class);
             CountDownLatch started = new CountDownLatch(1);
@@ -634,7 +665,7 @@ class PlayerDataStorageTest {
         void aRefundWhileTheUnloadCancelsTasksIsStoredOnce() {
             store(ALICE, 100);
             store(BOB, 7);
-            HostPlayerData otherOwner = host(clock.scheduler("Other"), seen);
+            HostPlayerData otherOwner = host(clock.scheduler(owner("Other")), seen);
             join(ALICE);
             CountDownLatch cancelling = new CountDownLatch(1);
             CompletableFuture<ModifyResult> payment = wallets.change(ALICE, row -> {
@@ -843,7 +874,7 @@ class PlayerDataStorageTest {
         /** Screens that end while the server stops the framework still store their last changes. */
         @Test
         void changesWhilePaperTakesNoTasksAreStoredWithoutHoldingTheCaller() {
-            Threads threads = new Threads(1);
+            Threads threads = new Threads(owner("Threads"), 1);
             CountDownLatch end = new CountDownLatch(1);
             Set<Thread> ranOn = ConcurrentHashMap.newKeySet();
             try {
@@ -876,7 +907,7 @@ class PlayerDataStorageTest {
 
         @Test
         void changesOfManyPlayersFromManyThreadsLoseNothing() throws Exception {
-            Threads threads = new Threads(4);
+            Threads threads = new Threads(owner("Threads"), 4);
             HostPlayerData live = host(threads.scheduler, seen);
             PlayerData<Wallet> data = live.of(Wallet.class);
             List<UUID> players = List.of(ALICE, BOB);
@@ -906,9 +937,9 @@ class PlayerDataStorageTest {
         private final TaskContext async = mock(TaskContext.class);
         private final ExecutorService executor;
 
-        Threads(int count) {
+        Threads(String owner, int count) {
             executor = Executors.newFixedThreadPool(count);
-            when(scheduler.owner()).thenReturn("Threads");
+            when(scheduler.owner()).thenReturn(owner);
             when(scheduler.async()).thenReturn(async);
             when(scheduler.global()).thenReturn(mock(TaskContext.class));
             doAnswer(call -> {
@@ -944,7 +975,7 @@ class PlayerDataStorageTest {
             Path damaged = directory.resolve(ALICE + ".json");
             Files.createDirectories(directory);
             Files.writeString(damaged, "{ not json");
-            HostPlayerData reopened = host(clock.scheduler("Reopened"),
+            HostPlayerData reopened = host(clock.scheduler(owner("Reopened")),
                     new SimpleJsonDataOperator<>(directory.toString(), Wallet.class));
             PlayerData<Wallet> data = reopened.of(Wallet.class);
 
