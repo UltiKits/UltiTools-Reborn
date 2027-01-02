@@ -35,9 +35,9 @@ final class InMemoryGestureEngine implements GestureEngine {
             case Gesture.QuickMoveOut move -> quickOut(grid, plan, move);
             case Gesture.QuickMoveIn move -> quickIn(grid, plan, move);
             case Gesture.Spread spread -> spread(grid, plan, spread);
-            case Gesture.CollectToCursor _, Gesture.OffhandSwap _, Gesture.CrossDrag _ -> {
-                throw new UnsupportedOperationException("Opt-in storage gestures use the production engine");
-            }
+            case Gesture.CollectToCursor ignored -> throw optIn();
+            case Gesture.OffhandSwap ignored -> throw optIn();
+            case Gesture.CrossDrag ignored -> throw optIn();
         }
         return plan.apply(side);
     }
@@ -245,4 +245,8 @@ final class InMemoryGestureEngine implements GestureEngine {
         }
     }
     private record Applied(InMemorySlotContainer container, ContainerChange change) { }
+
+    private static UnsupportedOperationException optIn() {
+        return new UnsupportedOperationException("Opt-in storage gestures use the production engine");
+    }
 }

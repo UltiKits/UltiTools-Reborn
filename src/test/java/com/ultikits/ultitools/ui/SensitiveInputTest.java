@@ -87,7 +87,7 @@ class SensitiveInputTest implements DialogPresenter.Capture {
     void onlySubmitReadsSensitiveText(boolean packed) {
         var layout = FormPage.of(form, values -> values.get(field))
                 .below("next", Controls.button(title, "next"), v -> v.get(field) + "/" + v.get(note)).build();
-        UiPage.of(0).view(_ -> layout).on((i, action) -> {
+        UiPage.of(0).view(ignored -> layout).on((i, action) -> {
             actions.add(action);
             return UiPage.next(i + 1);
         }).show(service(packed), viewer);
@@ -110,7 +110,7 @@ class SensitiveInputTest implements DialogPresenter.Capture {
     void discardNavigatesWithoutReadingFields(boolean packed) {
         var layout = FormPage.of(form, v -> "submit")
                 .belowDiscarding("back", Controls.button(title, "back")).build();
-        UiPage.of(0).view(_ -> layout).on((i, action) -> {
+        UiPage.of(0).view(ignored -> layout).on((i, action) -> {
             actions.add(action);
             return UiPage.next(i + 1);
         }).show(service(packed), viewer);
@@ -186,7 +186,7 @@ class SensitiveInputTest implements DialogPresenter.Capture {
         var capture = mock(java.util.logging.Handler.class);
         var refusal = com.ultikits.ultitools.exceptions.Refusal.of(title);
         var wrapped = new java.util.concurrent.CompletionException(refusal);
-        UiPage.of(0).view(_ -> form).on((i, values) -> {
+        UiPage.of(0).view(ignored -> form).on((i, values) -> {
             wrapped.addSuppressed(new IllegalArgumentException(values.get(field)));
             throw wrapped;
         }).show(service(false), viewer);
@@ -211,7 +211,7 @@ class SensitiveInputTest implements DialogPresenter.Capture {
         var cause = new IllegalArgumentException(SAMPLE);
         var wrapper = new java.util.concurrent.CompletionException(cause);
         cause.addSuppressed(wrapper);
-        UiPage.of(0).view(_ -> form).onAsync((i, values) ->
+        UiPage.of(0).view(ignored -> form).onAsync((i, values) ->
                 java.util.concurrent.CompletableFuture.failedFuture(wrapper)).show(service(false), viewer);
         fixture.advanceTicks(2);
         press(0, response("ok"));
@@ -224,7 +224,7 @@ class SensitiveInputTest implements DialogPresenter.Capture {
     @Test void queuedDraftRejectionWarnsOnceOnDelivery() {
         var ordinary = Form.builder(title).input(note).build();
         var layout = FormPage.of(ordinary, v -> "s").below("next", Controls.button(title, "next")).build();
-        var session = UiPage.of(0).view(_ -> layout).on((i, a) -> UiPage.next(i + 1)).show(service(false), viewer);
+        var session = UiPage.of(0).view(ignored -> layout).on((i, a) -> UiPage.next(i + 1)).show(service(false), viewer);
         fixture.advanceTicks(2);
         var next = frames.getFirst().buttons().getLast().role();
         ticket.accept(next, response("ok"), viewer);
@@ -249,11 +249,11 @@ class SensitiveInputTest implements DialogPresenter.Capture {
     @Test void mappedConfirmationRetainsOnlyDiagnosticStructureAfterSubmission() {
         var entry = FormPage.of(form, values -> values.get(field)).build();
         var session = UiPage.of("").view(value -> value.isEmpty() ? entry
-                : Confirm.builder(title).build().<String>mapAnswer(_ -> {
+                : Confirm.builder(title).build().<String>mapAnswer(ignored -> {
                     var failure = new IllegalStateException(value, new IllegalArgumentException(value));
                     failure.addSuppressed(new UnsupportedOperationException(value));
                     throw failure;
-                })).on((_, answer) -> UiPage.next(answer)).show(service(false), viewer);
+                })).on((ignored, answer) -> UiPage.next(answer)).show(service(false), viewer);
         fixture.advanceTicks(2);
         press(0, response("ok"));
         press(0, null);
@@ -271,7 +271,7 @@ class SensitiveInputTest implements DialogPresenter.Capture {
     void unusablePageAfterSubmissionLogsOnlyTheByteCount(boolean tooLong) {
         var body = Text.plain("body");
         var session = UiPage.of("").view(value -> value.isEmpty() ? form : Notice.builder(title).addBody(body).build())
-                .on((_, answer) -> UiPage.next(((FormResponse) answer).get(field))).show(service(false), viewer);
+                .on((ignored, answer) -> UiPage.next(((FormResponse) answer).get(field))).show(service(false), viewer);
         if (tooLong) when(messages.render(eq(body), any(Audience.class))).thenReturn(Component.text(SAMPLE.repeat(8_192)));
         else when(messages.render(eq(body), any(Audience.class))).thenThrow(new IllegalStateException(SAMPLE));
         fixture.advanceTicks(2);

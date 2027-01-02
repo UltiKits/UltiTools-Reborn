@@ -54,6 +54,12 @@ def resolve_version(project, version, label, seen=frozenset()):
     return resolved
 
 
+def tested_with(framework):
+    """What surefire puts in the place of the compiled-against Paper: the newest server the tests run on."""
+    return framework.findall("m:build/m:plugins/m:plugin[m:artifactId='maven-surefire-plugin']/m:configuration/"
+                             "m:additionalClasspathDependencies/m:dependency", NS)
+
+
 def check(framework, testkit, libraries):
     version = value(framework, "version")
     kit_version = value(testkit, "version")
@@ -79,13 +85,15 @@ def check(framework, testkit, libraries):
 
     require(API, version, "provided")
     framework_dependencies = framework.findall("m:dependencies/m:dependency", NS)
-    paper = [dep for dep in framework_dependencies if key(dep) == PAPER]
+    newest = tested_with(framework)
+    paper = [dep for dep in newest if key(dep) == PAPER]
     if len(paper) != 1:
-        raise ValueError("framework POM must declare io.papermc.paper:paper-api exactly once")
+        raise ValueError("framework tests must run with io.papermc.paper:paper-api exactly once")
     require(PAPER, resolve_version(framework, value(paper[0], "version"), "paper-api"), "provided")
     for coordinates in sorted(TESTKIT_SUPPORT):
         label = ":".join(coordinates)
-        matches = [dep for dep in framework_dependencies if key(dep) == coordinates and value(dep, "scope") == "test"]
+        matches = [dep for dep in newest if key(dep) == coordinates] + [
+            dep for dep in framework_dependencies if key(dep) == coordinates and value(dep, "scope") == "test"]
         if len(matches) != 1:
             raise ValueError(f"framework POM must declare test dependency {label} exactly once; found {len(matches)}")
         require(coordinates, resolve_version(framework, value(matches[0], "version"), label), "compile")

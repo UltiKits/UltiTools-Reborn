@@ -60,6 +60,7 @@ import com.ultikits.ultitools.commands.tabcomplete.TabCompletionManager;
 import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.events.EventBus;
 import com.ultikits.ultitools.bootstrap.BootstrapResult;
+import com.ultikits.ultitools.compat.ScopedValue;
 import com.ultikits.ultitools.context.InvalidTestBeanReplacement;
 import com.ultikits.ultitools.context.MergedAnnotationResolver;
 import com.ultikits.ultitools.context.PluginCodeSource;

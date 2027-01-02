@@ -5,8 +5,6 @@ import com.ultikits.ultitools.manager.PluginManager.EntityDiscovery;
 
 import java.io.File;
 import java.io.IOException;
-import java.lang.classfile.ClassFile;
-import java.lang.classfile.constantpool.Utf8Entry;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -35,6 +33,7 @@ import com.ultikits.ultitools.annotations.Table;
 import com.ultikits.ultitools.annotations.UltiToolsModule;
 import com.ultikits.ultitools.api.ExternalPluginAdapter;
 import com.ultikits.ultitools.api.UltiToolsAPI;
+import com.ultikits.ultitools.compat.ClassBytes;
 import com.ultikits.ultitools.events.EventBus;
 import com.ultikits.ultitools.context.MergedAnnotationResolver;
 import com.ultikits.ultitools.context.PluginCodeSource;
@@ -156,12 +155,7 @@ final class ModuleEntityDiscovery {
                 if (bytes.length != entry.getSize()) {
                     return true;
                 }
-                for (var constant : ClassFile.of().parse(bytes).constantPool()) {
-                    if (constant instanceof Utf8Entry text && text.equalsString(TABLE_DESCRIPTOR)) {
-                        return true;
-                    }
-                }
-                return false;
+                return ClassBytes.mentions(bytes, TABLE_DESCRIPTOR);
             }
         } catch (IOException | RuntimeException unreadable) {
             return true;

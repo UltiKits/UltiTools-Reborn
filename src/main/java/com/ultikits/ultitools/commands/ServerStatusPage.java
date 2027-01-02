@@ -132,11 +132,11 @@ final class ServerStatusPage {
                     () -> reconnect(reconnect.from()), busy(reconnect)), StatusKeys.STILL_CONNECTING);
             case Reload reload -> onServerThread(player, context, () -> reload(reload));
             case ReloadAll reload -> onServerThread(player, context, () -> reloadAll(reload.from()));
-            case OpenMarket _ -> {
+            case OpenMarket ignored -> {
                 market.accept(player);
                 yield CompletableFuture.completedFuture(UiPage.end());
             }
-            case OpenPending _ -> {
+            case OpenPending ignored -> {
                 PageLinks.open(player, new ModuleChangesPage.OpenPending(1));
                 yield CompletableFuture.completedFuture(UiPage.end());
             }
@@ -289,9 +289,9 @@ final class ServerStatusPage {
             case Result result -> result.lines();
             case Problem problem -> List.of(problem.detail());
             case Cloud cloud -> Stream.ofNullable(cloud.notice()).toList();
-            case Listing _ -> List.<Text>of();
-            case Details _ -> List.<Text>of();
-            case ConfirmAll _ -> List.<Text>of();
+            case Listing ignored -> List.<Text>of();
+            case Details ignored -> List.<Text>of();
+            case ConfirmAll ignored -> List.<Text>of();
         };
         lines.forEach(line -> CommandRuntime.messages().send(recipient, line));
     }

@@ -1,5 +1,7 @@
 package com.ultikits.ultitools.utils;
 
+import com.ultikits.ultitools.compat.BackgroundThreads;
+
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
@@ -129,7 +131,7 @@ final class AgentSocket extends WebSocketClient implements AgentConnection.Handl
             // A silent peer may never acknowledge the close. The connection scheduler can already
             // be shut down by then, so use the JDK timer and target only this abandoned socket.
             // It runs on a thread of its own, not on the JVM's common pool.
-            CompletableFuture.delayedExecutor(3, TimeUnit.SECONDS, Thread::startVirtualThread).execute(() -> {
+            CompletableFuture.delayedExecutor(3, TimeUnit.SECONDS, BackgroundThreads.named("UltiTools-Socket-Abort")::start).execute(() -> {
                 try {
                     if (!isClosed()) {
                         closeConnection(code, reason);

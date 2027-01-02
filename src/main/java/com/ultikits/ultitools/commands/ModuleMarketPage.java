@@ -101,7 +101,8 @@ final class ModuleMarketPage {
     private CompletionStage<Optional<View>> act(Player player, Action action, UiPage.Context context) {
         return switch (action) {
             case Show show -> CompletableFuture.completedFuture(UiPage.next(show.view()));
-            case Load _, Open _ -> AdminPages.next(player, context, waiting(action), read(action), view -> page(player, view), null);
+            case Load ignored -> AdminPages.next(player, context, waiting(action), read(action), view -> page(player, view), null);
+            case Open ignored -> AdminPages.next(player, context, waiting(action), read(action), view -> page(player, view), null);
             case Install install -> install(player, install.details(), context);
             case Leave leave -> new ModuleChangesPage(player, worker, this, leave.from()).turn(leave.to(), context);
         };

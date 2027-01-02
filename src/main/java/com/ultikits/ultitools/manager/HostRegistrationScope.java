@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.manager;
 
 import com.ultikits.ultitools.api.ExternalPluginAdapter;
+import com.ultikits.ultitools.compat.ScopedValue;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import org.jetbrains.annotations.ApiStatus;

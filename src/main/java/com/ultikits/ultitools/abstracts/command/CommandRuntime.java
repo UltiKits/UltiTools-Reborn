@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.abstracts.command;
 
 import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.compat.ScopedValue;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
 import com.ultikits.ultitools.scheduling.internal.UnloadWait;

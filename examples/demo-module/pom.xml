@@ -8,9 +8,9 @@
     <version>1.0.0</version>
 
     <properties>
-        <maven.compiler.release>25</maven.compiler.release>
+        <maven.compiler.release>21</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <ultitools.version>7.18.1-SNAPSHOT</ultitools.version>
+        <ultitools.version>7.19.0-SNAPSHOT</ultitools.version>
     </properties>
 
     <repositories>
@@ -29,7 +29,7 @@
         <dependency>
             <groupId>io.papermc.paper</groupId>
             <artifactId>paper-api</artifactId>
-            <version>26.3.build.258-stable</version>
+            <version>1.21.8-R0.1-20250906.215025-55</version>
             <scope>provided</scope>
         </dependency>
         <dependency>
@@ -59,6 +59,19 @@
                 <version>3.6.1</version>
                 <configuration>
                     <failIfNoTests>true</failIfNoTests>
+                    <!-- The JAR also runs on Paper 1.21.8, so it is compiled against that API. Tests with @UltiToolsTest
+                         simulate the newest server and need its API. -->
+                    <classpathDependencyExcludes>
+                        <classpathDependencyExclude>io.papermc.paper:paper-api</classpathDependencyExclude>
+                        <classpathDependencyExclude>net.kyori:*</classpathDependencyExclude>
+                    </classpathDependencyExcludes>
+                    <additionalClasspathDependencies>
+                        <additionalClasspathDependency>
+                            <groupId>io.papermc.paper</groupId>
+                            <artifactId>paper-api</artifactId>
+                            <version>26.3.build.258-stable</version>
+                        </additionalClasspathDependency>
+                    </additionalClasspathDependencies>
                 </configuration>
             </plugin>
             <plugin>

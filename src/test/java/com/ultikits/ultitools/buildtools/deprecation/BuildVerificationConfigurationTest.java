@@ -214,7 +214,7 @@ class BuildVerificationConfigurationTest {
         assertThat(value(pom, config + "/outputDirectory"))
                 .isEqualTo("${project.build.directory}/buildtools-classes");
         assertThat(value(pom, config + "/proc")).isEqualTo("none");
-        assertThat(value(pom, "/project/properties/java.version")).isEqualTo("25");
+        assertThat(value(pom, "/project/properties/java.version")).isEqualTo("21");
         assertThat(value(pom, "count(//release)")).isEqualTo("1");
     }
 
@@ -395,7 +395,7 @@ class BuildVerificationConfigurationTest {
                         tuple("org.mockito:*", List.of(">=6")),
                         tuple("org.apache.logging.log4j:log4j-api", null),
                         tuple("io.papermc.paper:paper-api", null),
-                        tuple("org.mockbukkit.mockbukkit:mockbukkit-v26.3", null),
+                        tuple("org.mockbukkit.mockbukkit:*", null),
                         tuple("org.junit.jupiter:*", null),
                         tuple("org.assertj:assertj-core", null),
                         tuple("org.xerial:sqlite-jdbc", null),

@@ -88,10 +88,10 @@ class FormPageSessionTest implements DialogPresenter.Capture {
             public void dismiss(Player p) { ticket = null; }
         };
         fixture.register(ClockedDialogs.create(messages,packed ? this : plain,mock(Logger.class),service.owner(),() -> now));
-        var form = Form.builder(title).input(note).check(note,_ -> false,title).build();
+        var form = Form.builder(title).input(note).check(note,ignored -> false,title).build();
         var layout = FormPage.of(form,r -> "submit")
                 .below("check",com.ultikits.ultitools.ui.layout.Controls.button(title,"check"),r -> r.get(note)).build();
-        UiPage.of(0).view(_ -> layout).on((_,a) -> { actions.add(a); return UiPage.end(); }).show(service,viewer);
+        UiPage.of(0).view(ignored -> layout).on((ignored,a) -> { actions.add(a); return UiPage.end(); }).show(service,viewer);
         fixture.advanceTicks(2);
         var response = mock(DialogResponseView.class);
         when(response.getText("i0")).thenReturn("Edited");
@@ -229,7 +229,7 @@ class FormPageSessionTest implements DialogPresenter.Capture {
         var form = Form.builder(title).input(note).build();
         var layout = FormPage.of(form, r -> "submit")
                 .below("buy", com.ultikits.ultitools.ui.layout.Controls.button(title, "buy"), r -> r.get(note)).build();
-        UiPage.of(0).view(_ -> layout).onAsync((i,a) -> {
+        UiPage.of(0).view(ignored -> layout).onAsync((i,a) -> {
             actions.add(i + ":" + a);
             return waiting;
         }).show(service,viewer);
@@ -339,7 +339,7 @@ class FormPageSessionTest implements DialogPresenter.Capture {
         if (full) builder.appearance(Layout.Appearance.FULL);
         if (oversized) builder.header(Node.space(300, 8), 8);
         var session = UiPage.of(0).view(i -> repeat ? FormPage.of(form, r -> r.get(note) + r.get(gift))
-                .header(Node.text(title),10).below(i < 5 ? "plus" : "different", com.ultikits.ultitools.ui.layout.Controls.toggle(title, i % 2 == 0, _ -> i.toString())).build() : builder.build()).on((i, a) -> {
+                .header(Node.text(title),10).below(i < 5 ? "plus" : "different", com.ultikits.ultitools.ui.layout.Controls.toggle(title, i % 2 == 0, ignored -> i.toString())).build() : builder.build()).on((i, a) -> {
             actions.add(a);
             if (repeat && i < 5) return UiPage.next(i+1);
             return UiPage.end();
@@ -413,7 +413,7 @@ class FormPageSessionTest implements DialogPresenter.Capture {
         var original = Form.builder(title).input(note).input(gift).check(note, s -> s.equals("ok"), error).build();
         UiIntent<?> alternative = lostPack ? Form.builder(title).input(TextInput.builder("other", title).build()).build()
                 : Choice.<String>builder(title).option("other", title).build();
-        var layout = FormPage.<Object>of(original, r -> r.get(note) + r.get(gift)).style(note,FormPart.INPUT,(s,_) -> s.width(282)).fallback(alternative).build();
+        var layout = FormPage.<Object>of(original, r -> r.get(note) + r.get(gift)).style(note,FormPart.INPUT,(s,ignored) -> s.width(282)).fallback(alternative).build();
         try (var paper = mockConstruction(PaperDialogPresenter.class, withSettings().defaultAnswer(call -> {
             if (call.getMethod().getName().equals("showFormPage"))
                 show(viewer, call.getArgument(1), call.getArgument(2));

@@ -41,7 +41,7 @@ final class ScheduleViews {
             case Details details -> details(details);
             case Confirm confirm -> confirm(confirm.from());
             case Result result -> result(result);
-            case Unreadable _ -> AdminPages.nothing(TITLE, null, Material.BARRIER, Text.of(ScheduleKeys.UNREADABLE),
+            case Unreadable ignored -> AdminPages.nothing(TITLE, null, Material.BARRIER, Text.of(ScheduleKeys.UNREADABLE),
                     Text.of(CoreCommandKeys.UL_SCHEDULE_UNREADABLE), null);
         };
     }

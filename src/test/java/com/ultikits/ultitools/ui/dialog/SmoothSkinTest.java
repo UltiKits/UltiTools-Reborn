@@ -23,14 +23,14 @@ class SmoothSkinTest {
         var builder = Form.builder(TITLE);
         for (int i=0; i<count; i++) builder.input(ToggleInput.of("gift"+i,TITLE,i%2==0));
         var form = builder.build();
-        var view = FormPage.of(form,_ -> 1);
-        if (custom) view.style(LayoutPart.PLATE,(s,_) -> s.topLeftRadius(3).bottomRightRadius(5).shadow(true));
+        var view = FormPage.of(form,ignored -> 1);
+        if (custom) view.style(LayoutPart.PLATE,(s,ignored) -> s.topLeftRadius(3).bottomRightRadius(5).shadow(true));
         var layout = view.build();
-        var scope = BuildScope.of(Theme.LIGHT,288,Locale.ENGLISH,measure,_ -> LABEL);
+        var scope = BuildScope.of(Theme.LIGHT,288,Locale.ENGLISH,measure,ignored -> LABEL);
         var drawing = Drawing.layout(layout,scope.locale(),measure,scope.resolve());
         var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,LayoutSprites.INSTANCE);
         var page = renderer.compile(layout,drawing,LayoutHits.of(drawing,Math.ceilDiv(drawing.height(),9),null),
-                scope,LABEL,_ -> {});
+                scope,LABEL,ignored -> {});
         var leave = new DialogModel.Button(LABEL,null,new ButtonRole.Cancel());
         var submit = new DialogModel.Button(LABEL,null,new ButtonRole.Submit());
         var plain = new DialogModel(LABEL,List.of(),DialogMapper.inputs(form,null,scope.resolve()),

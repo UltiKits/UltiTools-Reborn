@@ -127,7 +127,7 @@ public record LayoutHits(Map<Hit,List<Rect>> regions, Map<String,Integer> action
         for (int i=1; i<hits.size(); i++) {
             var blocker = hits.get(i);
             if (blocker.actionId()!=null || blocker.hint()!=null) continue;
-            regions.computeIfPresent(hits.get(i-1), (_, parts) -> {
+            regions.computeIfPresent(hits.get(i-1), (ignored, parts) -> {
                 var kept = parts.stream()
                         .filter(r -> r.y()!=0 || r.height()!=blocker.rect().y() || !tooShort(r)).toList();
                 return kept.isEmpty() ? null : kept;
