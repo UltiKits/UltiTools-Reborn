@@ -272,10 +272,10 @@ dialog-panel:
   # 面板包合包时复制 assets/ultitools。强制资源包的服请用 merged 或 "off"。
   mode: "auto"
   url: ""
-  # Java 26.3 controls: auto skips unknown packs. Use "on" only after checking shader compatibility.
-  # For merged, include the controls overlay and its pack.mcmeta entry. Use "off" for dark controls.
+  # Java 26.3 and 26.4 controls: auto skips unknown packs. Use "on" only after checking shader compatibility.
+  # For merged, include both controls overlays and their pack.mcmeta entries. Use "off" for dark controls.
   # 控件包遇到未知资源包会跳过，确认着色器兼容后才可用 "on"。on 和 off 均可省略引号。
-  # 合包时加入 controls 目录及其 pack.mcmeta 覆盖层条目。要使用深色控件请设 "off"。
+  # 合包时加入 controls 和 controls_26_4 两个目录及其 pack.mcmeta 覆盖层条目。要使用深色控件请设 "off"。
   controls: "auto"
   controls-url: ""
   # Use unquoted false to disable fades and loading animations while keeping panels.

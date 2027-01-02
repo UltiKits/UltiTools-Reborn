@@ -91,15 +91,13 @@ public final class DialogBackend implements UiBackend {
             var scope = layoutScope(theme, viewer, true);
             DialogModel model;
             try {
-                model = compileForm(owner, layout, scope, plain);
+                model = compileForm(owner, viewer, layout, scope, plain);
             } catch (LayoutRenderer.FormSize | LayoutRenderer.Failure failure) {
                 if (!retryAsBitmap(scope, failure)) throw failure;
-                model = compileForm(owner, layout, layoutScope(theme, viewer, false), plain);
+                model = compileForm(owner, viewer, layout, layoutScope(theme, viewer, false), plain);
             }
             var root = (FormPage<FormResponse>) layout.root();
-            if (model != null)
-                return new FormPanel(model, root.band(theme));
-            nativeForm(owner, "clipped label");
+            return model == null ? null : new FormPanel(model, root.band(theme));
         } catch (PageParts.CallbackFailure failure) {
             String type = failure.getCause().getClass().getName();
             report(owner, "theme/"+failure.part()+"/"+type,
@@ -119,14 +117,16 @@ public final class DialogBackend implements UiBackend {
         return null;
     }
 
-    private DialogModel compileForm(String owner, Layout<FormResponse> layout, BuildScope scope, DialogModel plain) {
-        return PanelDelivery.renderFor(presenter,owner,() -> renderForm(owner,layout,scope,plain));
+    private @Nullable DialogModel compileForm(String owner, Player viewer, Layout<FormResponse> layout, BuildScope scope, DialogModel plain) {
+        return PanelDelivery.renderFor(presenter,owner,() -> renderForm(owner,viewer,layout,scope,plain));
     }
 
-    private DialogModel renderForm(String owner, Layout<FormResponse> layout, BuildScope scope, DialogModel plain) {
+    /** Null if the form needs the game's own controls. */
+    private @Nullable DialogModel renderForm(String owner, Player viewer, Layout<FormResponse> layout, BuildScope scope, DialogModel plain) {
         var root = (FormPage<FormResponse>) layout.root();
         var drawing = Drawing.layout(layout, scope.locale(), scope.measure(), scope.resolve());
         root.checkDrawing(drawing);
+        if (losesParts(owner, viewer, root, drawing)) return null;
         var renderer = new LayoutRenderer(LayoutFonts.INSTANCE, LayoutSprites.INSTANCE);
         var leave = plain.exit() == null ? plain.buttons().getLast() : plain.exit();
         var page = renderer.compile(layout, drawing, LayoutHits.of(drawing, 1, null), scope, leave.label(),
@@ -141,7 +141,15 @@ public final class DialogBackend implements UiBackend {
             if (command instanceof DrawCommand.Hit hit && hit.rect().y() >= FontSize.TITLE.pixels() && hit.hint() != null
                     && tooltip.equals(scope.resolve().apply(hit.hint()))) return model;
         }
+        nativeForm(owner, "clipped label");
         return null;
+    }
+
+    private boolean losesParts(String owner, Player viewer, FormPage<?> root, Drawing<?> drawing) {
+        if (!(presenter instanceof PanelDelivery delivery) || !delivery.skipsHiddenWidgets(viewer)
+                || FormScroll.complete(root, drawing)) return false;
+        nativeForm(owner, "its length. A Java 26.4 client does not draw it completely while scrolling");
+        return true;
     }
 
     private static boolean retryAsBitmap(BuildScope scope, Throwable failure) {
@@ -506,7 +514,10 @@ public final class DialogBackend implements UiBackend {
                                           Layout<A> layout, FormPage<A> root, BuildScope scope,
                                           UiPage.Labels labels, DialogMapper.Retry retry, String owner) {
         var drawing = Drawing.layout(layout, scope.locale(), scope.measure(), scope.resolve());
-        if (root != null) root.checkDrawing(drawing);
+        if (root != null) {
+            root.checkDrawing(drawing);
+            if (losesParts(owner, viewer, root, drawing)) return null;
+        }
         var hits = hitMap(session, viewer, layout, drawing);
         var model = mapper.page(Notice.builder(layout.title()).build(), viewer, true, null, labels);
         var frame = new Prepared<>(layout, scope, drawing, hits, model, null);

@@ -6,6 +6,7 @@ import com.ultikits.ultitools.annotations.command.CmdMapping;
 import com.ultikits.ultitools.annotations.command.CmdParam;
 import com.ultikits.ultitools.annotations.command.CmdSender;
 import com.ultikits.ultitools.ui.*;
+import com.ultikits.ultitools.ui.layout.*;
 import com.ultikits.ultitools.text.Text;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
@@ -29,8 +30,8 @@ public class PreviewCommand extends BaseCommandExecutor {
         if (!(sender instanceof ConsoleCommandSender)) return;
         Player player = Bukkit.getPlayerExact(name);
         if (player == null) { sender.sendMessage("Offline: " + name); return; }
-        if (!window.matches("(route|menu|friends|grid9|grid7|confirm|notice|long|scroll|unknown|form|booking|pages|label)-(zh|en)")) {
-            sender.sendMessage("Use route/menu/friends/grid9/grid7/confirm/notice/long/scroll/unknown/form/booking/pages/label with -zh or -en");
+        if (!window.matches("(route|menu|friends|grid9|grid7|confirm|notice|long|scroll|unknown|form|booking|pages|label|smooth|fields|pixels)-(zh|en)")) {
+            sender.sendMessage("Use route/menu/friends/grid9/grid7/confirm/notice/long/scroll/unknown/form/booking/pages/label/smooth/fields/pixels with -zh or -en");
             return;
         }
         var screens = new Screens(window.endsWith("-zh"));
@@ -117,8 +118,49 @@ record Screens(boolean zh) {
                     .addBody(t("最多输入二十四个字符。","Use up to 24 characters."))
                     .input(TextInput.builder("boat", t("船名","Boat name")).initial(zh ? "白帆号" : "White Sail").maxLength(24).build())
                     .submit(t("保存","Save")).build();
+            case "smooth" -> smooth();
+            case "fields" -> fields();
+            case "pixels" -> pixels(viewer);
             default -> throw new IllegalArgumentException(kind);
         };
+    }
+
+    /** Everything that only the controls pack draws smoothly, and both scaled animations. */
+    private Layout<String> smooth() {
+        var plate = Style.builder().width(48).height(32).radius(6).fill(0x2f5fa8).build();
+        var parts = List.of(Chart.Entry.of(t("去程","Out"), 3, 0xd9822b), Chart.Entry.of(t("返程","Back"), 2, 0x2f8f5b));
+        return Layout.<String>builder(t("平滑图形","Smooth shapes")).root(Node.column(6,
+                Node.row(6, Node.box(plate, Node.text(t("圆角","Round"))),
+                        Shape.ring().size(32).innerDiameter(20).fill(0x888888).build(),
+                        Shape.polyline().width(48).height(32).point(0,31).point(47,0).lineWidth(2).color(0xb03a48).build(),
+                        Shape.spinner().size(24).build(), Shape.shimmer().width(101).height(17).build()),
+                Chart.pie(parts),
+                Controls.toggle(t("夜航提醒","Night alerts"), true, on -> "toggle"))).build();
+    }
+
+    /** Long enough to scroll. Each native control type appears once above and once below the fold. */
+    private Layout<String> fields() {
+        var form = Form.builder(t("长表单","Long form"));
+        for (int i = 1; i <= 2; i++) {
+            form.input(TextInput.builder("name" + i, t("船名 " + i,"Boat name " + i)).initial("Oak " + i).maxLength(24).build())
+                    .input(TextInput.builder("note" + i, t("备注 " + i,"Note " + i)).initial("Line").maxLines(3).build())
+                    .input(ToggleInput.of("return" + i, t("往返 " + i,"Round trip " + i), i == 1))
+                    .input(ChoiceInput.of("deck" + i, t("甲板 " + i,"Deck " + i), List.of(
+                            ChoiceOption.of("lower", t("下层","Lower")), ChoiceOption.of("upper", t("上层","Upper")))))
+                    .input(SliderInput.builder("seats" + i, t("座位 " + i,"Seats " + i), 1, 4).step(1).initial(2).build());
+        }
+        return FormPage.of(form.submit(t("保存","Save")).build(), response -> "saved").build();
+    }
+
+    private Layout<String> pixels(UUID viewer) {
+        int[][] flag = new int[12][18];
+        for (int y = 0; y < 12; y++) for (int x = 0; x < 18; x++)
+            flag[y][x] = (x / 6 + y / 4) % 3 == 0 ? 0xd9822b : (x / 6 + y / 4) % 3 == 1 ? 0x2f5fa8 : 0xf0f0f0;
+        return Layout.<String>builder(t("图片","Pictures")).root(Node.column(6,
+                PixelArt.of(flag, 4, t("港旗","Harbor flag")),
+                Node.row(8, Node.icon16(UiIcon.item(Material.DIAMOND)), Node.icon8(UiIcon.item(Material.DIAMOND)),
+                        Node.icon16(UiIcon.head(viewer))),
+                Controls.button(t("继续","Continue"), "continue"))).build();
     }
 
     UiPage<Integer, String> pages(CommandSender sender, String key) {

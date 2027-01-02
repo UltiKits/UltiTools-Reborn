@@ -100,7 +100,7 @@ CENTRAL_ROLES = ("javadoc", "pom", "primary", "sources")
 # artifactId lower-cased (maintainer decision, Phase 21).
 GITHUB_PACKAGES_ROLE = "github-packages-pom"
 # Release downloads only. Maven repositories keep the same coordinates and attachments.
-DIALOG_PACKS = {"dialog-controls": "ultitools-dialog-controls-1.zip",
+DIALOG_PACKS = {"dialog-controls": "ultitools-dialog-controls-2.zip",
                 "dialog-panel": "ultitools-dialog-panel-3.zip"}
 
 

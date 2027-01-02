@@ -67,6 +67,15 @@ public final class ControlSkin {
         return anchors;
     }
 
+    /** The widget that colors this text field or slider: the next one with a fixed label, or Submit after the last field. */
+    public static int painter(FormPage<?> root, int index) {
+        var fields = root.form().inputs();
+        var anchors = anchors(root);
+        int next = index+1;
+        while (next<fields.size() && fields.get(next) instanceof SliderInput && !anchors.get(next)) next++;
+        return next;
+    }
+
     private static String sheet(Map<String,byte[]> files,String name) {
         files.put(LayoutSprites.ROOT+"textures/"+FONT+name+".png",LayoutSprites.asset("control-"+name+".png"));
         return name;

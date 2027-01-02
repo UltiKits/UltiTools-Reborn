@@ -56,7 +56,10 @@ final class PackRoutes {
 
     static String address(InetSocketAddress address) {
         if (address == null || address.getPort() == 0) return "";
-        String name = address.getHostString().toLowerCase(Locale.ROOT);
+        // From Java 26.4 on, a client that was redirected appends ?_o= and the address that the player typed.
+        String name = address.getHostString().split("\\?",2)[0].toLowerCase(Locale.ROOT);
+        // Paper removes the final dot of an SRV target only if nothing follows it.
+        if (name.endsWith(".")) name = name.substring(0,name.length()-1);
         if (name.isEmpty() || name.length() > 253 || !name.matches("[a-z0-9.\\[\\]:-]+")) return "";
         if (name.contains(":") && !name.startsWith("[")) name = "["+name+"]";
         try {
