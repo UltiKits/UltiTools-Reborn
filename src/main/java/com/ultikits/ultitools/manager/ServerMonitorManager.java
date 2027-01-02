@@ -27,16 +27,27 @@ import org.jetbrains.annotations.ApiStatus;
 @ApiStatus.Internal
 public class ServerMonitorManager {
 
+    private static final double TICKS_PER_MS = 20.0 / 1000;
+    /** How much faster than 20 TPS one sample can count: jitter of up to 20 ms, but not a sprint. */
+    private static final double JITTER = 1.02;
+    /** Shorter samples, as in {@code /tick sprint}, share an entry, so that they do not push out older time. */
+    private static final int ENTRY_MS = 980;
+    /**
+     * Entries in one part of the history that is limited to 20 TPS, about 30 seconds. The server thread is a few
+     * milliseconds early or late, so limiting each entry would read 19.9 on a healthy server.
+     */
+    private static final int ENTRIES_PER_PART = 30;
+
     private final LongSupplier clock;
     private final BooleanSupplier paused;
     private long lastTick;
     private boolean primed;
     private boolean pauseObserved;
 
-    // Each entry holds the elapsed milliseconds for 20 ticks.
-    private final long[] tpsHistory1m = new long[60];   // 1-minute TPS history
-    private final long[] tpsHistory5m = new long[300];  // 5-minute TPS history
-    private final long[] tpsHistory15m = new long[900]; // 15-minute TPS history
+    // The last 15 minutes. An entry holds about one second or one slower sample of 20 ticks.
+    private final long[] historyMillis = new long[900];
+    private final double[] historyTicks = new double[900];
+    /** The number of entries begun; the last one is at {@code historyIndex - 1}. */
     private int historyIndex = 0;
 
     // CPU sampling (sampled periodically on the Bukkit main thread, read by the batch_update thread)
@@ -418,11 +429,19 @@ public class ServerMonitorManager {
 
     synchronized double recordTpsInterval(long timeDiff) {
         long elapsed = Math.max(1, timeDiff);
-        tpsHistory1m[historyIndex % tpsHistory1m.length] = elapsed;
-        tpsHistory5m[historyIndex % tpsHistory5m.length] = elapsed;
-        tpsHistory15m[historyIndex % tpsHistory15m.length] = elapsed;
-        historyIndex++;
-        return calculateRealtimeTPS();
+        if (historyIndex == 0 || historyMillis[entry(1)] >= ENTRY_MS) {
+            historyIndex++;
+            historyMillis[entry(1)] = 0;
+            historyTicks[entry(1)] = 0;
+        }
+        historyMillis[entry(1)] += elapsed;
+        historyTicks[entry(1)] += Math.min(20.0, elapsed * TICKS_PER_MS * JITTER);
+        return Math.min(20.0, 20_000.0 / elapsed);
+    }
+
+    /** Where the entry is that was begun {@code back} entries ago; 1 is the last one. */
+    private int entry(int back) {
+        return Math.floorMod(historyIndex - back, historyMillis.length);
     }
 
     private static Logger frameworkLogger() {
@@ -432,7 +451,8 @@ public class ServerMonitorManager {
 
     /**
      * Get current 1-minute average TPS. While the sampler is overdue, include the unfinished
-     * interval with at most 20 ticks. Only the main thread commits it to history.
+     * interval with at most 20 ticks. Only the main thread commits it to history. It is never above 20, also during
+     * {@code /tick sprint} or with a higher tick rate, and ticks that ran faster do not hide slow ones.
      *
      * @return the 1-minute average TPS
      * @since 6.2.3
@@ -461,31 +481,40 @@ public class ServerMonitorManager {
             pending = 0;
         }
         return new double[]{
-                calculateAverageTPS(tpsHistory1m, Math.min(historyIndex, tpsHistory1m.length), pending),
-                calculateAverageTPS(tpsHistory5m, Math.min(historyIndex, tpsHistory5m.length), pending),
-                calculateAverageTPS(tpsHistory15m, Math.min(historyIndex, tpsHistory15m.length), pending)
+                calculateAverageTPS(60_000, pending),
+                calculateAverageTPS(300_000, pending),
+                calculateAverageTPS(900_000, pending)
         };
     }
 
-    private double calculateAverageTPS(long[] history, int count, long pending) {
+    /**
+     * Averages over time what each part of the history reached, at most 20 TPS. Ticks that ran faster, as in
+     * {@code /tick sprint}, therefore do not make up for slow ones in the same window (#2440).
+     */
+    private double calculateAverageTPS(long window, long pending) {
+        int count = Math.min(historyIndex, historyMillis.length);
         if (count == 0 && pending == 0) return 20.0;
 
-        long window = history.length * 1000L;
         long elapsed = 0;
         double ticks = 0;
+        long partElapsed = 0;
+        double partTicks = 0;
         int first = pending > 0 ? 0 : 1;
         for (int i = first; i <= count && elapsed < window; i++) {
-            long duration = i == 0 ? pending : history[Math.floorMod(historyIndex - i, history.length)];
+            long duration = i == 0 ? pending : historyMillis[entry(i)];
             long included = Math.min(duration, window - elapsed);
-            // Estimate the ticks inside the window when the oldest interval straddles its start.
-            ticks += 20.0 * included / duration;
+            // Estimate the ticks inside the window when the oldest entry straddles its start.
+            partTicks += (i == 0 ? 20.0 : historyTicks[entry(i)]) * included / duration;
+            partElapsed += included;
             elapsed += included;
+            // Parts start at fixed entries, so that an entry stays in the same part from one reading to the next.
+            if ((historyIndex - i) % ENTRIES_PER_PART == 0) {
+                ticks += Math.min(partTicks, partElapsed * TICKS_PER_MS);
+                partTicks = 0;
+                partElapsed = 0;
+            }
         }
+        ticks += Math.min(partTicks, partElapsed * TICKS_PER_MS);
         return Math.min(20.0, ticks * 1000.0 / elapsed);
-    }
-
-    private double calculateRealtimeTPS() {
-        if (historyIndex == 0) return 20.0;
-        return Math.min(20.0, 20000.0 / tpsHistory1m[(historyIndex - 1) % tpsHistory1m.length]);
     }
 }
