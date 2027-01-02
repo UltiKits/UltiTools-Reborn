@@ -1,4 +1,4 @@
-"""Fill cold main-branch caches without running tests or starting a server."""
+"""Fill cold main-branch caches, or with "paper" only the servers, without running tests or starting a server."""
 import hashlib
 import json
 import os
@@ -6,6 +6,7 @@ from pathlib import Path
 import runpy
 import shutil
 import subprocess
+import sys
 import xml.etree.ElementTree as element_tree
 
 SERVERS = runpy.run_path(str(Path(__file__).resolve().parent / "ci_servers.py"))
@@ -99,4 +100,7 @@ def prepare(steps):
 
 
 if __name__ == "__main__":
-    prepare(json.loads(os.environ["CACHE_HITS"]))
+    if sys.argv[1:] == ["paper"]:
+        paper()
+    else:
+        prepare(json.loads(os.environ["CACHE_HITS"]))

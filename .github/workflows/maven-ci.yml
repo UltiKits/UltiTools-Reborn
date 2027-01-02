@@ -107,7 +107,7 @@ jobs:
         path: |
           ~/.cache/ultitools-testkit/paper/*/*/paper.jar
           ~/.cache/ultitools-testkit/paper/*/*/paper.sha256
-        key: demo-paper-${{ runner.os }}-${{ hashFiles('src/main/resources/tested-paper.properties', '.github/smoke-servers.properties') }}
+        key: paper-servers-${{ runner.os }}-${{ hashFiles('src/main/resources/tested-paper.properties', '.github/smoke-servers.properties') }}
         lookup-only: true
     - name: Look up codacy cache
       id: codacy
@@ -849,8 +849,10 @@ jobs:
         key: demo-m2-${{ runner.os }}-temurin-25-maven-${{ steps.maven.outputs.version }}-${{ hashFiles('pom.xml', 'testkit/pom.xml', 'examples/demo-module/pom.xml', 'examples/external-plugin/pom.xml') }}
         restore-keys: demo-m2-${{ runner.os }}-temurin-25-maven-${{ steps.maven.outputs.version }}-
 
-    - name: Cache verified Paper distribution
-      if: steps.changes.outputs.build == 'true'
+    # The servers of all workers share one cache. Only worker 1 saves it, after it fetched every server.
+    - name: Cache verified Paper distributions
+      id: servers
+      if: steps.changes.outputs.build == 'true' && env.PART == '1'
       # Runtime libraries are downloaded again in each fresh server directory.
       # bundle/ is not cached: each run prepares the Paper bundle again.
       # PaperDownload replaces damaged entries for this run. On an exact hit GitHub
@@ -860,7 +862,20 @@ jobs:
         path: |
           ~/.cache/ultitools-testkit/paper/*/*/paper.jar
           ~/.cache/ultitools-testkit/paper/*/*/paper.sha256
-        key: demo-paper-${{ runner.os }}-${{ hashFiles('src/main/resources/tested-paper.properties', '.github/smoke-servers.properties') }}
+        key: paper-servers-${{ runner.os }}-${{ hashFiles('src/main/resources/tested-paper.properties', '.github/smoke-servers.properties') }}
+
+    - name: Fetch every server for the cache
+      if: steps.changes.outputs.build == 'true' && env.PART == '1' && steps.servers.outputs.cache-hit != 'true'
+      run: python3 -I .github/scripts/ci_cache.py paper
+
+    - name: Restore verified Paper distributions
+      if: steps.changes.outputs.build == 'true' && env.PART != '1'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cache/ultitools-testkit/paper/*/*/paper.jar
+          ~/.cache/ultitools-testkit/paper/*/*/paper.sha256
+        key: paper-servers-${{ runner.os }}-${{ hashFiles('src/main/resources/tested-paper.properties', '.github/smoke-servers.properties') }}
 
     - name: Reject restored UltiKits artifacts
       if: steps.changes.outputs.build == 'true'

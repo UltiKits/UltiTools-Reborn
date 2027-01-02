@@ -128,6 +128,8 @@ demo verification, and worker 1 the listener probe. The remaining workers share 
 that get no full run, start three at a time and run the demo test and `SmokeServerIT` on
 each: the supported versions between the oldest and the newest in
 `tested-paper.properties`, and the builds pinned in `.github/smoke-servers.properties`.
+All workers restore the same cache with every one of these servers. When the list changed,
+worker 1 fetches them all and saves it, so an ordinary pull request downloads no server.
 Minecraft 1.21 servers run on Java 21. A worker fails if a server log names another
 Minecraft version, and the aggregate fails if a listed server has no report. A newly supported version between the
 oldest and the newest gets only this short test, and the servers always come from these two

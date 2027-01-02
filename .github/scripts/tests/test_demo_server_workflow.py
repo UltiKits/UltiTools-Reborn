@@ -130,7 +130,8 @@ class DemoServerWorkflowTests(unittest.TestCase):
         self.assertEqual(self.job['outputs'], {'record': '${{ steps.evidence.outputs.record }}'})
         actions = [s for s in self.steps if 'uses' in s]
         self.assertEqual([s['uses'].split('@')[0] for s in actions],
-                         ['actions/checkout', 'actions/setup-java', 'actions/cache/restore', 'actions/cache'])
+                         ['actions/checkout', 'actions/setup-java', 'actions/cache/restore', 'actions/cache',
+                          'actions/cache/restore'])
         self.assertEqual(actions[0]['with']['persist-credentials'], 'false')
         self.assertNotIn('cache', actions[1]['with'])
         demo_cache, = [s['with'] for s in self.jobs['demo-module']['steps'] if s.get('uses', '').startswith('actions/cache@')]
@@ -139,9 +140,18 @@ class DemoServerWorkflowTests(unittest.TestCase):
                          ['~/.cache/ultitools-testkit/paper/*/*/paper.jar', '~/.cache/ultitools-testkit/paper/*/*/paper.sha256'])
         self.assertEqual(
             actions[3]['with']['key'],
-            "demo-paper-${{ runner.os }}-${{ hashFiles('src/main/resources/tested-paper.properties', "
+            "paper-servers-${{ runner.os }}-${{ hashFiles('src/main/resources/tested-paper.properties', "
             "'.github/smoke-servers.properties') }}")
+        warm, = [s['with'] for s in self.jobs['warm']['steps'] if s.get('id') == 'paper']
+        self.assertEqual(warm, {**actions[3]['with'], 'lookup-only': 'true'})
         self.assertNotIn('restore-keys', actions[3]['with'])
+        # Only worker 1 may save the servers, and only after it has all of them.
+        self.assertEqual(actions[4]['with'], actions[3]['with'])
+        build = "steps.changes.outputs.build == 'true' && "
+        self.assertEqual([s['if'] for s in actions[3:]], [build + "env.PART == '1'", build + "env.PART != '1'"])
+        fetch = self.steps[self.steps.index(actions[3]) + 1]
+        self.assertEqual(fetch['run'], 'python3 -I .github/scripts/ci_cache.py paper')
+        self.assertEqual(fetch['if'], build + "env.PART == '1' && steps.servers.outputs.cache-hit != 'true'")
         for step in self.steps:
             run = step.get('run', '')
             for forbidden in ('secrets.', 'tee ', 'console.log', 'GITHUB_ENV', 'GITHUB_STEP_SUMMARY', '-X '):
@@ -165,7 +175,7 @@ class DemoServerWorkflowTests(unittest.TestCase):
                 self.assertNotIn('cache', step['with'])
             if action.startswith('actions/cache'):
                 paths = step['with']['path'].splitlines()
-                if action == 'actions/cache/restore':
+                if action == 'actions/cache/restore' and 'm2' in paths[0]:
                     self.assertEqual(paths, ['${{ runner.temp }}/m2/*', '!${{ runner.temp }}/m2/com',
                                              '${{ runner.temp }}/m2/com/*', '!${{ runner.temp }}/m2/com/ultikits'])
                 else:
@@ -188,7 +198,8 @@ class DemoServerWorkflowTests(unittest.TestCase):
                             'Check the real-server test skipped for lack of EULA consent',
                             'Verify the external plugin as a standalone Maven project', after, remove,
                             'Show recorded Maven download errors'],
-            'paper-1': ['Restore third-party Maven artifacts', 'Cache verified Paper distribution', reject,
+            'paper-1': ['Restore third-party Maven artifacts', 'Cache verified Paper distributions',
+                        'Fetch every server for the cache', 'Restore verified Paper distributions', reject,
                             origins, install, before, 'Run the demo and external plugin server tests',
                             'Check the real-server test passed and print startup/shutdown milliseconds',
                             'Check dialog pack listener order', 'Check test kit server tests ran', after],
