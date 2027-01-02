@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 
 
+import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
@@ -230,6 +231,10 @@ public class UltiToolsCommands extends BaseCommandExecutor {
                 CommandRuntime.messages().send(sender, UL_LIST_IN_PLUGINS, Arg.string("module", plugin.getPluginName()),
                         Arg.string("version", String.valueOf(plugin.getVersion())), Arg.string("file", jar.getName()));
             }
+            Text missing = manager.missingOnServer(plugin);
+            if (missing != null) {
+                sender.sendMessage(Component.text("    ").append(CommandRuntime.messages().render(missing, sender)));
+            }
         }
         for (JavaPlugin plugin : connectedExternalPlugins()) {
             CommandRuntime.messages().send(sender, UL_LIST_EXTERNAL, Arg.string("plugin", plugin.getName()),
@@ -258,16 +263,19 @@ public class UltiToolsCommands extends BaseCommandExecutor {
     }
 
     static Text howToFix(StartProblem problem) {
+        if (problem.getAdvice() != null) {
+            return Text.of(problem.getKind() == StartProblem.Kind.JAVA ? UL_LIST_FAILED_FIX_JAVA : UL_LIST_FAILED_FIX_ADVICE,
+                    Arg.text("advice", problem.getAdvice()));
+        }
         return Text.of(switch (problem.getKind()) {
             case FILE -> UL_LIST_FAILED_FIX_FILE;
             case VERSION -> UL_LIST_FAILED_FIX_VERSION;
-            case JAVA -> UL_LIST_FAILED_FIX_JAVA;
             case DEPENDENCY -> UL_LIST_FAILED_FIX_DEPENDENCY;
             case CYCLE -> UL_LIST_FAILED_FIX_CYCLE;
             case AFTER_CYCLE -> UL_LIST_FAILED_FIX_AFTER_CYCLE;
             case CONFIG -> UL_LIST_FAILED_FIX_CONFIG;
             case DUPLICATE -> UL_LIST_FAILED_FIX_DUPLICATE;
-            case ERROR -> UL_LIST_FAILED_FIX_ERROR;
+            case ERROR, JAVA, SERVER -> UL_LIST_FAILED_FIX_ERROR;
         });
     }
 

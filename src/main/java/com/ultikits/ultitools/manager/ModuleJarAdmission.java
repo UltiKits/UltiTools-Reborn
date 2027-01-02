@@ -9,6 +9,8 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
@@ -69,6 +71,19 @@ public final class ModuleJarAdmission {
             ordered.put(path, entries.get(path));
         }
         return Collections.unmodifiableMap(ordered);
+    }
+
+    /** @return the plugins whose classes the shared module loader can use, in alphabetical order, installed or not */
+    public Set<String> usablePlugins() {
+        Set<String> names = new TreeSet<>(List.of("Vault", "PlaceholderAPI"));
+        for (Entry entry : entries.values()) {
+            String main = entry.metadata.getMain();
+            if (entry.apiAllowed && entry.bootstrapFailure == null && main != null && !main.isBlank()) {
+                names.addAll(entry.metadata.getDepend());
+                names.addAll(entry.metadata.getSoftDepend());
+            }
+        }
+        return names;
     }
 
     /** Minimum decision and the early-hook outcome; archive identity survives either refusal. */

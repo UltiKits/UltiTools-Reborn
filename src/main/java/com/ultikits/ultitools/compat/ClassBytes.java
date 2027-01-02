@@ -12,6 +12,7 @@ import net.bytebuddy.jar.asm.AnnotationVisitor;
 import net.bytebuddy.jar.asm.ClassReader;
 import net.bytebuddy.jar.asm.ClassVisitor;
 import net.bytebuddy.jar.asm.FieldVisitor;
+import net.bytebuddy.jar.asm.MethodVisitor;
 import net.bytebuddy.jar.asm.Opcodes;
 import net.bytebuddy.jar.asm.TypePath;
 import net.bytebuddy.utility.OpenedClassReader;
@@ -25,6 +26,9 @@ public final class ClassBytes {
     private static final int API = OpenedClassReader.ASM_API;
     private static final int SKIP = ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES;
     private static final int UTF8 = 1;
+    private static final int CLASS = 7;
+    private static final int FIELD = 9;
+    private static final int INTERFACE_METHOD = 11;
 
     private ClassBytes() { }
 
@@ -121,6 +125,89 @@ public final class ClassBytes {
                 }
             };
         }
+    }
+
+    /**
+     * A class that a class file refers to, or a member of one. Array types count as their element type.
+     *
+     * @param member     the name of the field or method, or {@code null} for the class itself
+     * @param descriptor its descriptor, or {@code null}
+     */
+    public record Use(String owner, @Nullable String member, @Nullable String descriptor) {
+        public boolean isConstructor() {
+            return "<init>".equals(member);
+        }
+    }
+
+    /**
+     * The classes, fields and methods in the constant pool, and so also those of method references.
+     *
+     * @param wanted which classes matter
+     */
+    public static Set<Use> uses(byte[] bytes, Predicate<String> wanted) {
+        ClassReader reader = OpenedClassReader.of(bytes);
+        char[] buffer = new char[reader.getMaxStringLength()];
+        var uses = new LinkedHashSet<Use>();
+        for (int i = 1; i < reader.getItemCount(); i++) {
+            int at = reader.getItem(i);
+            int tag = at == 0 ? 0 : bytes[at - 1];
+            if (tag == CLASS) {
+                String element = elementType(reader.readUTF8(at, buffer));
+                if (element != null && wanted.test(element)) {
+                    uses.add(new Use(element, null, null));
+                }
+            } else if (tag >= FIELD && tag <= INTERFACE_METHOD) {
+                String owner = reader.readClass(at, buffer);
+                int member = reader.getItem(reader.readUnsignedShort(at + 2));
+                if (wanted.test(owner)) {
+                    uses.add(new Use(owner, reader.readUTF8(member, buffer), reader.readUTF8(member + 2, buffer)));
+                }
+            }
+        }
+        return uses;
+    }
+
+    private static @Nullable String elementType(String name) {
+        if (name.charAt(0) != '[') {
+            return name;
+        }
+        return name.endsWith(";") ? name.substring(name.indexOf('L') + 1, name.length() - 1) : null;
+    }
+
+    /**
+     * What a class file declares.
+     *
+     * @param parents the superclass and the interfaces
+     * @param members the fields and methods
+     */
+    public record Shape(List<String> parents, Set<Member> members) { }
+
+    /** A field or method by its name and descriptor. */
+    public record Member(String name, String descriptor) { }
+
+    public static Shape shape(byte[] bytes) {
+        ClassReader reader = OpenedClassReader.of(bytes);
+        var members = new HashSet<Member>();
+        reader.accept(new ClassVisitor(API) {
+            @Override
+            public @Nullable FieldVisitor visitField(int access, String field, String type, String signature, Object value) {
+                members.add(new Member(field, type));
+                return null;
+            }
+
+            @Override
+            public @Nullable MethodVisitor visitMethod(int access, String method, String type, String signature,
+                    String[] exceptions) {
+                members.add(new Member(method, type));
+                return null;
+            }
+        }, SKIP);
+        var parents = new ArrayList<String>();
+        if (reader.getSuperName() != null) {
+            parents.add(reader.getSuperName());
+        }
+        parents.addAll(List.of(reader.getInterfaces()));
+        return new Shape(parents, members);
     }
 
     /**

@@ -136,6 +136,7 @@ trigger → decision → source. Lines are grouped by topic. Links to `COMPATIBI
 - A custom logging formatter or log parameter that logs again while being rendered keeps the start-up replay from finishing → documented, author misuse → [#571](https://github.com/UltiKits/UltiTools-Reborn/issues/571).
 - On Java 21, threads for mail and similar work (`BackgroundThreads.many`) end later than 5 idle seconds after a burst of tasks, for example 197 of 201 after 13 seconds → known limitation, nothing waits for them → [#2486](https://github.com/UltiKits/UltiTools-Reborn/pull/2486).
 - On Java 21, a symbolic link whose target lies below an ordinary file counts as unreadable and not as missing, unlike on Java 25 → known limitation, the file is not replaced → [#2486](https://github.com/UltiKits/UltiTools-Reborn/pull/2486).
+- The warning about what a module uses and the server lacks also names a call that the module makes only after asking whether the server has it, and misses names used through reflection and classes of the module outside the package of its main class (first three parts) → by design, because it only reads class files: [Modules (7.19)](compatibility/7.19.md#modules-719).
 
 ### Services and proxies
 

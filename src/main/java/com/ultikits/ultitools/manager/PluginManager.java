@@ -117,6 +117,8 @@ public class PluginManager {
 
     final StartProblems startProblems = new StartProblems();
 
+    ReferenceCheck referenceCheck = new ReferenceCheck(this);
+
     private final PluginsFolderModules pluginsFolderModules = new PluginsFolderModules(this);
 
     /**
@@ -467,6 +469,16 @@ public class PluginManager {
      */
     @ApiStatus.Internal
     public @Nullable File pluginsFolderJar(String identifier, String name) { return PluginsFolderModules.find(identifier, name); }
+
+    /**
+     * The warning that a running module uses something this server or UltiTools does not have.
+     *
+     * @param module a loaded module
+     * @return the warning in the log, or {@code null} if there is none
+     * @since 7.19.0
+     */
+    @ApiStatus.Internal
+    public @Nullable Text missingOnServer(UltiToolsPlugin module) { return referenceCheck.of(module); }
 
     final boolean registerModule(UltiToolsPlugin plugin, Class<? extends UltiToolsPlugin> type, ClassLoader loader,
             boolean constructedHere, PluginYmlReader.PluginYmlInfo descriptor) {
@@ -932,10 +944,18 @@ public class PluginManager {
                     "[UltiTools-API] Linkage failure behind the refusal of module '" + pluginJar.getName() + "'", e);
                 return null;
             }
+            Text newerJava = StartProblems.newerJava(e);
+            if (newerJava != null) {
+                Diagnostic skipped = new Diagnostic(ErrorCode.MODULE_MAIN_CLASS_UNLOADABLE,
+                        FrameworkMessages.plain(MODULE_SKIPPED_NEWER_JAVA, Arg.string("module", pluginJar.getName())) + bootstrapHint);
+                StartProblems.remember(new StartProblems.Refusal(skipped, StartProblem.Kind.JAVA, newerJava));
+                Bukkit.getLogger().log(Level.SEVERE, skipped.renderWithFix(FrameworkMessages.plain(newerJava)));
+                return null;
+            }
             Diagnostic diagnostic = Diagnostic.fromFailure(ErrorCode.MODULE_MAIN_CLASS_UNLOADABLE,
                     "Module '" + pluginJar.getName() + "' declares main: '" + mainClassName
                             + "' in plugin.yml, but it could not be loaded", e);
-            why(new Diagnostic(diagnostic.code(), diagnostic.whatHappened() + bootstrapHint), e).log(Bukkit.getLogger(), Level.SEVERE, e);
+            StartProblems.log(new Diagnostic(diagnostic.code(), diagnostic.whatHappened() + bootstrapHint), e, Bukkit.getLogger(), Level.SEVERE);
             return null;
         } catch (SecurityException e) {
             // Name-format validation or the classloader (for example, package sealing) can reject the class.

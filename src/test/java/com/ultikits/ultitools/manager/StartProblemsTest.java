@@ -3,6 +3,8 @@ package com.ultikits.ultitools.manager;
 import static com.ultikits.ultitools.manager.StartProblem.Kind.ERROR;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertTimeout;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
 import java.io.File;
@@ -41,6 +43,7 @@ import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
+import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.ModuleFileTransactions;
 import com.ultikits.ultitools.utils.ServerRoot;
@@ -163,6 +166,28 @@ class StartProblemsTest {
         }
     }
 
+    /** The reason says to move a file, so nothing may say to install the module that is already there. */
+    @Test
+    void aRequiredModuleInTheOtherFolderIsNotToBeInstalled() throws Exception {
+        module("a-missing.jar", StartProblemModules.NeedsMissing.class, "");
+        module("b-needs-missing.jar", StartProblemModules.NeedsNeedsMissing.class, "");
+        String advice = "Do what the line above says, then restart the server.";
+
+        try (var folder = mockStatic(PluginsFolderModules.class, CALLS_REAL_METHODS)) {
+            folder.when(() -> PluginsFolderModules.hintForMissing("NotInstalled")).thenReturn(" Put both files in the same folder.");
+            start();
+        }
+
+        String reason = "requires dependency 'NotInstalled' which is not available. Put both files in the same folder.";
+        assertThat(reasonOf("NeedsMissing")).endsWith(reason);
+        assertThat(manager.getStartProblems()).filteredOn(problem -> problem.getName().equals("NeedsMissing")).singleElement()
+                .satisfies(problem -> assertThat(FrameworkMessages.plain(problem.getAdvice())).isEqualTo(advice));
+        assertThat(manager.getStartProblems()).filteredOn(problem -> problem.getName().equals("NeedsNeedsMissing")).singleElement()
+                .satisfies(problem -> assertThat(problem.getAdvice()).isNull());
+        assertThat(logs).filteredOn(line -> line.contains(reason)).singleElement().asString()
+                .contains("How to fix: " + advice).doesNotContain("Install and enable");
+    }
+
     @Test
     void anUnreadableExceptionStopsNeitherTheOtherModulesNorTheLog() throws Exception {
         jar("a-registration.jar", descriptor("ThrowsUnreadable", "ThrowsUnreadable", "700"),
@@ -208,6 +233,21 @@ class StartProblemsTest {
         start();
 
         assertThat(entries()).containsExactly("NewerJava|1.0|newer-java.jar|JAVA|[ULTI-6012]");
+    }
+
+    /** A newer Java does not help, and neither does another download. */
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1})
+    void aModuleThatUsesPreviewFeaturesIsAMatterForItsAuthor(int older) throws Exception {
+        byte[] preview = bytes(StartProblemModules.Good.class);
+        preview[4] = preview[5] = (byte) 0xFF; // the minor version of the class file
+        preview[7] = (byte) (44 + Runtime.version().feature() - older);
+        jar("preview.jar", descriptor("Preview", "Good", "700"), Map.of(entry(StartProblemModules.Good.class), preview));
+
+        start();
+
+        assertThat(entries()).containsExactly("Preview|1.0|preview.jar|ERROR|[ULTI-6012]");
+        assertThat(manager.getStartProblems().getFirst().getAdvice()).isNull();
     }
 
     @Test
@@ -349,8 +389,8 @@ class StartProblemsTest {
                 + "x, not " + root + "-old")).startsWith("cannot read ." + File.separator + "plugins and ~" + File.separator + "x, not ")
                 .doesNotContain("." + "-old");
         assertThat(StartProblems.clean("\nfirst\nsecond")).isEqualTo("first");
-        String cut = StartProblems.clean("x".repeat(390) + " password=hunter2 " + "y".repeat(100));
-        assertThat(cut).hasSize(403).endsWith("...").doesNotContain("hun");
+        String cut = StartProblems.clean("x".repeat(990) + " password=hunter2 " + "y".repeat(100));
+        assertThat(cut).hasSize(1003).endsWith("...").doesNotContain("hun");
     }
 
     @ParameterizedTest

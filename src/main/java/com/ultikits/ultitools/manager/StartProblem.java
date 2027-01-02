@@ -4,6 +4,7 @@ import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
 import com.ultikits.ultitools.exceptions.ErrorCode;
+import com.ultikits.ultitools.text.Text;
 
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
@@ -27,6 +28,8 @@ public final class StartProblem {
         VERSION,
         /** The module was compiled for a newer Java than the server runs on. */
         JAVA,
+        /** It uses a class or member that this server version does not have. */
+        SERVER,
         /** Another module or plugin is missing or did not start. */
         DEPENDENCY,
         /** One of the modules that wait for each other in a loop. */
@@ -65,4 +68,6 @@ public final class StartProblem {
     private final Kind kind;
     /** One line in the words of the start-up log, with its error code. */
     private final String reason;
+    /** What to do, if the kind alone does not tell it; {@code null} otherwise. */
+    private final @Nullable Text advice;
 }

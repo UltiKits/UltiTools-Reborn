@@ -53,6 +53,15 @@ public final class FrameworkMessages {
      * @throws NullPointerException if {@code key} is null
      */
     public static String plain(MessageKey key, Arg... args) {
+        return plain(Text.of(key, args), key);
+    }
+
+    /** Renders a text that was put together before it is shown, like {@link #plain(MessageKey, Arg...)}. */
+    public static String plain(Text text) {
+        return plain(text, text);
+    }
+
+    private static String plain(Text text, Object otherwise) {
         try {
             Services override = testServices;
             Messages messages;
@@ -65,10 +74,10 @@ public final class FrameworkMessages {
                 messages = context.getBean(Messages.class);
                 fallback = context.getBean(LocaleResolver.class).fallback();
             }
-            return PlainTextComponentSerializer.plainText().serialize(messages.render(Text.of(key, args), fallback));
+            return PlainTextComponentSerializer.plainText().serialize(messages.render(text, fallback));
         } catch (RuntimeException unavailable) {
             // Logging here could recurse through the system log handler.
-            return key.toString();
+            return otherwise.toString();
         }
     }
 

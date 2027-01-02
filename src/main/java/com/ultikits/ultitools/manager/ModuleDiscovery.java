@@ -119,6 +119,7 @@ final class ModuleDiscovery {
                 String.format("[UltiTools-API] Succeeded loaded %d, Failed %d.", success,
                         manager.discoveryRefusals + manager.pluginClassList.size() - success)
         );
+        manager.referenceCheck.start(List.copyOf(manager.pluginList), manager.moduleJarAdmission.usablePlugins());
     }
 
     /** Records each module that dependency resolution left out; one log paragraph names them all together. */
@@ -129,7 +130,8 @@ final class ModuleDiscovery {
                 String id = excluded.getName();
                 manager.startProblems.moduleFailed(excluded, null, new StartProblems.Refusal(
                         graph.refusals.getOrDefault(id, StartProblems.UNKNOWN.reason()),
-                        graph.afterCycle.contains(id) ? StartProblem.Kind.AFTER_CYCLE : null));
+                        graph.afterCycle.contains(id) ? StartProblem.Kind.AFTER_CYCLE : null,
+                        graph.toldHow.contains(id) ? StartProblems.adviceAbove() : null));
             }
         }
     }

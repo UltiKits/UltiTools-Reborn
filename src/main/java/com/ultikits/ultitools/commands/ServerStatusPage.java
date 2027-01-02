@@ -204,16 +204,22 @@ final class ServerStatusPage {
     private static List<Entry> running() {
         PluginManager manager = UltiTools.getInstance().getPluginManager();
         return Stream.concat(
-                manager.getPluginList().stream().map(module -> running(module, manager.pluginsFolderJar(module))),
+                manager.getPluginList().stream().map(module -> running(module, manager.pluginsFolderJar(module), manager.missingOnServer(module))),
                 UltiToolsCommands.connectedExternalPlugins().stream()
                         .map(plugin -> running(Kind.PLUGIN, plugin.getName(), plugin.getPluginMeta().getVersion(), plugin,
                                 List.of(Text.of(StatusKeys.RELOAD_HINT))))).toList();
     }
 
-    private static Entry running(UltiToolsPlugin module, @Nullable File inPlugins) {
-        Text reload = Text.of(StatusKeys.RELOAD_HINT);
-        return running(Kind.MODULE, module.getPluginName(), module.getVersion(), module, inPlugins == null ? List.of(reload)
-                : List.of(reload, Text.of(StatusKeys.IN_PLUGINS, Arg.string("file", inPlugins.getName()))));
+    private static Entry running(UltiToolsPlugin module, @Nullable File inPlugins, @Nullable Text missing) {
+        var lines = new ArrayList<Text>();
+        if (missing != null) {
+            lines.add(missing);
+        }
+        lines.add(Text.of(StatusKeys.RELOAD_HINT));
+        if (inPlugins != null) {
+            lines.add(Text.of(StatusKeys.IN_PLUGINS, Arg.string("file", inPlugins.getName())));
+        }
+        return running(Kind.MODULE, module.getPluginName(), module.getVersion(), module, List.copyOf(lines));
     }
 
     private static Entry running(Kind kind, String name, String version, Object host, List<Text> lines) {

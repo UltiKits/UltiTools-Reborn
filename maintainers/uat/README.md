@@ -137,7 +137,7 @@ a page above it in this list. `check-uat-checklist.py` reports a page that is mi
   For `ultitools.ul.reload.neg-module-failure`, hand over the `Current700.jar` fixture from `ultitools.boot.module-api-current` and a second minimal module, `ReloadAfterDemo.jar`, built by the dispatching session.
   Give the second module a distinct `UltiToolsPlugin` main, descriptor `name: ReloadAfterDemo`, `version: 1.0.0`, `api-version: 700` and `loadAfter: [UltiToolsDemo]`; its `registerSelf()` returns `true`.
   Record source, size, SHA-256 and source head for both controls.
-  For the `server` rows `ultitools.ul.list.neg-*`, hand over one JAR for each module the row names, each with a package and a main class of its own; two JARs with the same main class are copies of one module, and the second is not listed.
+  For the `server` rows `ultitools.ul.list.neg-*` and `ultitools.boot.missing-on-server*`, hand over one JAR for each module the row names, each with a package and a main class of its own; two JARs with the same main class are copies of one module, and the second is not listed.
   The descriptor has `name:` equal to the JAR's name without `.jar`, `version: '1.0'` and `api-version: 700` unless the row says otherwise. The JARs of several rows can be added for one start: `<n>` and `<f>` are then the totals of all rows, and an external plugin that failed to connect adds to `<n>` only.
   Record source, size, SHA-256 and source head for each.
 - **Unit regression controls:** `unit` marks repository tests, not real Paper UAT. A green unit row

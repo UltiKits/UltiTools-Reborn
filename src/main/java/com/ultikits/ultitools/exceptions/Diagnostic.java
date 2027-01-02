@@ -98,6 +98,11 @@ public record Diagnostic(ErrorCode code, String whatHappened) {
      * but not a second fix or documentation link. No exception received by callers is rewritten.
      */
     public void log(Logger logger, Level level, Throwable failure) {
+        log(logger, level, failure, null);
+    }
+
+    /** @param howToFix what to do about this failure, or {@code null} for the general advice of the code */
+    public void log(Logger logger, Level level, Throwable failure, @Nullable String howToFix) {
         List<LogFrame> frames = new ArrayList<>();
         var seen = Collections.newSetFromMap(new IdentityHashMap<Throwable, Boolean>());
         int owner = -1;
@@ -105,7 +110,7 @@ public record Diagnostic(ErrorCode code, String whatHappened) {
         while (current != null && frames.size() < MAX_CAUSE_DEPTH && seen.add(current)) {
             String message = messageOf(current);
             Diagnostic rendered = readRendered(message);
-            if (rendered != null && rendered.code() == code) {
+            if (howToFix == null && rendered != null && rendered.code() == code) {
                 owner = frames.size();
             }
             frames.add(new LogFrame(current, message, rendered));
@@ -122,7 +127,8 @@ public record Diagnostic(ErrorCode code, String whatHappened) {
             }
             displayed = projectLogPrefix(frames, owner, lastCompact, current);
         }
-        logger.log(level, owner < 0 ? render() : headline(), displayed);
+        String advised = howToFix == null ? render() : renderWithFix(howToFix);
+        logger.log(level, owner < 0 ? advised : headline(), displayed);
     }
 
     private static int lastCompactFrame(List<LogFrame> frames, int owner) {

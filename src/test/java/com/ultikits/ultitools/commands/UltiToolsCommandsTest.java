@@ -42,6 +42,7 @@ import com.ultikits.ultitools.exceptions.CommandException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.manager.StartProblem;
+import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.utils.ModuleFileTransactions;
 import com.ultikits.ultitools.utils.PendingChanges;
 import com.ultikits.ultitools.utils.TestHelper;
@@ -114,6 +115,40 @@ class UltiToolsCommandsTest {
 
         assertThat(player.nextMessage()).startsWith("Shop 1.0.0").contains("Shop-1.0.0.jar");
         assertThat(player.nextMessage()).isNull();
+    }
+
+    @Test
+    @DisplayName("What a running module misses on this server follows its line, indented")
+    void listRepeatsWhatTheServerDoesNotHave() {
+        UltiToolsPlugin shop = mock(UltiToolsPlugin.class);
+        when(shop.getPluginName()).thenReturn("Shop");
+        when(shop.getVersion()).thenReturn("1.0.0");
+        when(mockPluginManager.getPluginList()).thenReturn(List.of(shop));
+        when(mockPluginManager.missingOnServer(shop)).thenReturn(Text.plain("Module 'Shop' uses Note.isLater"));
+
+        CommandTestSupport.dispatch(executor, player, mockCommand, "ul", new String[]{"list"});
+        server.getScheduler().performOneTick();
+
+        assertThat(player.nextMessage()).isEqualTo("Shop 1.0.0");
+        assertThat(player.nextMessage()).isEqualTo("    Module 'Shop' uses Note.isLater");
+        assertThat(player.nextMessage()).isNull();
+    }
+
+    @Test
+    @DisplayName("A problem with an advice of its own shows that one")
+    void listShowsTheAdviceOfTheProblem() {
+        StartProblem problem = problem("Arena", "1.0", "arena.jar", StartProblem.Kind.JAVA, "[ULTI-6012] boom");
+        when(problem.getAdvice()).thenReturn(Text.plain("It needs Java 25."));
+        when(mockPluginManager.getStartProblems()).thenReturn(List.of(problem));
+
+        CommandTestSupport.dispatch(executor, player, mockCommand, "ul", new String[]{"list"});
+        server.getScheduler().performOneTick();
+
+        List<String> lines = new ArrayList<>();
+        for (String line = player.nextMessage(); line != null; line = player.nextMessage()) {
+            lines.add(line);
+        }
+        assertThat(lines).last().isEqualTo("    怎么修：It needs Java 25.");
     }
 
     @Test
@@ -192,7 +227,7 @@ class UltiToolsCommandsTest {
                     "    怎么修：这个文件坏了或不是模块。重新下载，替换后重启服务器。",
                     "  MyMarket 1.1（外部插件，没连上 UltiTools）",
                     "    原因：[ULTI-6001] boom",
-                    "    怎么修：多半是模块或插件自己的问题。从启动日志里找到它的报错，先删掉里面的密码、地址，再发给它的作者。",
+                    "    怎么修：原因里写了怎么做，就照着做。没写的话，多半是模块或插件自己的问题。从启动日志里找到它的报错，先删掉里面的密码、地址，再发给它的作者。",
                     "上次启动时没有生效的 /upm 改动（恢复的旧版要再重启一次才会加载）：",
                     "  Kits 2.0 没能加载，已恢复为 1.0");
             player.setLocale(Locale.ENGLISH);
@@ -201,8 +236,9 @@ class UltiToolsCommandsTest {
                     "    Reason: [ULTI-5004] 'maxHomes' is <red>99",
                     "    How to fix: correct the setting in the file the reason names, then restart the server.")
                     .contains("  MyMarket 1.1 (external plugin, not connected to UltiTools)",
-                            "    How to fix: most likely a problem in the module or plugin itself. Copy its error from the "
-                                    + "start-up log, delete any passwords and addresses in it, then send it to its author.");
+                            "    How to fix: if the reason says what to do, do that. Otherwise this is most likely a problem in the "
+                                    + "module or plugin itself. Copy its error from the start-up log, delete any passwords and "
+                                    + "addresses in it, then send it to its author.");
         }
     }
 
