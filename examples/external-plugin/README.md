@@ -18,7 +18,7 @@ and imports: the injected plugin type and the call that gets the stored data. No
 Maven resolves the framework and test kit by version, without building UltiTools from source.
 The default version matches this checkout. Pass `-Dultitools.version=<version>` to test a different
 published version that supports the same APIs and Paper baseline. If you copy this POM into your own
-project and set a release version as its default, remove the `central-snapshots` repository entry.
+project, set a release version as its default. If the POM declares `central-snapshots`, remove that repository entry.
 
 To try the resulting `target/external-plugin-1.0.0.jar` on Paper, put it in `plugins/` alongside the
 UltiTools JAR, not in `plugins/UltiTools/plugins/`.
