@@ -15,6 +15,7 @@ import com.ultikits.ultitools.interfaces.DataSteps;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteSnapshot;
 import java.time.Clock;
 import java.util.List;
+import java.util.function.DoubleUnaryOperator;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -97,20 +98,23 @@ abstract class ReturningFieldNameContract extends LiveReplacementTestBase {
         }
         var before = dump();
         long steps = recordedSteps();
-        DataSteps last = s -> chain.lastRelease(s, callback, value -> value == 5 ? amount : value);
+        DoubleUnaryOperator change = value -> value == 5 ? amount : value;
+        DataSteps last = s -> chain.lastRelease(s, callback, change);
         // A row whose members agree keeps the value. Without a copy, any other value than the initial one would be lost.
         boolean agrees = amount == 5 && chain != Chain.BACK_TO_THE_SECOND_NAME;
         if (storesJavaNames() && amount != 0 && !agrees && !chain.copies(callback)) {
             assertThatThrownBy(() -> run(last)).hasMessageContainingAll("stopped at step", "(last)", "JSON stores column purse.",
-                    "under [", "reads [", "@SerializedName");
+                    "under [", "reads [", "copy the value in the callback", "@SerializedName only before you release");
             restart();
             if (!atOnce && chain != Chain.PAST_A_CLASS_WITHOUT_THE_COLUMN) {
                 assertThat(dump()).isEqualTo(before);
                 assertThat(recordedSteps()).isEqualTo(steps);
             }
-            return;
+            // The advice of the message works on the server that stopped.
+            run(s -> chain.correctedRelease(s, change));
+        } else {
+            run(last);
         }
-        run(last);
         restart();
         assertThat(table(chain.current).getById(ROW).amount()).isEqualTo(amount);
         assertThat(table(chain.current).getById(SPENT).amount()).isZero();

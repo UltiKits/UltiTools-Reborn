@@ -88,7 +88,7 @@ final class DataConversion<O extends BaseDataEntity<String>, N extends BaseDataE
             for (Field field : history) {
                 Field earlier = field.getDeclaringClass().isAssignableFrom(from) ? earlierName(json, key, field) : null;
                 if (earlier != null) {
-                    throw otherName(earlier, field);
+                    throw otherName(earlier, field, "keep the stored name with @SerializedName.");
                 }
             }
             // Before any write, which can change a member that another mapping reads: two fields can exchange their names.
@@ -117,7 +117,9 @@ final class DataConversion<O extends BaseDataEntity<String>, N extends BaseDataE
             // SQL reads such a value through the column. JSON would lose it, and storing the initial one would hide that.
             // A callback that assigned the initial value looks like one that assigned nothing, so only the values decide.
             if (uncopied.containsKey(field) && (!write || same(next, original, field))) {
-                throw otherName(uncopied.get(field), field);
+                // Servers that completed a released step store the value under the new name, so the class must keep it.
+                throw otherName(uncopied.get(field), field, "copy the value in the callback, and declare the column in the"
+                        + " source class if it does not. Keep the stored name with @SerializedName only before you release the step.");
             }
         }
         boolean changed = false;
@@ -158,10 +160,10 @@ final class DataConversion<O extends BaseDataEntity<String>, N extends BaseDataE
         return null;
     }
 
-    private IllegalStateException otherName(Field earlier, Field field) {
+    private IllegalStateException otherName(Field earlier, Field field, String advice) {
         return new IllegalStateException("JSON stores column " + table + "." + field.getAnnotation(Column.class).value()
                 + " under " + EntityJsonReader.jsonNames(earlier) + ", but " + field.getDeclaringClass().getName()
-                + " reads " + EntityJsonReader.jsonNames(field) + ". Authors: keep the stored name with @SerializedName.");
+                + " reads " + EntityJsonReader.jsonNames(field) + ". Authors: " + advice);
     }
 
     // Primitive defaults (0, false, ...) do not distinguish an actual value from SQL NULL.

@@ -276,7 +276,9 @@ class JsonDataStepsTest extends LiveReplacementTestBase {
             before = Files.readString(table.resolve("m0.json"));
         }
         assertThatThrownBy(() -> run(plan)).hasMessageContainingAll("member.", "@SerializedName", shape.equals("primitive")
-                || shape.equals("two steps later") ? "[points]" : "reads [nickname");
+                || shape.equals("two steps later") ? "[points]" : "reads [nickname",
+                // A source class that cannot read the value gives the callback nothing to copy.
+                shape.equals("optional source") ? "Authors: keep the stored name" : "Authors: copy the value in the callback");
         assertThat(readAfterRename).hasValue(0);
         restart();
         if (!shape.equals("two steps later") && !shape.equals("alias dropped")) {

@@ -72,6 +72,8 @@ public interface DataSteps {
          * before the callback runs. See {@link OptionalColumn} for skipped versions.
          * JSON stores a field under its Java name or Gson's {@code @SerializedName}, not under
          * its {@code @Column} name. Keep that name in every historical class and the current one.
+         * Once a step is released, do not change it in the target class either. Servers that completed
+         * the step store the value there and would read nothing. Correct the callback instead.
          * The step stops and changes no row if no JSON row has a required source field, or if a
          * row holds a column under a name that only an earlier class of the chain reads. If
          * only the target class uses another name, the callback can copy the value. The step then

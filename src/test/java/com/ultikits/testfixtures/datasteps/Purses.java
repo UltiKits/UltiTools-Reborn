@@ -15,7 +15,7 @@ public final class Purses {
 
     public static final Set<Class<?>> TYPES = Set.of(First.class, Money.class, CurrentMoney.class, Gold.class, CurrentGold.class,
             OtherCase.class, CurrentOtherCase.class, Alias.class, CurrentAlias.class, Bare.class, Back.class, BackToMoney.class,
-            SerializedBack.class, Swapped.class, CurrentSwapped.class, Priced.class, SwappedPriced.class);
+            SerializedBack.class, Swapped.class, CurrentSwapped.class, Priced.class, SwappedPriced.class, DeclaredBare.class);
 
     private Purses() { }
 
@@ -143,6 +143,14 @@ public final class Purses {
         public void amount(double value) {
             throw new UnsupportedOperationException();
         }
+    }
+
+    /** {@link Bare} after its author declared the column under the stored name. */
+    @Table("purse")
+    @DataSteps.Previous
+    public static class DeclaredBare extends Money {
+        @Column("mark")
+        public String mark;
     }
 
     /** The first name again, here through inheritance. */
@@ -316,6 +324,17 @@ public final class Purses {
         public void lastRelease(DataSteps.Steps steps, Callback callback, DoubleUnaryOperator play) {
             second(steps, false, play);
             last(steps, callback);
+        }
+
+        /** The last release after its author followed the message of the step that stopped. */
+        public void correctedRelease(DataSteps.Steps steps, DoubleUnaryOperator play) {
+            if (this == PAST_A_CLASS_WITHOUT_THE_COLUMN) {
+                second(steps, false, play);
+                steps.convert("bare", Money.class, DeclaredBare.class, (old, next) -> true).mayChangeNothing();
+                carry(steps, DeclaredBare.class, Back.class, Callback.COPIES);
+            } else {
+                lastRelease(steps, Callback.COPIES, play);
+            }
         }
 
         public boolean copies(Callback callback) {
