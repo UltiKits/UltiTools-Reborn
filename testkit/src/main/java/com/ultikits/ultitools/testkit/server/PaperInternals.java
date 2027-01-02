@@ -102,6 +102,17 @@ final class PaperInternals extends PaperReflection {
         super(loader, version);
     }
 
+    /** The channel with this remote address; {@link ProbeJar} adds the class next to this one. */
+    Object addressedChannel(Object channel, InetSocketAddress address) {
+        try {
+            // nosemgrep: java.lang.security.audit.unsafe-reflection.unsafe-reflection -- The name is a constant in the kit.
+            return Class.forName(getClass().getPackageName() + ".AddressedChannel", true, getClass().getClassLoader())
+                    .getConstructors()[0].newInstance(channel, address);
+        } catch (ReflectiveOperationException | LinkageError failure) {
+            throw new IllegalStateException("The test kit could not give a test player's connection an address", failure);
+        }
+    }
+
     private Call clickPacket(String clickType) {
         return constructor(PACKETS + "game.ServerboundContainerClickPacket",
                 "int", "int", "short", "byte", clickType, "Int2ObjectMap", "HashedStack");

@@ -45,6 +45,9 @@ final class ProbeJar {
                     "PaperReflection$Call", "PaperReflection$Invocation")) {
                 copyClass(jar, PACKAGE + "." + testPlayerClass);
             }
+            jar.putNextEntry(new JarEntry(PlayerChannel.NAME.replace('.', '/') + ".class"));
+            jar.write(PlayerChannel.bytes());
+            jar.closeEntry();
         }
     }
 

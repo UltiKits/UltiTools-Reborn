@@ -119,8 +119,9 @@ mvn verify -Dultitools.test.paperServer=1.21.8 -Dultitools.test.paperJava=/path/
 | `servers/paper.jar` | A JAR on this computer; a relative path starts at the project directory |
 
 `ultitools.test.paperJava` is the directory of a Java installation, the one that contains `bin/java`. Without it, the
-server runs on the Java that runs the tests. Minecraft 1.21 servers run on Java 21, and Minecraft 26 servers need
-Java 25. Compile your project for the oldest Java you test.
+server runs on the Java that runs the tests. Writing and running tests with the kit needs JDK 25, whichever server you
+test. The server itself may run on Java 21: Minecraft 1.21 servers do, and Minecraft 26 servers need Java 25. Compile
+your project for the oldest Java you test.
 
 Some servers write a configuration file on the first start in a new directory and exit before the server itself begins.
 The kit starts such a server once more in the same directory. `console.log` shows both starts.
@@ -152,6 +153,8 @@ void aConfirmedGuildSurvivesACrash(RealServer server) {
   it causes. It does so only between `Stopping server` and the end of that shutdown, and only if every frame of the
   stack trace belongs to a server or JDK class the test kit recognizes. An error with a frame from a plugin is
   still reported.
+- As of 7.19.0, `assertNoErrors()` also ignores the three lines that older Paper builds log at every start because you
+  accepted the Mojang EULA. The first is `You have used the Spigot command line EULA agreement flag.`
 - On a normal stop, plugins receive no `PlayerQuitEvent` for players who are still online.
 - To crash at an exact line, call `Runtime.getRuntime().halt(1)` in a test-only command, then `start()`.
   As in a real crash, processes your plugin started itself keep running; end them in the test.

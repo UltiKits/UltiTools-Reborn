@@ -26,6 +26,20 @@ class RealServerAssertionsTest {
     Path temp;
 
     @Test
+    void paperNoticeAboutTheAcceptedEulaIsNoError() throws java.io.IOException {
+        String notice = """
+                [07:11:00 ERROR]: You have used the Spigot command line EULA agreement flag.
+                [07:11:00 ERROR]: By using this setting you are indicating your agreement to Mojang's EULA (https://aka.ms/MinecraftEULA).
+                [07:11:00 ERROR]: If you do not agree to the above EULA please stop your server and remove this flag immediately.
+                """;
+        Path log = temp.resolve("eula.log");
+        Files.writeString(log, notice);
+        assertThat(ServerLogErrors.findToEnd(log, List.of())).isEmpty();
+        Files.writeString(log, notice.replace("ERROR]: You", "ERROR]: [Plugin] You") + "[07:11:01 ERROR]: broken\n");
+        assertThat(ServerLogErrors.findToEnd(log, List.of())).hasSize(2);
+    }
+
+    @Test
     void onlyPaperPoiTracesDuringShutdownAreIgnored() throws java.io.IOException {
         String stop = "[06:30:23 INFO]: Stopping server\n";
         String restart = "----- UltiTools test kit: server was stopped; starting it again -----\n";
@@ -302,7 +316,7 @@ class RealServerAssertionsTest {
                 assertThat(jar.stream().map(entry -> entry.getName())).containsExactlyInAnyOrder(
                         "paper-plugin.yml", yaml.getString("main").replace('.', '/') + ".class",
                         entry("ProbeProtocol"), entry("ProbeClient"), entry("PaperInternals"), entry("PaperReflection"),
-                        entry("PaperReflection$Call"), entry("PaperReflection$Invocation"));
+                        entry("PaperReflection$Call"), entry("PaperReflection$Invocation"), entry("AddressedChannel"));
             }
         });
     }

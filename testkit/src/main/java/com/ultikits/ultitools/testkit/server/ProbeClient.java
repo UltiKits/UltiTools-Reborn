@@ -84,9 +84,18 @@ final class ProbeClient {
                 .findFirst().orElse(null));
         // Login events expect an IP address, which an in-memory channel does not have.
         // nosemgrep: java_ssrf_rule-SSRF -- A label on the in-memory channel; nothing connects to it.
-        paper.address.on(serverSide, new InetSocketAddress(InetAddress.getLoopbackAddress(), 1));
+        var address = new InetSocketAddress(InetAddress.getLoopbackAddress(), 1);
+        paper.address.on(serverSide, address);
+        if (readsChannelAddress(bukkit.getMinecraftVersion())) {
+            paper.channel.on(serverSide, paper.addressedChannel(paper.channel.on(serverSide), address));
+        }
         paper.initiateLogin.on(connection, "localhost", 0, login);
         send(paper.hello.on(null, name, UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8))));
+    }
+
+    /** Paper before 26.3 also reads the address of the channel itself, with the same expectation. */
+    static boolean readsChannelAddress(String minecraft) {
+        return minecraft.matches("(1|26\\.[12])(\\..*)?");
     }
 
     /** The connection state, a line break, then "-" or "+" and the plain title of the open screen. */
