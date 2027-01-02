@@ -221,7 +221,7 @@ class BuildVerificationConfigurationTest {
     @Test
     void generatorUsesExplicitBuildOutputAfterJapicmp() throws Exception {
         Document pom = pom();
-        assertThat(value(pom, EXEC + "/version")).isEqualTo("3.6.4");
+        assertThat(value(pom, EXEC + "/version")).isEqualTo("3.8.0");
         assertThat(value(pom, EXEC + "/configuration/classpathScope")).isEqualTo("compile");
         assertThat(value(pom, EXEC + "/configuration/additionalClasspathElements/additionalClasspathElement"))
                 .isEqualTo("${project.build.directory}/buildtools-classes");
@@ -290,7 +290,8 @@ class BuildVerificationConfigurationTest {
     @Test
     void releaseHelperVerifiesWithTests() throws IOException {
         assertThat(calls(read(Paths.get(".github/scripts/release.sh"))))
-                .hasSize(5)
+                .hasSize(6)
+                .anySatisfy(call -> assertThat(call).startsWith("-B -f examples/demo-module/pom.xml "))
                 .anySatisfy(call -> assertThat(call).isEqualTo("-B -Pcentral-publishing clean verify"))
                 .anySatisfy(call -> assertThat(call).startsWith(
                         "-B org.apache.maven.plugins:maven-install-plugin:3.1.4:install-file"))
@@ -389,6 +390,7 @@ class BuildVerificationConfigurationTest {
                         tuple("net.kyori:*", null),
                         tuple("org.yaml:snakeyaml", null),
                         tuple("com.google.code.gson:gson", null),
+                        tuple("io.netty:*", null),
                         tuple("org.apache.maven.resolver:*", null),
                         tuple("com.networknt:json-schema-validator", List.of(">=3")),
                         tuple("org.sonatype.central:central-publishing-maven-plugin", null),

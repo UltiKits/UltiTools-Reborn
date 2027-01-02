@@ -141,14 +141,17 @@ final class ModuleMarketPage {
         }
         Map<String, LocalModule> local = new LinkedHashMap<>();
         page.modules().forEach(module -> local.put(module.identifier(), LocalModule.of(module)));
-        return new Listing(query, new ModuleListings.Page(page.modules().stream().map(ModuleMarketPage::tidy).toList(),
+        return new Listing(query, new ModuleListings.Page(page.modules().stream().map(module -> tidy(module, local.get(module.identifier()))).toList(),
                 page.total()), Map.copyOf(local), ModuleChangesPage.updateCount(),
                 PluginInstallUtils.pendingChanges().snapshot().total(), false);
     }
 
-    /** Every module text but the introduction is shown on one line. */
-    private static ModuleListings.Module tidy(ModuleListings.Module module) {
-        return new ModuleListings.Module(module.identifier(), oneLine(module.name()), oneLine(module.summary()),
+    /**
+     * Every module text but the introduction is shown on one line. A module that this server has is called by the name
+     * it declares, like on all other pages, and not by the one in the catalogue.
+     */
+    private static ModuleListings.Module tidy(ModuleListings.Module module, LocalModule local) {
+        return new ModuleListings.Module(module.identifier(), oneLine(local.name() == null ? module.name() : local.name()), oneLine(module.summary()),
                 module.latestVersion(), module.downloads(), module.category());
     }
 
@@ -158,8 +161,9 @@ final class ModuleMarketPage {
             return new Failure(answer.problem(), answer.status(), open, open.from());
         }
         var module = answer.value();
-        return new Details(open.from(), new ModuleListings.Details(tidy(module.module()), "", module.versions()),
-                ModuleMarketViews.readable(module.description()), LocalModule.of(module.module()),
+        var local = LocalModule.of(module.module());
+        return new Details(open.from(), new ModuleListings.Details(tidy(module.module(), local), "", module.versions()),
+                ModuleMarketViews.readable(module.description()), local,
                 module.versions().isEmpty() ? null : module.versions().getFirst(), List.of(0));
     }
 

@@ -51,7 +51,8 @@ GHP_POM = "UltiTools-API-%s-github-packages.pom" % VERSION
 MANIFEST = "UltiTools-API-%s-release-manifest.json" % VERSION
 PANEL = "ultitools-dialog-panel-3.zip"
 CONTROLS = "ultitools-dialog-controls-2.zip"
-PAYLOADS = (JAVADOC, SOURCES, PRIMARY, POM, GHP_POM, CONTROLS, PANEL)
+DEMO = "demo-module-%s.jar" % VERSION
+PAYLOADS = (JAVADOC, SOURCES, PRIMARY, POM, GHP_POM, CONTROLS, PANEL, DEMO)
 KIT_ARTIFACT = "ultitools-testkit"
 KIT_BASENAME = "%s-%s" % (KIT_ARTIFACT, VERSION)
 KIT_PRIMARY = KIT_BASENAME + ".jar"
@@ -63,7 +64,7 @@ KIT_PAYLOADS = (KIT_JAVADOC, KIT_SOURCES, KIT_PRIMARY, KIT_POM)
 RELEASE_ASSETS = (*sorted(PAYLOADS), MANIFEST, *sorted(KIT_PAYLOADS), KIT_MANIFEST)
 RELEASE_ROLE_LISTING = (
     ("github-packages-pom", GHP_POM), ("javadoc", JAVADOC), ("sources", SOURCES),
-    ("primary", PRIMARY), ("pom", POM), ("dialog-controls", CONTROLS), ("dialog-panel", PANEL),
+    ("primary", PRIMARY), ("pom", POM), ("demo-module", DEMO), ("dialog-controls", CONTROLS), ("dialog-panel", PANEL),
     ("javadoc", KIT_JAVADOC), ("sources", KIT_SOURCES), ("primary", KIT_PRIMARY), ("pom", KIT_POM),
 )
 APPROVAL_QUOTE = "publish these exact framework and test kit files"
@@ -104,10 +105,23 @@ if any(arg.endswith(":install-file") for arg in argv):
     sys.exit(0)
 project = root
 if "-f" in argv:
-    if argv[argv.index("-f") + 1] != "testkit/pom.xml":
+    pom = argv[argv.index("-f") + 1]
+    if pom not in ("testkit/pom.xml", "examples/demo-module/pom.xml"):
         sys.stderr.write("fake mvn: unexpected project %r\n" % argv)
         sys.exit(96)
-    project = root / "testkit"
+    project = (root / pom).parent
+if project.name == "demo-module":
+    variant = os.environ.get("FAKE_MVN_VARIANT", "normal")
+    target = project / "target"
+    shutil.rmtree(str(target), ignore_errors=True)
+    target.mkdir()
+    if variant != "missing-demo":
+        fixed = (2026, 10, 19, 0, 0, 0)
+        with zipfile.ZipFile(str(target / "demo-module-1.0.0.jar"), "w") as zf:
+            if variant != "demo-without-descriptor":
+                zf.writestr(zipfile.ZipInfo("plugin.yml", fixed), "name: Demo\nmain: org.example.Demo\nversion: '1.0.0'\napi-version: 71300\n")
+            zf.writestr(zipfile.ZipInfo("org/example/Demo.class", fixed), b"\xca\xfe\xba\xbe" + os.environ.get("FAKE_MVN_STAMP", "build-1").encode())
+    sys.exit(0)
 version = re.search(r"<version>([^<]+)</version>", (project / "pom.xml").read_text()).group(1)
 if "help:evaluate" in argv:
     print(version)
@@ -484,6 +498,9 @@ class ReleaseFixture(object):
         (self.work / "compatibility/section-order.json").write_text(
             json.dumps({"6.3": ["API", "Configuration"]}), encoding="utf-8",
         )
+        demo = self.work / "examples/demo-module"
+        demo.mkdir(parents=True)
+        shutil.copyfile(REPO_ROOT / "examples/demo-module/pom.xml", demo / "pom.xml")
         fixture_scripts = self.work / ".github/scripts"
         fixture_scripts.mkdir(parents=True)
         for script in (RELEASE_SH, HELPER):
@@ -1043,8 +1060,7 @@ class TracerHandoffTests(HandoffTestCase):
         self.assertEqual({p.name for p in self.retain.iterdir()},
                          {a["filename"] for a in manifest["artifacts"]} | {MANIFEST})
         self.assertTrue(self.fx.calls("mvn"))
-        self.assertFalse(any("testkit/pom.xml" in argv or "install-file" in " ".join(argv)
-                             for argv in self.fx.calls("mvn")))
+        self.assertFalse(any("testkit/pom.xml" in argv for argv in self.fx.calls("mvn")))
         self.assertEqual(self.fx.gh_writes(), [])
 
     def test_framework_only_publish_uses_recorded_choice_and_accepts_framework_receipts(self):
@@ -1131,6 +1147,34 @@ class TracerHandoffTests(HandoffTestCase):
     def test_prepare_rejects_extra_dialog_pack(self):
         self.assert_blocked_without_writes(self.prepare(env={"FAKE_MVN_VARIANT": "extra-pack"}), "unexpected_asset")
         self.assertFalse(self.retain.exists())
+
+    def test_prepare_rejects_a_missing_or_unusable_demo_module(self):
+        for variant, code in (("missing-demo", "file_missing"), ("demo-without-descriptor", "demo_jar")):
+            with self.subTest(variant=variant):
+                self.assert_blocked_without_writes(self.prepare(env={"FAKE_MVN_VARIANT": variant}), code)
+                self.assertFalse(self.retain.exists())
+
+    def test_publish_refuses_a_candidate_without_its_demo_module(self):
+        self.assertEqual(self.prepare().returncode, 0)
+        manifest = self.retain / MANIFEST
+        authority, uat = self.fx.write_receipts(manifest)
+        (self.retain / DEMO).unlink()
+        self.assert_blocked_without_writes(self.publish(manifest, authority, uat), "file_missing")
+
+    def test_prepare_builds_the_demo_module_against_the_candidate(self):
+        for options in ((), ("--framework-only", "Urgent fix")):
+            with self.subTest(options=options):
+                fixture = ReleaseFixture()
+                self.addCleanup(shutil.rmtree, str(fixture.root), True)
+                result = fixture.run_release("--prepare", str(fixture.root / "retained"), *options)
+                self.assertEqual(result.returncode, 0, result.stdout.decode())
+                calls = fixture.calls("mvn")
+                demo, = [argv for argv in calls if "examples/demo-module/pom.xml" in argv]
+                install, = [argv for argv in calls if any(arg.endswith(":install-file") for arg in argv)]
+                self.assertLess(calls.index(install), calls.index(demo))
+                self.assertIn("-Dultitools.version=" + VERSION, demo)
+                built = fixture.work / "examples/demo-module/target/demo-module-1.0.0.jar"
+                self.assertEqual((fixture.root / "retained" / DEMO).read_bytes(), built.read_bytes())
 
     def test_prepare_retains_exact_files_and_creates_no_release(self):
         result = self.prepare()
@@ -1239,7 +1283,7 @@ class TracerHandoffTests(HandoffTestCase):
         self.assertEqual(manifest["sha256"], sha256_file(self.retain / PRIMARY))
         self.assertEqual(manifest["bytes"], (self.retain / PRIMARY).stat().st_size)
         roles = {a["role"]: a for a in manifest["artifacts"]}
-        self.assertEqual(sorted(roles), ["dialog-controls", "dialog-panel", "github-packages-pom",
+        self.assertEqual(sorted(roles), ["demo-module", "dialog-controls", "dialog-panel", "github-packages-pom",
                                          "javadoc", "pom", "primary", "sources"])
         self.assertEqual([a["filename"] for a in manifest["artifacts"]], sorted(PAYLOADS))
         for artifact in manifest["artifacts"]:
@@ -1265,11 +1309,11 @@ class TracerHandoffTests(HandoffTestCase):
             raw = raw.replace(sha256_bytes(data).encode(), b"<fixture-pom-digest>")
         return raw
 
-    def test_framework_manifest_matches_the_dialog_pack_golden(self):
+    def test_framework_manifest_matches_the_golden(self):
         raw = self.prepared().read_bytes()
         golden = self.framework_manifest_golden_bytes(raw, self.fx, self.retain)
-        # Includes both dialog pack entries and the digests embedded in the fixture JAR.
-        self.assertEqual(sha256_bytes(golden), "1b0df69e70f8edf44bae875b82edef89066204334a2950f49ba6953048e506b0")
+        # Includes the demo module, both dialog pack entries and the digests embedded in the fixture JAR.
+        self.assertEqual(sha256_bytes(golden), "c11c161812d56a4af9a5caab291c8aa5a513e386c70ec378423848d80abd5a90")
 
     def test_prepare_never_selects_a_wildcard_neighbour(self):
         manifest = json.loads(self.prepared().read_text())

@@ -52,7 +52,8 @@ public final class LayoutFonts implements TextMeasure {
             private int advance;
             private boolean previousBold;
 
-            @Override public void add(int cp, boolean bold) {
+            @Override public void add(int codePoint, boolean bold) {
+                int cp = drawn(codePoint);
                 if (skip(cp)) return;
                 int plane = plane(cp, size.pixels() - 3);
                 int width = advance4(displayCodePoint(cp, plane), plane, size);
@@ -104,7 +105,7 @@ public final class LayoutFonts implements TextMeasure {
         int current = -1;
         int advance = 0;
         for (int i=0; i<line.length();) {
-            int cp = line.codePointAt(i);
+            int cp = drawn(line.codePointAt(i));
             i += Character.charCount(cp);
             if (skip(cp)) continue;
             int plane = plane(cp, size.pixels()-3);
@@ -122,6 +123,9 @@ public final class LayoutFonts implements TextMeasure {
         if (!text.isEmpty()) result.add(run(text,current,advance + (bold ? BOLD_OFFSET4 : 0),dy));
         return result;
     }
+
+    /** The panel font has no no-break space, and the one of the client is up to three times as wide as a space. */
+    private static int drawn(int cp) { return cp == 0xa0 ? ' ' : cp; }
 
     private static boolean skip(int cp) {
         if (Character.isISOControl(cp) || cp == 0xa7 || cp == 0xfe0e || cp == 0xfe0f) return true;
@@ -151,7 +155,7 @@ public final class LayoutFonts implements TextMeasure {
         for (var part : line.runs()) {
             String text = part.text();
             for (int i=0; i<text.length();) {
-                int cp = text.codePointAt(i);
+                int cp = drawn(text.codePointAt(i));
                 i += Character.charCount(cp);
                 if (skip(cp)) continue;
                 int plane = plane(cp,line.size().pixels()-3);

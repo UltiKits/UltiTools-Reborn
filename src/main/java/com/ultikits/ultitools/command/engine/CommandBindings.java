@@ -174,12 +174,17 @@ final class CommandBindings {
     }
 
     /** Remembers an executor that a scan skipped because its author registers it by hand. */
-    synchronized void expectManualRegistration(Object owner, String ownerName, Object instance) {
-        if (!initialComplete) manual.put(instance, new Manual(owner, subject(ownerName, instance)));
+    synchronized void expectManualRegistration(Object owner, String ownerName, Object instance, String label) {
+        if (!initialComplete) manual.put(instance, new Manual(owner, subject(ownerName, instance), label));
     }
 
     private void reportUnregisteredManualCommands() {
         manual.keySet().removeAll(offered);
+        // The owner can also have registered the label itself, for example with a BrigadierCommand around the executor.
+        manual.values().removeIf(entry -> {
+            Binding holder = candidates.get(entry.label());
+            return holder != null && sameOwner(entry.owner(), holder.owner());
+        });
         if (!manual.isEmpty()) {
             logger.info("These command executors are marked manualRegister = true and were not registered during "
                     + "start-up, so their commands do not exist: "
@@ -384,7 +389,7 @@ final class CommandBindings {
         if (!initialComplete) reportUnregisteredManualCommands();
         initialComplete = true;
     }
-    private record Manual(Object owner, String subject) { }
+    private record Manual(Object owner, String subject, String label) { }
     record Binding(Object owner, String ownerName, Object instance, CompiledCommand command, FrameworkReplies replies) { }
 
 }

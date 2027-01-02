@@ -20,6 +20,8 @@ updates:
       - dependency-name: "org.yaml:snakeyaml"
       # Compile-only APIs provided by Paper.
       - dependency-name: "com.google.code.gson:gson"
+      # Provided by Paper; must match the version that Paper bundles.
+      - dependency-name: "io.netty:*"
       # UltiToolsLoader compiles against Paper's runtime resolver; upgrade by hand with paper-api.
       - dependency-name: "org.apache.maven.resolver:*"
       # Version 3 uses Jackson 3 and drops validate(JsonNode); migrate ContractSchemas, UltiCloudStub and the schema tests by hand.

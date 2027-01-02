@@ -84,7 +84,8 @@ SIGNED = (PAYLOADS["pom"], PAYLOADS["primary"], PAYLOADS["sources"], PAYLOADS["j
 # sent to Central. PAYLOADS stays the four files Central publishes.
 GHP_POM = BASE + "-github-packages.pom"
 PACKS = ("ultitools-dialog-panel-3.zip", "ultitools-dialog-controls-2.zip")
-RETAINED = list(PAYLOADS.values()) + [GHP_POM, *PACKS]
+DEMO = "demo-module-" + VERSION + ".jar"
+RETAINED = list(PAYLOADS.values()) + [GHP_POM, *PACKS, DEMO]
 KIT = "ultitools-testkit"
 KIT_BASE = KIT + "-" + VERSION
 KIT_PAYLOADS = {role: name.replace(BASE, KIT_BASE, 1) for role, name in PAYLOADS.items()}
@@ -1800,7 +1801,8 @@ def zip_bytes(entries):
 PLUGIN_YML = ("name: UltiTools\nversion: '%s'\nmain: com.ultikits.ultitools.UltiTools\napi-version: '26.3'\n"
               % VERSION).encode()
 
-PRODUCT_FILES = (".github/scripts/release_artifacts.py", ".github/scripts/central_portal.py",
+PRODUCT_FILES = (".github/scripts/release_artifacts.py", ".github/scripts/hangar_upload.py",
+                 "examples/demo-module/pom.xml", ".github/scripts/central_portal.py",
                  ".github/scripts/check-gpg-expiry.sh",
                  ".github/scripts/setup-pinned-maven.sh", ".github/scripts/download-release-artifacts.sh",
                  ".github/scripts/maven/RetainedArtifactsParticipant.java", ".github/scripts/maven/components.xml")
@@ -1920,6 +1922,10 @@ class ReleaseFixture(object):
         (target / PAYLOADS["sources"]).write_bytes(zip_bytes([
             ("com/ultikits/ultitools/UltiTools.java", b"package com.ultikits.ultitools;\nclass UltiTools {}\n")]))
         (target / PAYLOADS["javadoc"]).write_bytes(zip_bytes([("index.html", b"<html></html>")]))
+        target = self.checkout / "examples/demo-module/target"
+        target.mkdir()
+        (target / "demo-module-1.0.0.jar").write_bytes(zip_bytes([
+            ("plugin.yml", b"name: Demo\nmain: org.example.Demo\nversion: '1.0.0'\n"), ("org/example/Demo.class", b"demo")]))
         target = kit / "target"
         target.mkdir()
         metadata = ("groupId=com.ultikits\nartifactId=%s\nversion=%s\n" % (KIT, VERSION)).encode("ascii")
@@ -3280,7 +3286,7 @@ class PublishWorkflowFixture(object):
                 "vars": dict(self.vars), "github": {"token": "fixture-github-token", "ref_name": TAG},
                 # Individual-job tests assume successful dependencies; run_release supplies actual results.
                 "needs": {"validate": {"outputs": {"version": version}, "result": "success"},
-                          "publish-central": {"result": "success"}}}
+                          "publish-central": {"result": "success"}, "publish-github": {"result": "success"}}}
 
     def run(self, job_name, version=VERSION, needs=None, cancelled=False):
         workflow = load_workflow(PUBLISH_WORKFLOW)
@@ -3477,6 +3483,24 @@ class PublishWorkflowTests(unittest.TestCase):
         recheck = step_named(job, "🔁 Re-check the retained files after publication")
         self.assertNotIn("timeout-minutes", recheck)
 
+    def test_hangar_is_skipped_with_one_line_when_it_is_not_set_up(self):
+        for central in ("true", "false"):
+            with self.subTest(central=central):
+                fixture = PublishWorkflowFixture(self.release, tempfile.mkdtemp(prefix="wf-hangar-", dir=self.tmp))
+                self.fixture = fixture
+                fixture.vars = {"PUBLISH_TO_CENTRAL": central}
+                hangar = fixture.run_release()["publish-hangar"]
+                self.assertEqual(hangar.status, "success", hangar.log)
+                self.assertEqual(hangar.log.count("::notice::Hangar upload skipped"), 1, hangar.log)
+                kill_agent(fixture.gnupg)
+
+    def test_hangar_waits_for_github_packages(self):
+        for status in ("failure", "skipped", "cancelled"):
+            result = self.fixture.run("publish-hangar", needs={
+                "validate": {"result": "success", "outputs": {"version": VERSION}}, "publish-github": {"result": status}})
+            self.assertEqual(result.status, "skipped", result.log)
+            shutil.rmtree(self.fixture.root / "runners" / "publish-hangar")
+
     def test_github_job_explicitly_depends_on_central(self):
         job = load_workflow(PUBLISH_WORKFLOW)["jobs"]["publish-github"]
         self.assertEqual(job["needs"], ["validate", "publish-central"])
@@ -3597,6 +3621,9 @@ class PublishWorkflowTests(unittest.TestCase):
         def remove_panel(assets):
             (assets / PACKS[0]).unlink()
 
+        def remove_demo(assets):
+            (assets / DEMO).unlink()
+
         def mutate_controls(assets):
             flip_byte(assets / PACKS[1])
 
@@ -3626,7 +3653,7 @@ class PublishWorkflowTests(unittest.TestCase):
                                                        b'"version": "9.9.9"'))
 
         for label, mutate in (("remove_sources", remove_sources), ("mutate_primary", mutate_primary),
-                              ("remove_panel", remove_panel), ("mutate_controls", mutate_controls),
+                              ("remove_panel", remove_panel), ("remove_demo", remove_demo), ("mutate_controls", mutate_controls),
                               ("extra_pack", extra_pack),
                               ("mutate_pom", mutate_pom), ("mutate_github_packages_pom", mutate_github_packages_pom),
                               ("mutate_manifest", mutate_manifest), ("missing_testkit_manifest", remove_kit_manifest),
@@ -3813,7 +3840,8 @@ class PublishWorkflowTests(unittest.TestCase):
     def test_workflow_structure_keeps_guards_and_drops_rebuild_and_duplicate_docs_issue(self):
         workflow = load_workflow(PUBLISH_WORKFLOW)
         jobs = workflow["jobs"]
-        self.assertEqual(sorted(jobs), ["publish-central", "publish-github", "validate"])
+        self.assertEqual(sorted(jobs), ["publish-central", "publish-github", "publish-hangar", "validate"])
+        self.assertEqual(jobs["publish-hangar"]["permissions"], {"contents": "read"})
         self.assertEqual(str(jobs["publish-central"].get("if", "")).replace(" ", ""),
                          "${{vars.PUBLISH_TO_CENTRAL=='true'}}")
         self.assertEqual(jobs["publish-github"]["permissions"], {"contents": "read", "packages": "write"})
@@ -3831,7 +3859,7 @@ class PublishWorkflowTests(unittest.TestCase):
             for step in job["steps"]:
                 holds = [v for v in (step.get("env") or {}).values() if "secrets." in str(v)]
                 if holds and step.get("run"):
-                    self.assertTrue(any(word in step["run"] for word in ("mvn", "gpg", "repository-state")),
+                    self.assertTrue(any(word in step["run"] for word in ("mvn", "gpg", "repository-state", "hangar_upload.py")),
                                     "%s receives a secret it does not use" % step.get("name"))
 
 

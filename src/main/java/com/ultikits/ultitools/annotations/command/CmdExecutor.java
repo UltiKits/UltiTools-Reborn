@@ -52,8 +52,10 @@ public @interface CmdExecutor {
 
     /**
      * Skips automatic registration. A module then registers the class with
-     * {@code CommandManager#register}; a connected plugin has no way to do so. As of 7.10.0 the
-     * console names executors that were still not registered when the server built its commands.
+     * {@code CommandManager#register}; a connected plugin has no way to do so. Either can also run it from
+     * its own {@code BrigadierCommand} with the same label. As of 7.10.0 the console names executors that were
+     * still not registered when the server built its commands. As of 7.19.0 it leaves out an executor whose
+     * module or plugin registered the first label in another way.
      *
      * @return if it is manually register
      */

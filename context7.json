@@ -1,4 +1,7 @@
 {
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "UltiTools-API",
+  "description": "A Java framework for Paper plugins, for developers who write UltiTools modules or use it in their own plugin.",
   "url": "https://context7.com/ultikits/ultitools-reborn",
   "public_key": "pk_gcuDSKAsCDKz380mNuX1y"
 }

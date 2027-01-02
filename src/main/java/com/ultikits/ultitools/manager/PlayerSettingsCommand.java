@@ -84,12 +84,12 @@ final class PlayerSettingsCommand {
 
         String nameOrDefault() { return name == null ? DEFAULT_NAME : name; }
 
-        List<String> problems() {
-            List<String> lines = new ArrayList<>();
-            if (enabled == null) { lines.add(line(ManagerKeys.SETTINGS_ENABLED_INVALID, Arg.string("value", enabledText))); }
+        ReloadLines problems() {
+            var lines = new ReloadLines();
+            if (enabled == null) { lines.say(ManagerKeys.SETTINGS_ENABLED_INVALID, Arg.string("value", enabledText), fileArg()); }
             if (hasPage() && name == null) {
-                lines.add(line(ManagerKeys.SETTINGS_COMMAND_INVALID, Arg.string("value", nameText),
-                        Arg.string("command", DEFAULT_NAME)));
+                lines.say(ManagerKeys.SETTINGS_COMMAND_INVALID, Arg.string("value", nameText),
+                        Arg.string("command", DEFAULT_NAME), fileArg());
             }
             return lines;
         }
@@ -110,10 +110,10 @@ final class PlayerSettingsCommand {
 
     synchronized List<String> reload(ConfigurationSection config) {
         fix(config);
-        List<String> lines = fixedProblems();
+        ReloadLines lines = fixedProblems();
         Settings written = Settings.of(config);
-        lines.addAll(written.problems());
-        if (!written.equals(settings)) { lines.add(line(ManagerKeys.SETTINGS_AFTER_RESTART)); }
+        lines.append(written.problems());
+        if (!written.equals(settings)) { lines.say(ManagerKeys.SETTINGS_AFTER_RESTART, fileArg()); }
         lines.forEach(line -> log(Level.WARNING, line));
         return lines;
     }
@@ -153,22 +153,22 @@ final class PlayerSettingsCommand {
         };
     }
 
-    private List<String> fixedProblems() {
-        List<String> lines = new ArrayList<>();
+    private ReloadLines fixedProblems() {
+        var lines = new ReloadLines();
         if (fixed == null) {
-            lines.add(line(ManagerKeys.SETTINGS_FIXED_FORMAT));
+            lines.say(ManagerKeys.SETTINGS_FIXED_FORMAT, fileArg());
             return lines;
         }
         Map<String, Toggle> current = toggles.current();
         fixed.forEach((id, value) -> {
             Toggle toggle = current.get(id);
             if (toggle == null) {
-                lines.add(line(ManagerKeys.SETTINGS_FIXED_UNKNOWN, Arg.string("id", id)));
+                lines.say(ManagerKeys.SETTINGS_FIXED_UNKNOWN, Arg.string("id", id), fileArg());
             } else if (state(value).isEmpty()) {
                 Boolean answer = toggle.whenUnavailable();
-                lines.add(line(ManagerKeys.SETTINGS_FIXED_INVALID, Arg.string("id", id), Arg.string("value", String.valueOf(value)),
+                lines.say(ManagerKeys.SETTINGS_FIXED_INVALID, fileArg(), Arg.string("id", id), Arg.string("value", String.valueOf(value)),
                         Arg.text("answer", Text.of(answer == null ? ManagerKeys.SETTINGS_STATE_DEFAULT
-                                : answer ? ManagerKeys.SETTINGS_STATE_ON : ManagerKeys.SETTINGS_STATE_OFF))));
+                                : answer ? ManagerKeys.SETTINGS_STATE_ON : ManagerKeys.SETTINGS_STATE_OFF)));
             }
         });
         return lines;
@@ -247,9 +247,11 @@ final class PlayerSettingsCommand {
 
     private static File file() { return new File(UltiTools.getInstance().getDataFolder(), "config.yml"); }
 
+    private static Arg fileArg() { return Arg.string("file", file().getPath()); }
+
     private static String line(MessageKey key, Arg... args) {
         List<Arg> all = new ArrayList<>(List.of(args));
-        all.add(Arg.string("file", file().getPath()));
+        all.add(fileArg());
         return FrameworkMessages.plain(key, all.toArray(Arg[]::new));
     }
 

@@ -102,10 +102,12 @@ GITHUB_PACKAGES_ROLE = "github-packages-pom"
 # Release downloads only. Maven repositories keep the same coordinates and attachments.
 DIALOG_PACKS = {"dialog-controls": "ultitools-dialog-controls-2.zip",
                 "dialog-panel": "ultitools-dialog-panel-3.zip"}
+DEMO_ROLE = "demo-module"
+DEMO_POM = "examples/demo-module/pom.xml"
 
 
 def project_roles(pom):
-    return tuple(sorted((*DIALOG_PACKS, GITHUB_PACKAGES_ROLE, *CENTRAL_ROLES))) if pom == FRAMEWORK_POM else CENTRAL_ROLES
+    return tuple(sorted((*DIALOG_PACKS, DEMO_ROLE, GITHUB_PACKAGES_ROLE, *CENTRAL_ROLES))) if pom == FRAMEWORK_POM else CENTRAL_ROLES
 
 
 def manifest_project(manifest):
@@ -575,6 +577,7 @@ def payload_names(artifact_id, version, pom=FRAMEWORK_POM):
     if pom == FRAMEWORK_POM:
         names.update(DIALOG_PACKS)
         names[GITHUB_PACKAGES_ROLE] = base + "-github-packages.pom"
+        names[DEMO_ROLE] = "demo-module-%s.jar" % version
     return names
 
 
@@ -620,10 +623,21 @@ def inspect_testkit_jar(data, version, problems):
         problems.add("testkit_jar", "the test kit JAR needs the expected Maven coordinates and compiled classes")
 
 
+def inspect_demo_jar(data, problems):
+    """The demo is a module: a root plugin.yml that names a class in the JAR."""
+    archive, names = open_zip(data, problems, "demo module JAR")
+    if archive is None:
+        return
+    plugin = parse_plugin_yml(archive.read("plugin.yml").decode("utf-8", "replace"), problems) if "plugin.yml" in names else {}
+    if (plugin.get("main") or "").replace(".", "/") + ".class" not in names:
+        problems.add("demo_jar", "the demo module JAR needs a root plugin.yml and its main class")
+
+
 def inspect_payloads(contents, version, pom, problems):
     """The framework is a Paper plugin; the test kit is a standalone Maven library."""
     if pom == FRAMEWORK_POM:
         main_entry, plugin = inspect_primary(contents["primary"], version, problems, packs=contents)
+        inspect_demo_jar(contents[DEMO_ROLE], problems)
     else:
         inspect_testkit_jar(contents["primary"], version, problems)
         main_entry, plugin = None, {}
@@ -1254,6 +1268,16 @@ def check_uat(manifest, manifest_sha, path, problems, accepted_rows=None):
 
 # ------------------------------------------------------------------------ commands
 
+def read_demo_jar(checkout, problems):
+    """The demo has its own version, so its POM names the file that the build made."""
+    try:
+        version = child_text(parse_release_xml((checkout / DEMO_POM).read_bytes()), "version")
+    except (OSError, element_tree.ParseError) as exc:
+        problems.add("demo_pom", exc)
+        return None
+    return read_regular((checkout / DEMO_POM).parent / "target" / ("demo-module-%s.jar" % version), problems, DEMO_ROLE)
+
+
 def read_build_payloads(checkout, pom, source_pom, version, problems, *, backfill):
     """Read only the named outputs of the same clean verification build."""
     group, artifact_id = RELEASE_PROJECTS[pom]
@@ -1268,6 +1292,10 @@ def read_build_payloads(checkout, pom, source_pom, version, problems, *, backfil
         data = read_regular(project / "target" / names[role], problems, role)
         if data is not None:
             contents[role] = data
+    if pom == FRAMEWORK_POM:
+        demo = read_demo_jar(checkout, problems)
+        if demo is not None:
+            contents[DEMO_ROLE] = demo
     if pom == TESTKIT_POM:
         try:
             use_source_pom = backfill and testkit_backfill_uses_source_pom(parse_release_xml(source_pom))

@@ -60,6 +60,18 @@ content does not receive an automatic truncation notice.
 skipped unless the repository variable `PUBLISH_TO_CENTRAL` is `true`. GitHub Packages uses the lowercase
 artifact ID `ultitools-api`.
 
+After GitHub Packages, `publish-hangar` uploads the same framework JAR to [Hangar](https://hangar.papermc.io) with
+[`hangar_upload.py`](hangar_upload.py). The supported Paper versions are the ones in `tested-paper.properties` inside
+the JAR, and the changelog is the text of the GitHub release. It needs the repository secret `HANGAR_API_TOKEN`, a
+Hangar API key that may create versions, and the repository variable `HANGAR_PROJECT`, the name of the project
+in its URL. The project needs the channel `Release`. Without the secret or the variable, and for a prerelease,
+the job prints one line and succeeds. A rerun finds the version on Hangar and uploads nothing; a different file under
+the same version fails the job. A failure here changes nothing that is already published.
+
+Preparation also builds `examples/demo-module` against the candidate and retains the JAR as
+`demo-module-<version>.jar` under the framework manifest. It is attached to the GitHub release and checked
+like the other files there. It is not sent to a Maven repository or to Hangar.
+
 The `central-publishing` Maven profile loads the publisher extension (server ID `ultikits-sonatype`) for
 snapshots, candidate builds and uploads to Central. Ordinary builds do not load it. Flattened publication POMs omit
 the publisher build section; the retained-file checks still accept an older POM that contains only that

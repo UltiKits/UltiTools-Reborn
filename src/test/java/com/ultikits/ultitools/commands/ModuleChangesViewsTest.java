@@ -29,6 +29,7 @@ import com.ultikits.ultitools.utils.PendingChanges.State;
 import com.ultikits.ultitools.utils.PluginInstallUtils.PendingReply;
 import com.ultikits.ultitools.utils.UpmKeys;
 import java.io.File;
+import java.io.IOException;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
@@ -188,6 +189,31 @@ class ModuleChangesViewsTest {
         var change = change("id", "Demo", state, ModuleContent.NONE, "why", List.of());
 
         assertThat(buttons(pending(List.of(), List.of(change))).contains("Undo: Demo")).isEqualTo(change.revocable());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "zh"})
+    void noButtonOfAnUpdateOrUndoIsTooLong(String language) throws IOException {
+        var updates = new Updates(null, IntStream.range(0, 9).mapToObj(i -> new Update("EvergreenKits", "a.b" + i, "1.4.5", "1.4.19", null)).toList(),
+                List.of(), 2, null);
+        var changes = pending(List.of(), IntStream.range(0, 9)
+                .mapToObj(i -> change("id" + i, "EvergreenKits", State.PENDING, ModuleContent.NONE, null, List.of())).toList());
+        for (View view : List.of(updates, changes)) {
+            assertThat(ModuleMarketViewsTest.tooLong(ModuleMarketViewsTest.labels(text, plain(view).getFirst(), Locale.of(language)))).isEmpty();
+        }
+    }
+
+    @Test void theResultOfManyUpdatesOffersOnlyPagesThatExist() {
+        var outcomes = IntStream.range(0, 7).mapToObj(i -> new ModuleChangesPage.Outcome(true,
+                List.of(PluginInstallCommands.line(ChangesKeys.CHANGED_MODULE, Arg.string("module", "M" + i))))).toList();
+        for (int page = 1; page <= 3; page++) {
+            var words = plain(new Result(outcomes, page)).stream().flatMap(part -> part.body().stream())
+                    .map(line -> CommandMessageTestSupport.plain(text.messages().render(line, Locale.ENGLISH))).toList();
+            assertThat(words).contains(page + "/3").doesNotContain("Previous", "Next");
+        }
+        assertThat(buttons(new Result(outcomes, 1))).contains("Page 2").doesNotContain("Page 0", "Page 1");
+        assertThat(buttons(new Result(outcomes, 2))).contains("Page 1", "Page 3");
+        assertThat(buttons(new Result(outcomes, 3))).contains("Page 2").doesNotContain("Page 4");
     }
 
     @Test void everyChangeIsOnOnePage() {

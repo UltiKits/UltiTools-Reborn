@@ -471,7 +471,9 @@ public final class Controls {
         Node<A> button = plain ? cell(scope, true, active, false, symbol, stretch)
                 : p.part(key, st, active, style, stretch ? centered(text) : text);
         Text name = active ? numbered(scope, title, destination) : title;
-        return targets.target(name, active ? action.apply(destination) : null, button, key.name(), stretch ? "page" : scope.plain(title));
+        Node<A> target = targets.target(name, active ? action.apply(destination) : null, button, key.name(), stretch ? "page" : scope.plain(title));
+        // Without the resource pack, a disabled page button without a hint would be a lone word between the lines.
+        return plain && stretch && !active && target == button ? Node.space(0, 0) : target;
     }
 
     private static String binaryState(BuildScope scope, boolean toggle, boolean value, boolean plain) {

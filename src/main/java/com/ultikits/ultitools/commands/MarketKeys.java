@@ -33,10 +33,12 @@ final class MarketKeys {
     static final MessageKey STATUS_ATTENTION = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "market.status.attention");
     static final MessageKey STATUS_INSTALLED_SHORT = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "market.status.installed_short");
     static final MessageKey STATUS_PENDING_SHORT = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "market.status.pending_short");
+    static final MessageKey STATUS_ATTENTION_SHORT = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "market.status.attention_short");
     static final MessageKey LATEST = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "market.latest");
     static final MessageKey OTHER_VERSIONS = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "market.other_versions");
     static final MessageKey CHOOSE_VERSION = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "market.choose_version");
     static final MessageKey INSTALL = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "market.install");
+    static final MessageKey UPDATE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "market.update");
     static final MessageKey CHOSEN = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "market.chosen");
     static final MessageKey EARLIER = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "market.earlier");
     static final MessageKey MORE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "market.more");

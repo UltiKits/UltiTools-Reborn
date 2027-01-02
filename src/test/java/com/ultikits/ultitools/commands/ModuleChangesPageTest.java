@@ -63,7 +63,7 @@ import org.mockbukkit.mockbukkit.entity.PlayerMock;
 class ModuleChangesPageTest {
     private static final String MODULES = "/v1/catalogue/modules";
     private static final String DEMO = MODULES + "/" + StubCatalogue.MODULE;
-    private static final String UPDATE_DEMO = "Update Demo to 1.1.0";
+    private static final String UPDATE_DEMO = "Update Demo";
     private static final String UNDO_DEMO = "Undo: Demo";
     /** After so many ticks a page takes a click that changes something. */
     private static final int READ_QUESTION = 20;
