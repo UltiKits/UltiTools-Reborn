@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.ui.dialog.layout;
 
+import com.ultikits.ultitools.compat.NeedsSprites;
 import com.ultikits.ultitools.stub.ObjectTexts;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Layout;
@@ -150,6 +151,7 @@ class LayoutProjectionTest {
                 .contains("front").doesNotContain("behind");
     }
 
+    @NeedsSprites
     @Test void staticAndAnimatedObjectsShareOnePlacement() {
         var catalog = new LayoutSprites(s -> {
             for (String name : List.of("spinner","spinner/static")) s.registerObject("motion/"+name,

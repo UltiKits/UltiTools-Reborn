@@ -124,7 +124,7 @@ trigger → decision → source. Lines are grouped by topic. Links to `COMPATIBI
 
 ### Startup, loading and unloading
 
-- Behaviour on Paper or SnakeYAML versions other than Paper 26.3 build 258 → not promised, not planned → [Paper and Java baseline][C17], [#904](https://github.com/UltiKits/UltiTools-Reborn/issues/904).
+- Behaviour on Paper versions and builds outside the support matrix, or with another SnakeYAML than the server's → not promised, not planned → [Support matrix](COMPATIBILITY.md#support-matrix), [Paper and Java baseline][C17], [#904](https://github.com/UltiKits/UltiTools-Reborn/issues/904).
 - Code that relies on a server plugin it did not declare in `depend`/`softdepend` → not supported, by design → [Two-stage Paper startup and known limitations][C2].
 - Server `/reload`, plugin-manager hot reload, or re-enabling UltiTools without a restart → unsupported, documented limitation → [Two-stage Paper startup and known limitations][C2].
 - A module refused after its early bootstrap hook ran keeps that start's enchantment, tag or data-pack contributions; a failed hook is not a class sandbox → documented limitation → [Two-stage Paper startup and known limitations][C2].

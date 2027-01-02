@@ -43,7 +43,7 @@ class BootChecklistFixturesTest {
     @Test
     void probeReferencesVaultButDoesNotPackageIt(@TempDir Path directory) throws Exception {
         var fixture = RequiredPluginProbe.class;
-        assertEquals(List.of(fixture.getDeclaredConstructor()), List.of(fixture.getDeclaredConstructors()));
+        assertEquals(List.of(fixture.getDeclaredConstructor()), List.of(fixture.getConstructors()));
         var path = directory.resolve("RequiredPluginProbe.jar");
         BootChecklistFixtures.writeProbe(path);
         String entry = fixture.getName().replace('.', '/') + ".class";
@@ -56,7 +56,9 @@ class BootChecklistFixturesTest {
             }
             byte[] bytes = packaged.readAllBytes();
             assertArrayEquals(compiled.readAllBytes(), bytes);
-            var pool = ClassFile.of().parse(bytes).constantPool();
+            var parsed = ClassFile.of().parse(bytes);
+            assertEquals(ClassFile.JAVA_21_VERSION, parsed.majorVersion(), "Paper 1.21.8 runs on Java 21");
+            var pool = parsed.constantPool();
             assertTrue(StreamSupport.stream(pool.spliterator(), false).anyMatch(constant ->
                     constant instanceof ClassEntry type && type.asInternalName().equals("net/milkbowl/vault/economy/Economy")));
         }

@@ -7,7 +7,8 @@ Paper, UltiTools or their libraries.
 
 ## Build and test
 
-With JDK 25 and Maven, run from this directory:
+The module compiles against Paper 1.21.8 and Java 21, so its JAR runs on every Paper version that UltiTools
+supports. Its tests use the newest one, which needs JDK 25. With JDK 25 and Maven, run from this directory:
 
 ```sh
 mvn -B -U verify

@@ -11,7 +11,6 @@ import java.io.InputStreamReader;
 import java.io.Reader;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -29,6 +28,7 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.compat.FileChecks;
 import com.ultikits.ultitools.manager.ModuleJarIndex;
 import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.utils.PluginInstallUtils.PendingResult;
@@ -105,8 +105,7 @@ final class ModuleUninstall {
      */
     private Presence probe(File file, java.nio.file.LinkOption... options) {
         try {
-            java.nio.file.attribute.BasicFileAttributes attributes = Files.readAttributes(
-                    file.toPath(), java.nio.file.attribute.BasicFileAttributes.class, options);
+            java.nio.file.attribute.BasicFileAttributes attributes = FileChecks.attributes(file.toPath(), options);
             if (attributes.isDirectory()) {
                 return Presence.DIRECTORY;
             }

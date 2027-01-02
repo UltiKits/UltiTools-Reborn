@@ -16,8 +16,6 @@ import java.lang.invoke.MethodHandles.Lookup;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Modifier;
 import java.net.URL;
-import java.nio.file.Files;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -60,6 +58,7 @@ import com.ultikits.ultitools.commands.tabcomplete.TabCompletionManager;
 import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.events.EventBus;
 import com.ultikits.ultitools.bootstrap.BootstrapResult;
+import com.ultikits.ultitools.compat.FileChecks;
 import com.ultikits.ultitools.compat.ScopedValue;
 import com.ultikits.ultitools.context.InvalidTestBeanReplacement;
 import com.ultikits.ultitools.context.MergedAnnotationResolver;
@@ -1026,7 +1025,7 @@ public class PluginManager {
             return null;
         }
         File jar = CodeSourceLocations.toFile(location).getCanonicalFile();
-        return jar.getName().endsWith(".jar") && Files.readAttributes(jar.toPath(), BasicFileAttributes.class).isRegularFile()
+        return jar.getName().endsWith(".jar") && FileChecks.attributes(jar.toPath()).isRegularFile()
                 ? jar : null;
     }
 

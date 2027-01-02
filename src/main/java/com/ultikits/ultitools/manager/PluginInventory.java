@@ -3,6 +3,7 @@ package com.ultikits.ultitools.manager;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.ultikits.ultitools.compat.FileChecks;
 import com.ultikits.ultitools.utils.CodeSourceLocations;
 import com.ultikits.ultitools.utils.PluginYmlReader;
 import io.papermc.paper.plugin.configuration.PluginMeta;
@@ -367,7 +368,7 @@ final class PluginInventory implements AutoCloseable {
     private static Found find(Path file) {
         try {
             Path real = file.toRealPath();
-            BasicFileAttributes attributes = Files.readAttributes(real, BasicFileAttributes.class);
+            BasicFileAttributes attributes = FileChecks.attributes(real);
             return new Found(file.getFileName().toString(), real,
                     new Stamp(attributes.size(), attributes.lastModifiedTime().toMillis()));
         } catch (IOException | SecurityException gone) {

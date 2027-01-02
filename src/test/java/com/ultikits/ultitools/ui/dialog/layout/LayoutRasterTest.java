@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.ui.dialog.layout;
 
+import com.ultikits.ultitools.compat.NeedsSprites;
 import com.ultikits.ultitools.stub.ObjectTexts;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -1145,6 +1146,7 @@ class LayoutRasterTest {
         assertPixels(List.of(fill(0,2,24,24,PAPER),new Line(List.of(new Run("中",INK,false)),2,12,FontSize.TITLE)),2,12,6,10,INK);
     }
 
+    @NeedsSprites
     @Test void animationStaysInsideItsPhysicalRow() {
         assertPixels(List.of(fill(0,1,24,16,PAPER),new Sprite("spinner",new Rect(2,4,8,8),INK)),2,0,8,7,INK);
     }
@@ -1169,6 +1171,7 @@ class LayoutRasterTest {
         }
     }
 
+    @NeedsSprites
     @Test void badgeCoversTheUpperCornerOfTheHeadEvenAboveTheRowOrigin() {
         var commands = List.<DrawCommand>of(fill(0,0,30,32,EDGE),
                 new Icon(UiIcon.head(UUID.randomUUID()),3,8,8),fill(8,8,4,4,INK));

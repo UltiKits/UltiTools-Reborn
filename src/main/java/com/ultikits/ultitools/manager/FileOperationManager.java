@@ -13,7 +13,6 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.PathMatcher;
 import java.nio.file.Paths;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -27,6 +26,7 @@ import java.util.logging.Level;
 import java.util.regex.Pattern;
 
 import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.compat.FileChecks;
 import com.ultikits.ultitools.entities.AccessDecision;
 import com.ultikits.ultitools.utils.CredentialStore;
 import com.ultikits.ultitools.utils.ServerOnlyConfigFile;
@@ -694,7 +694,7 @@ public class FileOperationManager {
         if (ServerOnlyConfigFile.locate(serverRoot).covers(operand)) {
             return ResolvedTarget.denied(AccessDecision.deniedNonConfigurable(ServerOnlyConfigFile.REFUSAL));
         }
-        if (mode == ResolveMode.ENTRY && !Files.notExists(operand, LinkOption.NOFOLLOW_LINKS)) {
+        if (mode == ResolveMode.ENTRY && !FileChecks.notExists(operand, LinkOption.NOFOLLOW_LINKS)) {
             AccessDecision deny = deniedByNameOnDisk(normalized, operand, mode);
             return deny != null ? ResolvedTarget.denied(deny) : target;
         }
@@ -749,7 +749,7 @@ public class FileOperationManager {
     }
 
     private static Object fileKey(Path entry) throws IOException {
-        return Files.readAttributes(entry, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).fileKey();
+        return FileChecks.attributes(entry, LinkOption.NOFOLLOW_LINKS).fileKey();
     }
 
     /** Replaces how the name on disk is found, for tests. */
@@ -793,7 +793,7 @@ public class FileOperationManager {
         Path current = realPathOf(serverRoot.toPath());
         for (int i = 0; i < names.size(); i++) {
             Path next = current.resolve(names.get(i));
-            if (!Files.isDirectory(current) || Files.notExists(next, LinkOption.NOFOLLOW_LINKS)) {
+            if (!Files.isDirectory(current) || FileChecks.notExists(next, LinkOption.NOFOLLOW_LINKS)) {
                 return appendMissingSuffix(current, names.subList(i, names.size()));
             }
             requirePossibleName(next);
@@ -830,7 +830,7 @@ public class FileOperationManager {
     private static void requirePossibleName(Path entry) {
         String name = entry.getFileName().toString();
         if (name.getBytes(StandardCharsets.UTF_8).length > MAX_NAME_BYTES
-                && !Files.exists(entry, LinkOption.NOFOLLOW_LINKS) && !Files.notExists(entry, LinkOption.NOFOLLOW_LINKS)) {
+                && !Files.exists(entry, LinkOption.NOFOLLOW_LINKS) && !FileChecks.notExists(entry, LinkOption.NOFOLLOW_LINKS)) {
             throw new InvalidPathException(name, "a name in it is longer than " + MAX_NAME_BYTES + " bytes");
         }
     }

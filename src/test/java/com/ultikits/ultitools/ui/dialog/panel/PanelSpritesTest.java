@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.ui.dialog.panel;
 
+import com.ultikits.ultitools.stub.OlderMockBukkit;
 import com.ultikits.ultitools.ui.dialog.layout.LayoutSprites;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import java.util.*;
@@ -40,9 +41,9 @@ class PanelSpritesTest {
                 assertEquals("minecraft",icon.sprite().namespace());
                 assertEquals(path[0],sprites.getProperty(path[1]),name);
             }
-            assertEquals(1657,checked);
+            assertEquals(OlderMockBukkit.inUse()?1415:1657,checked);
             assertEquals(0,missing.size(),missing::toString);
-            assertEquals(90,custom);
+            assertEquals(OlderMockBukkit.inUse()?59:90,custom);
         } finally {
             if (start) MockBukkitHelper.safeUnmock();
         }
