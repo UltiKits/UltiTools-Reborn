@@ -264,7 +264,7 @@ public class UltiToolsCommands extends BaseCommandExecutor {
 
     static Text howToFix(StartProblem problem) {
         if (problem.getAdvice() != null) {
-            return Text.of(problem.getKind() == StartProblem.Kind.JAVA ? UL_LIST_FAILED_FIX_JAVA : UL_LIST_FAILED_FIX_SERVER,
+            return Text.of(problem.getKind() == StartProblem.Kind.JAVA ? UL_LIST_FAILED_FIX_JAVA : UL_LIST_FAILED_FIX_ADVICE,
                     Arg.text("advice", problem.getAdvice()));
         }
         return Text.of(switch (problem.getKind()) {

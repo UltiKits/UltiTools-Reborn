@@ -14,6 +14,7 @@ public final class ManagerKeys {
     public static final MessageKey MODULE_BOOTSTRAP_FAILED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "module.bootstrap.failed");
     static final MessageKey MODULE_MISSING_ON_SERVER = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "module.missing_on_server.warning");
     static final MessageKey MODULE_MISSING_BUILT_WITH = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "module.missing_on_server.built_with");
+    static final MessageKey MODULE_ADVICE_ABOVE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "module.advice_above");
     static final MessageKey MODULE_MISSING_ADVICE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "module.missing_on_server.advice");
     static final MessageKey MODULE_MISSING_ADVICE_ULTITOOLS = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "module.missing_on_server.advice_ultitools");
     static final MessageKey MODULE_NEEDS_NEWER_JAVA = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "module.newer_java.advice");
@@ -23,6 +24,7 @@ public final class ManagerKeys {
     static final MessageKey MODULE_IN_PLUGINS_INSTEAD_OF_FAILED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "module.in_plugins.instead_of_failed");
     static final MessageKey MODULE_IN_PLUGINS_BOOTSTRAPPER = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "module.in_plugins.bootstrapper");
     static final MessageKey MODULE_IN_PLUGINS_DEPENDENCY_MISSING = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "module.in_plugins.dependency_missing");
+    static final MessageKey MODULE_IN_PLUGINS_DEPENDENCY_NOT_YET = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "module.in_plugins.dependency_not_yet");
     static final MessageKey MODULE_IN_PLUGINS_DEPENDENCY_UNREACHABLE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "module.in_plugins.dependency_unreachable");
     static final MessageKey MODULE_IN_PLUGINS_SOFT_DEPENDENCY_UNREACHABLE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "module.in_plugins.soft_dependency_unreachable");
     static final MessageKey MODULE_IN_PLUGINS_SOFT_DEPENDENCY_NOT_STARTED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "module.in_plugins.soft_dependency_not_started");

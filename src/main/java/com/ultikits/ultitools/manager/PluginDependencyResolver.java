@@ -23,6 +23,7 @@ import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.PluginDependency;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
+import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.utils.PluginYmlReader;
 import org.jetbrains.annotations.ApiStatus;
 
@@ -225,6 +226,8 @@ public class PluginDependencyResolver {
         final Map<String, Diagnostic> refusals = new HashMap<>();
         /** The classes left out only because they are ordered after a loop they are not part of. */
         final Set<String> afterCycle = new HashSet<>();
+        /** The classes whose refusal already says what to do about each missing module. */
+        final Set<String> toldHow = new HashSet<>();
 
         String diagnosticName(String id) {
             String name = nodes.get(id).getPluginYmlName();
@@ -280,8 +283,13 @@ public class PluginDependencyResolver {
         buildHardAdjacencyList(nodes, aliasMap, graph.hardDependents);
         if (!missingDependenciesByNode.isEmpty()) {
             Set<String> refused = expandForward(missingDependenciesByNode.keySet(), graph.hardDependents);
-            missingDependenciesByNode.forEach((id, missing) -> graph.refusals.put(id, new Diagnostic(
-                    ErrorCode.PLUGIN_DEPENDENCY_ERROR, buildMissingDependencyMessage(Map.of(id, missing), displayNames))));
+            missingDependenciesByNode.forEach((id, missing) -> {
+                graph.refusals.put(id, new Diagnostic(
+                        ErrorCode.PLUGIN_DEPENDENCY_ERROR, buildMissingDependencyMessage(Map.of(id, missing), displayNames)));
+                if (missing.stream().noneMatch(dependency -> missingHint.apply(dependency).isEmpty())) {
+                    graph.toldHow.add(id);
+                }
+            });
             for (String id : refused) {
                 for (String dependent : graph.hardDependents.getOrDefault(id, Set.of())) {
                     graph.refusals.putIfAbsent(dependent, graph.dependencyFailed(dependent, id, ""));
@@ -305,12 +313,14 @@ public class PluginDependencyResolver {
                 cyclePaths = findCyclePaths(cycleBlocked, survivorAdjacency);
                 explainCycles(graph, cycleBlocked, survivorAdjacency, cyclePaths, displayNames);
                 refused.addAll(cycleBlocked);
-                message = message + ". " + CIRCULAR_DEPENDENCY_MESSAGE_PREFIX
+                message = message + (isSentence(message) ? " " : ". ") + CIRCULAR_DEPENDENCY_MESSAGE_PREFIX
                         + displaySet(cycleBlocked, displayNames);
             }
 
+            Diagnostic refusal = new Diagnostic(ErrorCode.PLUGIN_DEPENDENCY_ERROR, message);
+            boolean toldHow = cyclePaths.isEmpty() && graph.toldHow.containsAll(missingDependenciesByNode.keySet());
             throw new MissingDependencyException(
-                new Diagnostic(ErrorCode.PLUGIN_DEPENDENCY_ERROR, message).render(),
+                toldHow ? refusal.renderWithFix(FrameworkMessages.plain(StartProblems.adviceAbove())) : refusal.render(),
                 toClassList(survivorSorted, nodes),
                 displaySet(refused, displayNames),
                 displayCycles(cyclePaths, displayNames)
@@ -579,7 +589,7 @@ public class PluginDependencyResolver {
         StringBuilder message = new StringBuilder();
         for (Map.Entry<String, List<String>> entry : missingDependenciesByNode.entrySet()) {
             if (message.length() > 0) {
-                message.append("; ");
+                message.append(isSentence(message) ? " " : "; ");
             }
             List<String> missingDeps = entry.getValue();
             String quotedDeps = missingDeps.stream()
@@ -594,9 +604,16 @@ public class PluginDependencyResolver {
                     "Plugin '%s' requires dependencies %s which are not available",
                     displayNames.get(entry.getKey()), quotedDeps));
             }
-            missingDeps.forEach(dep -> message.append(missingHint.apply(dep)));
+            String hints = missingDeps.stream().map(missingHint).collect(Collectors.joining());
+            message.append(hints.isEmpty() ? "" : "." + hints);
         }
         return message.toString();
+    }
+
+    /** Whether a hint ends the message; the text about a missing module itself has no full stop. */
+    private static boolean isSentence(CharSequence message) {
+        // A full stop, also the one of another language.
+        return Character.getType(message.charAt(message.length() - 1)) == Character.OTHER_PUNCTUATION;
     }
 
     /**

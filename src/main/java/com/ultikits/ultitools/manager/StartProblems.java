@@ -129,6 +129,11 @@ final class StartProblems {
         return Objects.requireNonNullElse(failure.getMessage(), "");
     }
 
+    /** The advice for a problem whose reason already tells what to do. */
+    static Text adviceAbove() {
+        return Text.of(ManagerKeys.MODULE_ADVICE_ABOVE);
+    }
+
     /** For a failure whose log line does not tell the reason at all. */
     static void note(Supplier<Diagnostic> refusal, Throwable failure) {
         guarded(() -> remember(explain(refusal.get(), failure)));
@@ -220,6 +225,11 @@ final class StartProblems {
     void jarFailed(File jar, @Nullable PluginYmlReader.PluginYmlInfo descriptor, Refusal refusal) {
         put(idOf(jar), false, descriptor == null ? null : descriptor.getName(),
                 descriptor == null ? null : descriptor.getVersion(), jar, refusal);
+    }
+
+    /** Whether the module from this JAR already tried to start and failed. */
+    boolean hasFailed(File jar) {
+        return problems.containsKey(idOf(jar));
     }
 
     void connectionFailed(JavaPlugin plugin, Throwable failure) {

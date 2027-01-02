@@ -1070,6 +1070,19 @@ class PluginDependencyResolverTest {
         }
 
         @Test
+        @DisplayName("what to do about one missing dependency does not run into the sentence before it or after it")
+        void hintsAreSentencesOfTheirOwn() {
+            PluginDependencyResolver hinting = new PluginDependencyResolver(Logger.getLogger("test"),
+                    name -> name.equals("MissingPlugin") ? " Move it." : "");
+            MissingDependencyException ex = assertThrowsExactly(MissingDependencyException.class,
+                () -> hinting.resolve(List.of(PluginWithMissingDep.class, CircularA.class, CircularB.class)));
+
+            assertTrue(ex.getMessage().startsWith("[ULTI-6003] What happened: Plugin 'PluginWithMissingDep' requires dependency "
+                    + "'MissingPlugin' which is not available. Move it. Circular dependency detected among plugins: "), ex.getMessage());
+            assertTrue(ex.getMessage().contains("Install and enable"), "the loop needs the general advice");
+        }
+
+        @Test
         @DisplayName("a module with no declared dependencies produces no missing-dependency message")
         void noDeclaredDependenciesProducesNoMissingDependencyMessage() throws Exception {
             List<Class<? extends UltiToolsPlugin>> plugins = Collections.singletonList(PluginA.class);

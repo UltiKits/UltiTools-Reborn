@@ -107,6 +107,7 @@ module:
   bootstrap:
     failed: "模块 '<module>' 在本次启动的引导阶段失败，未加载；原因见前面的引导错误。"
     ran_before_refusal: "该模块的早期钩子已运行；它注册的内容会保留到下次重启。"
+  advice_above: "照上面那行说的做，然后重启服务器。"
   missing_on_server:
     warning: "模块 '<module>' <version> 用到了 <count> 个这台服务端没有的类、方法或字段，有些功能可能用不了：<examples>。服务端是 <server>，UltiTools 是 <ultitools>。<built_with><advice>"
     built_with: "它是按 Paper <version> 的接口编译的。"
@@ -120,6 +121,7 @@ module:
     duplicate: "模块 '<module>' 装了两份。正在运行的是 <running_file> 里的 <running_version> 版，所以没有加载 <file> 里的 <version> 版。两份的主类、名字或标识相同，只能运行其中一份。请只保留其中一个文件，然后重启服务器。"
     bootstrapper: "模块 '<module>' 带有 bootstrapper，它只对 <folder> 里的模块运行。请把 <file> 移到那个文件夹，然后重启服务器。"
     dependency_missing: "模块 '<module>' 需要模块 '<dependency>'，但它没有在运行。如果两个都放在 plugins 文件夹里，'<module>' 的 paper-plugin.yml 必须在 dependencies.server 下列出 '<dependency>' 的插件，并写上 load: BEFORE 和 join-classpath: true。"
+    dependency_not_yet: "模块 '<module>' 需要模块 '<dependency>'，但 '<module>' 启动时它还没有运行。'<module>' 的 paper-plugin.yml 必须在 dependencies.server 下列出 '<dependency>' 的插件，并写上 load: BEFORE 和 join-classpath: true。"
     dependency_unreachable: "模块 '<module>' 需要模块 '<dependency>'，但用不了它的类，因为 '<dependency>' 是从 <file> 运行的。请把两个文件放进同一个文件夹。放在 plugins 文件夹里时，'<module>' 的 paper-plugin.yml 还必须在 dependencies.server 下列出 '<dependency>' 的插件，并写上 load: BEFORE 和 join-classpath: true。"
     soft_dependency_unreachable: "模块 '<module>' 可以配合模块 '<dependency>' 使用，但用不了它的类，因为 '<dependency>' 是从 <file> 运行的。需要两者配合的功能可能出错。请把两个文件放进同一个文件夹。放在 plugins 文件夹里时，'<module>' 的 paper-plugin.yml 还必须在 dependencies.server 下列出 '<dependency>' 的插件，并写上 load: BEFORE 和 join-classpath: true。"
     descriptors_differ: "在 <file> 里，plugin.yml 写的是模块 '<module>' <version> 版，paper-plugin.yml 写的却是 '<paper_name>' <paper_version> 版。UltiTools 显示前者，服务器显示后者。作者应当在两个文件里写同样的名字和版本。"
@@ -287,13 +289,13 @@ ul:
         file: "    怎么修：这个文件坏了或不是模块。重新下载，替换后重启服务器。"
         version: "    怎么修：模块和当前的 UltiTools 版本对不上。更新较旧的那一个，再重启服务器。"
         java: "    怎么修：<advice>"
-        server: "    怎么修：<advice>"
+        advice: "    怎么修：<advice>"
         dependency: "    怎么修：先把原因里点名的模块或插件装好、启动成功，再重启服务器。"
         cycle: "    怎么修：原因里点名的模块互相等对方先启动，所以都起不来。先更新它们；还是成环，就把原因发给它们的作者。"
         after_cycle: "    怎么修：这个模块本身没有问题。先修好原因里点名的、互相依赖成环的模块，再重启服务器。"
         config: "    怎么修：按原因里写的文件和设置改好配置，再重启服务器。"
         duplicate: "    怎么修：这个模块已有另一份在运行。只留下要用的那一份，再重启服务器。"
-        error: "    怎么修：多半是模块或插件自己的问题。从启动日志里找到它的报错，先删掉里面的密码、地址，再发给它的作者。"
+        error: "    怎么修：原因里写了怎么做，就照着做。没写的话，多半是模块或插件自己的问题。从启动日志里找到它的报错，先删掉里面的密码、地址，再发给它的作者。"
   reload:
     failed: "<red>模块 <module> 重载失败：<error>。详情见控制台。"
     done: "<green>模块 <module> 已重载"

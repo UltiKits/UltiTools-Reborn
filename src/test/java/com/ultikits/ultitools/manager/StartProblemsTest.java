@@ -3,6 +3,8 @@ package com.ultikits.ultitools.manager;
 import static com.ultikits.ultitools.manager.StartProblem.Kind.ERROR;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertTimeout;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
 import java.io.File;
@@ -41,6 +43,7 @@ import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
+import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.ModuleFileTransactions;
 import com.ultikits.ultitools.utils.ServerRoot;
@@ -161,6 +164,28 @@ class StartProblemsTest {
             String words = reasonOf(name).substring("[ULTI-6001] ".length());
             assertThat(logs).as(name).anyMatch(line -> line.contains(words));
         }
+    }
+
+    /** The reason says to move a file, so nothing may say to install the module that is already there. */
+    @Test
+    void aRequiredModuleInTheOtherFolderIsNotToBeInstalled() throws Exception {
+        module("a-missing.jar", StartProblemModules.NeedsMissing.class, "");
+        module("b-needs-missing.jar", StartProblemModules.NeedsNeedsMissing.class, "");
+        String advice = "Do what the line above says, then restart the server.";
+
+        try (var folder = mockStatic(PluginsFolderModules.class, CALLS_REAL_METHODS)) {
+            folder.when(() -> PluginsFolderModules.hintForMissing("NotInstalled")).thenReturn(" Put both files in the same folder.");
+            start();
+        }
+
+        String reason = "requires dependency 'NotInstalled' which is not available. Put both files in the same folder.";
+        assertThat(reasonOf("NeedsMissing")).endsWith(reason);
+        assertThat(manager.getStartProblems()).filteredOn(problem -> problem.getName().equals("NeedsMissing")).singleElement()
+                .satisfies(problem -> assertThat(FrameworkMessages.plain(problem.getAdvice())).isEqualTo(advice));
+        assertThat(manager.getStartProblems()).filteredOn(problem -> problem.getName().equals("NeedsNeedsMissing")).singleElement()
+                .satisfies(problem -> assertThat(problem.getAdvice()).isNull());
+        assertThat(logs).filteredOn(line -> line.contains(reason)).singleElement().asString()
+                .contains("How to fix: " + advice).doesNotContain("Install and enable");
     }
 
     @Test

@@ -53,6 +53,8 @@ import org.mockito.Mockito;
 
 /** A module whose JAR the server loaded from {@code plugins/}, next to modules from the modules folder. */
 class PluginsFolderModulesTest extends LiveReplacementTestBase {
+    private static final String AS_TOLD = "Do what the line above says, then restart the server.";
+
     private final List<String> log = new ArrayList<>();
     private final List<Plugin> disabled = new ArrayList<>();
     private final Handler recorder = new Handler() {
@@ -421,7 +423,10 @@ class PluginsFolderModulesTest extends LiveReplacementTestBase {
         assertThat(disabled).containsExactly(plugin);
         assertThat(Shop.events()).isEmpty();
         assertThat(plugins.getStartProblems()).singleElement()
-                .satisfies(problem -> assertThat(problem.getReason()).contains("has a bootstrapper", "Move "));
+                .satisfies(problem -> {
+                    assertThat(problem.getReason()).contains("has a bootstrapper", "Move ");
+                    assertThat(adviceOf(problem)).isEqualTo(AS_TOLD);
+                });
     }
 
     @Test
@@ -434,6 +439,37 @@ class PluginsFolderModulesTest extends LiveReplacementTestBase {
         assertThat(plugins.getStartProblems()).singleElement().satisfies(problem -> {
             assertThat(problem.getKind()).isEqualTo(StartProblem.Kind.DEPENDENCY);
             assertThat(problem.getReason()).contains("'Auction' requires module 'Shop', which is not running", "join-classpath");
+            assertThat(problem.getAdvice()).as("it has to be installed first").isNull();
+        });
+    }
+
+    /** The server enables them in the wrong order, because one does not list the other. */
+    @Test
+    void aRequiredModuleThatOnlyStartsLaterNeedsNoInstallation() throws Exception {
+        ModulePlugin shop = plugin(jar("plugins/Shop.jar", "Shop", "1.0", ShopModule.class, ""));
+        ModulePlugin auction = plugin(jar("plugins/Auction.jar", "Auction", "1.0", AuctionModule.class, ""));
+
+        withInstalled(shop, auction::onEnable);
+
+        assertThat(plugins.getStartProblems()).singleElement().satisfies(problem -> {
+            assertThat(problem.getReason()).contains("which was not running when 'Auction' started", "load: BEFORE")
+                    .doesNotContain("is not running");
+            assertThat(adviceOf(problem)).isEqualTo(AS_TOLD);
+        });
+    }
+
+    @Test
+    void aRequiredModuleThatFailedHasToStartFirst() throws Exception {
+        ModulePlugin shop = plugin(jar("plugins/Shop.jar", "Shop", "1.0", ShopModule.class, "bootstrapper: a.b.Early\n"));
+        ModulePlugin auction = plugin(jar("plugins/Auction.jar", "Auction", "1.0", AuctionModule.class, ""));
+        shop.onEnable();
+
+        withInstalled(shop, auction::onEnable);
+
+        assertThat(plugins.getStartProblems()).hasSize(2).last().satisfies(problem -> {
+            assertThat(problem.getName()).isEqualTo("Auction");
+            assertThat(problem.getReason()).contains("which is not running");
+            assertThat(problem.getAdvice()).isNull();
         });
     }
 
@@ -449,6 +485,7 @@ class PluginsFolderModulesTest extends LiveReplacementTestBase {
         assertThat(plugins.getStartProblems()).singleElement().satisfies(problem -> {
             assertThat(problem.getKind()).isEqualTo(StartProblem.Kind.DEPENDENCY);
             assertThat(problem.getReason()).contains("cannot use its classes", "modules/Shop.jar", "the same folder");
+            assertThat(adviceOf(problem)).isEqualTo(AS_TOLD);
         });
     }
 
@@ -501,17 +538,26 @@ class PluginsFolderModulesTest extends LiveReplacementTestBase {
     @Test
     void aModuleInTheModulesFolderIsToldWhereTheModuleItRequiresIs() throws Exception {
         Path shop = jar("plugins/Shop.jar", "Shop", "1.0", ShopModule.class, "");
-        ModulePlugin plugin = plugin(shop);
-        var server = mock(org.bukkit.plugin.PluginManager.class);
-        when(server.getPlugins()).thenReturn(new Plugin[]{mock(Plugin.class), plugin});
-        String hint;
-        try (var bukkit = Mockito.mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
-            bukkit.when(Bukkit::getPluginManager).thenReturn(server);
-            hint = PluginsFolderModules.hintForMissing("Shop");
+        withInstalled(plugin(shop), () -> {
+            assertThat(PluginsFolderModules.hintForMissing("Shop"))
+                    .contains("'Shop' is installed as " + shop, "Put both files in the same folder");
             assertThat(PluginsFolderModules.hintForMissing("ShopModule")).contains(shop.toString());
             assertThat(PluginsFolderModules.hintForMissing("Economy")).isEmpty();
+        });
+    }
+
+    /** The server knows this plugin, whether or not it has enabled it. */
+    private static void withInstalled(ModulePlugin plugin, Runnable action) {
+        var server = mock(org.bukkit.plugin.PluginManager.class);
+        when(server.getPlugins()).thenReturn(new Plugin[]{mock(Plugin.class), plugin});
+        try (var bukkit = Mockito.mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
+            bukkit.when(Bukkit::getPluginManager).thenReturn(server);
+            action.run();
         }
-        assertThat(hint).contains("'Shop' is installed as " + shop, "Put both files in the same folder");
+    }
+
+    private static String adviceOf(StartProblem problem) {
+        return problem.getAdvice() == null ? null : FrameworkMessages.plain(problem.getAdvice());
     }
 
     @Test

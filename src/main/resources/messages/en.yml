@@ -107,6 +107,7 @@ module:
   bootstrap:
     failed: "Module '<module>' is not loaded because its bootstrap phase failed at this start; see the earlier bootstrap error."
     ran_before_refusal: "This module's early hook already ran; anything it registered remains until the next restart."
+  advice_above: "Do what the line above says, then restart the server."
   missing_on_server:
     warning: "Module '<module>' <version> uses <count:choice:'1#<count> class, method or field|1<<count> classes, methods or fields'> that this server (<server>, UltiTools <ultitools>) does not have, so parts of it may not work (<examples>). <built_with><advice>"
     built_with: "It was built with the Paper <version> API. "
@@ -120,6 +121,7 @@ module:
     duplicate: "Module '<module>' is installed twice. Version <running_version> is running from <running_file>, so version <version> from <file> is not loaded. They have the same main class, name or identifier, so only one of them can run. Keep only one of the two files, then restart the server."
     bootstrapper: "Module '<module>' has a bootstrapper, which only runs for modules in <folder>. Move <file> to that folder, then restart the server."
     dependency_missing: "Module '<module>' requires module '<dependency>', which is not running. If both are in the plugins folder, the paper-plugin.yml of '<module>' must list the plugin of '<dependency>' under dependencies.server with load: BEFORE and join-classpath: true."
+    dependency_not_yet: "Module '<module>' requires module '<dependency>', which was not running when '<module>' started. The paper-plugin.yml of '<module>' must list the plugin of '<dependency>' under dependencies.server with load: BEFORE and join-classpath: true."
     dependency_unreachable: "Module '<module>' requires module '<dependency>', but cannot use its classes, because '<dependency>' runs from <file>. Put both files in the same folder. In the plugins folder, the paper-plugin.yml of '<module>' must also list the plugin of '<dependency>' under dependencies.server with load: BEFORE and join-classpath: true."
     soft_dependency_unreachable: "Module '<module>' can work together with module '<dependency>', but cannot use its classes, because '<dependency>' runs from <file>. What needs both may fail. Put both files in the same folder. In the plugins folder, the paper-plugin.yml of '<module>' must also list the plugin of '<dependency>' under dependencies.server with load: BEFORE and join-classpath: true."
     descriptors_differ: "In <file>, plugin.yml describes module '<module>' version <version>, but paper-plugin.yml describes '<paper_name>' version <paper_version>. UltiTools shows the first, and the server shows the second. The author should use the same name and version in both files."
@@ -287,13 +289,13 @@ ul:
         file: "    How to fix: this file is damaged or is not a module. Download it again, replace it, then restart the server."
         version: "    How to fix: the module and the installed UltiTools version do not fit together. Update whichever is older, then restart the server."
         java: "    How to fix: <advice>"
-        server: "    How to fix: <advice>"
+        advice: "    How to fix: <advice>"
         dependency: "    How to fix: first install the module or plugin the reason names and make sure it starts, then restart the server."
         cycle: "    How to fix: the modules in the loop the reason names wait for each other, so none of them starts. Update them; if the loop stays, send the reason to their authors."
         after_cycle: "    How to fix: this module itself is fine. Fix the loop the reason names, then restart the server."
         config: "    How to fix: correct the setting in the file the reason names, then restart the server."
         duplicate: "    How to fix: another copy of this module is already running. Keep only the copy you want, then restart the server."
-        error: "    How to fix: most likely a problem in the module or plugin itself. Copy its error from the start-up log, delete any passwords and addresses in it, then send it to its author."
+        error: "    How to fix: if the reason says what to do, do that. Otherwise this is most likely a problem in the module or plugin itself. Copy its error from the start-up log, delete any passwords and addresses in it, then send it to its author."
   reload:
     failed: "<red>Module <module> failed to reload: <error>. See the console for details."
     done: "<green>Module <module> has been reloaded"

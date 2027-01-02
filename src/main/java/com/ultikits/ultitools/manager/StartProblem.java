@@ -68,6 +68,6 @@ public final class StartProblem {
     private final Kind kind;
     /** One line in the words of the start-up log, with its error code. */
     private final String reason;
-    /** What to do, for a kind whose advice names versions; {@code null} for the others. */
+    /** What to do, if the kind alone does not tell it; {@code null} otherwise. */
     private final @Nullable Text advice;
 }
