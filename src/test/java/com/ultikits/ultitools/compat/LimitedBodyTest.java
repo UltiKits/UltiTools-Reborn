@@ -125,7 +125,9 @@ class LimitedBodyTest {
     private static Flow.Subscription subscription(List<String> log) {
         return new Flow.Subscription() {
             @Override
-            public void request(long count) { }
+            public void request(long count) {
+                // The signals are sent by hand, so nobody waits for a request.
+            }
 
             @Override
             public void cancel() {
@@ -145,7 +147,9 @@ class LimitedBodyTest {
         }
 
         @Override
-        public void onSubscribe(Flow.Subscription subscription) { }
+        public void onSubscribe(Flow.Subscription subscription) {
+            // Both implementations pass it on, so there is nothing to compare.
+        }
 
         @Override
         public void onNext(List<ByteBuffer> buffers) {
