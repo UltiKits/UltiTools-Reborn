@@ -100,6 +100,31 @@ src/test/resources/v1-server/
 - Settings in a seeded `server.properties` apply, for example `level-name`. The kit always sets `server-ip` and
   `server-port` itself, and accepting the Mojang EULA still follows the rule above, whatever `eula.txt` says.
 
+## Choose the server
+
+As of 7.19.0, two system properties choose the server. Module authors and external plugin developers can run the same
+tests on several servers without changing them. Both properties are experimental.
+
+```bash
+mvn verify -Dultitools.test.paperServer=1.21.8 -Dultitools.test.paperJava=/path/to/jdk-21
+```
+
+`ultitools.test.paperServer` takes one of these values. Without it, the newest supported Paper build runs.
+
+| Value | Server |
+|---|---|
+| `1.21.8` | The Paper build that the framework supports for this Minecraft version |
+| `26.3-258` | This Paper build, also of a version the framework does not support |
+| `https://host/server.jar#sha256=<64 hex digits>` | Any server based on Paper, such as a Purpur build |
+| `servers/paper.jar` | A JAR on this computer; a relative path starts at the project directory |
+
+`ultitools.test.paperJava` is the directory of a Java installation, the one that contains `bin/java`. Without it, the
+server runs on the Java that runs the tests. Minecraft 1.21 servers run on Java 21, and Minecraft 26 servers need
+Java 25. Compile your project for the oldest Java you test.
+
+A value that cannot be used fails the class with [ULTI-TEST-SERVER-002](errors/ULTI-TEST-SERVER-002.md) before anything
+is downloaded.
+
 ## Restart the server
 
 As of 7.14.0, module authors and external plugin developers can test that data survives a restart or a crash:
@@ -168,6 +193,6 @@ Test players are experimental. They join through Paper's in-memory connection, s
 network, encryption, compression, account verification or anything the client draws. They do not move, acknowledge
 teleports or answer resource pack requests, and messages sent to them are not captured. Test those with a real client.
 
-`join` uses Paper's internal classes. When the framework moves to another Paper version, `join` may return one
-release later than the rest of the test kit. Until then it fails with `ULTI-TEST-SERVER-025`, which names the Paper
+`join` uses Paper's internal classes. It works on every Paper version the framework supports. On another version it
+can fail with `ULTI-TEST-SERVER-025`, which names the Paper
 version and every missing server member. Server tests that do not call `join` are unaffected.

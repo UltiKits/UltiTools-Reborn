@@ -62,6 +62,37 @@ class MyModuleTest {
   versions. In Maven, declare `ultitools-testkit` before any direct MockBukkit
   dependency, or remove that dependency and use the one the kit brings.
 
+## Compile against an older Paper API
+
+The in-process server simulates only the newest supported Minecraft version. If your project compiles against an older
+Paper API, such as 1.21.8, startup fails with [error 003](../errors/ULTI-TEST-INPROC-003.md) and the cause
+`IncompatiblePaperVersionException` or a missing Paper class or field. Keep compiling against the old API and give only
+the test run the new one:
+
+```xml
+<plugin>
+    <groupId>org.apache.maven.plugins</groupId>
+    <artifactId>maven-surefire-plugin</artifactId>
+    <configuration>
+        <classpathDependencyExcludes>
+            <classpathDependencyExclude>io.papermc.paper:paper-api</classpathDependencyExclude>
+            <classpathDependencyExclude>net.kyori:*</classpathDependencyExclude>
+        </classpathDependencyExcludes>
+        <additionalClasspathDependencies>
+            <additionalClasspathDependency>
+                <groupId>io.papermc.paper</groupId>
+                <artifactId>paper-api</artifactId>
+                <version>26.3.build.258-stable</version>
+            </additionalClasspathDependency>
+        </additionalClasspathDependencies>
+    </configuration>
+</plugin>
+```
+
+This shows that your code works on the newest version, not on the old one. To test the old version, run
+`@UltiToolsServerTest` classes with `ultitools.test.paperServer`; see "Choose the server" in
+[server-tests.md](../server-tests.md).
+
 ## External plugins
 
 List the main class of your ordinary `JavaPlugin` in `externalPlugins`. It must
