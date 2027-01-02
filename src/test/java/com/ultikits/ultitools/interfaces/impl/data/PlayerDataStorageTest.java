@@ -749,6 +749,35 @@ class PlayerDataStorageTest {
             }
         }
 
+        /** Before Java 24, a virtual thread that waits while it holds a monitor keeps the thread that carries it. */
+        @Test
+        void stagesThatHoldMonitorsDoNotHoldOtherChanges() {
+            CountDownLatch end = new CountDownLatch(1);
+            int stages = Math.clamp(Runtime.getRuntime().availableProcessors(), 20, 60);
+            try {
+                CompletableFuture<ModifyResult> stuck = wallets.change(ALICE, row -> await(end));
+                List<CompletableFuture<ModifyResult>> others = new ArrayList<>();
+                for (int i = 0; i < stages; i++) {
+                    add(ALICE, 1).whenComplete((result, failure) -> {
+                        synchronized (new Object()) {
+                            await(end);
+                        }
+                    });
+                    for (int j = 0; j < 30; j++) {
+                        others.add(add(ALICE, 1));
+                    }
+                }
+
+                host.close(Duration.ofMillis(500));
+
+                assertThat(others).allSatisfy(change -> assertThat(change).failsWithin(Duration.ofSeconds(5))
+                        .withThrowableThat().withCauseInstanceOf(RejectedExecutionException.class));
+                assertThat(stuck).isNotDone();
+            } finally {
+                end.countDown();
+            }
+        }
+
         private static boolean tryLock(ReentrantLock lock) {
             try {
                 return lock.tryLock(15, TimeUnit.SECONDS);

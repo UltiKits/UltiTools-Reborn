@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.playerdata.internal;
 
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
+import com.ultikits.ultitools.compat.BackgroundThreads;
 import com.ultikits.ultitools.entities.InsertResult;
 import com.ultikits.ultitools.entities.ModifyResult;
 import com.ultikits.ultitools.exceptions.DataAccessException;
@@ -24,6 +25,7 @@ import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
@@ -45,6 +47,7 @@ import org.sqlite.SQLiteErrorCode;
 @ApiStatus.Internal
 final class StoredPlayerData<T extends BaseDataEntity<String>> implements PlayerData<T> {
     private static final Logger LOGGER = Logger.getLogger(StoredPlayerData.class.getName());
+    private static final Executor DROPPED = BackgroundThreads.each("UltiTools player data dropped");
     /** Each lost round means that another writer created and removed the row, so this is ample. */
     private static final int CREATE_ATTEMPTS = 3;
     private static final long FIRST_RETRY_SECONDS = 5;
@@ -529,13 +532,9 @@ final class StoredPlayerData<T extends BaseDataEntity<String>> implements Player
         };
     }
 
-    /**
-     * Each on a thread of its own, because this runs the stages that authors added: one of them may need the
-     * server thread, which waits for the unload. Virtual, because there can be thousands. Before Java 24, a stage
-     * that waits inside {@code synchronized} keeps a carrier thread until it ends.
-     */
+    /** Not on this thread, because it runs the stages that authors added: one may need the server thread, which waits. */
     private static void fail(Work<?> work, Exception reason) {
-        Thread.ofVirtual().name("UltiTools player data dropped").start(() -> work.result.completeExceptionally(reason));
+        DROPPED.execute(() -> work.result.completeExceptionally(reason));
     }
 
     private void warn(String what, UUID playerId, @Nullable Throwable failure) {
