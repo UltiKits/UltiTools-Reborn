@@ -39,7 +39,8 @@ final class ProbeClient {
     private final Object connection;
     private final Object serverSide;
     private volatile String phase = "login";
-    private volatile String closeReason = "the connection was closed";
+    /** Why this side closed, or {@code null} while it has read no reason; see {@link #closeReason()}. */
+    private volatile String closeReason;
     private volatile List<String> commandLabels;
     private volatile String screen = NO_SCREEN;
     private volatile int screenId;
@@ -105,9 +106,8 @@ final class ProbeClient {
             awaitDelivered();
         }
         String state = online && commandLabels != null ? ProbeProtocol.PLAYER_READY : "joining (" + phase + ")";
-        // The client's side closes last, after it has read the reason.
         if (!(boolean) paper.isConnected.on(connection)) {
-            state = "disconnected: " + closeReason.replaceAll("\\R", " ");
+            state = "disconnected: " + closeReason().replaceAll("\\R", " ");
         }
         return state + "\n" + screen;
     }
@@ -181,8 +181,30 @@ final class ProbeClient {
     private void requireConnected() {
         awaitDelivered();
         if (!(boolean) paper.isConnected.on(connection) || !(boolean) paper.isConnected.on(serverSide)) {
-            throw new IllegalStateException(name + " is disconnected: " + closeReason);
+            throw new IllegalStateException(name + " is disconnected: " + closeReason());
         }
+    }
+
+    /**
+     * The in-memory channel drops the server's last packet, the one with the reason, if this side is writing when the
+     * server closes. The server's connection keeps the reason too. For a kick, its network thread stores it just after it
+     * closed the channel, so it is there once that thread has finished its queued work. That does not hold for a player
+     * refused in {@code AsyncPlayerPreLoginEvent}, whose reason the login thread stores; this side writes nothing at that
+     * stage, so the packet is not dropped. If this side closed by itself, for example because it could not decode a
+     * packet, only its own connection has the reason.
+     */
+    private String closeReason() {
+        if (closeReason == null) {
+            awaitDelivered();
+        }
+        if (closeReason != null) {
+            return closeReason;
+        }
+        Object details = paper.disconnectionDetails.on(serverSide);
+        if (details == null) {
+            details = paper.disconnectionDetails.on(connection);
+        }
+        return details == null ? "the connection was closed" : (String) paper.plainText.on(paper.detailsReason.on(details));
     }
 
     private void send(Object packet) {

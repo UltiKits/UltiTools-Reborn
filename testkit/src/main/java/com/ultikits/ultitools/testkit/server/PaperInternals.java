@@ -48,6 +48,8 @@ final class PaperInternals extends PaperReflection {
     final Call setupOutbound = method(CONNECTION, "setupOutboundProtocol", 1);
     final Call send = method(CONNECTION, "send", 1);
     final Call isConnected = method(CONNECTION, "isConnected", 0);
+    final Call disconnectionDetails = method(CONNECTION, "getDisconnectionDetails", 0);
+    final Call detailsReason = method("net.minecraft.network.DisconnectionDetails", "reason", 0);
     final Call channel = field(CONNECTION, "channel");
     final Call address = field(CONNECTION, "address");
     final Call packetCounter = field(CONNECTION, "allPacketCounts");

@@ -206,10 +206,11 @@ class ScheduleEndToEndTest {
         session.send("schedule.save", null, create);
         // The list is answered after the save was handed to the task thread, because both wait in one queue.
         assertThat(answer("schedule.list", null, 1).getAsJsonObject("data").get("revision").getAsLong()).isZero();
+        int earlier = session.connection();
         session.stub().gateway().closeLive(1000, null);
         session.await(() -> session.stub().gateway().openConnections() == 0, "the closed connection");
         release.countDown();
-        session.await(() -> session.stub().gateway().received("status").size() >= 2, "the next connection");
+        session.replyAfterReconnect(earlier, "status");
         assertThat(session.stub().gateway().received("schedule.save.result")).as("the answer was lost").isEmpty();
 
         assertThat(answer("schedule.save", create, 1).get("code").getAsString()).isEqualTo("schedule_changed");
@@ -222,8 +223,9 @@ class ScheduleEndToEndTest {
         session.config().set(SWITCH, true);
         start();
         session.stub().gateway().refuseCapabilities(Set.of("schedule"));
+        int earlier = session.connection();
         session.stub().gateway().closeLive(1000, null);
-        session.await(() -> session.stub().gateway().received("status").size() >= 2, "the next connection");
+        session.replyAfterReconnect(earlier, "status");
         assertThat(declared(2)).contains("\"schedule\"");
         int count = 0;
         for (String type : ScheduleRequestHandler.TYPES) {
