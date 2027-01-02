@@ -34,6 +34,8 @@ final class FormPageInputs {
         var hints = new ArrayList<Component>();
         var inputs = new ArrayList<DialogModel.Input>();
         var anchors = ControlSkin.anchors(root);
+        // Let the very next widget color each track, so that it is complete as soon as possible while scrolling.
+        if (renderer.sheet()) anchors.set(0,plain.inputs().size());
         for (var field : plain.inputs()) {
             inputs.add(nativeInput(field, inputs.size(), root, scope, renderer, hints, theme, anchors));
         }
@@ -58,8 +60,37 @@ final class FormPageInputs {
             buttons.add(new DialogModel.Button(face, null, role));
         }
         checkSize(inputs, page, buttons, exit);
-        return new DialogModel(page.title(), List.of(page.body()), inputs, buttons, exit,
-                DialogModel.Kind.MULTI_ACTION, plain.escapeCloses());
+        // Every drawn form leaves here, so this covers the plate, all faces and all text at once.
+        return new DialogModel(unreserved(page.title()), List.of(unreserved(page.body())),
+                inputs.stream().map(FormPageInputs::unreserved).toList(), buttons.stream().map(FormPageInputs::unreserved).toList(),
+                unreserved(exit), DialogModel.Kind.MULTI_ACTION, plain.escapeCloses());
+    }
+
+    /** The client writes typed text and character counts, and their shadows, in these colors. The controls shader recolors or hides them. */
+    private static final Set<Integer> RESERVED = Set.of(0xe0e0e0, 0x383838, 0xa0a0a0, 0x282828);
+
+    /** Moves each reserved color by one step of blue. */
+    private static Component unreserved(Component text) {
+        var color = text.color();
+        if (color != null && RESERVED.contains(color.value())) text = text.color(TextColor.color(color.value()+1));
+        if (text.hoverEvent() != null && text.hoverEvent().value() instanceof Component hint)
+            text = text.hoverEvent(unreserved(hint));
+        return text.children().isEmpty() ? text : text.children(text.children().stream().map(FormPageInputs::unreserved).toList());
+    }
+
+    private static DialogModel.Button unreserved(DialogModel.Button button) {
+        return new DialogModel.Button(unreserved(button.label()), button.tooltip() == null ? null : unreserved(button.tooltip()), button.role());
+    }
+
+    private static DialogModel.Input unreserved(DialogModel.Input input) {
+        return switch (input) {
+            case DialogModel.Text t -> new DialogModel.Text(t.key(),unreserved(t.label()),t.initial(),t.maxLength(),t.maxLines(),t.panelWidth());
+            case DialogModel.Toggle t -> new DialogModel.Toggle(t.key(),unreserved(t.label()),t.initial());
+            case DialogModel.Single s -> new DialogModel.Single(s.key(),unreserved(s.label()),s.options().stream()
+                    .map(o -> new DialogModel.Option(o.id(),unreserved(o.display()),o.initial())).toList());
+            case DialogModel.Range r -> new DialogModel.Range(r.key(),unreserved(r.label()),r.start(),r.end(),r.step(),r.initial(),
+                    r.panelWidth(),r.labelFormat());
+        };
     }
 
     private static void cover(ControlSkin skin, FormPage<?> root, int index, boolean text, Theme theme,
@@ -93,6 +124,8 @@ final class FormPageInputs {
         if (field instanceof DialogModel.Text text) {
             var skin = new ControlSkin(theme);
             cover(skin,root,index,true,theme,anchors,0);
+            if (renderer.sheet())
+                label = renderer.fieldBackground(root,index,theme,FormPage.boxHeight(text.maxLines())).append(label);
             return new DialogModel.Text(text.key(),skin.finish().append(label),text.initial(),text.maxLength(),text.maxLines(),width);
         }
         if (field instanceof DialogModel.Range range) {
@@ -114,10 +147,12 @@ final class FormPageInputs {
     private static DialogModel.Range anchoredSlider(DialogModel.Range range, Caption<?> caption, FormPage<?> root,
                                                     int index, Theme theme, BitSet anchors) {
         int width = root.width(index);
-        int right = width == 110 ? 146 : 96-width/2;
+        // In a long form the caption starts and the number ends just inside the two end positions of the handle.
+        boolean filled = width == FormPage.FILLED_TRACK;
+        int right = width == 110 ? 146 : filled ? width/2-10 : 96-width/2;
         var skin = new ControlSkin(theme);
         cover(skin,root,index,false,theme,anchors,-right);
-        skin.text(width == 110 ? -144-right : 4,caption.display(),caption.advance());
+        skin.text(width == 110 ? -144-right : filled ? -2*right : 4,caption.display(),caption.advance());
         int padding = 96;
         var label = skin.finish().append(ControlSkin.move(-2*right-4*padding));
         return new DialogModel.Range(range.key(),label,range.start(),range.end(),range.step(),range.initial(),

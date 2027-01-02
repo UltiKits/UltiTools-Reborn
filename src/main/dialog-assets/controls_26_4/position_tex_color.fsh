@@ -23,13 +23,23 @@ void main() {
     vec2 halfSquared = bounds.zw - slope*bounds.xy + mid*mid;
     if (sampleColor.a==0.0) discard;
     bool multiline = abs(halfSquared.y-81.0)<0.3;
+    if (bodyDistance>0.0 && (multiline || abs(halfSquared.y-100.0)<0.3 || abs(halfSquared.y-0.25)<0.1)) {
+        // Forms that scroll their header away use fields of 102, 192 and 280px. The caption draws the whole box.
+        // No other widget of a form is cut into parts of these sizes.
+        vec2 tile = vec2(abs(mid.x),halfSquared.x);
+        const vec2 tiles[7] = vec2[7](vec2(0,2500),vec2(0,9025),vec2(40,9801),vec2(99,1600),
+            vec2(50.5,0.25),vec2(95.5,0.25),vec2(139.5,0.25));
+        for (int i=0; i<7; i++)
+            if (all(lessThan(abs(tile-tiles[i]),vec2(0.1,i<4 ? 0.5 : 0.1)))) discard;
+    }
     if (bodyDistance>0.0 && (multiline || abs(halfSquared.y-100.0)<0.3)) {
         // The 200px native nine-slice tiles its interior at 198px.
         // The 178px and 266px tracks have separate one-pixel side tiles.
         if (!multiline && abs(halfSquared.x-0.25)<0.1 &&
             (abs(abs(mid.x)-88.5)<0.1 || abs(abs(mid.x)-132.5)<0.1)) discard;
+        bool side = !multiline && abs(halfSquared.x-0.25)<0.1 && abs(abs(mid.x)-131.5)<0.1;
         vec2 size = round(vec2(mid.x, sqrt(max(halfSquared.x,0.0))));
-        if (abs(mid.x-size.x)>=0.1 || abs(halfSquared.x-size.y*size.y)>=0.5) {
+        if (!side && (abs(mid.x-size.x)>=0.1 || abs(halfSquared.x-size.y*size.y)>=0.5)) {
             fragColor = sampleColor*ColorModulator;
             return;
         }
@@ -47,6 +57,11 @@ void main() {
         }
         if (size==vec2(0,54) || size==vec2(0,88) || size==vec2(-33,99) || size==vec2(99,33)) discard;
         const vec3 thumbs[4] = vec3[4](vec3(16,42,89),vec3(0,66,54),vec3(98,26,52),vec3(53,23,96));
+        // A 264px track belongs to a form that scrolls its backgrounds away. Fill it, so that the white value stays readable.
+        if (side || size==vec2(-32,99) || size==vec2(99,32)) {
+            fragColor = vec4(mix(thumbs[band%4]/255.0,vec3(1.0),0.22),sampleColor.a)*ColorModulator;
+            return;
+        }
         // The final 8px tile of a centered 208px widget also has its center at +99.
         // Only a handle has a bright interior and a black or white right rim.
         if (size==vec2(99,4)) {

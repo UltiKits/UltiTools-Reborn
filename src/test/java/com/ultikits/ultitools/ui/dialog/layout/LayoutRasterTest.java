@@ -426,6 +426,82 @@ class LayoutRasterTest {
         }
     }
 
+    @Test void theBoxOfALongFormLooksTheSameWithAndWithoutTheNextWidget() {
+        for (int width : List.of(106,194,282)) for (int lines : List.of(1,3,5)) for (int radius : List.of(0,1,4,7,8)) {
+            var text = TextInput.builder("note",layout.title()).maxLines(lines).build();
+            var panel = FormPage.of(Form.builder(layout.title()).input(text).build(),r -> 1)
+                    .style(text,FormPart.INPUT,(s,state) -> s.width(width).fill(INK).border(EDGE).radius(radius)).build();
+            var page = ((FormPage<Integer>)panel.root()).onSheet();
+            int height = FormPage.boxHeight(lines);
+            // A little narrower than the module's width. The shader knows these fields by their width.
+            int drawn = page.width(0);
+            assertTrue(drawn<width && drawn>=width-4);
+            var box = new Rect(160-drawn/2,25,drawn,height);
+            var image = new BufferedImage(460,160,BufferedImage.TYPE_INT_RGB);
+            rectangle(image,0,0,460,160,Theme.LIGHT.background());
+            var label = new LayoutRenderer(LayoutFonts.INSTANCE,sprites).fieldBackground(page,0,Theme.LIGHT,height);
+            assertEquals(3,label.children().size());
+            paintSubmit(image,Component.text().append(label.children().get(1)).build(),0);
+            String name = width+" wide, "+lines+" lines, radius "+radius;
+            outline(image,1,box,EDGE,radius);
+            assertEquals(INK,rgbAt(image,160,25+height/2),name);
+            assertEquals(Theme.LIGHT.background(),rgbAt(image,box.x()-1,40),name);
+            assertEquals(Theme.LIGHT.background(),rgbAt(image,box.x()+box.width(),40),name);
+            assertEquals(Theme.LIGHT.background(),rgbAt(image,160,24),name);
+            assertEquals(Theme.LIGHT.background(),rgbAt(image,160,25+height),name);
+            int[] before = image.getRGB(box.x(),box.y(),box.width(),height,null,0,box.width());
+            // The next caption starts ten pixels below the box.
+            var skin = new ControlSkin(Theme.LIGHT);
+            skin.previousText(30+height-20,0,page,0,height);
+            paintSubmit(image,skin.finish(),25+height+10-12);
+            assertArrayEquals(before,image.getRGB(box.x(),box.y(),box.width(),height,null,0,box.width()),name);
+            // The caption starts at the left edge of the field and takes no space.
+            assertEquals(ControlSkin.move(drawn/2),label.children().getFirst());
+            assertEquals(ControlSkin.move(-drawn/2),label.children().getLast());
+        }
+    }
+
+    /** The bitmaps of a plate edge: eight pixels, with up to four of them cut at the left or the right end. */
+    private void rim(BufferedImage image, int left, int top, String text, int color, int scale) {
+        int x = 0;
+        for (char c : text.toCharArray()) {
+            if (c>=0xeb00) x += c-0xec00;
+            else if (c>=0xe700) x += (c-0xe800)*4096;
+            else {
+                int cell = (c-0xe000)%9;
+                int start = left+Math.round(x/4096f)+(cell>4 ? 0 : cell);
+                rectangle(image,start*scale,(top+(c-0xe000)/9-9)*scale,(cell>4 ? 12-cell : 8-cell)*scale,scale,color);
+                x += (cell>4 ? 13-cell : 9)*4096;
+            }
+        }
+        assertEquals(0,x);
+    }
+
+    private static int rgbAt(BufferedImage image,int x,int y) { return image.getRGB(x,y)&0xffffff; }
+
+    @Test void theTitleOfALongFormDrawsAPlateBehindTheWholeWindow() {
+        var form = Form.builder(layout.title()).input(TextInput.builder("note",layout.title()).build()).build();
+        var page = FormPage.of(form,r -> 1).build();
+        var panel = page.toBuilder().root(((FormPage<Integer>)page.root()).onSheet()).build();
+        var drawing = Drawing.layout(panel,scope.locale(),scope.measure(),scope.resolve());
+        var title = new LayoutRenderer(LayoutFonts.INSTANCE,sprites).onSheet()
+                .compile(panel,drawing,LayoutHits.of(drawing,2,null),scope,Component.text("Leave"),s -> fail(s)).title();
+        var image = new BufferedImage(700,1090,BufferedImage.TYPE_INT_RGB);
+        rectangle(image,0,0,700,1090,INK);
+        paintSubmit(image,Component.text().append(title.children().getFirst()).build(),1);
+        // Between the scroll bar, 154 to 160 pixels from the center, and the outline is one pixel.
+        int left = 0;
+        while (rgbAt(image,left,0)==INK) left++;
+        for (int y=0;y<1080;y++) {
+            assertEquals(INK,rgbAt(image,left-1,y));
+            assertEquals(Theme.LIGHT.border(),rgbAt(image,left,y),"left "+y);
+            assertEquals(Theme.LIGHT.border(),rgbAt(image,left+323,y),"right "+y);
+            assertEquals(INK,rgbAt(image,left+324,y));
+            for (int x=left+1;x<left+323;x++)
+                assertEquals(y==32 ? Theme.LIGHT.border() : Theme.LIGHT.background(),rgbAt(image,x,y),x+","+y);
+        }
+    }
+
     @Test void fieldBackingFollowsNativeCoordinates() throws IOException {
         for (int width : List.of(106,194,282)) {
             var text = TextInput.builder("note",layout.title()).build();
@@ -570,7 +646,7 @@ class LayoutRasterTest {
         var custom = Theme.LIGHT.toBuilder().surface(0xffcbaa).accent(0x483480).build();
         for (var theme : List.of(Theme.LIGHT,Theme.DARK,custom)) {
             for (int scale=4;scale>=1;scale--) {
-                var image = defaultFaces(theme,scale);
+                var image = defaultFaces(theme,scale,false);
                 int edge = LayoutPaint.blend(0,theme.surface(),150,255);
                 outline(image,scale,new Rect(21,6,278,20),edge,4);
                 outline(image,scale,new Rect(21,36,278,20),edge,4);
@@ -581,14 +657,61 @@ class LayoutRasterTest {
         }
     }
 
-    private BufferedImage defaultFaces(Theme theme,int scale) {
+    @Test void everyWidgetOfALongFormHasTheEdgesOfAShortForm() {
+        var custom = Theme.LIGHT.toBuilder().surface(0xffcbaa).accent(0x483480).build();
+        // A switch or choice that is off, one that is on, Submit, the exit, and an enabled and a disabled button below.
+        var faces = List.of(new Rect(21,6,278,20),new Rect(21,36,278,20),new Rect(106,66,108,15),new Rect(106,96,108,20),
+                new Rect(21,126,278,15),new Rect(21,156,278,15));
+        for (var theme : List.of(Theme.LIGHT,Theme.DARK,custom)) for (int scale=1;scale<=4;scale++) {
+            var shortForm = defaultFaces(theme,scale,false);
+            var longForm = defaultFaces(theme,scale,true);
+            for (var face : faces)
+                assertArrayEquals(pixels(shortForm,face,scale),pixels(longForm,face,scale),face+" at scale "+scale);
+            // Nothing of the native button is left below a face of 15 pixels.
+            for (var rest : List.of(new Rect(106,81,108,5),new Rect(21,141,278,5),new Rect(21,171,278,5)))
+                assertTrue(Arrays.stream(pixels(longForm,rest,scale)).allMatch(c -> (c&0xffffff)==theme.background()),rest.toString());
+        }
+    }
+
+    private static int[] pixels(BufferedImage image,Rect box,int scale) {
+        return image.getRGB(box.x()*scale,box.y()*scale,box.width()*scale,box.height()*scale,null,0,box.width()*scale);
+    }
+
+    /** The shader fills the whole track. The next widget adds a translucent tint, which the other tests do not draw. */
+    @Test void theTintOfALongTrackReachesBothSides() {
+        int width = FormPage.FILLED_TRACK;
+        int center = 160;
+        var skin = new ControlSkin(Theme.LIGHT);
+        skin.previousSlider(36,0,INK,width);
+        var tint = new int[20][2*center];
+        int cursor = center*4;
+        for (var child : skin.finish().children()) {
+            var t = (TranslatableComponent)child;
+            var face = fonts.computeIfAbsent(t.font().value(),this::font);
+            for (int cp : translations.get(t.key()).codePoints().toArray()) {
+                var glyph = face.get(cp);
+                if (glyph.image()!=null) for (int y=0;y<20;y++) for (int x=0;x<glyph.image().getWidth();x++)
+                    tint[y][cursor/4+x] += glyph.image().getRGB(x,y)>>>24;
+                cursor += glyph.advance();
+            }
+        }
+        // All columns have the same single layer, and the first and last row have none.
+        for (int y=0;y<20;y++) for (int x=0;x<2*center;x++) {
+            boolean inside = x>=center-width/2 && x<center+width/2 && y>0 && y<19;
+            assertEquals(inside ? 38 : 0,tint[y][x],x+","+y);
+        }
+    }
+
+    private BufferedImage defaultFaces(Theme theme,int scale,boolean sheet) {
         var form = Form.builder(layout.title()).input(ToggleInput.of("gift",layout.title(),true)).build();
         var panel = FormPage.of(form,r -> 1).theme(theme).build();
+        if (sheet) panel = panel.toBuilder().root(((FormPage<Integer>)panel.root()).onSheet()).build();
         var local = BuildScope.of(theme,288,Locale.ENGLISH,LayoutFonts.INSTANCE,t -> Component.text("Save"));
         var drawing = Drawing.layout(panel,local.locale(),local.measure(),local.resolve());
         var renderer = new LayoutRenderer(LayoutFonts.INSTANCE,sprites);
+        if (sheet) renderer.onSheet();
         var page = renderer.compile(panel,drawing,LayoutHits.of(drawing,2,null),local,Component.text("Save"),s -> fail(s));
-        var image = new BufferedImage(320*scale,148*scale,BufferedImage.TYPE_INT_RGB);
+        var image = new BufferedImage(320*scale,178*scale,BufferedImage.TYPE_INT_RGB);
         rectangle(image,0,0,image.getWidth(),image.getHeight(),theme.background());
         for (int top : List.of(6,36)) {
             var skin = new ControlSkin(theme);
@@ -600,9 +723,14 @@ class LayoutRasterTest {
             rectangle(image,106*scale,top*scale,108*scale,20*scale,0);
             rectangle(image,107*scale,(top+1)*scale,106*scale,18*scale,INK);
         }
+        for (int top : List.of(126,156)) {
+            rectangle(image,21*scale,top*scale,278*scale,20*scale,0);
+            rectangle(image,22*scale,(top+1)*scale,276*scale,18*scale,INK);
+        }
         paintSubmit(image,page.actions().getFirst().label(),60,scale);
         paintSubmit(image,page.exit().label(),90,scale);
         paintSubmit(image,renderer.control(Controls.button(layout.title(),2),local,new ArrayList<>()),120,scale);
+        paintSubmit(image,renderer.control(Controls.button(layout.title(),null),local,new ArrayList<>()),150,scale);
         return image;
     }
 
@@ -956,6 +1084,10 @@ class LayoutRasterTest {
         for (var child : label.children()) {
             if (!child.children().isEmpty()) { paintSubmit(image,child,top,scale); continue; }
             if (child instanceof TranslatableComponent t) {
+                if (t.key().endsWith(".edges") && t.font().value().endsWith("rim")) {
+                    rim(image,cursor/4,top+12,((TextComponent)t.arguments().getFirst().value()).content(),t.color().value(),scale);
+                    continue;
+                }
                 if (t.key().endsWith(".edges")) {
                     CurveOrderTest.edges(top+12,((TextComponent)t.arguments().getFirst().value()).content(),
                             r -> rectangle(image,(16+r.x())*scale,r.y()*scale,r.width()*scale,scale,t.color().value()));

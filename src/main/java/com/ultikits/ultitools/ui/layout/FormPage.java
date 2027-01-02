@@ -108,8 +108,26 @@ public final class FormPage<A> implements UiComponent<A> {
     private final boolean discard;
     private final Set<String> discardKeys;
     private final @Nullable Text error;
+    private final boolean sheet;
 
-    @ApiStatus.Internal public int width(int index) { return nativeStyles.get(index).width(); }
+    /** No module can choose these widths. The Java 26.4 controls shader fills such a track and removes such a field's own frame. */
+    @ApiStatus.Internal public static final int FILLED_TRACK = 264;
+
+    @ApiStatus.Internal public int width(int index) {
+        int width = nativeStyles.get(index).width();
+        if (!sheet) return width;
+        return switch (form.inputs().get(index)) {
+            case SliderInput ignored -> FILLED_TRACK;
+            // Two pixels less would give the smallest field the middle part of the 108px Submit button.
+            case TextInput ignored -> width == 106 ? 102 : width-2;
+            default -> width;
+        };
+    }
+
+    @ApiStatus.Internal public boolean sheet() { return sheet; }
+
+    /** Zero without a title. */
+    @ApiStatus.Internal public int titleHeight() { return top; }
 
     private static FormPart kind(FormInput<?> input) {
         return switch (input) {
@@ -165,6 +183,7 @@ public final class FormPage<A> implements UiComponent<A> {
             return parts.node(scope,part,state,PageParts.EMPTY,content);
         }
         Style style = faceStyle(index,part,state);
+        if (sheet && part == FormPart.LABEL) style = fitted(style,scope.width());
         var source = local != null && local.renders(part) ? local : parts;
         if (part == FormPart.SUBMIT) return source.button(scope,part,state,style,content,form.submit());
         return source.node(scope,part,state,style,faceContent(scope,index,part,state,style,content));
@@ -193,6 +212,13 @@ public final class FormPage<A> implements UiComponent<A> {
         return toggle.build(scope);
     }
 
+    /** A label may fill the track that the module chose. The track of a long form can be narrower. */
+    private static Style fitted(Style style, int width) {
+        int room = width-style.marginLeft()-style.marginRight();
+        if (Math.max(style.width(),style.minWidth()) <= room) return style;
+        return style.toBuilder().width(Math.min(style.width(),room)).minWidth(Math.min(style.minWidth(),room)).build();
+    }
+
     private Style faceStyle(int index, FormPart part, State state) {
         Style base = parts.style(theme,part,state,form.submit());
         return index < 0 ? base : fields.get(index).apply(part,state,base.toBuilder());
@@ -201,7 +227,8 @@ public final class FormPage<A> implements UiComponent<A> {
     @ApiStatus.Internal public int captionWidth(int index) {
         return switch (form.inputs().get(index)) {
             case SliderInput ignored -> width(index)==110 ? 65 : width(index)-80;
-            case TextInput ignored -> width(index);
+            // In a long form the field itself is up to four pixels narrower.
+            case TextInput ignored -> nativeStyles.get(index).width();
             case ToggleInput ignored -> 206;
             case ChoiceInput<?> ignored -> 152;
         };
@@ -238,7 +265,11 @@ public final class FormPage<A> implements UiComponent<A> {
 
     @ApiStatus.Internal public int background(int i, int fallback) { return Objects.requireNonNullElse(nativeStyles.get(i).fill(),fallback); }
     @ApiStatus.Internal public int border(int i, int fallback) { return Objects.requireNonNullElse(nativeStyles.get(i).border(),fallback); }
-    @ApiStatus.Internal public int radius(int i) { return nativeStyles.get(i).topLeftRadius(); }
+    /** The smooth corners behind the fields of a long form have up to seven pixels. */
+    @ApiStatus.Internal public int radius(int i) {
+        int radius = nativeStyles.get(i).topLeftRadius();
+        return sheet ? Math.min(7,radius) : radius;
+    }
     @ApiStatus.Internal public int track(int i, int fallback) { return background(i,fallback); }
 
     @ApiStatus.Internal
@@ -294,13 +325,15 @@ public final class FormPage<A> implements UiComponent<A> {
         discard = builder.discard;
         discardKeys = Set.copyOf(builder.discardKeys);
         error = message;
+        sheet = false;
         top = builder.noTitle ? 0 : FontSize.TITLE.pixels() + 4;
         checkHeader(header);
     }
 
     @ApiStatus.Internal public Node<A> header() { return header; }
 
-    private FormPage(FormPage<A> source, Text message) {
+    private FormPage(FormPage<A> source, @Nullable Text message, boolean sheet) {
+        this.sheet = sheet;
         theme = source.theme;
         top = source.top;
         form = source.form;
@@ -316,7 +349,7 @@ public final class FormPage<A> implements UiComponent<A> {
         headerHeight = source.headerHeight;
         discard = source.discard;
         discardKeys = source.discardKeys;
-        error = Objects.requireNonNull(message);
+        error = message;
     }
 
     /** @since 7.15.0 */
@@ -341,7 +374,8 @@ public final class FormPage<A> implements UiComponent<A> {
         parts.copyTo(copy.parts);
         for (int i=0; i<fields.size(); i++)
             fields.get(i).copyTo(copy.fields.computeIfAbsent(form.inputs().get(i), ignored -> new PageParts.Builder<>()));
-        return new FormPage<>(copy,error);
+        var page = new FormPage<>(copy,error);
+        return sheet ? page.onSheet() : page;
     }
 
     /** The original fields and validation rules.
@@ -363,7 +397,11 @@ public final class FormPage<A> implements UiComponent<A> {
 
     /** @since 7.15.0 */
     @ApiStatus.Internal
-    public FormPage<A> withError(Text message) { return new FormPage<>(this, message); }
+    public FormPage<A> withError(Text message) { return new FormPage<>(this, Objects.requireNonNull(message), sheet); }
+
+    /** The same page with controls that do not need the form header behind them. */
+    @ApiStatus.Internal
+    public FormPage<A> onSheet() { return new FormPage<>(this, error, true); }
 
     private void checkHeader(Node<?> node) {
         switch (node) {

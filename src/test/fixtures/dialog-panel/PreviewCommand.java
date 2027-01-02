@@ -30,8 +30,8 @@ public class PreviewCommand extends BaseCommandExecutor {
         if (!(sender instanceof ConsoleCommandSender)) return;
         Player player = Bukkit.getPlayerExact(name);
         if (player == null) { sender.sendMessage("Offline: " + name); return; }
-        if (!window.matches("(route|menu|friends|grid9|grid7|confirm|notice|long|scroll|unknown|form|booking|pages|label|smooth|fields|pixels)-(zh|en)")) {
-            sender.sendMessage("Use route/menu/friends/grid9/grid7/confirm/notice/long/scroll/unknown/form/booking/pages/label/smooth/fields/pixels with -zh or -en");
+        if (!window.matches("(route|menu|friends|grid9|grid7|confirm|notice|long|scroll|unknown|form|booking|pages|label|smooth|fields|survey|dark|gray|graybook|pixels)-(zh|en)")) {
+            sender.sendMessage("Use route/menu/friends/grid9/grid7/confirm/notice/long/scroll/unknown/form/booking/pages/label/smooth/fields/survey/dark/gray/graybook/pixels with -zh or -en");
             return;
         }
         var screens = new Screens(window.endsWith("-zh"));
@@ -75,6 +75,8 @@ public class PreviewCommand extends BaseCommandExecutor {
 }
 
 record Screens(boolean zh) {
+    /** The client draws its own text and counts in these two grays. */
+    private static final Theme GRAY = Theme.DARK.toBuilder().background(0x282828).accent(0xa0a0a0).build();
     private Text t(String cn, String en) { return Text.plain(zh ? cn : en); }
     private Choice.Builder<String> choice(String cn, String en, int columns) {
         return Choice.<String>builder(t(cn,en)).columns(columns).cancel(t("返回","Back"));
@@ -119,7 +121,11 @@ record Screens(boolean zh) {
                     .input(TextInput.builder("boat", t("船名","Boat name")).initial(zh ? "白帆号" : "White Sail").maxLength(24).build())
                     .submit(t("保存","Save")).build();
             case "smooth" -> smooth();
-            case "fields" -> fields();
+            case "fields" -> fields(Theme.LIGHT);
+            case "gray" -> fields(GRAY);
+            case "graybook" -> shortGray();
+            case "survey" -> survey(Theme.LIGHT);
+            case "dark" -> survey(Theme.DARK);
             case "pixels" -> pixels(viewer);
             default -> throw new IllegalArgumentException(kind);
         };
@@ -139,7 +145,7 @@ record Screens(boolean zh) {
     }
 
     /** Long enough to scroll. Each native control type appears once above and once below the fold. */
-    private Layout<String> fields() {
+    private Layout<String> fields(Theme theme) {
         var form = Form.builder(t("长表单","Long form"));
         for (int i = 1; i <= 2; i++) {
             form.input(TextInput.builder("name" + i, t("船名 " + i,"Boat name " + i)).initial("Oak " + i).maxLength(24).build())
@@ -149,7 +155,45 @@ record Screens(boolean zh) {
                             ChoiceOption.of("lower", t("下层","Lower")), ChoiceOption.of("upper", t("上层","Upper")))))
                     .input(SliderInput.builder("seats" + i, t("座位 " + i,"Seats " + i), 1, 4).step(1).initial(2).build());
         }
-        return FormPage.of(form.submit(t("保存","Save")).build(), response -> "saved").build();
+        return page(form.submit(t("保存","Save")).build(), theme);
+    }
+
+    /** Short enough for a card on every client. */
+    private Layout<String> shortGray() {
+        return page(Form.builder(t("灰色短表单","Short gray form"))
+                .input(TextInput.builder("boat", t("船名","Boat name")).initial("Oak").maxLength(24).build())
+                .input(SliderInput.builder("seats", t("座位","Seats"), 1, 4).step(1).initial(2).build())
+                .submit(t("保存","Save")).build(), GRAY);
+    }
+
+    /** Logs the answer of every field in order. A line break shows as a slash. */
+    private static Layout<String> page(Form form, Theme theme) {
+        return FormPage.of(form, response -> "saved " + form.inputs().stream()
+                .map(input -> String.valueOf(response.get(input)).replace('\n', '/'))
+                .collect(java.util.stream.Collectors.joining(" | "))).theme(theme).build();
+    }
+
+    /** A long form with validation, all slider widths, a tall text field, sliders in a row and a button below Submit. */
+    private Layout<String> survey(Theme theme) {
+        var guests = SliderInput.builder("guests", t("乘客","Guests"), 1, 40).step(1).initial(12).build();
+        var weight = SliderInput.builder("weight", t("行李","Luggage"), 0, 500).step(10).initial(250).build();
+        var tip = SliderInput.builder("tip", t("小费","Tip"), -5, 5).step(0.5).initial(1.5).build();
+        var captain = TextInput.builder("captain", t("船长","Captain")).maxLength(24).build();
+        var diary = TextInput.builder("diary", t("航海日志","Ship's log")).initial("Calm sea\nClear sky").maxLines(5).maxLength(200).build();
+        var form = Form.builder(t("航行调查","Voyage survey"))
+                .summary(t("填写本次航行的情况。","Tell us about this voyage."))
+                .input(captain).input(guests).input(weight).input(tip)
+                .input(ToggleInput.of("night", t("夜航","Night trip"), false))
+                .input(diary)
+                .input(ChoiceInput.of("deck", t("甲板","Deck"), List.of(
+                        ChoiceOption.of("lower", t("下层","Lower")), ChoiceOption.of("upper", t("上层","Upper")))))
+                .required(captain, t("请填写船长。","Enter a captain."))
+                .submit(t("提交","Send")).build();
+        return FormPage.of(form, response -> "sent " + response.get(captain) + " " + response.get(guests))
+                .style(weight, FormPart.TRACK, (style, state) -> style.width(178))
+                .style(tip, FormPart.TRACK, (style, state) -> style.width(266))
+                .below("again", Controls.button(t("重新开始","Start over"), "again"))
+                .theme(theme).build();
     }
 
     private Layout<String> pixels(UUID viewer) {

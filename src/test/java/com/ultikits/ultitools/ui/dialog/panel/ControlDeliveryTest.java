@@ -2,6 +2,9 @@ package com.ultikits.ultitools.ui.dialog.panel;
 
 import java.nio.file.*;
 import java.util.*;
+import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.*;
+import com.ultikits.ultitools.ui.layout.*;
 import org.bukkit.Server;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
@@ -12,6 +15,65 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class ControlDeliveryTest {
+    /** Center and squared half width of every part that the client cuts a 200px sprite into, for a centered widget. */
+    private static Set<List<Double>> parts(int width, int border) {
+        var result = new HashSet<List<Double>>();
+        double left = -width / 2.0;
+        int middle = width - 2 * border;
+        part(result, left, left + border);
+        for (int from = 0; from < middle; from += 200 - 2 * border)
+            part(result, left + border + from, left + border + Math.min(middle, from + 200 - 2 * border));
+        part(result, -left - border, -left);
+        return result;
+    }
+
+    private static void part(Set<List<Double>> result, double from, double to) {
+        double half = (to - from) / 2;
+        result.add(List.of(Math.abs(from + half), half * half));
+    }
+
+    @Test
+    void theShaderKnowsTheFieldsAndTracksOfALongFormByTheirParts() throws Exception {
+        String shader = Files.readString(Path.of("src/main/dialog-assets/controls_26_4/position_tex_color.fsh"));
+        var removed = new HashSet<List<Double>>();
+        String table = shader.substring(shader.indexOf("vec2[7]("), shader.indexOf(";", shader.indexOf("vec2[7](")));
+        var pair = java.util.regex.Pattern.compile("vec2\\(([0-9.]+),([0-9.]+)\\)").matcher(table);
+        while (pair.find()) removed.add(List.of(Double.valueOf(pair.group(1)), Double.valueOf(pair.group(2))));
+        assertEquals(7, removed.size());
+
+        var text = TextInput.builder("text", Text.plain("Text")).build();
+        var slider = SliderInput.builder("slider", Text.plain("Slider"), 1, 2).build();
+        var fields = new HashSet<List<Double>>();
+        // Fields and tracks of other forms, and the scroll bar, which is not centered but 157 pixels off.
+        var others = new HashSet<List<Double>>();
+        for (int width : List.of(106, 194, 282, 110, 178, 266)) others.addAll(parts(width, 1));
+        part(others, 154, 155);
+        part(others, 155, 159);
+        // Submit and the exit, a choice or a switch, and the buttons below. An inactive button has a border of one pixel.
+        for (int width : List.of(108, 278)) for (int border : List.of(1, 3)) others.addAll(parts(width, border));
+        for (int width : List.of(106, 194, 282)) {
+            var layout = FormPage.of(Form.builder(Text.plain("Form")).input(text).input(slider).build(), answer -> 1)
+                    .style(text, FormPart.INPUT, (style, state) -> style.width(width)).build();
+            var page = ((FormPage<Integer>) layout.root()).onSheet();
+            fields.addAll(parts(page.width(0), 1));
+            assertEquals(FormPage.FILLED_TRACK, page.width(1));
+        }
+        assertEquals(fields, removed);
+        var track = parts(FormPage.FILLED_TRACK, 1);
+        assertEquals(Set.of(List.of(131.5, 0.25), List.of(32.0, 99.0 * 99), List.of(99.0, 32.0 * 32)), track);
+        assertTrue(shader.contains("abs(abs(mid.x)-131.5)<0.1"));
+        assertTrue(shader.contains("size==vec2(-32,99) || size==vec2(99,32)"));
+        assertTrue(Collections.disjoint(removed, others), () -> "also removes " + intersection(removed, others));
+        assertTrue(Collections.disjoint(track, others), () -> "also fills " + intersection(track, others));
+        assertTrue(Collections.disjoint(track, removed));
+    }
+
+    private static Set<List<Double>> intersection(Set<List<Double>> a, Set<List<Double>> b) {
+        var both = new HashSet<>(a);
+        both.retainAll(b);
+        return both;
+    }
+
     @Test void unknownPackWarningsAreBoundedAcrossReconnectsAndReloads() {
         var delivery = new ControlDelivery(new java.util.concurrent.atomic.AtomicBoolean());
         delivery.plugin = mock(Plugin.class);
@@ -36,7 +98,7 @@ class ControlDeliveryTest {
 
     @Test void fixedOverlayFitsAlongsideMainPack() throws Exception {
         var pack = ControlDelivery.pack();
-        assertEquals("58961b42b4045a71802c376dab28be912fdff46c",pack.sha1());
+        assertEquals("9d0b2bdb118b8afa117b5902cb05e05fe5d2326d",pack.sha1());
         assertArrayEquals(pack.bytes(), ControlDelivery.pack().bytes());
         assertArrayEquals(pack.bytes(), Files.readAllBytes(Path.of("target/ultitools-dialog-controls-2.zip")));
         // Keep about 5% headroom, well below the combined 5 MB limit.

@@ -25,7 +25,7 @@ public final class ControlSkin {
 
     static int valueBackground(Theme theme) {
         // The client supplies white digits independently of the caption color.
-        int background = pigment(theme.text());
+        int background = theme.text();
         return PanelTheme.contrast(0xffffff, background) >= 4.5 ? background : 0x243651;
     }
 
@@ -103,18 +103,13 @@ public final class ControlSkin {
                 "height",height,"ascent",7+delta,"chars",List.of(chars)));
     }
 
-    // These two exact grays identify the client's input text and shadow.
-    static int pigment(int rgb) {
-        return rgb == 0xe0e0e0 || rgb == 0x383838 ? rgb+1 : rgb;
-    }
-
     private void mask(int n, int delta, int x, int width, int color) {
         mask(n,delta,x,width,color,20);
     }
 
     private void mask(int n, int delta, int x, int width, int color, int height) {
         var tile = new LayoutSprites.Tile(Key.key("ultitools",LayoutSprites.BASE+font(height,delta)),"u2c"+n,(width+1)*4,width,delta == 6 ? 20 : 7+delta);
-        row.paint(x*4,tile,TextColor.color(n >= 67 ? color : pigment(color)));
+        row.paint(x*4,tile,TextColor.color(color));
     }
 
     static boolean countOverlapsValue(FormPage<?> page, int slider) {
@@ -127,11 +122,11 @@ public final class ControlSkin {
         int width = page.width(index);
         int left = center-width/2;
         // Three passes of the existing 205/255 border leave under 1% of the native rim.
-        int passes = page.border(index,-1)<0 ? 1 : 3;
+        int passes = page.border(index,-1)<0 && !page.sheet() ? 1 : 3;
         textCorners(delta, page, index, height, width, left, passes);
         int strip = height == 20 ? 88 : 22;
         for (int x=left+9; x<left+width-9; x+=strip) {
-            mask(62,delta,x,strip,page.background(index,theme.accent()),height);
+            if (!page.sheet()) mask(62,delta,x,strip,page.background(index,theme.accent()),height);
             for (int pass=0; pass<passes; pass++) mask(63,delta,x,strip,page.border(index,theme.border()),height);
         }
         // The native character count starts four pixels below the box. The next
@@ -149,7 +144,7 @@ public final class ControlSkin {
         for (int i=0; i<2; i++) {
             int x = left+(width-9)*i;
             int n = radius*6+i;
-            mask(n,delta,x,9-i,page.background(index,theme.accent()),height);
+            if (!page.sheet()) mask(n,delta,x,9-i,page.background(index,theme.accent()),height);
             for (int pass=0; pass<passes; pass++) mask(n+2,delta,x,9,page.border(index,theme.border()),height);
             if (radius > 0) mask(n+4,delta,x,cut == 0 ? 0 : i == 0 ? cut : 9,theme.background(),height);
         }
@@ -159,7 +154,7 @@ public final class ControlSkin {
                                   int width, int left, int strip) {
         // A narrower slider leaves part of the count exposed beside its right edge.
         var fields = page.form().inputs();
-        if (index+1 < fields.size() && width == 282 && (fields.get(index+1) instanceof com.ultikits.ultitools.ui.ToggleInput
+        if (index+1 < fields.size() && width >= 280 && (fields.get(index+1) instanceof com.ultikits.ultitools.ui.ToggleInput
                 || fields.get(index+1) instanceof com.ultikits.ultitools.ui.ChoiceInput<?>))
             mask(66,delta,center+139,8,theme.background(),height);
         if (index+1 < fields.size() && fields.get(index+1) instanceof com.ultikits.ultitools.ui.SliderInput) {
@@ -181,7 +176,9 @@ public final class ControlSkin {
 
     public void previousSlider(int delta, int center, int track, int width) {
         if (width != 110) {
-            for (int x=center-width/2+1; x<center+width/2-1; x+=88)
+            // The filled track has no open interior to match, so its strips also cover the two side columns.
+            int edge = width == FormPage.FILLED_TRACK ? 0 : 1;
+            for (int x=center-width/2+edge; x<center+width/2-edge; x+=88)
                 mask(62,delta,x,88,track);
             return;
         }
@@ -196,7 +193,7 @@ public final class ControlSkin {
             mask(58+i,6,x,139,theme.surface());
             // The inset corner is over the native fill. Match the face's 150/255 tint over black.
             // The overlay computes this tint along the whole curve and hides this bitmap.
-            mask(67+i,6,x,i == 0 ? 2 : 138,LayoutPaint.blend(0,pigment(theme.surface()),150,255));
+            mask(67+i,6,x,i == 0 ? 2 : 138,LayoutPaint.blend(0,theme.surface(),150,255));
         }
     }
 
