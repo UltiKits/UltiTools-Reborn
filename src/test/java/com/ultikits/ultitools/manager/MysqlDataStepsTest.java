@@ -11,6 +11,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.ultikits.testfixtures.datasteps.Purses;
 import com.ultikits.testfixtures.datasteps.Wallets;
 import com.ultikits.testfixtures.datasteps.Wallets.Original;
 import com.ultikits.testfixtures.datasteps.Wallets.Values;
@@ -23,6 +24,7 @@ import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -37,6 +39,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class MysqlDataStepsTest {
@@ -47,8 +52,9 @@ class MysqlDataStepsTest {
         module.plan = plan;
         org.mockito.Mockito.doCallRealMethod().when(module).declare(any());
         var host = new ModuleHost(mock(PluginManager.class), module, WalletModule.class, WalletModule.class.getClassLoader());
-        var scope = new DataScope("Wallets", folder.toFile(), Set.of(Original.class, Wallets.Cents.class, Values.class, Wallets.Primitive.class,
-                Wallets.CurrentMoney.class));
+        var types = new HashSet<>(Purses.TYPES);
+        types.addAll(Set.of(Original.class, Wallets.Cents.class, Values.class, Wallets.Primitive.class, Wallets.CurrentMoney.class));
+        var scope = new DataScope("Wallets", folder.toFile(), types);
         var store = mock(MysqlDataStore.class);
         when(store.getDataSource(any())).thenReturn(pool);
         DataStepRunner.run(host, scope, store);
@@ -115,6 +121,7 @@ class MysqlDataStepsTest {
             pool = RelationalTestEngines.realMysql();
             RelationalTestEngines.dropTableIfExists(pool, "wallet");
             RelationalTestEngines.dropTableIfExists(pool, "ledger");
+            RelationalTestEngines.dropTableIfExists(pool, "purse");
             RelationalTestEngines.dropTableIfExists(pool, StepRecord.TABLE);
         }
 
@@ -159,6 +166,41 @@ class MysqlDataStepsTest {
             run(pool, s -> Wallets.renameBalance(s, how).mayChangeNothing());
             assertThat(read("SELECT group_concat(balance ORDER BY id) FROM wallet")).isEqualTo("1.23,4.56,0,-5");
             assertThat(read("SELECT step_id FROM ultitools_data_steps")).isEqualTo("rename");
+        }
+
+        private void purses(double balance, double bonus, double other) throws SQLException {
+            execute("CREATE TABLE purse(id varchar(32) primary key,balance double,bonus double) ENGINE=InnoDB");
+            execute("INSERT INTO purse VALUES ('row'," + balance + "," + bonus + "),('spent'," + other + ",0)");
+        }
+
+        /** The cases of the local stores. The Java names never decide which value of a column is the current one. */
+        @ParameterizedTest(name = "{0} {1} 5 to {2}, all steps at once: {3}")
+        @MethodSource("com.ultikits.ultitools.manager.ReturningFieldNameContract#releases")
+        void columnKeepsItsNewestValueWhenItsFieldReturnsToAnEarlierName(Purses.Chain chain, Purses.Callback callback,
+                double amount, boolean atOnce) throws SQLException {
+            purses(5, 0, atOnce ? 0 : 2);
+            if (!atOnce) {
+                run(pool, chain::middleRelease);
+                execute("UPDATE purse SET balance=IF(id='row'," + amount + ",0)");
+            }
+            run(pool, s -> chain.lastRelease(s, callback, value -> value == 5 ? amount : value));
+            assertThat(read("SELECT group_concat(balance ORDER BY id) FROM purse")).isEqualTo((int) amount + ",0");
+        }
+
+        @ParameterizedTest
+        @CsvSource({"true,true", "true,false", "false,true", "false,false"})
+        void fieldsThatExchangeNamesKeepTheirOwnColumns(boolean amount, boolean bonus) throws SQLException {
+            purses(5, 7, 0);
+            run(pool, s -> Purses.swap(s, amount, bonus));
+            assertThat(read("SELECT concat(balance, '/', bonus) FROM purse WHERE id='row'")).isEqualTo("5/7");
+        }
+
+        @ParameterizedTest
+        @EnumSource(Purses.Callback.class)
+        void nameThatNeverChangedKeepsItsColumn(Purses.Callback callback) throws SQLException {
+            purses(5, 7, 0);
+            run(pool, s -> Purses.sameNameAgain(s, callback));
+            assertThat(read("SELECT concat(balance, '/', bonus) FROM purse WHERE id='row'")).isEqualTo("5/7");
         }
 
         @Test

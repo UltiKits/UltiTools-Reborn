@@ -15,7 +15,7 @@ public final class Purses {
 
     public static final Set<Class<?>> TYPES = Set.of(First.class, Money.class, CurrentMoney.class, Gold.class, CurrentGold.class,
             OtherCase.class, CurrentOtherCase.class, Alias.class, CurrentAlias.class, Bare.class, Back.class, BackToMoney.class,
-            SerializedBack.class, Swapped.class, CurrentSwapped.class);
+            SerializedBack.class, Swapped.class, CurrentSwapped.class, Priced.class, SwappedPriced.class);
 
     private Purses() { }
 
@@ -192,6 +192,24 @@ public final class Purses {
     @Table("purse")
     public static class CurrentSwapped extends Swapped { }
 
+    /** Two columns of different types. */
+    @Table("priced")
+    @DataSteps.Previous
+    public static class Priced extends BaseDataEntity<String> {
+        @Column("label")
+        public String label;
+        @Column(value = "price", type = "DOUBLE")
+        public double price;
+    }
+
+    @Table("priced")
+    public static class SwappedPriced extends BaseDataEntity<String> {
+        @Column("label")
+        public String price;
+        @Column(value = "price", type = "DOUBLE")
+        public double label;
+    }
+
     /** A chain that stores the column under at least two names and then returns to one of them. */
     public enum Chain {
         BACK_TO_THE_FIRST_NAME(CurrentMoney.class, Back.class) {
@@ -332,6 +350,14 @@ public final class Purses {
 
     public static void swap(DataSteps.Steps steps, boolean amount, boolean bonus) {
         swap(steps, CurrentSwapped.class, amount, bonus);
+    }
+
+    public static void swapPriced(DataSteps.Steps steps) {
+        steps.convert("swap", Priced.class, SwappedPriced.class, (old, next) -> {
+            next.price = old.label;
+            next.label = old.price;
+            return true;
+        });
     }
 
     public static void swapAndReturn(DataSteps.Steps steps) {

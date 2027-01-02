@@ -315,6 +315,35 @@ class JsonDataStepsTest extends LiveReplacementTestBase {
         assertThat(Files.readString(table.resolve("m2.json"))).contains("was null");
     }
 
+    /** The last release returns to the name of the first one. Null in the release between them is a value, too. */
+    @ParameterizedTest
+    @CsvSource({"false,false", "false,true", "true,false", "true,true"})
+    void clearedValueStaysClearedUnderTheFirstName(boolean alias, boolean copies) throws Exception {
+        var table = members(ANN, ANN);
+        run(s -> s.convert("rename", Wallets.FirstMember.class, Wallets.KeptName.class, (old, next) -> false).mayChangeNothing());
+        restart();
+        members(ANN + ",\"nickname\":null,\"summary\":null", ANN + ",\"nickname\":\"Ann\",\"summary\":null");
+        run(s -> {
+            if (alias) {
+                s.convert("rename", Wallets.FirstMember.class, Wallets.AliasedMember.class, (old, next) -> true);
+                s.convert("last", Wallets.AliasedMember.class, Wallets.KeptName.class, (old, next) -> {
+                    next.nickname = copies ? old.nickname : next.nickname;
+                    return true;
+                }).mayChangeNothing();
+            } else {
+                s.convert("rename", Wallets.FirstMember.class, Wallets.RenamedMember.class, (old, next) -> true);
+                s.convert("last", Wallets.RenamedMember.class, Wallets.KeptName.class, (old, next) -> {
+                    next.nickname = copies ? old.nickname : next.nickname;
+                    return true;
+                }).mayChangeNothing();
+            }
+        });
+        restart();
+        assertThat(Files.readString(table.resolve("m0.json"))).contains("\"nick\": null").doesNotContain("Ann");
+        var unchanged = com.google.gson.JsonParser.parseString(Files.readString(table.resolve("m1.json"))).getAsJsonObject();
+        assertThat(unchanged.get("nick").getAsString()).isEqualTo("Ann");
+    }
+
     private void wallet(String field, Object... values) throws Exception {
         var table = Files.createDirectories(root().resolve("wallet"));
         for (int i = 0; i < values.length; i++) {
