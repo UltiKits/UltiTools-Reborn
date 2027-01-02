@@ -807,6 +807,7 @@ public class PluginManager {
      *               #moduleJarIndex} names, so a JAR outside the modules folder must come with an index of its own
      * @param loader how the declared main class is found
      */
+    @SuppressWarnings("PMD.NPathComplexity") // Each refusal is checked and reported separately.
     final Class<? extends UltiToolsPlugin> loadPluginMainClass(File pluginJar, ModuleJarIndex index, MainClassLoader loader) {
         String bootstrapHint = moduleDiscovery().bootstrapRefusalHint(this, pluginJar, false);
         // Validate jar file security

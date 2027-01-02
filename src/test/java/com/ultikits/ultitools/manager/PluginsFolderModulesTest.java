@@ -344,6 +344,7 @@ class PluginsFolderModulesTest extends LiveReplacementTestBase {
         assertThat(Shop.events()).isEmpty();
     }
 
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
     private static String configFolder(UltiToolsPlugin module) throws Exception {
         var folder = UltiToolsPlugin.class.getDeclaredMethod("getConfigFolder");
         folder.setAccessible(true);
@@ -377,6 +378,7 @@ class PluginsFolderModulesTest extends LiveReplacementTestBase {
         return plugin;
     }
 
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
     private static void setFile(Plugin plugin, File jar) throws Exception {
         var field = org.bukkit.plugin.java.JavaPlugin.class.getDeclaredField("file");
         field.setAccessible(true);
