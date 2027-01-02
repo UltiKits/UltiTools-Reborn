@@ -127,9 +127,11 @@ class ServerInfoEndToEndTest {
                 .as("an acceptance belongs to its own connection").isFalse();
 
         session.refuse(DETAILS);
-        int before = session.stub().gateway().received("plugins.snapshot").size();
+        int earlier = session.connection();
+        // The open connection keeps what its gateway accepted, and can send the details until it closes.
+        assertShop(requestedPlugins());
         reconnect();
-        assertOldFormat(session.reply("plugins.snapshot", before + 1).getAsJsonObject("payload"));
+        assertOldFormat(session.replyAfterReconnect(earlier, "plugins.snapshot").getAsJsonObject("payload"));
         assertOldFormat(requestedPlugins());
     }
 
