@@ -15,6 +15,7 @@ import org.bukkit.GameRule;
 import org.bukkit.NamespacedKey;
 import org.bukkit.event.world.TimeSkipEvent;
 import org.mockbukkit.mockbukkit.world.WorldMock;
+import org.mockito.MockMakers;
 
 /**
  * A MockBukkit world with the parts of Paper 26.3 the world settings need and MockBukkit 4.123.0 lacks: world clocks and time,
@@ -42,7 +43,8 @@ class PaperWorld extends WorldMock {
     final Map<String, Object> added = new HashMap<>();
 
     static PaperWorld named(String name) {
-        return mock(PaperWorld.class, withSettings().useConstructor(name).stubOnly().defaultAnswer(call -> {
+        return mock(PaperWorld.class, withSettings().mockMaker(MockMakers.SUBCLASS).useConstructor(name)
+                .stubOnly().defaultAnswer(call -> {
             Object[] clocks = call.getArguments();
             return switch (call.getMethod().getName()) {
                 case "getDefaultClock" -> ((PaperWorld) call.getMock()).clock ? mock(call.getMethod().getReturnType()) : null;
